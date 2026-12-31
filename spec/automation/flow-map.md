@@ -7,7 +7,7 @@ area: automation
 
 **User intent (Philip, 2026-12-30).** "Leaning towards C, trace, but A could be better if the visuals were improved. It's a bit too many boxes. See if there's one more iteration with some of the trace aspects of C, and seeing how things flow. Also, there can be overlap too, like the same apps traced through by multiple people or agents." And on Kitt beside the work: "I like A. It's more interactive and integrated in. I also like that clicking or tapping gives it a tag/prefix to help with scope."
 
-**Status: `[implemented 2026-12-31 behind the switch, desktop and Local Web UI; unit tests and a hidden capture with made-up data, not yet used against real computers or a real model]`.** **Android:** `[implemented 2026-12-31 behind the same switch; unit and emulator tests with a made-up computer]`. The iPhone app has a design only.
+**Status: `[implemented 2026-12-31 behind the switch, desktop and Local Web UI; unit tests and a hidden capture with made-up data; used with a real model, and with a copy of one Mac's own automations (#6179); not yet with linked computers]`.** **Android:** `[implemented 2026-12-31 behind the same switch; unit and emulator tests with a made-up computer]`. **iPhone and iPad:** `[implemented 2026-12-31 behind the same switch; unit and iPhone simulator tests with a made-up computer, not yet run on an iPad]`.
 
 - The switch: Settings > Developer > Experimental > **New automations**. Off, Fleet and Automations are as they were.
 - Work: #5815 (opening one shows its flow), #5811 (the flow can be changed), #5812 (a chat beside it), part of #5799.
@@ -69,6 +69,8 @@ Under 720 px (a phone's browser, a narrow pane) it is one column: people and com
 - **Undo | Keep** (or **Not now | Turn on**) stand above the message box. Keep reads the automation again first and refuses when it changed since the draft. A press is sent once, never repeated or kept for later.
 - A draft with a hidden part, or one a phone may not send, can be answered at the computer only, and says so.
 - The other computers are drawn from the last list this phone read, dimmed, with when that was. They cannot be changed until the phone is connected to them.
+- Where there is room the list stands beside the open automation. On an iPhone on its side the message box sits under the open automation, so it does not cover the list.
+- An answer with no words and no draft says so. After Undo, Keep or Stop, words still arriving stay in the chat.
 - **Not there:** Undo after Keep, words that only move the map ("what uses Gmail?"), and what a stopped automation needs: the computer tells a phone that it needs the person, not why.
 
 ## Privacy
