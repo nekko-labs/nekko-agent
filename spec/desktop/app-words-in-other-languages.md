@@ -30,7 +30,7 @@ The older `i18n.ts` (names of pages, a few settings) and `onboardingMessages.ts`
 
 - **Plugins:** the page, its groups, a plugin's page, Add plugin, removing one.
 - **Agents:** the wall, its zones, the panel's view menu, Create new, Add a window.
-- **Chats:** the message box, the queue, notices when a reply stops, starting and continuing a chat, picture actions, the tools and MCP menus, Environment (folders, repositories) and Run on.
+- **Chats:** the message box, the queue, notices when a reply stops, starting and continuing a chat (including the Lightweight continue and Compact & Continue labels, help, and status messages), picture actions, the tools and MCP menus, Environment (folders, repositories) and Run on.
 - **Settings:** the list of pages, the search, and the sections of General, Look and layout, Agents, Git, Tools and System that `SettingsView.tsx` draws itself; Your look, Layout, Message box, Edit layout, Dictation, Voice downloads, Desktop behavior, Animations, Reduce motion, Fun, Sidebar and Fonts and text.
 - **Models:** the page, adding a provider, Claude, ChatGPT and Google sign-in, the model picker, and local models: engines, downloads, load settings, memory and recommendations.
 - **Library:** the page, a file's window, its menus, preview and sharing.
