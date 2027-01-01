@@ -2991,6 +2991,7 @@
   "Remove image": "移除图片",
   "Remove key": "移除密钥",
   "Remove permanently": "永久移除",
+  "Remove photos before sending. Number to remove: {n}": "发送前请移除 {n} 张照片。",
   "Remove prompt": "移除提示词",
   "Remove skill": "移除技能",
   "Remove step": "删除步骤",

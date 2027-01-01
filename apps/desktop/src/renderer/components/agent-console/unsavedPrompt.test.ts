@@ -1,3 +1,4 @@
+import { excessPhotos } from './photoEdit.js';
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage } from '@nekko-agent/shared';
 import { refusedDraft, unsavedPrompt, withUnsavedPrompt } from './unsavedPrompt.js';
@@ -61,6 +62,13 @@ describe('refusedDraft', () => {
     expect(refusedDraft([], next, draft, empty, undefined, true)).toBeNull();
     expect(refusedDraft([{ ...prior, images: next.images }], next, draft, empty, before)).toBe(draft);
     expect(refusedDraft([prior, { ...next, id: 'after' }], next, draft, empty, before)).toBeNull();
+  });
+
+  it('keeps all five photos until the user removes one before retry', () => {
+    const recovered = refusedDraft([], sent, { ...kept, images: ['a', 'b', 'c', 'd'] }, { ...empty, images: ['new'] }, new Set());
+    expect(recovered?.images).toEqual(['new', 'a', 'b', 'c', 'd']);
+    expect(excessPhotos(recovered!.images)).toBe(1);
+    expect(excessPhotos(recovered!.images.slice(1))).toBe(0);
   });
 
   it('keeps new edits and restores only what Photo removed', () => {

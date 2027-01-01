@@ -2991,6 +2991,7 @@
   "Remove image": "画像を外す",
   "Remove key": "キーを削除",
   "Remove permanently": "完全に削除",
+  "Remove photos before sending. Number to remove: {n}": "送信前に写真を{n}枚削除してください。",
   "Remove prompt": "プロンプトを外す",
   "Remove skill": "スキルを外す",
   "Remove step": "ステップを削除",

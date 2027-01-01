@@ -277,3 +277,5 @@ On refusal, newer text and photos stay first, followed by the unsent Photo conte
 Length edits merge only their changed fields into the saved chat when their turn arrives. Saved configurations use the same queue as frame sizing and slider edits.
 
 Photo Send waits for pending stage writes and reads the committed settings. Hosts predating once reject the key before starting a turn. No client rollback is performed.
+
+When recovery combines more than four photos, Send preserves the draft and tells the person how many to remove. Adding more does not discard any of the recovered photos.

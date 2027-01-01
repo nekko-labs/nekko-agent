@@ -2991,6 +2991,7 @@
   "Remove image": "Quitar imagen",
   "Remove key": "Eliminar clave",
   "Remove permanently": "Eliminar definitivamente",
+  "Remove photos before sending. Number to remove: {n}": "Quita fotos antes de enviar. Cantidad que debes quitar: {n}",
   "Remove prompt": "Quitar prompt",
   "Remove skill": "Quitar habilidad",
   "Remove step": "Eliminar paso",

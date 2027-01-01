@@ -122,7 +122,7 @@ import { RUNNABLE_VOICE_TASKS, VOICE_TASKS, isRecording, mediaPathsOf, voicePara
 import { convertSource, fileName as convertFileName, isConvertTarget } from './agent-console/VoiceConvert.js';
 import { PhotoModelSetup } from './agent-console/PhotoModelSetup.js';
 import { EditModelOffer } from './agent-console/EditModelOffer.js';
-import { MAX_EDIT_PHOTOS, editSize, photoFiles, photoSize, readPhoto } from './agent-console/photoEdit.js';
+import { MAX_EDIT_PHOTOS, excessPhotos, editSize, photoFiles, photoSize, readPhoto } from './agent-console/photoEdit.js';
 import { ImageLiveTurn } from './agent-console/ImageLiveTurn.js';
 import { PictureCanvas, Pictures, type PictureActions } from './agent-console/PictureResult.js';
 import { stageWrite, awaitStage, againSize, captureFlight, clipShapeFrom, editChoice, lastPictureTime, pictureVersions, playFlight, readPictureModels, switchedParams, type PictureVersion } from './agent-console/photoStage.js';
@@ -2210,6 +2210,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       useStore.getState().pushToast('error', `${remoteBlock}.`);
       return false;
     }
+    const excess = excessPhotos(again ? again.from : fromDraft ? pendingImages : []);
+    if (excess) {
+      useStore.getState().pushToast('info', tx('Remove photos before sending. Number to remove: {n}', { n: excess }));
+      return false;
+    }
     await awaitStage(sessionId);
     const committed = await window.nekko.getSession(sessionId);
     if (!committed || committed.chatType !== 'image') throw new Error('Choose an image chat before generating an image.');
@@ -3072,6 +3077,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     }
     if (!read.length) return;
     setPendingImages((current) => {
+      if (excessPhotos(current)) return current;
       const next = [...current, ...read.filter((r) => !current.includes(r))];
       if (next.length > MAX_EDIT_PHOTOS) toast('info', `A picture can be edited from up to ${MAX_EDIT_PHOTOS} photos; the first ${MAX_EDIT_PHOTOS} are kept.`);
       return next.slice(0, MAX_EDIT_PHOTOS);
