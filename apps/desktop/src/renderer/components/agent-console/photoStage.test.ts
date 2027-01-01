@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_IMAGE_CHAT_PARAMS, type ChatMessage, type ImageCompanionStatus, type LocalModel } from '@nekko-agent/shared';
-import { PHOTO_SHAPES } from './ImageModeControls.js';
-import { detailOf, editChoice, lastPictureTime, nearestShape, pictureVersions, stepShare, stepsFor, switchedParams } from './photoStage.js';
+import { PHOTO_SHAPES, againSize, detailOf, editChoice, lastPictureTime, nearestShape, pictureVersions, savedOneOff, stepShare, stepsFor, switchedParams } from './photoStage.js';
 
 const model = (id: string) => ({ id, name: id, modality: 'image' }) as LocalModel;
 const status = (capabilities: string[], steps = 28, ready = true) => ({ capabilities, ready, label: '', files: [], missingBytes: 0, defaults: { steps, cfgScale: 1 } }) as unknown as ImageCompanionStatus;
@@ -53,5 +52,18 @@ describe('the photo stage', () => {
   it('reads the step a picture is on', () => {
     expect(stepShare('Generating a 1024×1024 image · step 7 of 28')).toBe(0.25);
     expect(stepShare('Loading the image model')).toBeNull();
+  });
+
+  it('asks for a clip again in a size the engine takes, and a picture at its own', () => {
+    const meta = { modelId: 'm', steps: 1, cfgScale: 1, seed: 1, ms: 1 };
+    expect(againSize({ ...meta, width: 832, height: 480, video: { frames: 33, fps: 16 } })).toEqual({ width: 1024, height: 576 });
+    expect(againSize({ ...meta, width: 896, height: 1152 })).toEqual({ width: 896, height: 1152 });
+  });
+
+  it('knows a one-off an older engine saved from settings changed while it ran', () => {
+    const sent = { modelId: 'klein', width: 1024, steps: 4 };
+    expect(savedOneOff({ ...sent, videoFrames: 81 }, sent)).toBe(true);
+    expect(savedOneOff({ ...sent, steps: 30 }, sent)).toBe(false);
+    expect(savedOneOff(undefined, sent)).toBe(false);
   });
 });

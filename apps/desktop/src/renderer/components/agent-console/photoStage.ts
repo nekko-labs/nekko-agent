@@ -56,6 +56,26 @@ export function nearestShape<T extends { size: string }>(shapes: readonly T[], p
   return shapes.reduce((best, s) => (off(s) < off(best) ? s : best));
 }
 
+export const PHOTO_SHAPES = [
+  { size: '1024x1024', label: 'Square', uses: 'Icons, profile pictures, posts' },
+  { size: '1024x576', label: 'Wide', uses: 'YouTube thumbnails, backgrounds' },
+  { size: '576x1024', label: 'Tall', uses: 'Phone wallpapers, stories' },
+  { size: '1024x768', label: 'Landscape', uses: 'Photos, slides' },
+  { size: '768x1024', label: 'Portrait', uses: 'Posters, prints' },
+];
+
+/** The size Again asks for: a picture's own, and for a clip the shape it was asked in, because the engine sets a clip's pixels itself (832×480). */
+export function againSize(meta: GeneratedImageMeta): { width: number; height: number } {
+  if (!meta.video) return { width: meta.width, height: meta.height };
+  const [width, height] = nearestShape(PHOTO_SHAPES, meta).size.split('x').map(Number);
+  return { width, height };
+}
+
+/** Whether a turn's own settings were saved as the chat's: an engine from before `once` does that. */
+export function savedOneOff(saved: Partial<ImageChatParams> | undefined, sent: Partial<ImageChatParams>): boolean {
+  return (Object.keys(sent) as (keyof ImageChatParams)[]).every((k) => saved?.[k] === sent[k]);
+}
+
 export interface PictureVersion {
   /** The reply's message id. */
   id: string;

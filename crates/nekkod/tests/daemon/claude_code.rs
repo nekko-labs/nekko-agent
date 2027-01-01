@@ -263,7 +263,7 @@ pub fn fake_claude() {
             out(assistant("m_pic", json!([{ "type": "text", "text": reply }])));
             out(result(&reply, "completed"));
         } else if text == "clip probe" {
-            let answer: Value = call_tool("generate_video", json!({ "prompt": "waves", "image": "last" }));
+            let answer: Value = call_tool("generate_video", json!({ "prompt": "waves" }));
             out(assistant("m_clip", json!([{ "type": "text", "text": answer.to_string() }])));
             out(result("clip", "completed"));
         } else if text == "background" || text == "background-slow" {
@@ -2656,6 +2656,11 @@ async fn picture_tools_reach_claude_code_only_where_the_policy_allows_them() {
     post(rig.d.port, "engine:stop", json!([]), Some(TOKEN)).await;
 }
 
+fn files_under(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    entries.flatten().flat_map(|e| if e.path().is_dir() { files_under(&e.path()) } else { vec![e.path()] }).collect()
+}
+
 /// In a Video chat, a clip Claude Code asks for starts from the photo just sent: the bridge finds it in
 /// the saved turn.
 #[tokio::test(flavor = "multi_thread")]
@@ -2683,7 +2688,7 @@ async fn a_video_chats_photo_reaches_the_clip_claude_code_starts() {
     .await;
     post(rig.d.port, "session:setOptions", json!(["s_cc", { "chatType": "video" }]), Some(TOKEN)).await;
     let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aP1sAAAAASUVORK5CYII=";
-    for (turn, images, ok) in [("clip-0", json!([]), false), ("clip-1", json!([png]), true)] {
+    for (turn, images, first) in [("clip-0", json!([]), "-"), ("clip-1", json!([png]), png)] {
         let mut spec = spec_on(&rig, turn, "clip probe", key.clone());
         spec["opts"]["images"] = images;
         let (status, body) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
@@ -2691,10 +2696,18 @@ async fn a_video_chats_photo_reaches_the_clip_claude_code_starts() {
         turn_record(&rig, turn, "s_cc").await;
         let texts = assistant_texts(&saved(&rig));
         let answer: Value = serde_json::from_str(texts.last().unwrap()).unwrap_or_else(|_| panic!("{turn}: {texts:?}"));
-        assert_eq!(answer["ok"], ok, "{turn}: {answer}");
-        if !ok {
-            assert_eq!(answer["error"], "No picture was made in this chat yet.");
+        assert_eq!(answer["ok"], true, "{turn}: {answer}");
+        // The fake engine's clip is the request it was sent, ending in its first frame.
+        let end = format!("|webp|{first}");
+        let mut made = false;
+        for _ in 0..100 {
+            made = files_under(&rig.data).iter().any(|f| std::fs::read(f).is_ok_and(|b| b.ends_with(end.as_bytes())));
+            if made {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
+        assert!(made, "{turn}: no clip asked for with {end}");
     }
     post(rig.d.port, "engine:stop", json!([]), Some(TOKEN)).await;
 }

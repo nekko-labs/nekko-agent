@@ -9,8 +9,17 @@ import { MAX_PHOTO_EDGE, editSize, fitWithin, photoFiles } from './photoEdit.js'
 import { EditableList, editableModels } from './EditModelOffer.js';
 import { PhotoSetupSteps, photoSetupPhase } from './PhotoModelSetup.js';
 import { MessageBubble } from './MessageBubble.js';
-import { Pictures } from './PictureResult.js';
+import { PictureProgress, Pictures } from './PictureResult.js';
 import { pictureVersions } from './photoStage.js';
+
+describe('the frame while a picture is made', () => {
+  it('breathes until steps are reported, and stays small for a very tall picture', () => {
+    const render = (share: number | null, ratio = 1) => renderToStaticMarkup(<PictureProgress share={share} ratio={ratio} />);
+    expect(render(null)).toContain('data-waiting');
+    expect(render(0.5)).not.toContain('data-waiting');
+    expect(render(null, 1 / 1536).match(/<i /g)!.length).toBe(14 * 56);
+  });
+});
 
 describe('photos to edit', () => {
   it('scales a big photo down to the longest side the engine is given, never up', () => {

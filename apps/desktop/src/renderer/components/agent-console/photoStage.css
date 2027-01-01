@@ -66,6 +66,9 @@
 .picture-cells { position: absolute; inset: 0; display: grid; }
 .picture-cells i { background: var(--accent); opacity: 0; transition: opacity var(--dur-slow) var(--ease-out); }
 .picture-cells i[data-on] { opacity: var(--o); }
+.picture-cells[data-waiting] { animation: picture-breathe 2.4s ease-in-out infinite alternate; }
+@keyframes picture-breathe { from { opacity: .35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .picture-cells[data-waiting] { animation: none; } }
 
 /* --- A picture's actions and compare --- */
 .picture-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: -8px; }

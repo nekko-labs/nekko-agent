@@ -1,7 +1,8 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ImageModeControls, PHOTO_SHAPES } from './ImageModeControls.js';
+import { ImageModeControls } from './ImageModeControls.js';
+import { PHOTO_SHAPES } from './photoStage.js';
 import type { Session } from '@nekko-agent/shared';
 
 describe('simple photo controls', () => {

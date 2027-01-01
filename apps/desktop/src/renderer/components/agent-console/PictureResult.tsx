@@ -48,18 +48,21 @@ export function PictureCompare({ before, after, style, className = '' }: { befor
 }
 
 const COLUMNS = 14;
+/** A very tall picture stretches its cells rather than adding thousands. */
+const MAX_ROWS = 56;
 /** The order cells light in: scattered, and the same on every render. */
 const scatter = (i: number) => { const x = Math.sin(i * 12.9898 + 4.1414) * 43758.5453; return x - Math.floor(x); };
 
-/** The frame filling in as the model's steps finish. An edit fills over the photo it changes. */
+/** The frame while its picture is made: cells fill as steps are reported, and breathe when none are (a still picture's
+ * engine reports none). An edit fills over the photo it changes. */
 export function PictureProgress({ share, photo, ratio, className = '' }: { share: number | null; photo?: string; ratio: number; className?: string }) {
-  const count = COLUMNS * Math.max(4, Math.round(COLUMNS / ratio));
+  const count = COLUMNS * Math.min(MAX_ROWS, Math.max(4, Math.round(COLUMNS / ratio)));
   const cells = useMemo(() => Array.from({ length: count }, (_, i) => ({ at: scatter(i), o: 0.12 + scatter(i + 999) * 0.4 })), [count]);
   return (
     <div className={`picture-live ${className}`} style={{ aspectRatio: String(ratio) }} data-live-picture>
       {photo && <img src={photo} alt="" />}
-      <div className="picture-cells" style={{ gridTemplateColumns: `repeat(${COLUMNS}, 1fr)` }} aria-hidden="true">
-        {cells.map((c, i) => <i key={i} data-on={(share !== null && c.at < share) || undefined} style={{ '--o': c.o } as React.CSSProperties} />)}
+      <div className="picture-cells" data-waiting={share === null || undefined} style={{ gridTemplateColumns: `repeat(${COLUMNS}, 1fr)` }} aria-hidden="true">
+        {cells.map((c, i) => <i key={i} data-on={c.at < (share ?? 0.5) || undefined} style={{ '--o': c.o } as React.CSSProperties} />)}
       </div>
     </div>
   );

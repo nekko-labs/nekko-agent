@@ -49,7 +49,7 @@ const bridge: any = {
   pendingInput: async () => ({}), runningSessions: async () => [], listTasks: async () => [],
   listInstalledSkills: async () => [], listExternalSkills: async () => [], listTools: async () => [], getMcpStatus: async () => [], listSkills: async () => [], listShells: async () => [], listChanges: async () => [], listFiles: async () => [], getUsageSummary: async () => null,
   previewContext: async () => ({ items: [], totalTokens: 0, budget: 128000 }), getGitStatus: async () => ({ repo: false }),
-  setSessionOptions: async (_id: string, patch: any) => { calls.push(patch); Object.assign(record, patch); return { ...record, messages: [...record.messages] }; },
+  setSessionOptions: async (_id: string, patch: any) => { calls.push(patch); await wait((window as any).photoStage.slow ?? 0); Object.assign(record, patch); return { ...record, messages: [...record.messages] }; },
   engineStatus: async () => ({ install: { available: [] }, diffusionInstall: { available: [], binPath: '/engine/sd-server' }, running: false, resident: [], log: [], port: 11500, settings: {} }),
   engineModels: async () => library, engineDownloads: async () => [], machineRecommendations: async () => null,
   engineImageCompanions: async (id: string) => (can[id] ? { label: id, ready: true, files: [], missingBytes: 0, capabilities: can[id][0], defaults: { steps: can[id][1], cfgScale: can[id][2] } } : null),
@@ -57,12 +57,14 @@ const bridge: any = {
   stopChat: async () => { stopped = true; },
   generateImageTurn: async (o: any) => {
     calls.push({ turn: { ...o, images: o.images?.length ?? 0 } }); stopped = false;
-    Object.assign(record, { imageParams: o.params });
+    if (!o.once) Object.assign(record, { imageParams: o.params });
     record.messages.push({ id: `u${now + record.messages.length}`, role: 'user', content: o.prompt, createdAt: Date.now(), ...(o.images ? { images: o.images } : {}) });
     const pace = (window as any).photoStage.pace ?? 60;
     say({ type: 'image_status', sessionId: chatId, stage: 'loading', label: 'Loading the image model' });
     await wait(pace * 4);
-    for (let i = 1; i <= 20 && !stopped; i++) { say({ type: 'image_status', sessionId: chatId, stage: 'generating', label: `Generating a 1024×576 image · step ${i} of 20` }); await wait(pace); while ((window as any).photoStage.hold === i) await wait(50); }
+    // No steps: the still-picture engine reports none.
+    say({ type: 'image_status', sessionId: chatId, stage: 'generating', label: 'Generating a 1024×576 image' });
+    for (let i = 1; i <= 20 && !stopped; i++) { await wait(pace); while ((window as any).photoStage.hold === i) await wait(50); }
     const id = `a${now + record.messages.length}`;
     record.messages.push({ id, role: 'assistant', content: '', createdAt: Date.now(), images: [o.images ? pictures[1] : pictures[0]], generated: { ...generated(0), modelId: o.params.modelId } });
     say({ type: 'done', sessionId: chatId, messageId: id });

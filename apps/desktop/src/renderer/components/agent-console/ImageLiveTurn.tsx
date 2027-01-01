@@ -3,8 +3,8 @@ import { PictureProgress, useImageLabel } from './PictureResult.js';
 import { stepShare } from './photoStage.js';
 
 /**
- * The reply being made in an image chat: the picture's frame, filling in as
- * the model's steps finish, with the stage (loading the model, then the step)
+ * The reply being made in an image chat: the picture's frame, filling in when
+ * the model reports its steps, with the stage (loading the model, then the step)
  * and the time so far. A wide window draws the frame in its canvas instead
  * (`frame` null), and only the words stay here.
  */

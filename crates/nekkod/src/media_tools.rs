@@ -597,9 +597,8 @@ fn sent_photo(session: &Value) -> Option<String> {
     asked.get("images")?.as_array()?.first()?.as_str().filter(|s| s.starts_with("data:image/")).map(str::to_string)
 }
 
-/// The first frame a native call names: a workspace picture, or `last` (the photo just sent, in a Video
-/// chat, else the newest one made here). A Video chat's photo is used when the call names none. A
-/// picture outside the chat's folders is asked about first (`gate_folders`).
+/// The first frame a native call names: a workspace picture, or `last` (the newest one made here). A
+/// Video chat's photo is used when the call names none. A picture outside the chat's folders is asked about first (`gate_folders`).
 pub async fn native_frame(
     call: &ToolCall,
     input: &Value,
@@ -608,10 +607,7 @@ pub async fn native_frame(
 ) -> Result<Option<String>, String> {
     match input.get("image").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
         None => Ok(sent_photo(session)),
-        Some("last") => sent_photo(session)
-            .or_else(|| last_picture(session))
-            .map(Some)
-            .ok_or_else(|| "No picture was made in this chat yet.".into()),
+        Some("last") => last_picture(session).map(Some).ok_or_else(|| "No picture was made in this chat yet.".into()),
         Some(p) => {
             let full = nekko_tools::resolve_path(Some(&json!(p)), ctx)?;
             nekko_tools::gate_folders(call, ctx, std::slice::from_ref(&full), nekko_tools::assert_readable).await?;
@@ -649,10 +645,7 @@ pub fn bridge_frame(
 ) -> Result<Option<String>, String> {
     match input.get("image").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
         None => Ok(sent_photo(session)),
-        Some("last") => sent_photo(session)
-            .or_else(|| newest_saved(saved))
-            .map(Some)
-            .ok_or_else(|| "No picture was made in this chat yet.".into()),
+        Some("last") => newest_saved(saved).map(Some).ok_or_else(|| "No picture was made in this chat yet.".into()),
         Some(p) => read_picture(p, &inside(folders, p)?.to_string_lossy()).map(Some),
     }
 }
@@ -1364,7 +1357,8 @@ mod tests {
         let frame = |s: &Value, input: Value| bridge_frame(s, &input, &folders, &dir.join("no-pictures-here"));
         let sent = chat("video", json!({ "role": "user", "content": "two", "images": [photo("BB"), photo("CC")] }));
         assert_eq!(frame(&sent, json!({})), Ok(Some(photo("BB"))));
-        assert_eq!(frame(&sent, json!({ "image": "last" })), Ok(Some(photo("BB"))));
+        // `last` is the newest picture made here, never the photo that was sent.
+        assert_eq!(frame(&sent, json!({ "image": "last" })), Err("No picture was made in this chat yet.".into()));
         // An earlier message's photo is not this clip's, and other chats name theirs.
         assert_eq!(frame(&chat("video", json!({ "role": "user", "content": "two" })), json!({})), Ok(None));
         assert_eq!(frame(&chat("agent", sent["messages"][2].clone()), json!({})), Ok(None));

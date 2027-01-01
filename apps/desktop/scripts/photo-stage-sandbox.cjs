@@ -67,6 +67,13 @@ app.whenReady().then(async () => {
       await run(`(() => { const i = document.querySelector('.stage-length'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '5'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(300);
       await check('Length is saved in frames', `photoStage.record.imageParams.videoFrames === 81`);
       await shot('video-5s');
+      // A photo's shape and a length picked while it loads are both kept, however slowly the chat saves.
+      await open({ type: 'video' }); await run('photoStage.slow = 300; Object.assign(photoStage.record.imageParams, { width: 1024, height: 1024 })');
+      await paste(0);
+      await until(`!!document.querySelector('.stage-photo img')`, 'the photo');
+      await run(`(() => { const i = document.querySelector('.stage-length'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '4'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await sleep(1200);
+      await check('a clip keeps the length picked while its photo loaded', `(() => { const p = photoStage.record.imageParams; return p.videoFrames === 65 && p.width === 1024 && p.height === 576; })()`);
     }
     // A narrow pane keeps the picture in the reply; a wide one gives it a canvas.
     for (const [name, width] of [['narrow', 900], ['wide', 1400]]) {
@@ -84,7 +91,7 @@ app.whenReady().then(async () => {
       await check(`the stage folds on Send: ${name}`, `!document.querySelector('.photo-stage') && document.querySelectorAll('[data-live-picture]').length === 1`);
       await run('photoStage.hold = 0'); await until(`!document.querySelector('[data-live-picture]')`, 'the picture'); await sleep(500);
       await check(`an edit ran on the edit model and the chat kept its own: ${name}`, `photoStage.calls.some((c) => c.turn?.params.modelId === 'klein' && c.turn.images === 1) && photoStage.record.imageParams.modelId === 'qwen' && photoStage.record.imageParams.steps === 20`);
-      await press('Again'); await until(`photoStage.calls.filter((c) => c.turn).length === 2`, 'Again');
+      await run('photoStage.pace = 60'); await press('Again'); await until(`photoStage.calls.filter((c) => c.turn).length === 2`, 'Again');
       await check(`Again repeats the words, photo and model: ${name}`, `(() => { const [a, b] = photoStage.calls.filter((c) => c.turn).map((c) => c.turn); return b.prompt === a.prompt && b.images === 1 && b.params.modelId === 'klein' && b.params.seed === -1; })()`);
     }
     if (!before) {

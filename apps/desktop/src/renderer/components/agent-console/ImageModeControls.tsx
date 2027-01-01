@@ -22,7 +22,7 @@ import { formatBytes } from '../runtimes/verdict.js';
 import { ensureRecommendedOffload } from './imageOffload.js';
 import { pickerPlacement } from './pickerPlacement.js';
 import { MAX_EDIT_PHOTOS, photoSize } from './photoEdit.js';
-import { DETAILS, detailOf, editChoice, nearestShape, readPictureModels, stepsFor } from './photoStage.js';
+import { DETAILS, PHOTO_SHAPES, detailOf, editChoice, nearestShape, readPictureModels, stepsFor } from './photoStage.js';
 import './photoStart.css';
 import './photoStage.css';
 
@@ -35,13 +35,6 @@ export function imageSizeLabel(size: string): string {
   return `${w / d}:${h / d} · ${w}×${h}`;
 }
 /** Shapes named for where the picture goes, most used first (the introduction's "Designed for your destination"). */
-export const PHOTO_SHAPES = [
-  { size: '1024x1024', label: 'Square', uses: 'Icons, profile pictures, posts' },
-  { size: '1024x576', label: 'Wide', uses: 'YouTube thumbnails, backgrounds' },
-  { size: '576x1024', label: 'Tall', uses: 'Phone wallpapers, stories' },
-  { size: '1024x768', label: 'Landscape', uses: 'Photos, slides' },
-  { size: '768x1024', label: 'Portrait', uses: 'Posters, prints' },
-];
 const gb = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
 const ratioOf = (size: string) => imageSizeLabel(size).split(' · ')[0];
 
@@ -226,14 +219,21 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
   const [fetching, setFetching] = useState(false);
   const [more, setMore] = useState(false);
 
+  // The settings as they are now, not as they were when a photo began to load: each change touches only its own fields.
+  const latest = useRef(session);
+  latest.current = session;
+  const saves = useRef(0);
   const save = (patch: Partial<ImageChatParams>) => {
-    const imageParams = { ...params, ...patch };
-    // Shown at once, so the slider and the frame follow the hand; the saved chat follows.
-    onChange({ ...session, imageParams });
+    const before = latest.current;
+    const imageParams = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...before.imageParams, ...patch };
+    const mine = ++saves.current;
+    const show = (s: Session) => { latest.current = s; onChange(s); };
+    // Shown at once, so the slider and the frame follow the hand; the saved chat follows, unless a newer change is on its way.
+    show({ ...before, imageParams });
     return window.nekko.setSessionOptions(session.id, { imageParams }).then((s) => {
       if (!s) throw new Error('This chat could not be saved.');
-      onChange(s);
-    }).catch((e: Error) => { onChange(session); pushToast('error', e.message); });
+      if (mine === saves.current) show(s);
+    }).catch((e: Error) => { if (mine === saves.current) show(before); pushToast('error', e.message); });
   };
 
   // Read again when a download lands or a model is deleted, so an open chat lists a new model.
@@ -310,7 +310,7 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
       if (kind !== 'video' || shapedFor === key) return;
       shapedFor = key;
       const [width, height] = nearestShape(PHOTO_SHAPES, size).size.split('x').map(Number);
-      if (width !== params.width || height !== params.height) void save({ width, height });
+      void save({ width, height });
     }).catch(() => {});
     return () => { live = false; };
   }, [photo, kind]);

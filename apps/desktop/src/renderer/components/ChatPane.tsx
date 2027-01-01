@@ -125,7 +125,7 @@ import { EditModelOffer } from './agent-console/EditModelOffer.js';
 import { MAX_EDIT_PHOTOS, editSize, photoFiles, photoSize, readPhoto } from './agent-console/photoEdit.js';
 import { ImageLiveTurn } from './agent-console/ImageLiveTurn.js';
 import { PictureCanvas, Pictures, type PictureActions } from './agent-console/PictureResult.js';
-import { captureFlight, editChoice, lastPictureTime, pictureVersions, playFlight, readPictureModels, switchedParams, type PictureVersion } from './agent-console/photoStage.js';
+import { againSize, captureFlight, editChoice, lastPictureTime, pictureVersions, playFlight, readPictureModels, savedOneOff, switchedParams, type PictureVersion } from './agent-console/photoStage.js';
 import { ensureRecommendedOffload } from './agent-console/imageOffload.js';
 import type { StagePhotos } from './agent-console/ImageModeControls.js';
 import { durationText } from './engine/pictureModelText.js';
@@ -2200,7 +2200,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const kept = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...session.imageParams };
     // Again repeats the picture's own settings with a fresh seed; the chat's come back after.
     let params = again?.meta
-      ? { ...kept, modelId: again.meta.modelId, steps: again.meta.steps, cfgScale: again.meta.cfgScale, seed: -1, width: again.meta.width, height: again.meta.height }
+      ? { ...kept, modelId: again.meta.modelId, steps: again.meta.steps, cfgScale: again.meta.cfgScale, seed: -1, ...againSize(again.meta) }
       : kept;
     if (!params.modelId) {
       useStore.getState().pushToast('error', tx('Pick an image model below the chat first.'));
@@ -2249,7 +2249,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         images = images.slice(0, 1);
       }
       // Again is made at the size the picture was, whatever the chat's shape is now.
-      if (images.length) size = again?.meta ? { width: again.meta.width, height: again.meta.height } : editSize(await photoSize(images[0]), params);
+      if (images.length) size = again?.meta && !again.meta.video ? againSize(again.meta) : editSize(await photoSize(images[0]), params);
     } catch {
       useStore.getState().pushToast('error', tx('Could not check image setup. Try again or open Model Server.'));
       return false;
@@ -2267,14 +2267,16 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     playFlight(flight, () => paneRef.current?.querySelector('[data-live-picture]') ?? null);
     // Saved before the turn, which saves the whole chat when it ends.
     if (folds) await window.nekko.setSessionOptions(sessionId, { configurationsOpen: false }).catch(() => null);
+    // A clip's length stays with the chat: a picture has none.
+    const { videoFrames: _length, ...picture } = params;
     try {
-      // A clip's length stays with the chat: a picture has none.
-      const { videoFrames: _length, ...picture } = params;
       await window.nekko.generateImageTurn({ sessionId, prompt, params: { ...picture, modelId: params.modelId as string }, ...(params !== kept ? { once: true } : {}), ...(images.length ? { images, size } : {}) });
     } finally {
-      // `once` keeps these out of the chat. An older engine on a connected computer saves them, so they are put back.
+      // `once` keeps these out of the chat. An older engine on a connected computer saves them: only then are the
+      // chat's put back, so settings changed while this ran stand.
       if (params !== kept) {
-        await window.nekko.setSessionOptions(sessionId, { imageParams: kept })
+        await window.nekko.getSession(sessionId)
+          .then((s) => (savedOneOff(s?.imageParams, picture) ? window.nekko.setSessionOptions(sessionId, { imageParams: kept }) : s))
           .then((s) => { if (s) setSession((prev) => prev ? { ...prev, imageParams: s.imageParams } : prev); }).catch(() => {});
       }
     }
@@ -3997,14 +3999,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // The frame being filled: the turn's shape, over the photo it changes.
   const asked = streaming && imageMode ? [...(session?.messages ?? [])].reverse().find((m) => m.role === 'user') : undefined;
   const askedPhoto = asked?.images?.[0];
-  const [askedRatio, setAskedRatio] = useState<{ src: string; ratio: number } | null>(null);
+  const [askedPhotoSize, setAskedPhotoSize] = useState<{ src: string; width: number; height: number } | null>(null);
   useEffect(() => {
-    if (askedPhoto) void photoSize(askedPhoto).then((s) => setAskedRatio({ src: askedPhoto, ratio: s.width / s.height })).catch(() => {});
+    if (askedPhoto) void photoSize(askedPhoto).then((s) => setAskedPhotoSize({ src: askedPhoto, ...s })).catch(() => {});
   }, [askedPhoto]);
-  const liveFrame = asked ? {
-    photo: askedPhoto,
-    ratio: askedPhoto && askedRatio?.src === askedPhoto ? askedRatio!.ratio : (session?.imageParams?.width ?? 1) / (session?.imageParams?.height ?? 1),
-  } : null;
+  const shape = { width: session?.imageParams?.width ?? 1024, height: session?.imageParams?.height ?? 1024 };
+  // The size asked for, not the photo's own: the engine bounds how thin a picture can be.
+  const made = askedPhoto && askedPhotoSize?.src === askedPhoto ? editSize(askedPhotoSize, shape) : shape;
+  const liveFrame = asked ? { photo: askedPhoto, ratio: made.width / made.height } : null;
   // With the stage open the photo is on it, so the strip above the draft holds only what the stage does not show.
   const [stageShown, setStageShown] = useState(false);
   const stagedImages = stageShown && configurationsOpen && (imageMode ? pendingImages.length : videoMode ? 1 : 0);
