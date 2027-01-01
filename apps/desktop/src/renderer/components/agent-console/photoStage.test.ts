@@ -111,3 +111,17 @@ it('waits for first-frame measurement and the resulting write before Send', asyn
   await Promise.all([frame, send]);
   expect(steps).toEqual(['measured', 'saved', 'sent']);
 });
+
+it('retains the decoded shape during a length edit and applies a later preset last', async () => {
+  let saved = { width: 1024, height: 576, videoFrames: 33 };
+  let release!: () => void;
+  const decode = new Promise<void>(resolve => { release = resolve; });
+  const frame = stageWrite('clip', async () => { await decode; saved = { ...saved, width: 576, height: 1024 }; });
+  const length = stageWrite('clip', async () => { saved = { ...saved, videoFrames: 49 }; return saved; });
+  const preset = stageWrite('clip', async () => { saved = { width: 768, height: 768, videoFrames: 81 }; });
+  release();
+  await frame;
+  expect(await length).toEqual({ width: 576, height: 1024, videoFrames: 49 });
+  await preset;
+  expect(saved).toEqual({ width: 768, height: 768, videoFrames: 81 });
+});

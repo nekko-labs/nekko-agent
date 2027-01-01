@@ -83,6 +83,10 @@ app.whenReady().then(async () => {
       // Turning the offer down keeps the photo, as it says.
       await open({ edit: false }); await paste(0); await sleep(900); await press('Not now'); await sleep(200);
       await check('Not now keeps the photo', `!document.querySelector('[data-stage-no-edit]') && !!document.querySelector('.stage-photo img')`);
+      await open({}); await type('Stop before admission'); await run('photoStage.slow = 1800');
+      await click('[data-composer-action="send"]'); await sleep(400);
+      await click('[data-composer-action="stop"]'); await sleep(2200);
+      await check('Stop during folding prevents generation and restores the draft', `!photoStage.calls.some(c => c.turn) && document.querySelector('.composer [contenteditable]').textContent.includes('Stop before admission')`);
       // The mode cannot move under a picture being sent, and a change already made keeps the draft.
       await open({}); await type('A quiet valley'); await run('photoStage.slowCheck = 600'); await click('[data-composer-action="send"]'); await sleep(200);
       await check('the mode is locked while Send checks', `document.querySelector('[data-chat-mode-trigger]').disabled`);

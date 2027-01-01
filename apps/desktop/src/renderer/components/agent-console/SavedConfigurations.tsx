@@ -5,6 +5,7 @@ import {
 } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { CheckIcon, CloseIcon, StarIcon } from '../../icons.js';
+import { stageWrite } from './photoStage.js';
 import { PhotoMenu } from './ImageModeControls.js';
 
 /** The saved configuration this chat's settings equal, for the folded chip. */
@@ -51,7 +52,11 @@ export function SavedConfigurations({ mode, session, onChange, busy }: { mode: M
   };
   const apply = async (c: MediaConfiguration) => {
     try {
-      const next = await window.nekko.setSessionOptions(session.id, configPatch(c, session));
+      const next = await stageWrite(session.id, async () => {
+        const saved = await window.nekko.getSession(session.id);
+        if (!saved) throw new Error('This chat could not be saved.');
+        return window.nekko.setSessionOptions(session.id, configPatch(c, saved));
+      });
       if (!next) throw new Error('This chat could not be saved.');
       onChange(next);
     } catch (e) { fail(e); }

@@ -230,7 +230,14 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
     const show = (s: Session) => { latest.current = s; onChange(s); };
     // Shown at once, so the slider and the frame follow the hand; the saved chat follows, unless a newer change is on its way.
     show({ ...before, imageParams });
-    const write = () => window.nekko.setSessionOptions(session.id, { imageParams });
+    const write = async () => {
+      // A frame decode or preset ahead of this edit may have changed every other field.
+      const saved = await window.nekko.getSession(session.id);
+      if (!saved) throw new Error('This chat could not be saved.');
+      return window.nekko.setSessionOptions(session.id, {
+        imageParams: { ...DEFAULT_IMAGE_CHAT_PARAMS, ...saved.imageParams, ...patch },
+      });
+    };
     return (queued ? write() : stageWrite(session.id, write)).then((s) => {
       if (!s) throw new Error('This chat could not be saved.');
       if (mine === saves.current) show(s);

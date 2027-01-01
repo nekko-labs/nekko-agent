@@ -273,3 +273,5 @@ Stop during a pending Photo fold prevents submission. Video sends wait for stage
 Folded Video waits for first-frame measurement and the resulting settings save before Send. Switching to Photo without a still model opens setup.
 
 On refusal, newer text and photos stay first, followed by the unsent Photo contents. Removed files stay removed. The open Video stage queues frame decoding and saving together.
+
+Length edits merge only their changed fields into the saved chat when their turn arrives. Saved configurations use the same queue as frame sizing and slider edits.
