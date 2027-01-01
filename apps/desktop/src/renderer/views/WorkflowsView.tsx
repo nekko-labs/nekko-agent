@@ -30,6 +30,7 @@ import { useStore } from '../store.js';
 import { Badge, EmptyHint, StatusDot, Toggle } from '../components/primitives/index.js';
 import { WorkflowCanvas } from '../components/WorkflowCanvas.js';
 import { PausedItself, RunProblem, SetupNeeded, runTone } from '../components/AutomationRunNotes.js';
+import { ProgramChatQuestions } from '../components/ProgramChatQuestions.js';
 import { RunApproval } from '../components/RunApproval.js';
 import { startWords } from '../automationProposal.js';
 import { AutomationsPausedLine } from '../components/AutomationsPane.js';
@@ -286,6 +287,7 @@ export function WorkflowsView() {
       {mapped ? <>
         <div className="flow-automations-head"><h1 className="view-title">{tx('Automations')}</h1>{tabs}</div>
         {paused && <AutomationsPausedLine onResume={() => void togglePaused(false)} />}
+        <ProgramChatQuestions className="flow-automations-asks" />
         <FlowPage page="automations" snapshot={loaded || loadFailed ? snapshot : null} onNew={() => setPicking(true)} onRunners={() => { setSection('ci'); setListed(true); }}
           onEdit={(i) => { const wf = workflows.find((w) => w.id === i.id); if (wf) setEditing(wf); }} />
       </> : <>
@@ -397,6 +399,7 @@ export function WorkflowsView() {
 
       {/* List */}
       <div ref={contentRef} className="automations-content">
+        {page === 'tasks' && <ProgramChatQuestions className="mx-auto mb-6 max-w-5xl" />}
         {page === 'system' ? <SystemAutomations /> : page === 'ci' ? <div className="mx-auto max-w-5xl"><CiRunnersView /></div> : !loaded ? <p className="p-4 text-sm text-ink-soft" role="status">{loadFailed ? tx('Could not load scheduled tasks. Reopen this tab to try again.') : tx('Loading scheduled tasks…')}</p> : workflows.length === 0 ? (<>
           <FirstWorkflowWizard onCreate={(seed) => setCreating({ seed })} onBrowse={() => setPicking(true)} />
         </>) : <div className="mx-auto max-w-5xl">

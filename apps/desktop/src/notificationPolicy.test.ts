@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Workflow, WorkflowRun } from '@nekko-agent/shared';
-import { decideNotification, decideReminderNotice, decideRunNotice, noticeWanted, runNoticeKey, parseWorkflowRunLink, TODOS_LINK, workflowRunLink } from './notificationPolicy.js';
+import { AUTOMATIONS_LINK, decideNotification, decideReminderNotice, decideRunNotice, noticeWanted, runNoticeKey, parseWorkflowRunLink, TODOS_LINK, workflowRunLink } from './notificationPolicy.js';
 
 const wf: Pick<Workflow, 'id' | 'name' | 'notify' | 'steps'> = {
   id: 'w1',
@@ -74,6 +74,15 @@ describe('workflow run notices', () => {
     for (const raw of ['nekko-agent://workflow/run?workflow=w', 'nekko-agent://session/open?id=a', 'https://workflow/run?workflow=w&run=r', 'nope']) {
       expect(parseWorkflowRunLink(raw)).toBeNull();
     }
+  });
+});
+
+describe('a chat another program started (#6333)', () => {
+  const ctx = { enabled: true, windowHidden: true, visibleSessionId: null, titleOf: () => 'Bot' };
+  const asked = { type: 'tool_approval_required', sessionId: 's', call: { id: 'c', name: 'bash', input: {} }, reason: 'Pushes', severity: 'low' } as const;
+  it('opens the Automations page, and any other chat opens itself', () => {
+    expect(decideNotification({ ...asked, apiCreated: true } as never, ctx)?.link).toBe(AUTOMATIONS_LINK);
+    expect(decideNotification(asked, ctx)?.link).toBeUndefined();
   });
 });
 

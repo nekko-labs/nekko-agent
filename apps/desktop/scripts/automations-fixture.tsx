@@ -70,6 +70,9 @@ const invoiceAsk = { ...invoice, lastStatus: 'success', steps: [...invoiceSteps.
 const waitingRun = { id: 'rw', workflowId: 'wf-invoice', status: 'waiting', triggerKind: 'schedule', triggerLabel: 'cron 0 9 1 * *', startedAt: NOW - 6 * MIN, steps: [
   { stepId: 'due', status: 'success', attempt: 1, startedAt: NOW - 6 * MIN, output: 'Invoice 12 is due.' }, { stepId: 'prepare', status: 'success', attempt: 1, startedAt: NOW - 6 * MIN, output: 'Wrote invoice-12.pdf' }, { stepId: 'ask', status: 'pending', attempt: 1, startedAt: NOW - 6 * MIN },
 ], approval: { stepId: 'ask', text: 'To: accounts@example.com\nSubject: Invoice 12\n\nHello Sam,\n\nThe invoice for this month is attached. Payment is due in 30 days.\n\nThank you', files: [{ name: 'invoice-12.pdf', path: '/example/invoice-12.pdf', size: 84_210, sha256: 'x' }], hash: 'h', editable: true, askedAt: NOW - 6 * MIN, expiresAt: NOW + 72 * 60 * MIN } };
+// A review bot's chat on the API server waits on an answer; no list has the chat (#6333).
+const botAsks = { bot: { sessionId: 'bot', apiCreated: true, title: '#1042 Review fixes', question: { callId: 'q', askedAt: NOW - 44 * MIN, questions: [{ id: 'q1', question: 'The fix changes a saved file format. Keep reading the old one too?', options: [{ label: 'Read both', description: 'Old files keep working.' }, { label: 'New format only', description: 'Smaller change. Old files are asked for again.' }] }] } } };
+let waits: object = {};
 let listedRuns: object[] = runs;
 let listed: object[] = [local, review];
 const settings = { providers, defaultProviderId: 'nekko-engine', defaultModelId: 'qwen3-8b', workspaceFolders: [], workspaces: [], monitors: { cpu: true, memory: true, gpu: true, vram: true }, theme: 'dark', experimental: {}, agent: {}, ui: {}, connectors: [] };
@@ -79,6 +82,7 @@ const bridge: any = {
   backgroundState: async () => background,
   getSystemStats: async () => ({ cpuPct: 18, cpuCores: 18, memUsedMB: 61_440, memTotalMB: 131_072 }),
   getGpuStats: async () => ({ source: 'ioreg', unified: true, totalMB: 131_072, usedMB: 9_800, freeMB: 121_272, devices: [{ name: 'Apple M5 Max', memoryTotalMB: 131_072, memoryUsedMB: 9_800, memoryFreeMB: 121_272, utilizationPct: 4 }] }),
+  pendingInput: async () => waits,
   listWorkflows: async () => ({ workflows: listed, runs: listedRuns }),
   // No CI runners connected; the panel then says so in one line.
   listRunners: async () => [],
@@ -89,7 +93,7 @@ const bridge: any = {
 };
 Object.assign(window, { nekko: new Proxy(bridge, { get(target, key: string) { if (key in target) return target[key]; if (key.startsWith('on')) return () => () => {}; return () => Promise.resolve(null); } }) });
 
-type Scene = 'workflows' | 'needs-setup' | 'stopped' | 'paused-itself' | 'asks' | 'one-list' | 'once-editor' | 'editor' | 'pane' | 'pane-empty' | 'pane-paused' | 'switches' | 'modal' | 'settings' | 'paused' | 'hud' | 'dock';
+type Scene = 'workflows' | 'bot-asks' | 'needs-setup' | 'stopped' | 'paused-itself' | 'asks' | 'one-list' | 'once-editor' | 'editor' | 'pane' | 'pane-empty' | 'pane-paused' | 'switches' | 'modal' | 'settings' | 'paused' | 'hud' | 'dock';
 
 function DockScene() {
   const [wall, setWall] = useState({ ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, show: true, side: 'right' as const, monitors: { ...DEFAULT_WALL_STATE.dock.monitors, hardware: true }, monitorOrder: ['hardware'] as any, minimized: {} } });
@@ -137,6 +141,7 @@ function Fixture() {
   const [epoch, setEpoch] = useState(0);
   const show = (next: Scene) => {
     localStorage.clear();
+    waits = next === 'bot-asks' ? botAsks : {};
     listedRuns = next === 'asks' ? [waitingRun] : next === 'needs-setup' ? [invoiceRun('Command failed (exit code 1): hypergate: /api/credentials/resolve failed (403): not permitted: gmail')] : next === 'stopped' || next === 'paused-itself' ? [invoiceRun('Command failed (exit code 1): Traceback (most recent call last):\n  File "invoice.py", line 212, in send\nKeyError: \'recipient\'')] : runs;
     listed = next === 'asks' ? [invoiceAsk] : next === 'needs-setup' ? [{ ...invoice, needs: [{ kind: 'hypergate', id: 'gmail', label: 'Gmail', stepIds: ['send'] }] }] : next === 'stopped' ? [invoice] : next === 'paused-itself' ? [invoicePaused] : next === 'one-list' ? [local, review, ...chats] : [local, review];
     useStore.setState({ view: 'workflows', providers, models: [], sessions: [], terminals: [], workspaces: [], settings: next === 'pane-paused' ? { ...settings, automationsPaused: true } : settings, settingsLoaded: true, installedSkillDefs: [] } as any);
@@ -147,7 +152,7 @@ function Fixture() {
   Object.assign(window, { integration: { show, setBackground, hasSettingsSection: typeof (Settings as any).AutomationsSection === 'function' } });
   const AutomationsSection = (Settings as any).AutomationsSection;
   return <div style={{ height: '100vh', overflow: 'auto' }} className="bg-paper" key={epoch} data-scene={scene}>
-    {(scene === 'workflows' || scene === 'needs-setup' || scene === 'stopped' || scene === 'paused-itself' || scene === 'asks' || scene === 'one-list') && <WorkflowsView />}
+    {(scene === 'workflows' || scene === 'bot-asks' || scene === 'needs-setup' || scene === 'stopped' || scene === 'paused-itself' || scene === 'asks' || scene === 'one-list') && <WorkflowsView />}
     {scene === 'once-editor' && <WorkflowEditor workflow={chats[1] as any} workflows={chats as any} skills={[]} onClose={() => {}} onSave={() => {}} />}
     {scene === 'editor' && <WorkflowEditor workflow={local as any} workflows={[local as any]} skills={[]} onClose={() => {}} onSave={() => {}} />}
     {scene === 'pane' && <div style={{ width: 640, height: 360, margin: 24 }} className="card"><AutomationsPane tasks={tasks as any} running={new Set()} now={NOW} onOpen={() => {}} /></div>}

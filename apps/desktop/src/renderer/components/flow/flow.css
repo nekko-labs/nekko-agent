@@ -3,6 +3,8 @@
 .flow-automations { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 20px 20px 0; }
 @media (max-width: 767px) { .flow-automations { padding: 12px 16px 0; } }
 .flow-automations-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; margin-bottom: 8px; }
+/* Questions above the map scroll by themselves, so the map keeps its room. */
+.flow-automations-asks { flex: none; max-width: 800px; max-height: 50%; overflow-y: auto; margin-inline: -20px; padding: 0 20px 24px; }
 .flow-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 40px; }
 .flow-filters > div:first-child { display: flex; flex: 1; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .flow-filters .quiet-tab { display: inline-flex; align-items: center; gap: 6px; }

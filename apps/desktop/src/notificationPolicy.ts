@@ -35,6 +35,15 @@ const STOPS = new Set(['Stopped', 'Aborted', 'This operation was aborted']);
 
 /** What, if anything, to tell the user about an event. Pure. */
 export function decideNotification(event: AgentEvent, ctx: NotificationContext): Notice | null {
+  const notice = noticeOf(event, ctx);
+  // No list has a chat another program started: what it asks is on the Automations page.
+  return notice && (event as { apiCreated?: boolean }).apiCreated === true ? { ...notice, link: AUTOMATIONS_LINK } : notice;
+}
+
+/** Opens the Automations page, where the chats other programs started ask their questions (#6333). */
+export const AUTOMATIONS_LINK = 'nekko-agent://automations';
+
+function noticeOf(event: AgentEvent, ctx: NotificationContext): Notice | null {
   if (!ctx.enabled) return null;
   if ((event as { relayOnly?: boolean }).relayOnly) return null;
   // A chat on screen in a focused window needs no toast; its pane shows it.
