@@ -35,9 +35,11 @@ class FleetAllocationControllerTest {
     private inner class Host : MapHost {
         var online = true
         var refuse: String? = null
+        var dropped = false
         override val activeId = "here"
         override fun online() = online
         override val caller = FakeCaller { c ->
+            if (dropped) throw RelayException("The connection dropped.")
             refuse?.takeIf { c.channel == Channels.FLEET_SET_ALLOCATION || it == "channel-denied" }?.let { throw RelayException("no", PhoneRefusal(it, c.channel)) }
             if (c.channel == Channels.FLEET_SET_ALLOCATION) json("""{"saved":true}""")
             else json("""{"profile":"p_home","preference":"Balanced","sizes":[],"computers":[{"id":"box","name":"GPU tower","live":"hours","tier":"Heavy","when":"hours","hours":{"days":[1],"from":"22:30","to":"06:00"}}]}""")
@@ -90,6 +92,19 @@ class FleetAllocationControllerTest {
         c.change(Change.Prefer(Preference.PERSONAL))
         assertEquals(Preference.BALANCED, c.state.value.allocation!!.preference)
         assertTrue(c.state.value.notice is AllocationNotice.Refused)
+    }
+
+    @Test fun `a change that was not saved is taken back even when nothing can be read`() = runTest(UnconfinedTestDispatcher()) {
+        val h = Host()
+        val c = opened(h)
+        h.dropped = true
+        c.change(Change.InHours("box", Hours(setOf(1, 2), 60, 0)))
+        c.change(Change.Prefer(Preference.PERSONAL))
+        assertEquals(Preference.BALANCED, c.state.value.allocation!!.preference)
+        assertEquals("one still being chosen stays", setOf(1, 2), c.state.value.allocation!!.computers[0].hours!!.days)
+        advanceTimeBy(1_000)
+        assertEquals(setOf(1), c.state.value.allocation!!.computers[0].hours!!.days)
+        assertEquals(AllocationNotice.NotSaved, c.state.value.notice)
     }
 
     @Test fun `offline sends nothing and an older computer has none`() = runTest(UnconfinedTestDispatcher()) {

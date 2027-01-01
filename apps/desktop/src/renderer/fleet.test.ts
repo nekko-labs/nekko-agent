@@ -78,6 +78,12 @@ describe('the setting every window and phone shares (#6197)', () => {
     useFleet.getState().setPreference('Dedicated');
     expect(sent).toEqual([{ profile: 'p', hosts: { x: { tier: 'Heavy' } } }, { profile: 'p', hosts: { x: { dedicated: false, hours: null } } }, { profile: 'p', preference: 'Dedicated' }]);
   });
+  it('names the profile it was made in, also in a window from before any was saved', () => {
+    useStore.setState({ settings: { fleetAllocation: { preference: 'Balanced', hosts: {} } } as never });
+    useFleet.getState().load('default');
+    useFleet.getState().setPreference('Dedicated');
+    expect(sent).toEqual([{ profile: 'p_personal', preference: 'Dedicated' }]);
+  });
   it('gives the engine what was kept here once, and follows it from then on', () => {
     useFleet.getState().follow(undefined);
     expect(sent).toEqual([]);

@@ -119,6 +119,25 @@ final class FleetAllocationTests: XCTestCase {
         guard case .refused = m.notice else { return XCTFail("\(String(describing: m.notice))") }
     }
 
+    func testAChangeThatWasNotSavedIsTakenBackEvenWhenNothingCanBeRead() async throws {
+        reply = Self.fleet
+        refusal = "The connection dropped."
+        let m = try await makeModel()
+        await m.load()
+        connection.replies[Channels.fleetAllocation] = { _ in throw RelayError("The connection dropped.", fromComputer: false) }
+        m.change(.preference(.personal))
+        m.change(.size("here", .heavy))
+        XCTAssertEqual(m.allocation?.preference, .personal)
+        await settle()
+        XCTAssertEqual(m.allocation?.preference, .balanced)
+        XCTAssertEqual(m.allocation?.computers[0].size, .standard)
+        XCTAssertEqual(m.notice, .notSaved)
+        refusal = nil
+        m.change(.preference(.dedicated))
+        await settle()
+        XCTAssertEqual(m.allocation?.preference, .dedicated, "one that was saved stays")
+    }
+
     func testAnOlderComputerHasNone() async throws {
         let m = try await makeModel()
         connection.replies[Channels.fleetAllocation] = { _ in throw RelayError("Not allowed from a paired phone (channel-denied): fleet:allocation", fromComputer: true) }

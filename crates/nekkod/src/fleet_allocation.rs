@@ -328,13 +328,13 @@ async fn allocation(ctx: &Ctx) -> Result<Value, String> {
     }
     let (preference, hosts) = saved(&settings[KEY]);
     let part = |id: &str| hosts.get(id).cloned().unwrap_or(Value::Null);
-    let computers = ctx.profiles.stores(&profile).computers.clone();
-    let list = computers.list().as_array().cloned().unwrap_or_default();
-    let others = list.iter().filter_map(|c| {
-        let id = c["id"].as_str()?.to_string();
+    // Every computer the desktop's Fleet sends work to, whichever profile it was connected in.
+    let mut seen = std::collections::HashSet::new();
+    let others = crate::computers::roster(&ctx.profiles).into_iter().filter_map(|(c, computers)| {
+        let id = c["id"].as_str().filter(|id| seen.insert(id.to_string()))?.to_string();
         // One that lets this computer only look, or not look, is given no work.
         let online = c["state"] == "online" && c["read"] == true && c["change"] == true;
-        let (computers, host) = (computers.clone(), part(&id));
+        let host = part(&id);
         let name = c["name"].as_str().map(str::to_string);
         Some(async move {
             let ask = |channel: &'static str| {

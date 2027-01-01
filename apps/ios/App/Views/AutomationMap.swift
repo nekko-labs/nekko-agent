@@ -47,14 +47,16 @@ struct AutomationMapView: View {
         Group {
             if let allocation, let now = shownAllocation {
                 VStack(spacing: 0) { header; AllocationView(model: allocation, allocation: now) }
-                    // Someone starts using a computer, or a task ends: as often as the desktop looks.
-                    .task { while !Task.isCancelled { await allocation.load(); try? await Task.sleep(for: .seconds(15)) } }
             } else {
                 map
             }
         }
         .task(id: loadKey) { await model.load() }
-        .task(id: loadKey) { await allocation?.load() }
+        // On Fleet, as often as the desktop looks: someone starts using a computer, a task ends, or Fleet is turned on there.
+        .task(id: "\(loadKey)/\(model.page == .fleet)") {
+            await allocation?.load()
+            while model.page == .fleet, (try? await Task.sleep(for: .seconds(15))) != nil { await allocation?.load() }
+        }
         .onAppear { model.follow() }
         .onDisappear { model.unfollow() }
         .accessibilityElement(children: .contain)

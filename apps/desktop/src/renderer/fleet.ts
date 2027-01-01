@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { isCloudRelay, type CloudStatus, type ComputerStatus, type FleetAllocation, type FleetAllocationChange } from '@nekko-agent/shared';
 import type { Form, Host, Preference, Tier } from './views/fleetRouting.js';
 import { hasAppChrome } from './chrome.js';
+import { activeProfile } from './profiles.js';
 import { setHasFleet, useStore } from './store.js';
 
 /**
@@ -117,8 +118,11 @@ const persistChoices = ({ profile, preference, hosts }: FleetState) => {
  */
 function share(change: FleetAllocationChange): void {
   const { preference, hosts, profile } = useFleet.getState();
-  const first = !useStore.getState().settings?.fleetAllocation;
-  window.nekko?.fleetSetAllocation?.({ ...(profile && profile !== 'default' ? { profile } : {}), ...(first ? { start: { preference, hosts } } : {}), ...change }).catch(() => {
+  const { settings } = useStore.getState();
+  const first = !settings?.fleetAllocation;
+  // `default` is only the name this window stores it under: the engine knows the profile by its own id.
+  const made = profile && profile !== 'default' ? profile : activeProfile(settings).id;
+  window.nekko?.fleetSetAllocation?.({ profile: made, ...(first ? { start: { preference, hosts } } : {}), ...change }).catch(() => {
     const saved = useStore.getState().settings?.fleetAllocation;
     if (saved) useFleet.getState().follow(saved);
   });
@@ -233,6 +237,6 @@ export function useSharedAllocation(): void {
     useFleet.getState().follow(shared);
   }, [known, profile, shared, on]);
   useEffect(() => window.nekko.onFleetAllocation?.(({ profile, allocation: fleetAllocation }) => {
-    useStore.setState((s) => (s.settings && (s.settings.activeProfileId ?? profile) === profile ? { settings: { ...s.settings, fleetAllocation } } : {}));
+    useStore.setState((s) => (s.settings && activeProfile(s.settings).id === profile ? { settings: { ...s.settings, fleetAllocation } } : {}));
   }), []);
 }
