@@ -748,7 +748,7 @@ async fn probe_saves_verdict_queues_update_in_model_group_and_reprobe_clears_blo
 }
 
 /// A GitHub that serves the pinned b13710 release (via `/releases/tags/b13710`)
-/// and a release list whose newest usable build is b13100.  Both archives may use the
+/// and a release list whose newest usable build is b13713.  Both archives may use the
 /// same bytes; the job id embeds the build_id, so the same directory is reused.
 async fn fake_github_with_latest(
     pin_name: &'static str,
@@ -774,7 +774,7 @@ async fn fake_github_with_latest(
         }],
     });
     let latest_release = json!({
-        "tag_name": "b13100",
+        "tag_name": "b13713",
         "assets": [{
             "name": latest_name,
             "browser_download_url": format!("http://127.0.0.1:{port}/dl/{latest_name}"),
@@ -784,14 +784,14 @@ async fn fake_github_with_latest(
     });
     // The list as GitHub orders it, newest first, with what must be passed over:
     // a non-build tag (llama.cpp's `releases/latest` has returned `v1.1.1`) and a
-    // pre-release, both newer than b13100 and both carrying the asset.
+    // pre-release, both newer than b13713 and both carrying the asset.
     let decoy = |tag: &str, prerelease: bool| {
         let mut r = latest_release.clone();
         r["tag_name"] = json!(tag);
         r["prerelease"] = json!(prerelease);
         r
     };
-    let list = json!([decoy("v1.1.1", false), decoy("b13200", true), latest_release, pin_release.clone()]);
+    let list = json!([decoy("v1.1.1", false), decoy("b13800", true), latest_release, pin_release.clone()]);
     let app = axum::Router::new()
         .route("/repos/ggml-org/llama.cpp/releases/tags/b13710", get(move || async move { axum::Json(pin_release) }))
         .route("/repos/ggml-org/llama.cpp/releases", get(move || async move { axum::Json(list) }))
@@ -803,33 +803,33 @@ async fn fake_github_with_latest(
     port
 }
 
-/// Returns the archive file name for the latest (b13100) release on this platform,
+/// Returns the archive file name for the latest (b13713) release on this platform,
 /// using the same CPU-only build variant as `engine_archive_with_tokenize`.
 fn latest_archive_name() -> &'static str {
     if cfg!(windows) {
-        "llama-b13100-bin-win-cpu-x64.zip"
+        "llama-b13713-bin-win-cpu-x64.zip"
     } else if cfg!(target_os = "macos") {
-        "llama-b13100-bin-macos-arm64.tar.gz"
+        "llama-b13713-bin-macos-arm64.tar.gz"
     } else if cfg!(target_arch = "aarch64") {
-        "llama-b13100-bin-ubuntu-arm64.tar.gz"
+        "llama-b13713-bin-ubuntu-arm64.tar.gz"
     } else {
-        "llama-b13100-bin-ubuntu-x64.tar.gz"
+        "llama-b13713-bin-ubuntu-x64.tar.gz"
     }
 }
 
 /// `engine:installLatest` (at-pin flow): when a model is at the pinned engine and
 /// the probe finds an incompatibility, the daemon does NOT auto-update (the engine is
 /// current), but the UI offers "Get newest llama.cpp".  Calling `engine:installLatest`
-/// fetches `/releases/latest`, installs the newer engine (b13100), and the reprobe
+/// fetches `/releases/latest`, installs the newer engine (b13713), and the reprobe
 /// that follows clears the block.
 ///
 /// Layout:
 /// * Fake HF serves a tiny GGUF (chat modality).
 /// * Pre-seeded managed engine at version `b13710` (at the pin; no auto-update).
-/// * Fake GitHub serves b13710 (pin) + b13100 (latest).
+/// * Fake GitHub serves b13710 (pin) + b13713 (latest).
 /// * Initial probe fires after model downloads, finds the .probe_fail marker,
 ///   saves `{version:"b13710",ok:false}`.  No engine update job is queued.
-/// * `engine:installLatest` is called.  b13100 installs and the reprobe clears.
+/// * `engine:installLatest` is called.  b13713 installs and the reprobe clears.
 #[tokio::test(flavor = "multi_thread")]
 async fn install_tag_latest_clears_at_pin_block() {
     let root = std::env::temp_dir().join(format!("nekkod-atpin-{}", std::process::id()));
@@ -841,7 +841,7 @@ async fn install_tag_latest_clears_at_pin_block() {
     let hf = fake_hugging_face(tiny_gguf("llama", "Tiny")).await;
     let tokenize_bin = fake_llama_tokenize();
 
-    // Build an archive for the pin (b13710) and reuse its bytes for the latest (b13100).
+    // Build an archive for the pin (b13710) and reuse its bytes for the latest (b13713).
     let (build_id, pin_archive_name, pin_archive_bytes) = engine_archive_with_tokenize(&root, &tokenize_bin);
     let latest_name = latest_archive_name();
     let latest_bytes = pin_archive_bytes.clone(); // same fake binary, different release tag
@@ -914,7 +914,7 @@ async fn install_tag_latest_clears_at_pin_block() {
     // Remove the marker so the reprobe after engine:installLatest succeeds.
     let _ = std::fs::remove_file(&marker_path);
 
-    // Call engine:installLatest: past the v1.1.1 and pre-release decoys, it installs b13100.
+    // Call engine:installLatest: past the v1.1.1 and pre-release decoys, it installs b13713.
     let (status, res) = post(d.port, "engine:installLatest", json!(["llama"]), Some(TOKEN)).await;
     assert_eq!(status, 200, "{res}");
     assert_eq!(res["ok"], true, "engine:installLatest: {res}");
@@ -928,7 +928,7 @@ async fn install_tag_latest_clears_at_pin_block() {
     // Assert engine.json recorded the new tag.
     let record: Value =
         serde_json::from_str(&std::fs::read_to_string(data.join("engine/engine.json")).unwrap()).unwrap();
-    assert_eq!(record["version"], json!("b13100"), "engine.json must record the latest tag: {record}");
+    assert_eq!(record["version"], json!("b13713"), "engine.json must record the latest tag: {record}");
 
     // Poll for ok=true from the reprobe that runs after the engine install.
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -939,7 +939,7 @@ async fn install_tag_latest_clears_at_pin_block() {
         let Ok(lib) = serde_json::from_str::<Value>(&raw) else { continue };
         let reads = &lib["models"][lib_model_id]["engineReads"];
         if reads["ok"] == true {
-            assert_eq!(reads["version"].as_str(), Some("b13100"), "reprobe must use new engine version: {reads}");
+            assert_eq!(reads["version"].as_str(), Some("b13713"), "reprobe must use new engine version: {reads}");
             break;
         }
     }

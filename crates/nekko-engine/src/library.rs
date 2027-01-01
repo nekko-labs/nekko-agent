@@ -464,9 +464,10 @@ fn recover_unreadable(root: &Root, p: &str, name: Option<&str>, row: &mut Map<St
 /// Which header checks a stored row has been through. Bump it when a check is
 /// added (an unknown tensor type and a minimum engine build are the first, an
 /// MTP head the third, a sparse-attention indexer's key cache in the KV layout
-/// the fourth):
+/// the fourth, llama.cpp taking PTQ1_0 (type 143) in as its own at b13710 the
+/// fifth, so a row that called it a fork's type is read again):
 /// rows below it are read once more, and then carry the answer in the index.
-const HEADER_CHECKS: u64 = 4;
+const HEADER_CHECKS: u64 = 5;
 
 /// A row described before the header checks existed (or before the latest one)
 /// gets their answers once, from its header, and is marked so it is not read
