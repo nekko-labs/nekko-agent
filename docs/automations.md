@@ -6,6 +6,9 @@ ready-made ones, how you hear about their runs, and how to stop them all at once
 your own step by step, see the Automations tab's **How scheduled tasks work** strip; for running a repo's
 CI on your machine, see [Local CI runner](git-runner.md).
 
+On the **Top to bottom** Automations map, open a folded person to see their first matching
+automations at a readable zoom. Pan down to see more.
+
 ## Automations made in a chat
 
 What you set up from a chat's **⚡ Automate** menu to run once or on a repeat is in the same list,
