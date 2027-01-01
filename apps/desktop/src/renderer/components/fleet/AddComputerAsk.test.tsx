@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { act, createElement } from 'react';
+import { act, createElement, type ReactElement } from 'react';
+import type { AppSettings } from '@nekko-agent/shared';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { declineFleetAsk, fleetAskDue, postponeFleetAsk, setFleetAskOrgs, useFleetAsk } from '../../fleetAsk.js';
-import { AddComputerAskView } from './AddComputerAsk.js';
+import { useStore } from '../../store.js';
+import { AddComputerAskView, AddComputerDialog } from './AddComputerAsk.js';
 
 const org = (id: string, over = {}) => ({ id, name: id, hasKey: true, sharing: false, ...over });
 const due = () => fleetAskDue(useFleetAsk.getState()).map((o) => o.id);
@@ -47,12 +49,14 @@ describe('the question', () => {
   let root: Root;
   let host: HTMLElement;
   const button = (name: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === name) as HTMLButtonElement;
-  const show = (orgs: { id: string; name: string }[], onAnswer: (add: string[]) => void) => {
+  const render = (element: ReactElement) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     host = document.body.appendChild(document.createElement('div'));
     root = createRoot(host);
-    act(() => root.render(createElement(AddComputerAskView, { orgs, onAnswer })));
+    act(() => root.render(element));
   };
+  const show = (orgs: { id: string; name: string }[], onAnswer: (add: string[]) => void) =>
+    render(createElement(AddComputerAskView, { orgs, onAnswer }));
   afterEach(() => { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
 
   it('names the one organization, and starts on Not now', async () => {
@@ -63,6 +67,32 @@ describe('the question', () => {
     act(() => button('Not now').click());
     act(() => button('Add this computer').click());
     expect(answers).toEqual([[], ['a']]);
+  });
+
+  it('does not save a decline when Escape is pressed during an Add that fails', async () => {
+    const { settings, pushToast } = useStore.getState();
+    let rejectRequest!: (error: Error) => void;
+    const request = new Promise<never>((_, reject) => { rejectRequest = reject; });
+    const fleetSetSharing = vi.fn(() => request);
+    vi.stubGlobal('nekko', { fleetSetSharing });
+    useStore.setState({ settings: {} as AppSettings, pushToast: vi.fn(() => '') });
+    setFleetAskOrgs('sam@example.com', [org('a')]);
+    render(createElement(AddComputerDialog));
+    try {
+      act(() => button('Add this computer').click());
+      expect(fleetSetSharing).toHaveBeenCalledWith('a', true);
+      expect(button('Not now').disabled).toBe(true);
+      act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+      await act(async () => rejectRequest(new Error('Offline')));
+
+      expect(document.querySelector('[data-add-computer]')).toBeNull();
+      expect(localStorage.getItem('nekko.fleetAsk.declined')).toBe('[]');
+      // Starting the app again clears the in-memory postponement, not saved declines.
+      act(() => useFleetAsk.setState({ failed: [] }));
+      expect(document.querySelector('[data-add-computer]')).not.toBeNull();
+    } finally {
+      act(() => useStore.setState({ settings, pushToast }));
+    }
   });
 
   it('with several, adds only the ones picked', () => {
