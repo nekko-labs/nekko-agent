@@ -537,8 +537,17 @@ impl SessionStore {
             self.remove_review(&id)?;
             // Its transcript is held in memory, never written (#4767): the
             // file keeps the one it had, whatever `s` carries.
-            let kept = self.file_transcript(&id);
-            self.write_text(&id, &chat_text(&self.dir, s, Some(&kept))?)?;
+            let (kept, receipts) = self.file_transcript(&id);
+            let live = s.remove("clientMessageIds");
+            if let Some(ids) = receipts {
+                s.insert("clientMessageIds".into(), ids);
+            }
+            let text = chat_text(&self.dir, s, Some(&kept));
+            s.remove("clientMessageIds");
+            if let Some(ids) = live {
+                s.insert("clientMessageIds".into(), ids);
+            }
+            self.write_text(&id, &text?)?;
         } else {
             // Incognito was turned off: the transcript held for it is the chat's now.
             if let Some(held) = self.release_incognito(&id) {

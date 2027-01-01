@@ -138,6 +138,9 @@ app.whenReady().then(async () => {
       await open({ type: 'video' }); await paste(0); await paste(1); await sleep(800); await type('Keep both');
       await click('[data-composer-action="send"]'); await sleep(700); await shot('multiple-frames');
       await check('multiple frames stay editable', 'photoStage.calls.some(c => c.toast?.includes("one photo")) && !photoStage.calls.some(c => c.chat) && document.querySelector(".composer [contenteditable]").textContent.includes("Keep both")');
+      await open({ type: 'video', reopen: '@paired:photo' }); await run('photoStage.pairedFrame()'); await sleep(800);
+      await click('[data-composer-action="send"]'); await sleep(700);
+      await check('paired clip stays editable without dispatch', 'photoStage.calls.some(c => c.toast?.includes("owns this chat")) && !photoStage.calls.some(c => c.chat) && document.querySelector(".composer [contenteditable]").textContent.includes("Keep paired")');
       await open({ type: 'video', open: false, failShape: true }); await paste(0); await sleep(800); await type('Keep frame');
       await click('[data-composer-action="send"]'); await sleep(700);
       await check('failed sizing retries without sending stale dimensions', 'photoStage.calls.filter(c => c.imageShape).length >= 2 && !photoStage.calls.some(c => c.chat) && document.querySelector(".composer [contenteditable]").textContent.includes("Keep frame")');

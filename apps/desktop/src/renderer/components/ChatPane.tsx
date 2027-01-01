@@ -2546,6 +2546,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     }
     const input = override ?? draft;
     if (videoMode) {
+      if (pendingImages.length && computerIdOf(sessionId)) {
+        useStore.getState().pushToast('info', 'Use a private first frame on the computer that owns this chat. Your draft is unchanged.');
+        return false;
+      }
       if (pendingImages.length > 1) {
         useStore.getState().pushToast('info', 'Choose one photo for the first frame. Remove the others before sending.');
         return false;

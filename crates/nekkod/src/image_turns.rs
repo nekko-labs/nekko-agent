@@ -293,3 +293,23 @@ fn one_off_admission_preserves_intervening_writes_and_deduplicates_retries() {
     assert_eq!(saved["messages"][1]["content"], "cat");
     assert_eq!(saved["clientMessageIds"], json!(["a".repeat(32)]));
 }
+
+#[test]
+fn incognito_photo_retry_reads_held_receipt_without_persisting_it() {
+    let root = tempfile::tempdir().unwrap();
+    let store = nekko_store::SessionStore::new(root.path());
+    let mut session = json!({"id":"s_img","chatType":"image","incognito":true,"messages":[]});
+    store.save_whole(&mut session).unwrap();
+    let opts =
+        json!({"once":true,"clientMessageId":"a".repeat(32),"prompt":"cat","params":{"modelId":"other","steps":20}});
+    assert!(admit(&mut session, &opts).unwrap().is_some());
+    store.hold_incognito(&Arc::new(Mutex::new(session)));
+    let mut retry = store.get("s_img").unwrap();
+    assert!(admit(&mut retry, &opts).unwrap().is_none());
+    assert_eq!(retry["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(store.get_refs("s_img").unwrap()["clientMessageIds"][0], opts["clientMessageId"]);
+    store.save_whole(&mut retry).unwrap();
+    let reopened = nekko_store::SessionStore::new(root.path()).get("s_img").unwrap();
+    assert!(reopened.get("clientMessageIds").is_none());
+    assert_eq!(reopened["messages"], json!([]));
+}

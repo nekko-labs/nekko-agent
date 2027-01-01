@@ -97,7 +97,9 @@ Object.assign(window, { nekko: new Proxy(bridge, { get(t, k: string) { if (k in 
 for (const k of ['image', 'video']) localStorage.setItem(`nekko.media-intro.${k}.v1`, 'seen');
 import { restoreHostDraft } from '../src/renderer/hostDraft.js';
 import { stageWrite } from '../src/renderer/components/agent-console/photoStage.js';
-(window as any).photoStage = { record, calls, pictures, overflow: () => restoreHostDraft(record.id, {
+(window as any).photoStage = { record, calls, pictures, pairedFrame: () => restoreHostDraft(record.id, {
+  text: 'Keep paired', images: [pictures[0]], paths: [], videos: [],
+}), overflow: () => restoreHostDraft(record.id, {
   text: 'Recovered photo edit', images: [...pictures, ...pictures.slice(0, 2)], paths: [], videos: [],
 }), delayedPreset: () => stageWrite(record.id, async () => {
   await wait(700);
