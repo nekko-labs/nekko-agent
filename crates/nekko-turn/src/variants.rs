@@ -409,8 +409,16 @@ pub fn image_stage_label(stage: &str, size: &str) -> String {
     match stage {
         "loading" => "Loading the image model".into(),
         "waiting" => WAITING_LABEL.into(),
-        _ => format!("Generating a {size} image"),
+        _ => match step_of(stage) {
+            Some((n, total)) => format!("Generating a {size} image · step {n} of {total}"),
+            None => format!("Generating a {size} image"),
+        },
     }
+}
+
+/// `step:7/20` as its two numbers.
+fn step_of(stage: &str) -> Option<(&str, &str)> {
+    stage.strip_prefix("step:").and_then(|s| s.split_once('/'))
 }
 
 /// While another picture or clip on this computer finishes first (one media job at a time).
@@ -454,18 +462,25 @@ pub fn start_image_turn(session: &mut Value, opts: &Value, now: u64, seed: u64) 
         s.insert("titleAuto".into(), json!(true));
     }
     s.insert("chatType".into(), json!("image"));
-    let mut image_params = params.as_object().cloned().unwrap_or_default();
-    image_params.insert("seed".into(), params.get("seed").cloned().unwrap_or(Value::Null));
-    if params.get("seed").is_none() {
-        image_params.shift_remove("seed");
-    }
-    s.insert("imageParams".into(), Value::Object(image_params));
-    match params.get("modelId").filter(|v| !v.is_null()) {
-        Some(id) => {
-            s.insert("modelId".into(), id.clone());
+    // `once`: a model or settings for this picture only, so the chat never saves them as its own.
+    if opts.get("once") != Some(&json!(true)) {
+        let mut image_params = params.as_object().cloned().unwrap_or_default();
+        image_params.insert("seed".into(), params.get("seed").cloned().unwrap_or(Value::Null));
+        if params.get("seed").is_none() {
+            image_params.shift_remove("seed");
         }
-        None => {
-            s.shift_remove("modelId");
+        // A clip's length is the chat's, not a picture's: it is there when the chat goes back to Video.
+        if let Some(frames) = s.get("imageParams").and_then(|p| p.get("videoFrames")) {
+            image_params.insert("videoFrames".into(), frames.clone());
+        }
+        s.insert("imageParams".into(), Value::Object(image_params));
+        match params.get("modelId").filter(|v| !v.is_null()) {
+            Some(id) => {
+                s.insert("modelId".into(), id.clone());
+            }
+            None => {
+                s.shift_remove("modelId");
+            }
         }
     }
     let mut request = Map::new();
@@ -542,7 +557,7 @@ pub fn clip_stage_label(stage: &str, size: &str) -> String {
     if stage == "waiting" {
         return WAITING_LABEL.into();
     }
-    match stage.strip_prefix("step:").and_then(|s| s.split_once('/')) {
+    match step_of(stage) {
         Some((n, total)) => format!("Making a {size} clip · step {n} of {total}"),
         None => format!("Making a {size} clip"),
     }

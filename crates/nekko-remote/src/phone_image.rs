@@ -59,6 +59,23 @@ pub fn params_problem(value: &Value, require_model: bool) -> Option<String> {
     params_problem_with(value, require_model, true)
 }
 
+pub(crate) fn stage_problem(value: &Value, shape: bool) -> Option<String> {
+    let Some(mut fields) = value.as_object().cloned() else { return Some("image fields".into()) };
+    if shape && (fields.len() != 2 || !fields.contains_key("width") || !fields.contains_key("height")) {
+        return Some("imageShape".into());
+    }
+    if let Some(length) = fields.remove("videoFrames")
+        && !length.is_null()
+        && !matches!(length.as_u64(), Some(17 | 33 | 49 | 65 | 81))
+    {
+        return Some("videoFrames".into());
+    }
+    if fields.get("modelId").is_some_and(Value::is_null) {
+        fields.remove("modelId");
+    }
+    params_problem_with(&Value::Object(fields), false, false)
+}
+
 fn params_problem_with(value: &Value, require_model: bool, integer_cfg: bool) -> Option<String> {
     let Some(o) = value.as_object() else { return Some("imageParams".into()) };
     let p = limits();
@@ -106,7 +123,17 @@ pub fn host_request_problem(value: &Value) -> Option<String> {
 
 fn request_problem_with(value: &Value, phone: bool) -> Option<String> {
     let Some(o) = value.as_object() else { return Some("image request".into()) };
-    for key in o.keys() {
+    for (key, v) in o {
+        // The computer's own windows make one picture with other settings than the chat's (`once`); a phone does not.
+        if !phone
+            && key == "clientMessageId"
+            && v.as_str().is_some_and(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            continue;
+        }
+        if key == "once" && !phone && v.is_boolean() {
+            continue;
+        }
         if !limits()["requestKeys"].as_array().is_some_and(|keys| keys.iter().any(|v| v.as_str() == Some(key))) {
             return Some(key.clone());
         }

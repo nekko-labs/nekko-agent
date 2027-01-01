@@ -122,6 +122,10 @@ pub fn patch_for(config: &Value, session: &Value) -> Result<Map<String, Value>, 
         patch.insert("voiceParams".into(), Value::Object(own));
     } else {
         let mut own = session.get("imageParams").and_then(Value::as_object).cloned().unwrap_or_default();
+        // A clip configuration with no length means the usual one, so the chat's own does not linger.
+        if mode == "video" {
+            own.insert("videoFrames".into(), Value::Null);
+        }
         own.extend(params);
         patch.insert("imageParams".into(), Value::Object(own));
     }
@@ -299,7 +303,7 @@ mod tests {
         assert_eq!(
             Value::Object(params_of_chat("video", &photo)),
             json!({ "modelId": "image/flux", "width": 1344, "height": 1024 }),
-            "a Video configuration holds a model and a shape only"
+            "a Video configuration holds a model, a shape and a length only"
         );
         assert_eq!(clean_name("  Warm \t  reading  "), "Warm reading");
         assert_eq!(clean_name(&"x".repeat(60)).len(), 40);
@@ -315,8 +319,15 @@ mod tests {
         let video = json!({ "mode": "video", "params": { "modelId": "wan", "width": 832, "height": 480, "steps": 99, "outputPath": "/x" } });
         assert_eq!(
             patch_for(&video, &session).unwrap()["imageParams"],
-            json!({ "modelId": "wan", "width": 832, "height": 480, "steps": 28, "cfgScale": 4.5, "seed": 7 }),
-            "a Video configuration holds a model and a shape only"
+            json!({ "modelId": "wan", "width": 832, "height": 480, "steps": 28, "cfgScale": 4.5, "seed": 7, "videoFrames": null }),
+            "a Video configuration holds a model, a shape and a length only"
+        );
+        let long = json!({ "mode": "video", "params": { "modelId": "wan", "videoFrames": 81 } });
+        assert_eq!(patch_for(&long, &session).unwrap()["imageParams"]["videoFrames"], 81);
+        let set = json!({ "imageParams": { "videoFrames": 81 } });
+        assert!(
+            patch_for(&video, &set).unwrap()["imageParams"]["videoFrames"].is_null(),
+            "no length means the usual one"
         );
         let photo = json!({ "mode": "photo", "params": { "steps": 4, "cfgScale": 1.5 } });
         assert_eq!(patch_for(&photo, &json!({})).unwrap()["imageParams"], json!({ "steps": 4, "cfgScale": 1.5 }));

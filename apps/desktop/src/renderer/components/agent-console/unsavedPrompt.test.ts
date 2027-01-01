@@ -1,3 +1,4 @@
+import { excessPhotos } from './photoEdit.js';
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage } from '@nekko-agent/shared';
 import { refusedDraft, unsavedPrompt, withUnsavedPrompt } from './unsavedPrompt.js';
@@ -50,6 +51,33 @@ describe('refusedDraft', () => {
   const earlier = msg('u0', 'user', 'hello', 9_000_000);
   const kept = { text: 'build the docs hub', images: ['data:image/png;base64,AA'], videos: [], paths: ['/tmp/a.md'] };
   const empty = { text: '', images: [], videos: [], paths: [] };
+
+  it('restores a refused repeat even with the same words in the last minute', () => {
+    const prior = { ...sent, id: 'before', images: ['old'] };
+    const next = { ...sent, images: ['new'] };
+    const draft = { ...kept, images: next.images, paths: [] };
+    const before = new Set([prior.id]);
+    expect(refusedDraft([prior], next, draft, empty, before)).toBe(draft);
+    expect(refusedDraft([prior], next, draft, empty, before, true)).toBe(draft);
+    expect(refusedDraft([], next, draft, empty, undefined, true)).toBeNull();
+    expect(refusedDraft([{ ...prior, images: next.images }], next, draft, empty, before)).toBe(draft);
+    expect(refusedDraft([prior, { ...next, id: 'after' }], next, draft, empty, before)).toBeNull();
+  });
+
+  it('keeps all five photos until the user removes one before retry', () => {
+    const recovered = refusedDraft([], sent, { ...kept, images: ['a', 'b', 'c', 'd'] }, { ...empty, images: ['new'] }, new Set());
+    expect(recovered?.images).toEqual(['new', 'a', 'b', 'c', 'd']);
+    expect(excessPhotos(recovered!.images)).toBe(1);
+    expect(excessPhotos(recovered!.images.slice(1))).toBe(0);
+  });
+
+  it('keeps new edits and restores only what Photo removed', () => {
+    const draft = { ...kept, videos: ['clip'] };
+    const after = { ...draft, text: '', images: [] };
+    expect(refusedDraft([], sent, draft, after, new Set<string>())).toBe(draft);
+    expect(refusedDraft([], sent, draft, { ...after, paths: [] }, new Set<string>())).toEqual({ ...draft, paths: [] });
+    expect(refusedDraft([], sent, draft, { ...after, text: 'next', images: ['new'] }, new Set<string>())).toEqual({ ...draft, text: ['next', draft.text].join('\n\n'), images: ['new', ...draft.images] });
+  });
 
   it('gives the draft back when the engine refused it before saving', () => {
     // An admission refusal: an error event, and the chat still ends at the earlier prompt.

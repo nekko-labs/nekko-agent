@@ -11,6 +11,14 @@ import { isHeicPhoto } from '../../composerAttachments.js';
 
 /** At most this many pictures to edit from (the engine refuses more). */
 export const MAX_EDIT_PHOTOS = 4;
+
+/** Recheck the live tray after decoding. Never displace an unsent attachment. */
+export function stageFirstPhoto(current: string[], photo: string): string[] {
+  if (current.length >= MAX_EDIT_PHOTOS && !current.includes(photo)) return current;
+  return [photo, ...current.filter((item) => item !== photo)];
+}
+
+export const excessPhotos = (photos: readonly string[]) => Math.max(0, photos.length - MAX_EDIT_PHOTOS);
 /** A photo's longest side once attached. */
 export const MAX_PHOTO_EDGE = 1536;
 const PHOTO_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);

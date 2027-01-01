@@ -194,6 +194,32 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
 
     setSessionAttachments: (sessionId, paths) => call(IpcChannels.sessionSetAttachments, sessionId, paths),
 
+    localClipFrame: async () => {
+      try { return (await call(IpcChannels.localClipFrame)) === true; }
+      catch (error) {
+        if (/unknown channel:? chat:localClipFrame$/i.test(String(error))) return false;
+        throw error;
+      }
+    },
+    photoSettings: (id) => call(IpcChannels.sessionGet, id, { pictures: 'refs', photoSettings: true }),
+    photoFields: async () => {
+      try { return (await call(IpcChannels.photoFields)) === true; }
+      catch (error) {
+        if (/unknown channel:? chat:photoFields$/i.test(String(error))) return false;
+        throw error;
+      }
+    },
+    photoReceiptIds: async (id) => {
+      const result = await call(IpcChannels.sessionGet, id, { pictures: 'refs', photoReceipts: true });
+      return result?.clientMessageIds;
+    },
+    photoReceipts: async () => {
+      try { return (await call(IpcChannels.photoReceipts)) === true; }
+      catch (error) {
+        if (/unknown channel:? chat:photoReceipts$/i.test(String(error))) return false;
+        throw error;
+      }
+    },
     generateImageTurn: (opts) => call(IpcChannels.chatGenerateImage, opts),
     narrateTurn: (opts) => call(IpcChannels.chatNarrate, opts),
     narrateRedo: (opts) => call(IpcChannels.chatNarrateRedo, opts),

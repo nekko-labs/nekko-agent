@@ -46,6 +46,26 @@ afterEach(async () => {
 });
 
 describe('host composer draft lifecycle', () => {
+  it('parks private frames locally through autosave, reload and a mode change', async () => {
+    const id = '@paired:video';
+    const first = mount(id);
+    first.composer.videoDraft(true);
+    await first.composer.pending;
+    const draft = contents('animate', { images: [picture] });
+    first.composer.update(draft);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(host.draft).toEqual(portable('animate'));
+    first.detach();
+    expect(loadDraft(id)).toMatchObject({ images: [picture], localFrames: true });
+    const reopened = mount(id);
+    await reopened.composer.pending;
+    expect(liveDraft(id)).toEqual(draft);
+    reopened.composer.update({ ...draft, text: 'edited' });
+    reopened.composer.flush();
+    await reopened.composer.pending;
+    expect(host.draft).toEqual(portable('edited'));
+    expect(JSON.stringify(set.mock.calls)).not.toContain(picture);
+  });
   it('parks a first send, retries its id after a remount, and clears only on its receipt', async () => {
     const id = 'a'.repeat(32);
     const draft = contents('first', { images: [picture], videos: [clip], paths: ['/tmp/file'] });
@@ -65,6 +85,31 @@ describe('host composer draft lifecycle', () => {
     expect(host.draft).toBeNull();
     expect(liveDraft('first')).toEqual(contents(''));
     expect(draftSessionIds().has('first')).toBe(false);
+  });
+
+  it('skips idle image progress and checks a pending receipt only once at a time', async () => {
+    const { composer } = mount('progress', false);
+    let reads = 0;
+    const read = async () => { reads++; return ['a'.repeat(32)]; };
+    await composer.checkPhotoReceipt(read);
+    expect(reads).toBe(0);
+    const draft = contents('animate');
+    composer.update(draft);
+    composer.prepareFirstSend(draft, 'a'.repeat(32), true);
+    await Promise.all([composer.checkPhotoReceipt(read), composer.checkPhotoReceipt(read)]);
+    await composer.checkPhotoReceipt(read);
+    expect(reads).toBe(1);
+  });
+
+  it('keeps unsent attachments when a parked Photo receipt arrives after switching modes', () => {
+    const first = mount('photo', false);
+    const draft = contents('edit', { images: [picture], videos: [clip], paths: ['/tmp/file'] });
+    first.composer.update(draft);
+    const id = first.composer.prepareFirstSend(draft, 'a'.repeat(32), true);
+    first.detach();
+    const reopened = mount('photo', false);
+    expect(reopened.composer.confirmFirstSend([id])).toBe(true);
+    expect(liveDraft('photo')).toEqual(contents('', { videos: [clip], paths: ['/tmp/file'] }));
   });
 
   it('does not clear a newer edit when the old first send lands', async () => {

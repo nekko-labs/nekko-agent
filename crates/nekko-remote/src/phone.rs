@@ -622,6 +622,10 @@ impl Upload {
 }
 
 pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
+    screen_for(channel, args, false)
+}
+
+fn screen_for(channel: &str, args: &[Value], computer: bool) -> Result<Screened, Denied> {
     if !channel_allowed(channel) {
         return Err(denied("channel-denied", channel));
     }
@@ -860,7 +864,20 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
         }
         "settings:update" => out.settings = Some(check_settings_patch(arg(0))?),
         "session:setOptions" => {
-            keys_within(arg(1), &policy().session_option_keys, "chat options")?;
+            if computer && (arg(1).get("imageFields").is_some() || arg(1).get("imageShape").is_some()) {
+                let mut keys = policy().session_option_keys.clone();
+                for key in ["imageFields", "imageShape"] {
+                    if let Some(fields) = arg(1).get(key)
+                        && let Some(problem) = crate::phone_image::stage_problem(fields, key == "imageShape")
+                    {
+                        return Err(denied("value-invalid", problem));
+                    }
+                    keys.push(key.into());
+                }
+                keys_within(arg(1), &keys, "chat options")?;
+            } else {
+                keys_within(arg(1), &policy().session_option_keys, "chat options")?;
+            }
             if let Some(primary) = arg(1).get("fusionPrimary")
                 && !primary.is_null()
                 && !primary.as_object().is_some_and(|pair| {
@@ -1492,12 +1509,16 @@ fn session_view_cut(session: Value, n: usize, to: Reader) -> Value {
 /// Run a phone's request through the policy: refuse it, or call `run` with
 /// the checked arguments and return the redacted result (`callFromPhone`).
 pub async fn call(run: &Dispatcher, channel: String, args: Value) -> Result<Value, String> {
+    call_for(run, channel, args, false).await
+}
+
+async fn call_for(run: &Dispatcher, channel: String, args: Value, computer: bool) -> Result<Value, String> {
     // A non-list `args` is no arguments, as the TS relay reads it.
     let args = match args {
         Value::Array(a) => a,
         _ => Vec::new(),
     };
-    let mut screened = screen(&channel, &args).map_err(|d| d.to_string())?;
+    let mut screened = screen_for(&channel, &args, computer).map_err(|d| d.to_string())?;
     let args = screened.args.take().unwrap_or(args);
     if channel == "changes:list" {
         // The computer's setting (Settings → Remote access), on by default; the owner can turn it off.
@@ -1863,7 +1884,8 @@ impl Gate {
                 let result = if channel == crate::phone_modes::APPLY {
                     self.apply_mode(&args, proven).await
                 } else {
-                    call(&self.run, channel.clone(), args).await
+                    let computer = self.devices.device(&who.device_id).is_some_and(|d| d.computer);
+                    call_for(&self.run, channel.clone(), args, computer).await
                 };
                 self.record(&who, &channel, result.as_ref().map(|_| ()).map_err(|e| reason_of(e)));
                 result
@@ -2311,7 +2333,7 @@ impl Gate {
             return Err(denied("change-off", channel));
         }
         let list = args.as_array().cloned().unwrap_or_default();
-        screen(channel, &list)?;
+        screen_for(channel, &list, device.computer)?;
         // Saved modes: an edit always takes a signed Change proof (the starred mode decides what every new
         // chat may do); an apply takes one when the computer says it raises approvals or changes a guarded
         // option. One that raises a mode takes a step-up too, as `session:setOptions` and `settings:update` do.
@@ -3536,6 +3558,43 @@ mod tests {
 
         const COMPUTER: PhoneDevice = PhoneDevice { access: ON, key: None, computer: true, owner: false };
         const PHONE: PhoneDevice = PhoneDevice { access: ON, key: None, computer: false, owner: false };
+
+        #[test]
+        fn paired_stage_settings_cross_the_gate() {
+            let (_, calls, computer) = with_device(COMPUTER);
+            let (_, _, phone) = with_device(PHONE);
+            let channel = "session:setOptions";
+            // The legacy full-settings validator rejects even a null clip length.
+            let legacy = json!({"modelId":"clip","width":768,"height":512,"steps":20,"cfgScale":4,"seed":-1});
+            ask(&computer, channel, json!(["s1",{"imageParams":legacy}])).unwrap();
+            for length in [json!(81), Value::Null] {
+                let mut invalid = legacy.clone();
+                invalid["videoFrames"] = length;
+                assert!(ask(&computer, channel, json!(["s1",{"imageParams":invalid}])).is_err());
+            }
+            ask(&computer, channel, json!(["s1",{"imageParams":{"modelId":"wan","width":1024,"height":576}}])).unwrap();
+            for patch in [
+                json!({"imageFields":{"modelId":"wan","width":1024,"height":576,"videoFrames":null}}),
+                json!({"imageFields":{"modelId":"wan","width":1024,"height":576,"videoFrames":81}}),
+                json!({"imageShape":{"width":1024,"height":576}}),
+                json!({"imageFields":{"videoFrames":81,"cfgScale":4.5}}),
+                json!({"imageFields":{"modelId":null,"videoFrames":null}}),
+            ] {
+                let args = json!(["s1", patch]);
+                ask(&computer, channel, args.clone()).unwrap();
+                assert!(calls.lock().unwrap().iter().any(|(c, a)| c == channel && a == &args));
+                assert!(ask(&phone, channel, args).is_err());
+            }
+            for bad in [
+                json!({"imageShape":{"width":512}}),
+                json!({"imageShape":{"width":512,"height":512,"steps":2}}),
+                json!({"imageFields":{"videoFrames":999}}),
+                json!({"imageFields":{"unknown":true}}),
+                json!({"imageFields":{"width":-1}}),
+            ] {
+                assert!(ask(&computer, channel, json!(["s1", bad])).is_err());
+            }
+        }
 
         #[test]
         fn only_a_computer_of_the_same_account_manages_the_models() {

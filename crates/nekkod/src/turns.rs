@@ -462,6 +462,8 @@ fn subscription_chat_counts<'a>(
 
 /// A running turn, as the routes that reach into it see it.
 struct Shared {
+    local_frame: Option<String>,
+    turn_photo: Option<String>,
     admitted: bool,
     session_id: String,
     /// Why the person said no to a web task's prompt, by call id, until the
@@ -1515,9 +1517,11 @@ impl Turns {
             let roots = self.live_roots(&entry.session_id, &entry.roots);
             let folders =
                 crate::media_tools::Folders { roots: &roots, open: self.bridge_open(&entry.session_id).await };
+            let turn = self.active_by_session(&entry.session_id);
+            let photo = turn.as_ref().and_then(|t| t.local_frame.as_deref().or(t.turn_photo.as_deref()));
             // A Video chat's own model and shape drive a clip the call left open.
             let input = crate::media_tools::chat_clip_input(&session, &server.ready_video_models().await, &input);
-            let frame = match crate::media_tools::bridge_frame(&input, &folders, &kept) {
+            let frame = match crate::media_tools::bridge_frame(&session, photo, &input, &folders, &kept) {
                 Ok(f) => f,
                 Err(e) => return Some(fail(&e)),
             };
@@ -1709,11 +1713,13 @@ impl Turns {
     fn launch_turn(
         self: &Arc<Self>,
         hub: Hub,
-        spec: Value,
+        mut spec: Value,
         wake: bool,
         admitted: bool,
     ) -> Result<(String, Ended), String> {
         let turn_id = str_at(&spec, "turnId").ok_or("chat:turn needs a turnId")?.to_string();
+        // Remove the tool-only payload before any provider or follow-up can see it.
+        let local_frame = spec.get_mut("opts").and_then(|opts| crate::media_tools::take_local_frame(opts, wake));
         let opts = spec.get("opts").cloned().ok_or("chat:turn needs the send options")?;
         let session_id = str_at(&opts, "sessionId").ok_or("chat:turn needs a sessionId")?.to_string();
         if !nekko_store::valid_id(&session_id) {
@@ -1733,6 +1739,8 @@ impl Turns {
         let claude_code = provider_kind == "claude-code";
         let (tx, rx) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared {
+            local_frame,
+            turn_photo: crate::media_tools::turn_photo(&opts, wake),
             decline_reasons: Mutex::default(),
             admitted,
             session_id,
@@ -5675,16 +5683,22 @@ impl TurnTools {
                 }
                 v
             };
-            if input
-                .get("model")
-                .and_then(Value::as_str)
-                .is_some_and(|m| crate::cloud_media::parse_cloud_id(m).is_some())
-            {
-                return Ok(routed(self.cloud_clip(id, call, &input, ctx).await));
+            match crate::media_tools::cloud_clip_route(&input, self.shared.local_frame.is_some()) {
+                Err(reason) => return Ok(error(id, reason)),
+                Ok(true) => return Ok(routed(self.cloud_clip(id, call, &input, ctx).await)),
+                Ok(false) => {}
             }
             let session = lock(&self.session).clone();
             let tc = ToolCall { id: id.to_string(), name: name.to_string(), input: input.clone() };
-            let frame = match crate::media_tools::native_frame(&tc, &input, &session, ctx).await {
+            let frame = match crate::media_tools::native_frame(
+                &tc,
+                &input,
+                &session,
+                self.shared.local_frame.as_deref().or(self.shared.turn_photo.as_deref()),
+                ctx,
+            )
+            .await
+            {
                 Ok(f) => f,
                 Err(e) => return Ok(error(id, e)),
             };
@@ -6771,7 +6785,9 @@ impl TurnTools {
             return error(id, "Describe the clip first (prompt).");
         }
         let tc = ToolCall { id: id.to_string(), name: crate::media_tools::VIDEO_TOOL.into(), input: input.clone() };
-        let frame = match crate::media_tools::native_frame(&tc, input, &session, ctx).await {
+        let frame = match crate::media_tools::native_frame(&tc, input, &session, self.shared.turn_photo.as_deref(), ctx)
+            .await
+        {
             Ok(f) => f,
             Err(e) => return error(id, e),
         };

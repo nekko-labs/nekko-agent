@@ -711,7 +711,15 @@ export interface ImageChatParams {
   cfgScale: number;
   /** -1 picks a fresh random seed per image; the one used is recorded on the reply. */
   seed: number;
+  /** A Video chat's clip length in frames at 16 a second (`CLIP_SECONDS`); absent means 2 seconds. */
+  videoFrames?: number | null;
 }
+
+/** The clip lengths a Video chat offers, in seconds. Longer ones exist in the engine but take too long here. */
+export const CLIP_SECONDS = [1, 2, 3, 4, 5] as const;
+/** Wan packs four frames after the first, so a clip holds 4n + 1 frames at 16 a second. */
+export const clipFrames = (seconds: number): number => seconds * 16 + 1;
+export const clipSeconds = (frames: number | null | undefined): number => Math.max(1, Math.round(((frames ?? clipFrames(2)) - 1) / 16));
 
 export const DEFAULT_IMAGE_CHAT_PARAMS: ImageChatParams = { width: 1024, height: 1024, steps: 28, cfgScale: 4.5, seed: -1 };
 
@@ -726,7 +734,7 @@ export interface GeneratedImageMeta {
   /** Wall time for the request, model load included when it had to load. */
   ms: number;
   /** A clip from a video model: the image is an animated WebP with this many frames at this rate. */
-  video?: { frames: number; fps: number };
+  video?: { frames: number; fps: number; requested?: { width: number; height: number } };
 }
 
 export interface ImageTurnOptions {
@@ -737,6 +745,10 @@ export interface ImageTurnOptions {
   images?: string[];
   /** The size to make an edit at (the photo's shape), for this turn only; the chat keeps `params`' size. */
   size?: { width: number; height: number };
+  /** `params` are for this picture only: the chat keeps its own model and settings. */
+  once?: boolean;
+  /** Local Photo admission receipt, saved together with the user message. */
+  clientMessageId?: string;
 }
 
 /** `Session.claudeCodeContext`. */
@@ -1651,6 +1663,8 @@ export function queueItemPayload(item: QueuedPrompt): QueuePayload {
 }
 
 export interface SendOptions {
+  /** Local clip tool only. Never part of the provider transcript. */
+  localClipFrame?: string;
   sessionId: string;
   providerId: string;
   modelId: string;

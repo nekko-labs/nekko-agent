@@ -13,17 +13,16 @@ area: chat
 
 ## What a person sees `[implemented 2026-12-18; unit-tested; not yet captured in the running app]`
 
-- **The bar** holds +, the chat's **mode**, the microphone and Send. The mode is a chip with its icon and name (Chat, Photo, Video, and Voice when turned on). It opens a menu of the modes, each with one line about what it makes. Choosing one changes the open chat's mode; nothing else moves. A board's shared composer, which has no model, has no mode either.
+- **The bar** holds +, the chat's **mode**, the microphone and Send. The mode is a chip with its icon and name (Chat, Photo, Video, and Voice when turned on). Pressed, the chip opens in place into the modes themselves, with a pill that slides to the one chosen, then folds back; what each mode makes is its tooltip `[changed 2026-12-31 (#6215)]`. Choosing one changes the open chat's mode; nothing else moves. A board's shared composer, which has no model, has no mode either.
 - **The row under the bar** keeps its order: the folder, **Configurations**, then the model with its effort, and the context meter on the right under Send (Talk while the box is empty, see [Talk](../models/system-speech-models.md)). In Photo and Voice, which run on this computer and keep no folder, the row is just the Configurations chip. In Video the row keeps the folder and the chat's own model (its agent still talks), with the Configurations chip in place of the Mode chip. Photo and Voice show no model or voice chip there: the persona lives in the panel. Run on is on the bar, between + and the mode `[changed 2026-12-31]`: where a chat runs is chosen before what it is.
 - **Configurations in Chat** is the old Mode chip, renamed, and still a popover: saved configurations on the left (New configuration, Name this configuration), and where models run, approach, tools, memory, guidance and Incognito on the right. The chip is always in the composer (2026-12-21): What shows has no switch for it, so it cannot be turned off, and the desktop's separate Approvals chip, which only stood in while it was hidden, is gone. Nothing unfolds in Chat.
 - **Configurations in Voice, Photo and Video is a panel inside the message box**, above the draft (not a popover). `[implemented 2026-12-18]`
   - **One height.** Every mode and task uses the same height, the design-system variable `--config-panel-height` (224px). Switching the task never moves the composer. Rows past it scroll inside with a soft fade at the bottom. The footer says "Applies to this chat", with **Save as configuration** and the saved list on its right (see Saved configurations).
   - **Opening and folding.** Choosing Voice, Photo or Video from the mode menu opens the panel. Choosing Chat does not. The state is kept per chat (`Session.configurationsOpen`), so opening an existing chat shows it as it was left; a chat that never chose is open. Esc inside the panel folds it, and under 520px of window height a chat starts folded.
-  - **The chip** in the row under the bar toggles the panel (its caret flips). Folded, it summarises: Voice "voice · task" (Samantha · Narrate), Photo and Video "model · shape" (FLUX.2 klein 4B · 16:9).
-  - **The persona is the first row** of the body: avatar, name, one line, a caret, and a list on click. In Voice it is the voice (the computer's voices and System default; Narrate and Voice over only). In Photo it is the image model, in Video the video-capable model.
+  - **The chip** in the row under the bar toggles the panel (its caret flips). Folded, it summarises: Voice "voice · task" (Samantha · Narrate), Photo "model · shape" (FLUX.2 klein 4B · 16:9) with the shape's outline, Video "model · N s". Open, it says only Configurations.
+  - **In Voice the persona is the first row** of the body: avatar, name, one line, a caret, and a list on click. In Voice it is the voice (the computer's voices and System default; Narrate and Voice over only). Photo and Video have no persona row: their panel is [the stage](#the-stage-photo-and-video).
   - **Voice:** a task row (Narrate, Voice over, Edit, Convert, Transcribe), the voice, then only that task's settings in two columns (below). A task that cannot run yet would say so in the panel's footer and keep Send off (none is in that state now).
-  - **Photo:** the task (Create, or Edit when a photo is in the box, chosen for you), the model, Shape as a row of real-proportion buttons (the five shapes, kept custom size shown too), and Advanced (steps, prompt guidance, seed) as a row that expands inside the panel. With no image model the panel shows a setup card with the Model Server path, and Send stays off.
-  - **Video:** From words, or From a photo when a photo is in the box (chosen for you), the video model and Shape. It adds no settings the app does not already store (`imageParams`).
+  - **Photo and Video** are [the stage](#the-stage-photo-and-video) `[changed 2026-12-31 (#6215)]`. With no image model the panel shows a setup card with the Model Server path, and Send stays off.
   - **Voice settings by task.** Narrate: language (From the text, or one of 15), speed, style, file type, skip code blocks, pause at headings. Voice over: script (write it, my words, translate), language (Translate shows it as **Translate to**), what language the video speaks (Detect or one of 15; not drawn for My words), original sound (lower, mute, keep), subtitles (off, file, in the video, burned in), speed, style, **Runs long** (Ask me, Speed up, Trim, Let it run over). See [Languages in Voice](#languages-in-voice) and [Runs long](#runs-long-in-voice-over). Edit: remove noise (with light, medium or strong), cut low rumble, remove ums (shown as coming with Transcribe), shorten pauses (with the longest pause kept: 0.5, 1 or 2 s), loudness, file type; a strength or pause row is drawn only while its step is on. Convert: file type (the voice to convert to is the persona row; there is no pitch switch, see Convert below). Transcribe: name the speakers, how many (Auto or 2 to 6, shown while speakers are named), timestamps, language (Detect or one of 15), save as (Text and SRT, Text, SRT). Nothing from another task is drawn. Style is kept for a downloaded voice; the computer's voices read every style the same.
 - **Attachments suggest the task:** attaching a video to a voice chat turns the task to Voice over, a recording to Edit. A document keeps the task. Opening a chat never changes it, and the person can pick another task after.
 - **Voice is experimental** (Settings > Developer > Experimental > Voice mode). A chat already in Voice keeps showing it in the menu if the switch is turned off.
@@ -116,19 +115,34 @@ A recording or a video becomes a transcript, on this computer.
 - **The converter** is `nekko_openvoice.py` run as `python -I` in a subprocess that prints JSON lines (`progress`, then `done` or `error`). ffmpeg (a separate program, the same one the other voice tasks use) decodes any input to 22.05 kHz mono WAV. The converter learns the source speaker's embedding from the recording itself, then converts in chunks of about 20 seconds cut at the quietest point, so long recordings use bounded memory and progress is reported per chunk.
 - **Cost.** About 238 MB to download on macOS arm64 (Windows x64 about 275 MB, Linux x64 about 352 MB, Linux arm64 about 272 MB) and 577 MB on disk once installed on a Mac (PyTorch is most of it). A 12 second recording converted in about 14 seconds on an M-series Mac with Metal, the first time (model load included).
 
+## The stage: Photo and Video `[implemented 2026-12-31 (#6215); unit-tested; captured in a hidden window with a stub engine; not yet run against a real picture model]`
+
+**User intent.** Making or changing a picture should feel like working on the picture, not filling in a form. Design: nekko-brain `nekko-designs/photo-video-stage-design.html`, direction A (the stage) in the message box and direction C (the canvas) in a wide window.
+
+- **The frame and its few controls.** On the left, the frame: an empty outline in the chosen shape, or the photo being changed. On the right, Shape, **Detail** (Quick, Standard, Fine: half, all, and one and a half times the steps the model was tuned for) and the model. Steps, prompt guidance and seed are behind **More**. Nothing scrolls.
+- **There is no Create or Edit switch.** A photo in the box makes it an edit: Shape goes, because an edit always keeps the photo's shape, and the rail offers a few starting words. Up to four photos; the first is the one changed, and the photos are not repeated above the draft.
+- **A model that cannot edit never meets a photo.** If another model on this computer can, it makes this edit, at the same detail with its own steps and guidance, and the stage says so. The chat keeps its own model and settings: this one's are never saved as the chat's. If none can, the stage says so at once and offers **Get a model that edits** or **Not now**, which only closes the offer ([Editing a photo](../models/photo-and-video-models.md)); the words and the photo stay.
+- **Video.** Length, 1 to 5 seconds, drawn as sheets behind the frame, and the shape. A photo in the box is the clip's first frame, also when the agent's call names no picture, and sets the closest shape, with the stage open or folded. Length is `imageParams.videoFrames` (16 a second, plus one), which the chat keeps through Photo and through a change from a phone, and drives a clip from a local model unless the agent's call names its own; a cloud clip's length is chosen on its own card. A chat with none saved makes 2 seconds, as before.
+- **Send folds the stage** in Photo, and its frame flies to where the picture will appear (reduced motion: no flight). The composer stays on the folded chip until it is opened again. A Video chat does not fold, because its Send is a message to its agent.
+- **While it is made**, the reply is the picture's frame at its real shape, with the stage in words and Stop. It fills cell by cell when the model reports its steps; the still-picture engine reports none, so there the cells breathe instead (still under reduced motion). The time under the box is what the chat's last picture with that model took. It is not an estimate.
+- **Under a picture:** **Edit** (it flies back to the stage), **Animate** (it becomes the first frame in Video), **Again** (the same words, photos, size and settings with a new seed; a clip is asked for in its own shape) and **Save**. A reply with several pictures gives each its own actions and place in the canvas. A copy of another computer's chat offers only Save and Compare. With four photos already in the box, **Edit** and **Animate** drop none of them and say to remove one first. **Compare** on an edit slides between the picture and the photo it came from.
+- **The canvas.** When the chat pane is 960px or wider and the chat has a picture, the picture opens large beside a 420px chat column, with its actions and a strip of every picture in the chat. The transcript keeps each picture small; clicking one shows it in the canvas. Narrower, the picture stays in the transcript as before.
+
+Not here: a time estimate before Send, masking or brushing part of a photo, chained versions of one picture, and the stage on iPhone ([#6217](https://github.com/nekko-labs/nekko-agent/issues/6217)) and Android ([#6218](https://github.com/nekko-labs/nekko-agent/issues/6218)).
+
 ## Saved configurations for Voice, Photo and Video `[implemented 2026-12-19; unit-tested; captured in the sandbox]`
 
 **User intent.** Name a panel's settings once and bring them back in one click, like Chat's saved configurations, without mixing the modes.
 
-- **Save.** The panel footer has **Save as configuration**. It turns into a name field (Enter or Save keeps it, Esc or Cancel drops it). Voice saves the whole voice settings (task, voice, speed and the rest), Photo the model, shape and how it samples (steps, guidance, seed), Video the model and shape only. Up to 24 per mode.
+- **Save.** The panel footer has **Save as configuration**. It turns into a name field (Enter or Save keeps it, Esc or Cancel drops it). Voice saves the whole voice settings (task, voice, speed and the rest), Photo the model, shape and how it samples (steps, guidance, seed), Video the model, shape and length. Up to 24 per mode.
 - **List.** Once a mode has one, the footer shows **Saved · n**. It opens a list of that mode's configurations only: a row applies it to this chat (the same write as changing each setting by hand; a Video one leaves the chat's sampling alone, a Voice one with no voice means the default voice), and the cross on a row deletes it. Photo's list never shows a Voice or Video one.
 - **The folded chip** shows the saved configuration's name instead of "voice · task" or "model · shape" while the chat's settings equal it, and goes back to the summary once one differs.
 - **Storage.** `settings.mediaConfigurations`, one list for the three modes, saved through the ordinary settings write. Applying a configuration adds no permission.
 - Chat keeps its own popover and `savedModes`; nothing there changed.
 
-## Video model and shape `[implemented 2026-12-19; daemon unit-tested]`
+## Video model, shape and length `[implemented 2026-12-19, length 2026-12-31; daemon unit-tested]`
 
-In a Video chat, `generate_video` (native and Claude Code bridge) uses the chat's `imageParams.modelId` and its width and height when the call names no model or size. The call's own choice always wins. The chat's model counts only while it is a ready video model on this computer (otherwise the first ready one, as before), and it comes before Fusion's pick, because it is the person's choice. A Photo chat's picture model and size are never taken for a clip. A cloud clip is still chosen by naming the cloud model.
+In a Video chat, `generate_video` (native and Claude Code bridge) uses the chat's `imageParams.modelId` its width and height, and its length when the call names no model, size or length. The call's own choice always wins. The chat's model counts only while it is a ready video model on this computer (otherwise the first ready one, as before), and it comes before Fusion's pick, because it is the person's choice. A Photo chat's picture model and size are never taken for a clip. A cloud clip is still chosen by naming the cloud model.
 
 ## Redo per part, with versions `[implemented 2026-12-19; daemon-tested with macOS say, WAV and M4A; real Kokoro redo is env-gated (NEKKO_KOKORO_DIR) and was not run in CI]`
 
@@ -224,7 +238,7 @@ The `Voice e2e` workflow (`.github/workflows/voice-e2e.yml`, by hand and weekly,
 
 1. Every desktop composer surface with a model shows the mode in the bar and the model in the row under it, after Configurations; nothing else changes place, and the composer's height does not change when the mode does (`cleanStart.test.tsx`).
 2. Chat's Configurations panel has the same content and behaviour as the Mode panel had; only its words change (`ModePanel.test.tsx`).
-3. Photo's panel holds the model as its first row, then Shape and an Advanced row, with no separate chips for them; the task follows whether a photo is in the box (`ImageModeControls.test.tsx`).
+3. Photo's stage holds the frame, Shape, Detail and the model, with the rest behind More; a photo in the box makes it an edit, on a model that can edit or with an offer of one (`ImageModeControls.test.tsx`, `photoStage.test.ts`, `apps/desktop/scripts/photo-stage-sandbox.cjs`).
 4. Voice appears only with its experimental switch on, shows only the chosen task's settings, and never sends a prompt to a chat model, except that Voice over's Write it and Translate ask the chat's model for the script (`ChatModes.test.tsx`).
 8. Convert refuses to extract a voice without a confirmed consent basis, stores the consent (who, when, the statement, the clip hash) with the voice, and deletes all of it with the voice (`voice_convert.rs` unit tests, `crates/nekkod/tests/daemon/convert.rs`, `VoiceConvert.test.tsx`).
 9. The Convert panel has no pitch switch, is runnable, and shows the OpenVoice setup card with size and licence until installed (`VoiceConvert.test.tsx`, `ChatModes.test.tsx`).
@@ -233,9 +247,79 @@ The `Voice e2e` workflow (`.github/workflows/voice-e2e.yml`, by hand and weekly,
 8. Transcribe turns a recording into timed, speaker-labelled paragraphs with TXT and SRT, refuses what it cannot read before saving, and pins its models (`voice_transcribe.rs` unit tests, `crates/nekkod/tests/daemon/transcribe.rs`, `MessageBubble.test.tsx`, `ChatModes.test.tsx`).
 13. Remove ums and uhs finds the heard fillers, cuts them with padding that stays off the neighbours, quiet-sample edges and merged ranges, drops them from audio and from video with picture and sound kept together, counts them in the reply, and refuses without the speech models before saving; word times line up with Whisper's words and fall back to spread times (`voice_words.rs` and `voice_edit.rs` unit tests, a video with shortened pauses keeping picture and sound within 0.12 s, `crates/nekkod/tests/daemon/edit.rs` and `transcribe.rs` with the real packs and macOS `say`, `MessageBubble.test.tsx`, `ChatModes.test.tsx`).
 10. Saved configurations are per mode, apply to the chat, are named on the folded chip while matched, and a Video one leaves sampling alone (`media-configurations.test.ts`, `SavedConfigurations.test.tsx`).
-11. A Video chat's model and shape drive the clip unless the call names them (`media_tools.rs` unit tests).
+11. A Video chat's model, shape and length drive the clip unless the call names them (`media_tools.rs` unit tests).
 12. A narration part can be redone and switched between versions, the other parts' audio is untouched, starts follow, and the reply stays under 96 MB (`voice_redo.rs` unit tests, `crates/nekkod/tests/daemon/narrate.rs`, `MessageBubble.test.tsx`).
 13. A voice over line can be redone and switched between versions, the other lines' takes are untouched, the mix follows, and Redo all works for lines and parts (`voice_over_redo.rs` unit tests, `crates/nekkod/tests/daemon/voice_over.rs`, `narrate.rs`, `MessageBubble.test.tsx`).
 14. A starred default configuration starts new chats of its mode and is cleared by a second star or by deleting it (`media-configurations.test.ts`, `SavedConfigurations.test.tsx`).
 5. The mode menu is never a listbox, so nothing that looks for the model picker by its listbox finds the mode instead.
 9. Voice over places timed lines within 0.85x to 1.25x (up to 1.6x for Speed up and its fix), lists what does not fit, offers the Ask me fixes (`voice_over.rs` unit tests, `crates/nekkod/tests/daemon/voice_over.rs` `runs_long_choices_*`, `MessageBubble.test.tsx`), takes Translate's target and the voices from the picked language (`voice_language.rs` unit tests, `narrate.rs` and `transcribe.rs` language tests, `ChatModes.test.tsx`), builds the lower, mute and keep mixes, writes the SRT, the soft subtitle track or the burned-in subtitles (with the fall-back to the soft track, `crates/nekkod/tests/daemon/voice_over.rs` run with `NEKKO_FFMPEG` and `NEKKO_FFMPEG_NO_LIBASS`), copies the picture unless its codec cannot go in the container, and refuses bad requests without saving (`voice_over.rs` unit tests, `crates/nekkod/tests/daemon/voice_over.rs` with the real ffmpeg, Kokoro and Transcribe models, `MessageBubble.test.tsx`).
+
+Photo Send and Again share a single start check. A refusal before the turn starts gives the draft back. Edit and Animate never displace a photo added while loading. Each Video chat remembers which photo set its shape.
+
+Photo keeps an existing clip-only selection. Unshown attachments remain in the composer. A refused Photo send restores the prompt alongside unchanged files, without replacing newer edits. Older computers refusing a one-off request prompt an update.
+
+Switching from Video to Photo keeps a compatible model and replaces a clip-only model before saving, even when folded. Length changes save in order. Simply opening an existing Photo chat keeps its selection. Video picks a first frame independently of the text agent.
+
+A Video clip without an explicit image uses only a photo from the current turn. A background wake-up does not inherit a photo from an earlier prompt.
+
+A repeated Photo prompt is not a receipt for a new send. Only a new message with matching photos counts. One-off settings are never written back by the renderer.
+
+Again uses a new clip’s requested dimensions before the engine rounded them. An older clip with no saved request still uses the nearest preset.
+
+A different active turn does not prevent restoring a refused Photo draft. Again uses recorded clip dimensions even with a first frame.
+
+Stop during a pending Photo fold prevents submission. Video sends wait for stage writes and pasted first frames bypass text-model vision checks. Mode changes save in selection order.
+
+Folded Video waits for first-frame measurement and the resulting settings save before Send. Switching to Photo without a still model opens setup.
+
+On refusal, newer text and photos stay first, followed by the unsent Photo contents. Removed files stay removed. The open Video stage queues frame decoding and saving together.
+
+Length edits merge only their changed fields into the saved chat when their turn arrives. Saved configurations use the same queue as frame sizing and slider edits.
+
+Photo Send waits for pending stage writes and reads the committed settings. Hosts predating once reject the key before starting a turn. No client rollback is performed.
+
+When recovery combines more than four photos, Send preserves the draft and tells the person how many to remove. Adding more does not discard any of the recovered photos.
+
+A failed admission read retries against the live session while the window remains open. Animate decodes the picture before changing mode. Shape selection is remembered only after a successful write. Photo switches read committed settings.
+
+Photo Send flushes the intact draft before folding and only clears an unchanged draft after a successful turn. A reload or disconnect before confirmation keeps the prompt and photos.
+
+The local daemon saves the Photo receipt with the prompt. Reopening clears only the matching parked text and pictures. A host without receipt support rejects the request before generation.
+
+The desktop asks the connected host whether it accepts Photo receipts. Older hosts receive ordinary turns without a receipt. Parked drafts remember the send type independently of the current chat mode.
+
+An unchanged Photo retry already recorded by the host returns a duplicate acknowledgement. The desktop exits generation and reloads the saved reply without waiting for a second completion event.
+
+The host claims the generation slot before reading receipts. Both desktop and Local Web UI unknown-channel responses select legacy requests. Animate changes mode only after the chosen frame is first in the committed tray.
+
+After model lookup, the daemon checks the current saved chat and appends the prompt and receipt together under its write lock. One-off pictures preserve settings saved by another window during lookup.
+
+Again is disabled when any original source photo is unavailable. Both open and folded Video stages send only first-frame dimensions; the host merges them under the chat lock. The same legacy save path applies to first-frame dimensions.
+
+Stage edits send only the changed fields for the host to merge under its chat lock. Length does not request a transcript before saving. Hosts without field patches receive a whole settings write merged with a fresh read. Concurrent writes on those older versions are not atomic. When Photo replaces a clip-only model it keeps shape and length but uses the new sampling defaults.
+
+On receipt-capable hosts ordinary sends use captured parameters for this picture only, without resaving defaults after folding. Legacy ordinary sends retain their original request format. Compare requires the original first source; a later photo cannot replace it.
+
+Every entry into Photo checks the saved model inside the queued mode change, including a switch through Chat. Again uses the original clip’s nearest shape preset when requested dimensions are absent, even with a first frame.
+
+Video stage first frames travel only in localClipFrame. The daemon removes that field before provider processing and supplies it only to local clip tools. Hosts without support and busy chats keep the draft rather than queueing provider-visible images. Photo mode changes patch only model and sampling on capable hosts. Live provider verification remains outstanding.
+
+Video Send requires at most one first frame. Multiple photos stay in the draft for selection. Send retries incomplete first-frame sizing and keeps the draft on failure. Again requires the original ready model rather than substituting another editor.
+
+With a private first frame, explicit and Fusion-selected cloud clip calls are refused before payment. A frame alone supplies a local animation instruction without requiring vision routing. Image progress checks only mounted pending Photo receipts, one request at a time.
+
+Video retains the draft and refuses a private first frame before dispatch when a paired computer owns the chat. Sending that frame from a paired client is unsupported. Incognito Photo retries use the held receipt while the chat remains in memory; Incognito saves retain only the pre-existing transcript and receipts on disk.
+
+Video first frames stay in the device-local draft across autosave, mode changes and reload. Only portable content such as text syncs to the host. Remove the private frame before moving a blank chat to another computer. Live paired transport remains unverified.
+
+After leaving Video, Send and Queue refuse a private frame until it is removed and deliberately reattached. Private Video drafts in existing chats use the same admission receipt as first sends. A failed session read leaves the local draft available for retry.
+
+For paired stage edits the newest page from the owning computer advertises field patch support. Without that signal the viewer merges edits into the owner's latest full settings. Legacy full saves are not atomic. Local Photo Send and Again request only settings after queued writes; paired reads request one message, with older computers falling back to their existing chat read. Mixed-version transport is simulated, not verified live.
+
+Paired computers may submit validated imageFields and imageShape patches through the existing change gate; phone permissions are unchanged. Animate marks its frame private before the first draft write, even when switching modes is delayed or refused. Local settings-only reads use store metadata. Live paired transport remains unverified.
+
+Older paired computers without field patches disable Video Length, and full settings omit videoFrames. Switching a paired chat to Photo leaves the owner’s model unchanged. Photo admission uses the current Incognito setting under the chat lock, with private receipts held in memory. Live pairing remains unverified.
+
+Saved Video configurations use field patches on current paired computers, resetting an omitted length to the default. Older paired computers receive settings without videoFrames. Leaving Incognito retains receipts with kept messages. The preflight uses metadata before locked admission. Live mixed-version pairing remains unverified.
+
+Video refuses photos that cannot stay inline instead of attaching or uploading them as files. Photo progress checks local receipt IDs from held Incognito state or metadata, and request one newest message on paired hosts. Live paired transfer remains unverified.

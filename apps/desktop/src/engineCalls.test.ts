@@ -21,3 +21,29 @@ it('keeps review migration in the first argument and does not opt in on full lis
   expect(call).toHaveBeenNthCalledWith(1, IpcChannels.sessionsSummaries, review, true);
   expect(call).toHaveBeenNthCalledWith(2, IpcChannels.sessionsList);
 });
+
+it.each(['unknown channel chat:photoReceipts', 'Unknown channel: chat:photoReceipts'])('omits receipts for legacy replies: %s', async (message) => {
+  const call = vi.fn().mockRejectedValueOnce(new Error(message)).mockResolvedValueOnce(null);
+  const api = engineCalls(call);
+  const supported = await api.photoReceipts();
+  expect(supported).toBe(false);
+  const turn = { sessionId: 's', prompt: 'cat', params: { modelId: 'm' } } as Parameters<typeof api.generateImageTurn>[0];
+  await api.generateImageTurn({ ...turn, ...(supported ? { clientMessageId: 'receipt' } : {}) });
+  expect(call).toHaveBeenLastCalledWith(IpcChannels.chatGenerateImage, turn);
+});
+
+it('does not treat a disconnected host as a legacy host', async () => {
+  await expect(engineCalls(vi.fn().mockRejectedValue(new Error('offline'))).photoReceipts()).rejects.toThrow('offline');
+});
+
+it('requests only Photo settings without expanding picture blobs', async () => {
+  const call = vi.fn(async () => null);
+  await engineCalls(call).photoSettings('s');
+  expect(call).toHaveBeenCalledExactlyOnceWith(IpcChannels.sessionGet, 's', { pictures: 'refs', photoSettings: true });
+});
+
+it('checks Photo admission without requesting inline history', async () => {
+  const call = vi.fn(async () => ({ clientMessageIds: ['saved'] }));
+  expect(await engineCalls(call).photoReceiptIds('s')).toEqual(['saved']);
+  expect(call).toHaveBeenCalledExactlyOnceWith(IpcChannels.sessionGet, 's', { pictures: 'refs', photoReceipts: true });
+});

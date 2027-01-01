@@ -767,6 +767,9 @@ impl Table {
             crate::compaction::CHANNELS,
             handler!(|ctx, channel, args| ctx.compactions.clone().route(ctx, channel, &args).await),
         );
+        t.add(&["chat:localClipFrame"], handler!(|ctx, channel, args| Ok(Value::Bool(true))));
+        t.add(&["chat:photoFields"], handler!(|ctx, channel, args| Ok(Value::Bool(true))));
+        t.add(&["chat:photoReceipts"], handler!(|ctx, channel, args| Ok(Value::Bool(true))));
         t.add(
             &["chat:generateImage"],
             handler!(|ctx, channel, args| {
@@ -2140,6 +2143,15 @@ async fn session_op(
             // `nekko-blob:` references where pictures are (decision 0072, `session:blob`).
             // Every other caller, the phones, CLI and MCP included, gets data URLs as ever.
             "session:get" if arg(&args, 1).get("pictures").and_then(Value::as_str) == Some("refs") => {
+                if arg(&args, 1).get("photoReceipts") == Some(&Value::Bool(true)) {
+                    return Ok(json!({"clientMessageIds":store.photo_receipt_ids(id).unwrap_or_else(|| json!([]))}));
+                }
+                if arg(&args, 1).get("photoSettings") == Some(&Value::Bool(true)) {
+                    return Ok(store.meta(id).map_or(
+                        Value::Null,
+                        |meta| json!({"chatType":meta.get("chatType"),"imageParams":meta.get("imageParams")}),
+                    ));
+                }
                 Ok(store.get_refs(id).unwrap_or(Value::Null))
             }
             "session:get" => Ok(store.get(id).unwrap_or(Value::Null)),
@@ -2159,6 +2171,12 @@ async fn session_op(
             "session:page" => {
                 let chat = store.get_refs(id).unwrap_or(Value::Null);
                 let mut page = nekko_remote::phone::message_page(chat, arg(&args, 1).as_str(), arg(&args, 2).as_f64())?;
+                // A paired viewer must negotiate with the owner, not its own daemon.
+                if arg(&args, 1).is_null()
+                    && let Some(obj) = page.as_object_mut()
+                {
+                    obj.insert("photoFieldsSupported".into(), Value::Bool(true));
+                }
                 let messages = page.get_mut("messages").and_then(Value::as_array_mut).into_iter().flatten();
                 for photo in messages.filter_map(|m| m.get_mut("images").and_then(Value::as_array_mut)).flatten() {
                     if let Some(name) = photo.as_str().filter(|p| p.starts_with("nekko-blob:")) {

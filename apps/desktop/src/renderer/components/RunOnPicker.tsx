@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { computerIdOf, type Session } from '@nekko-agent/shared';
-import { liveDraft, pauseHostDraft, seedHostDraft } from '../hostDraft.js';
+import { hasLocalFrames, liveDraft, pauseHostDraft, seedHostDraft } from '../hostDraft.js';
 import { addCreatedSession, useStore, viewEnabled } from '../store.js';
 import { createChat } from '../newChatFolders.js';
 import { putCachedSession } from '../sessionCache.js';
@@ -47,6 +47,9 @@ export async function moveBlankChat(fromId: string, computerId: string | null, f
     if (!current) throw Error('Reopen the chat to switch computers.');
     if (current.paths.length || source.attachedPaths?.length) throw Error('Remove local files before switching computers.');
     const { text, images, videos } = current;
+    if (images.length && (source.chatType === 'video' || hasLocalFrames(fromId))) {
+      throw Error('Remove the private first frame before switching computers.');
+    }
     const draft = text || images.length || videos.length ? { text, images, videos } : null;
     const localOnly = source.incognito || source.syncOff;
     if (localOnly && draft) throw Error('Private drafts stay on this computer.');

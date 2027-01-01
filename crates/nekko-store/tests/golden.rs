@@ -172,6 +172,15 @@ fn fusion_primary_survives_a_stale_turn_save_without_changing_permissions() {
     store.set_options(&id, &json!({"autoModel":true,"autoProviderSwitch":false})).unwrap();
     let primary = json!({"providerId":"my-account","modelId":"my-model"});
     store.set_options(&id, &json!({"fusionPrimary":primary})).unwrap();
+    // A clip's length stays when a phone, which does not know it, writes the shape; null takes it away.
+    let frames = |params: serde_json::Value| {
+        store.set_options(&id, &json!({ "imageParams": params })).unwrap().unwrap()["imageParams"]
+            .get("videoFrames")
+            .cloned()
+    };
+    assert_eq!(frames(json!({ "width": 1024, "videoFrames": 81 })), Some(json!(81)));
+    assert_eq!(frames(json!({ "width": 576 })), Some(json!(81)));
+    assert_eq!(frames(json!({ "width": 576, "videoFrames": null })), None);
     store.save_turn(&mut stale, None).unwrap();
     assert_eq!(stale["fusionPrimary"], primary);
     assert_eq!(stale["autoModel"], true);
@@ -512,4 +521,26 @@ fn a_fork_keeps_what_protects_its_transcript() {
     assert_eq!(fork["offline"], true);
     assert_eq!(fork["privacy"]["mode"], "redact");
     let _ = std::fs::remove_dir_all(data);
+}
+
+#[test]
+fn first_frame_only_changes_dimensions_after_another_window_saves() {
+    let dir = std::env::temp_dir().join(format!("nekko-frame-{}", std::process::id()));
+    let store = SessionStore::new(&dir);
+    let first = store.create(None).unwrap();
+    let id = first["id"].as_str().unwrap();
+    store.set_options(id, &json!({"imageParams":{"modelId":"newer","videoFrames":97}})).unwrap();
+    let saved = store.set_options(id, &json!({"imageShape":{"width":1024,"height":576}})).unwrap().unwrap();
+    assert_eq!(saved["imageParams"], json!({"modelId":"newer","videoFrames":97,"width":1024,"height":576}));
+    let length = store.set_options(id, &json!({"imageFields":{"videoFrames":65}})).unwrap().unwrap();
+    assert_eq!(length["imageParams"], json!({"modelId":"newer","videoFrames":65,"width":1024,"height":576}));
+    let mode = store
+        .set_options(id, &json!({"chatType":"image","imageFields":{"modelId":"still","steps":28}}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(mode["imageParams"], json!({"modelId":"still","steps":28,"videoFrames":65,"width":1024,"height":576}));
+    let reset = store.set_options(id, &json!({"imageFields":{"videoFrames":null}})).unwrap().unwrap();
+    assert!(reset["imageParams"].get("videoFrames").is_none());
+    assert!(store.set_options(id, &json!({"imageFields":{"unknown":1}})).is_err());
+    std::fs::remove_dir_all(dir).unwrap();
 }

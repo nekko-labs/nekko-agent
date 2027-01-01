@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_IMAGE_CHAT_PARAMS, DEFAULT_VOICE_CHAT_PARAMS } from './chat.js';
+import { DEFAULT_IMAGE_CHAT_PARAMS, DEFAULT_VOICE_CHAT_PARAMS, clipFrames } from './chat.js';
 import { cleanConfigurationName, configParamsOf, defaultMediaConfiguration, defaultStartPatch, configPatch, matchMediaConfiguration, mediaConfigurations, newMediaConfigurationId, type MediaConfiguration } from './media-configurations.js';
 
 const warm: MediaConfiguration = { id: 'warm', name: 'Warm read', mode: 'voice', params: { ...DEFAULT_VOICE_CHAT_PARAMS, voiceId: 'kokoro:bf_emma', speed: 0.9 } };
@@ -26,7 +26,10 @@ describe('saved configurations for Voice, Photo and Video', () => {
     expect(configPatch(none, { voiceParams: { voiceId: 'Samantha' } }).voiceParams?.voiceId).toBeUndefined();
     expect(configPatch(warm, {}).voiceParams).toMatchObject({ voiceId: 'kokoro:bf_emma', speed: 0.9 });
     const patch = configPatch(wide, { imageParams: { modelId: 'x', width: 1, height: 1, steps: 9, cfgScale: 2, seed: 3 } });
-    expect(patch.imageParams).toEqual({ modelId: 'wan', width: 1024, height: 576, steps: 9, cfgScale: 2, seed: 3 });
+    expect(patch.imageParams).toEqual({ modelId: 'wan', width: 1024, height: 576, steps: 9, cfgScale: 2, seed: 3, videoFrames: null });
+    // A clip's length is saved with it, and one saved without a length does not keep the chat's.
+    expect(configParamsOf('video', { imageParams: { modelId: 'm', videoFrames: clipFrames(5) } })).toMatchObject({ videoFrames: 81 });
+    expect(configPatch(wide, { imageParams: { ...DEFAULT_IMAGE_CHAT_PARAMS, videoFrames: 81 } }).imageParams?.videoFrames).toBeNull();
   });
 
   it('names the saved configuration a chat equals, and none once it moves away', () => {

@@ -19,6 +19,51 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+fn validate_image_chat(session: &Value) -> Result<(), String> {
+    // The window blocks Send on a copy; its other buttons must not write to one either.
+    if nekko_cloud::records::home_of(session).is_some() {
+        return Err("This chat is a copy from another computer. Make the picture there.".into());
+    }
+    if session.get("chatType").and_then(Value::as_str) != Some("image") {
+        return Err("Choose an image chat before generating an image.".into());
+    }
+    // `assertHostExecution(sessionId, 'Image generation')`.
+    if crate::worktrees::execution_mode(session) == "sandbox" {
+        return Err("Image generation is unsupported in sandbox sessions. Use scoped container file and bash tools. No host fallback.".into());
+    }
+    Ok(())
+}
+
+fn admit(session: &mut Value, opts: &Value) -> Result<Option<v::ImageStart>, String> {
+    validate_image_chat(session)?;
+    let receipt = nekko_store::client_ids::client_message_id_of(opts.get("clientMessageId"));
+    if nekko_store::client_ids::has_client_message_id(session.get("clientMessageIds"), receipt) {
+        return Ok(None);
+    }
+    let started = v::start_image_turn(session, opts, nekko_js::now_ms(), random_seed())?;
+    if let Some(id) = receipt {
+        session["clientMessageIds"] =
+            nekko_store::client_ids::remember_client_message_ids(session.get("clientMessageIds"), &[id.to_owned()]);
+    }
+    Ok(Some(started))
+}
+
+// Model discovery may have yielded to another window. Append to the current chat under its write lock.
+fn admit_saved(
+    store: &nekko_store::SessionStore,
+    id: &str,
+    opts: &Value,
+) -> Result<(Value, Option<v::ImageStart>), String> {
+    let mut started = None;
+    let saved = store
+        .admit_picture(id, |latest| {
+            started = admit(latest, opts)?;
+            Ok(started.is_some())
+        })?
+        .ok_or("That chat no longer exists.")?;
+    Ok((saved, started))
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -89,55 +134,29 @@ impl ImageTurns {
         let say = |event: Value| ctx.hub.publish("agent:event", event, false);
         let fail = |message: &str| say(json!({ "type": "error", "sessionId": session_id, "message": message }));
         let (store, server) = (ctx.sessions_of(&session_id), ctx.server.clone());
-        let (st, id) = (store.clone(), session_id.clone());
-        let session = tokio::task::spawn_blocking(move || st.get(&id)).await.map_err(|e| e.to_string())?;
-        let Some(mut session) = session else {
-            fail("That chat no longer exists.");
-            return Ok(Value::Null);
+        // Claim before loading: an earlier turn may have saved this receipt before releasing the slot.
+        let Some((cancel, _running)) = self.claim(&session_id) else {
+            return Err("This chat is already generating an image.".into());
         };
-        if session.get("chatType").and_then(Value::as_str) != Some("image") {
-            return Err("Choose an image chat before generating an image.".into());
-        }
+        let (st, id) = (store.clone(), session_id.clone());
+        let session = tokio::task::spawn_blocking(move || st.meta(&id).map(|meta| Value::Object(meta.fields)))
+            .await
+            .map_err(|e| e.to_string())?;
+        let Some(session) = session else {
+            return Err("That chat no longer exists.".into());
+        };
+        validate_image_chat(&session)?;
         let model_id = opts["params"]["modelId"].as_str().unwrap_or_default();
         let model = ctx.library.find(model_id).await?;
         if !model.as_ref().is_some_and(nekko_remote::phone_image::eligible) {
             return Err("Choose an installed local image-generation model.".into());
         }
-        // `assertHostExecution(sessionId, 'Image generation')`.
-        if crate::worktrees::execution_mode(&session) == "sandbox" {
-            return Err("Image generation is unsupported in sandbox sessions. Use scoped container file and bash tools. No host fallback.".into());
-        }
-        let cancel = {
-            let mut running = lock(&self.running);
-            if running.contains_key(&session_id) {
-                drop(running);
-                fail("This chat is already generating an image.");
-                return Ok(Value::Null);
-            }
-            let c = Cancel::default();
-            running.insert(session_id.clone(), c.clone());
-            c
-        };
-        let _running = Running(self, session_id.clone());
-        let started = match v::start_image_turn(&mut session, opts, nekko_js::now_ms(), random_seed()) {
-            Ok(s) => s,
-            Err(e) => {
-                fail(&e);
-                return Ok(Value::Null);
-            }
-        };
+        // Another window may have switched Incognito during model lookup.
+        let (st, id, request) = (store.clone(), session_id.clone(), opts.clone());
+        let (mut session, started) =
+            tokio::task::spawn_blocking(move || admit_saved(&st, &id, &request)).await.map_err(|e| e.to_string())??;
         let incognito = js::truthy(session.get("incognito"));
-        // The chat's settings are the turn's now, which a merging save would undo.
-        if !incognito {
-            let (st, mut s) = (store.clone(), session.clone());
-            let saved = tokio::task::spawn_blocking(move || st.save_whole(&mut s).map(|()| s))
-                .await
-                .map_err(|e| e.to_string())?;
-            session = saved?;
-        } else {
-            // Never written: held in memory, where reads of the chat find it (#4767).
-            store.hold_incognito(&Arc::new(Mutex::new(session.clone())));
-        }
+        let Some(started) = started else { return Ok(json!({ "duplicate": true })) };
         // What the reply says it was made at: an edit's own size, else the chat's.
         let mut params = opts.get("params").cloned().unwrap_or(json!({}));
         for k in ["width", "height"] {
@@ -196,8 +215,13 @@ impl ImageTurns {
         let (reply, ending) = match generated {
             Some(Ok(result)) if !stopped => {
                 let make = if video { v::video_reply } else { v::image_reply };
-                let reply =
+                let mut reply =
                     make(&result, &params, &started.seed, clock.elapsed().as_millis() as u64, nekko_js::now_ms());
+                if video {
+                    reply["generated"]["video"]["requested"] = json!({
+                        "width": started.request["width"], "height": started.request["height"]
+                    });
+                }
                 let id = reply["id"].clone();
                 (reply, json!({ "type": "done", "sessionId": session_id, "messageId": id }))
             }
@@ -227,4 +251,63 @@ impl ImageTurns {
         say(ending);
         Ok(Value::Null)
     }
+}
+
+#[test]
+fn one_off_admission_preserves_intervening_writes_and_deduplicates_retries() {
+    let root = tempfile::tempdir().unwrap();
+    let store = nekko_store::SessionStore::new(root.path());
+    let mut original = json!({"id":"s_img","chatType":"image","messages":[],"imageParams":{"steps":10}});
+    store.save_whole(&mut original).unwrap();
+    let opts =
+        json!({"once":true,"clientMessageId":"a".repeat(32),"prompt":"cat","params":{"modelId":"other","steps":20}});
+    store
+        .update_if("s_img", |s| {
+            s.insert("imageParams".into(), json!({"steps":30}));
+            s.insert("messages".into(), json!([{"role":"user","content":"earlier"}]));
+            Ok(true)
+        })
+        .unwrap();
+    std::thread::scope(|scope| {
+        let send = || admit_saved(&store, "s_img", &opts).unwrap().1.is_some();
+        let first = scope.spawn(send);
+        let retry = scope.spawn(send);
+        assert_ne!(first.join().unwrap(), retry.join().unwrap());
+    });
+    let saved = store.get("s_img").unwrap();
+    assert_eq!(saved["imageParams"]["steps"], 30);
+    assert_eq!(saved["messages"].as_array().unwrap().len(), 2);
+    assert_eq!(saved["messages"][0]["content"], "earlier");
+    assert_eq!(saved["messages"][1]["content"], "cat");
+    assert_eq!(saved["clientMessageIds"], json!(["a".repeat(32)]));
+}
+
+#[test]
+fn incognito_photo_retry_reads_held_receipt_without_persisting_it() {
+    let root = tempfile::tempdir().unwrap();
+    let store = nekko_store::SessionStore::new(root.path());
+    let mut session = json!({"id":"s_img","chatType":"image","messages":[]});
+    store.save_whole(&mut session).unwrap();
+    let opts =
+        json!({"once":true,"clientMessageId":"a".repeat(32),"prompt":"cat","params":{"modelId":"other","steps":20}});
+    assert!(!js::truthy(session.get("incognito")));
+    store.set_options("s_img", &json!({"incognito":true})).unwrap();
+    let (held, first) = admit_saved(&store, "s_img", &opts).unwrap();
+    assert!(js::truthy(held.get("incognito")));
+    assert!(first.is_some());
+    assert!(admit_saved(&store, "s_img", &opts).unwrap().1.is_none());
+    let mut retry = store.get("s_img").unwrap();
+    assert!(admit(&mut retry, &opts).unwrap().is_none());
+    assert_eq!(retry["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(store.photo_receipt_ids("s_img").unwrap()[0], opts["clientMessageId"]);
+    assert_eq!(store.get_refs("s_img").unwrap()["clientMessageIds"][0], opts["clientMessageId"]);
+    store.save_whole(&mut retry).unwrap();
+    let reopened = nekko_store::SessionStore::new(root.path()).get("s_img").unwrap();
+    assert!(reopened.get("clientMessageIds").is_none());
+    assert_eq!(reopened["messages"], json!([]));
+    store.set_options("s_img", &json!({"incognito":false})).unwrap();
+    let after = nekko_store::SessionStore::new(root.path());
+    assert_eq!(after.photo_receipt_ids("s_img").unwrap()[0], opts["clientMessageId"]);
+    assert!(admit_saved(&after, "s_img", &opts).unwrap().1.is_none());
+    assert_eq!(after.get("s_img").unwrap()["messages"].as_array().unwrap().len(), 1);
 }

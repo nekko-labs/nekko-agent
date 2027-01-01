@@ -45,7 +45,7 @@ void (async () => {
     <main style={{ minHeight: '100vh', background: 'var(--paper)', color: 'var(--ink)', padding: '32px 24px' }}>
       <div className="mx-auto flex max-w-2xl flex-col gap-4">
         <div className="msg-user self-end rounded-2xl px-4 py-2 text-sm" style={{ background: 'var(--surface-2)' }}>A quiet harbour at dusk</div>
-        <MessageBubble message={message} chronological onEditImage={() => {}} />
+        <MessageBubble message={message} chronological />
         <div className="card mt-2 p-0" style={{ overflow: 'hidden' }}> {/* after-only */}
           <EditModelOffer session={session} onReady={() => {}} onDismiss={() => {}} /> {/* after-only */}
           <div className="flex items-center gap-2 border-t border-line px-3 py-2"><img src={src} alt="Photo to edit" className="h-16 w-16 rounded-lg border border-line object-cover" /></div> {/* after-only */}

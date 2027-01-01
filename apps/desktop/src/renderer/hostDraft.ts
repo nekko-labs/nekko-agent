@@ -11,9 +11,9 @@ const sameList = (a: string[], b: string[]) => a === b || (a.length === b.length
 function same(a: ComposerDraft | null, b: ComposerDraft | null): boolean {
   return a === b || (!!a && !!b && a.text === b.text && sameList(a.images, b.images) && sameList(a.videos, b.videos));
 }
-function portable({ text, images, videos }: LiveDraft): ComposerDraft | null {
+function portable({ text, images, videos }: LiveDraft, localFrames: boolean): ComposerDraft | null {
   // Local references aren't portable. The host validates the data URLs and its own size limits.
-  const pictures = images.filter((src) => src.startsWith('data:image/'));
+  const pictures = localFrames ? [] : images.filter((src) => src.startsWith('data:image/'));
   const clips = videos.filter((src) => src.startsWith('data:video/'));
   return text || pictures.length || clips.length ? { text, images: pictures, videos: clips } : null;
 }
@@ -66,6 +66,10 @@ export function restoreHostDraft(id: string, draft: LiveDraft): void {
   entry.flush();
 }
 
+export function hasLocalFrames(id: string): boolean {
+  return mounted.get(id)?.localFrames ?? !!loadDraft(id)?.localFrames;
+}
+
 export function attachHostDraft(id: string, apply: (draft: LiveDraft) => void): HostDraft {
   const entry = mounted.get(id) ?? new HostDraft(id);
   mounted.set(id, entry);
@@ -83,6 +87,15 @@ class HostDraft {
   pending?: Promise<void>;
   private revision?: string;
   private firstSendId?: string;
+  private photoSend = false;
+  private video = false;
+  localFrames = false;
+
+  // Keep the restriction across mode changes until the frames are removed.
+  videoDraft(video: boolean): void {
+    this.video = video;
+    if (video && this.current.images.length) this.localFrames = true;
+  }
   private dirty: boolean;
   private checked = false;
   private allowed?: boolean;
@@ -102,6 +115,8 @@ class HostDraft {
     this.current = parked ? { text: parked.text, images: parked.images, videos: parked.videos, paths: parked.paths } : empty;
     this.revision = parked?.sync?.revision;
     this.firstSendId = parked?.firstSendId;
+    this.photoSend = !!parked?.photoSend;
+    this.localFrames = !!parked?.localFrames;
     this.dirty = parked?.sync?.dirty ?? false;
   }
 
@@ -140,19 +155,29 @@ class HostDraft {
     const changed = !same(this.current, next);
     if (!changed && sameList(this.current.paths, next.paths) && !sent) return;
     if (changed || !sameList(this.current.paths, next.paths) || sent) this.firstSendId = undefined;
+    this.localFrames = !!next.images.length && (this.video || this.localFrames);
     this.current = next;
     if ((changed || sent) && this.allowed !== false) this.dirty = true;
-    if (sent && this.allowed !== false) this.sent = portable(sent) ?? undefined;
+    if (sent && this.allowed !== false) this.sent = portable(sent, this.video || this.localFrames) ?? undefined;
     clearTimeout(this.timer);
     if (!this.finished) this.timer = setTimeout(() => this.flush(), debounceMs);
   }
 
   /** Remember the same ID when retrying this unchanged draft after a lost answer. */
-  prepareFirstSend(draft: LiveDraft, id: string): string {
+  prepareFirstSend(draft: LiveDraft, id: string, photo = false): string {
     if (this.paused || this.finished || !same(this.current, draft) || !sameList(this.current.paths, draft.paths)) return id;
-    this.firstSendId ??= id;
+    if (!this.firstSendId || this.photoSend !== photo) this.firstSendId = id;
+    this.photoSend = photo;
     this.flush();
     return this.firstSendId;
+  }
+
+  private checkingReceipt = false;
+  async checkPhotoReceipt(read: () => Promise<readonly string[] | undefined>): Promise<void> {
+    if (!this.photoSend || !this.firstSendId || this.checkingReceipt || this.paused || this.finished) return;
+    this.checkingReceipt = true;
+    try { this.confirmFirstSend(await read()); }
+    finally { this.checkingReceipt = false; }
   }
 
   /** The engine took this draft. Never clear newer text or another host revision. */
@@ -160,8 +185,9 @@ class HostDraft {
     const entry = mounted.get(this.id) ?? this;
     if (entry.paused || entry.finished || !entry.firstSendId || !receipts?.includes(entry.firstSendId)) return false;
     if (!entry.apply && loadDraft(this.id)?.firstSendId !== entry.firstSendId) return false;
-    entry.update(empty, entry.current);
-    entry.apply?.(empty);
+    const next = entry.photoSend ? { ...entry.current, text: '', images: [] } : empty;
+    entry.update(next, entry.current);
+    entry.apply?.(next);
     // A detached composer can still have a host copy to clear. Keep the same
     // lane available if a different pane mounts while its write is pending.
     mounted.set(this.id, entry);
@@ -197,7 +223,7 @@ class HostDraft {
   }
 
   private park(): void {
-    if (!this.finished && !this.paused) saveDraft(this.id, this.current, this.allowed === false ? null : { revision: this.revision, dirty: this.dirty }, this.firstSendId);
+    if (!this.finished && !this.paused) saveDraft(this.id, this.current, this.allowed === false ? null : { revision: this.revision, dirty: this.dirty }, this.firstSendId, !!this.firstSendId && this.photoSend, this.localFrames);
   }
 
   private accept(revision: string, draft: ComposerDraft | null): void {
@@ -205,6 +231,8 @@ class HostDraft {
     this.dirty = false;
     this.sent = undefined;
     const next = { ...(draft ?? empty), paths: this.current.paths };
+    if (this.localFrames) next.images = this.current.images;
+    if (this.video && next.images.length) this.localFrames = true;
     if (!same(this.current, next)) {
       this.firstSendId = undefined;
       this.current = next;
@@ -243,7 +271,7 @@ class HostDraft {
           this.checked = true;
           const rejoin = this.rejoin;
           this.rejoin = false;
-          const draft = portable(this.current);
+          const draft = portable(this.current, this.localFrames);
           if (same(host.draft, draft)) {
             this.revision = host.revision;
             this.dirty = false;
@@ -273,11 +301,11 @@ class HostDraft {
           this.wantWrite = false;
         }
         if (!write || !this.dirty || this.revision === undefined) continue;
-        const draft = portable(this.current);
+        const draft = portable(this.current, this.localFrames);
         const { revision } = await window.nekko.setComposerDraft(this.id, this.revision, draft);
         if (!this.allowed || this.finished) return;
         this.revision = revision;
-        this.dirty = !same(draft, portable(this.current));
+        this.dirty = !same(draft, portable(this.current, this.localFrames));
         this.sent = undefined;
         this.park();
       } catch {

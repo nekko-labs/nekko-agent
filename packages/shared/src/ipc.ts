@@ -263,6 +263,9 @@ export const IpcChannels = {
   sessionSetSupportingWorkspaces: 'session:setSupportingWorkspaces',
   chatSend: 'chat:send',
   chatPrepareDependencies: 'chat:prepareDependencies',
+  localClipFrame: 'chat:localClipFrame',
+  photoFields: 'chat:photoFields',
+  photoReceipts: 'chat:photoReceipts',
   chatGenerateImage: 'chat:generateImage',
   chatNarrate: 'chat:narrate',
   chatNarrateRedo: 'chat:narrateRedo',
@@ -1463,7 +1466,12 @@ export interface NekkoApi {
   setSessionAttachments(sessionId: string, paths: string[]): Promise<Session | null>;
   sendChat(opts: SendOptions): Promise<void>;
   /** One image-generation turn: the prompt and the picture are appended to the chat. */
-  generateImageTurn(opts: import('./chat.js').ImageTurnOptions): Promise<void>;
+  localClipFrame?(): Promise<boolean>;
+  photoFields?(): Promise<boolean>;
+  photoSettings?(id: string): Promise<Pick<Session, 'chatType' | 'imageParams'> | null>;
+  photoReceiptIds?(id: string): Promise<string[] | undefined>;
+  photoReceipts?(): Promise<boolean>;
+  generateImageTurn(opts: import('./chat.js').ImageTurnOptions): Promise<void | { duplicate: true }>;
   /** Read a script aloud in a voice chat; the reply arrives as turn events. */
   narrateTurn(opts: import('./chat.js').NarrateTurnOptions): Promise<void>;
   /** Read one part of a narration again (a new version); answers with the updated reply. */
@@ -1627,7 +1635,7 @@ export interface NekkoApi {
   specPath(sessionId: string): Promise<string | null>;
   setSessionOptions(
     id: string,
-    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'readOtherChats' | 'toolApproach' | 'savedModeId' | 'orchestrate' | 'orchestrationMode' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'fusionPrimary' | 'approachSkills' | 'savedPromptIds' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'voiceParams' | 'configurationsOpen' | 'interpret' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients' | 'automationAnswers'>>,
+    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'readOtherChats' | 'toolApproach' | 'savedModeId' | 'orchestrate' | 'orchestrationMode' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'fusionPrimary' | 'approachSkills' | 'savedPromptIds' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'voiceParams' | 'configurationsOpen' | 'interpret' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients' | 'automationAnswers'>> & { imageShape?: { width: number; height: number }; imageFields?: Partial<Omit<NonNullable<Session['imageParams']>, 'modelId'>> & { modelId?: string | null } },
     /** `chatOnly` leaves the new-chat defaults alone, for a change the app made rather than the user. */
     opts?: { chatOnly?: boolean },
   ): Promise<Session | null>;

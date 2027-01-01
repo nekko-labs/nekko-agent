@@ -1,0 +1,96 @@
+/* The Photo and Video stage, the picture being made, its result and the
+   canvas beside the chat (docs/design-system.md: tokens, space, no cards).
+   Drawn from nekko-brain nekko-designs/photo-video-stage-design.html. */
+
+/* --- The stage (inside .config-panel, whose height it fills) --- */
+.photo-stage { display: flex; flex: 1; gap: 20px; min-height: 0; padding: 8px 4px; }
+.config-panel[data-busy] .photo-stage { opacity: .6; }
+.stage-easel { position: relative; flex: none; display: grid; place-items: center; width: 232px; }
+.stage-frame { position: relative; display: grid; border-radius: 8px; background: var(--q-wash); }
+/* The crop marks at its corners: this is where the picture goes. */
+.stage-frame::before { content: ''; position: absolute; inset: -5px; pointer-events: none; opacity: .75; --m: linear-gradient(var(--accent) 0 0);
+  background: var(--m) 0 0 / 12px 2px, var(--m) 0 0 / 2px 12px, var(--m) 100% 0 / 12px 2px, var(--m) 100% 0 / 2px 12px, var(--m) 0 100% / 12px 2px, var(--m) 0 100% / 2px 12px, var(--m) 100% 100% / 12px 2px, var(--m) 100% 100% / 2px 12px; background-repeat: no-repeat; }
+.stage-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; border-radius: 8px; font-size: var(--text-2xs); color: var(--ink-faint); transition: background var(--dur-fast) var(--ease-out); }
+@media (hover: hover) { .stage-empty:hover { background: var(--q-wash); } }
+.stage-ratio { font-size: 14px; font-weight: 500; color: var(--ink-soft); }
+.stage-photo { position: absolute; inset: 0; border-radius: 8px; overflow: hidden; animation: photo-menu-fade var(--dur-med) var(--ease-out) both; }
+.stage-photo img, .stage-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.stage-remove { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 999px; background: color-mix(in srgb, var(--surface) 82%, transparent); color: var(--ink); }
+/* A clip is a picture with more of them behind it: the longer, the more show. */
+[data-stage='video'] .stage-frame { transform: translateX(-18px); }
+.stage-sheet { position: absolute; border-radius: 8px; background: color-mix(in srgb, var(--ink) 26%, var(--surface-2)); box-shadow: inset -2px 0 var(--surface-2); opacity: 0; transform: translateX(-18px); transition: opacity var(--dur-med) var(--ease-out), transform var(--dur-med) var(--ease-out); }
+.stage-sheet[data-on] { opacity: calc(1 - var(--n) * .17); transform: translateX(calc(-18px + var(--n) * 13px)) scale(calc(1 - var(--n) * .05)); }
+
+.stage-rail { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; font-size: var(--text-xs); animation: photo-menu-fade var(--dur-med) var(--ease-out) both; }
+.stage-row { display: flex; align-items: center; gap: 4px; min-height: 32px; min-width: 0; }
+.stage-row > span:first-child:not([class]) { flex: none; width: 48px; color: var(--ink-faint); }
+.stage-shape { padding: 0 9px; }
+.stage-row[data-stage-starters] { margin-left: -12px; }
+.stage-model { display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 28px; padding: 0 8px; margin-left: -8px; border-radius: 8px; color: var(--ink); }
+.stage-more { display: inline-flex; align-items: center; height: 28px; padding: 0 8px; margin-left: -8px; border-radius: 8px; color: var(--ink-soft); }
+[data-stage-photos] .stage-more { margin-left: auto; }
+@media (hover: hover) { :is(.stage-model, .stage-more, .stage-add):hover:not(:disabled) { background: var(--q-wash); } }
+.stage-length { flex: 1; max-width: 180px; accent-color: var(--accent); }
+.stage-thumb { flex: none; width: 28px; height: 28px; border-radius: 8px; overflow: hidden; opacity: .7; }
+.stage-thumb[aria-pressed='true'] { opacity: 1; box-shadow: 0 0 0 2px var(--accent); }
+.stage-add { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--ink-soft); }
+.stage-switched { margin: 0; font-size: var(--text-2xs); color: var(--info); }
+.stage-say { margin: 0; color: var(--ink); }
+:is(.stage-empty, .stage-photo, .stage-remove, .stage-model, .stage-more, .stage-thumb, .stage-add, .picture-act, .mode-switch-option):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+/* A narrow window: the frame above its rows. */
+@container (max-width: 480px) {
+  .config-panel:has(.photo-stage) { height: 312px; }
+  .photo-stage { flex-direction: column; gap: 8px; }
+  .stage-easel { width: 100%; height: 108px; }
+  .stage-frame, .stage-sheet { zoom: .56; }
+  .stage-rail { justify-content: flex-start; }
+}
+@media (pointer: coarse) {
+  .config-panel:has(.photo-stage) { height: 300px; }
+  :is(.stage-remove, .stage-thumb, .stage-add) { width: 44px; height: 44px; }
+  :is(.stage-model, .stage-more, .photo-stage .config-shape) { height: 44px; }
+}
+
+/* --- The mode switch, open in the bar --- */
+.mode-switch { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; height: 28px; border-radius: 999px; background: var(--q-wash); animation: photo-menu-fade var(--dur-fast) var(--ease-out) both; }
+.mode-switch-pill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--q-wash-strong); transition: transform var(--dur-med) var(--ease-out); }
+.mode-switch-option { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 12px; border-radius: 999px; font-size: var(--text-xs); color: var(--ink-soft); }
+.mode-switch-option[aria-checked='true'] { color: var(--accent); }
+@container (max-width: 420px) { .mode-switch-option span { display: none; } }
+@media (pointer: coarse) { .mode-switch { height: 44px; } }
+
+/* --- The picture being made --- */
+.picture-live { position: relative; overflow: hidden; border-radius: 12px; background: var(--q-wash); }
+.picture-live > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.picture-cells { position: absolute; inset: 0; display: grid; }
+.picture-cells i { background: var(--accent); opacity: 0; transition: opacity var(--dur-slow) var(--ease-out); }
+.picture-cells i[data-on] { opacity: var(--o); }
+.picture-cells[data-waiting] { animation: picture-breathe 2.4s ease-in-out infinite alternate; }
+@keyframes picture-breathe { from { opacity: .35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .picture-cells[data-waiting] { animation: none; } }
+
+/* --- A picture's actions and compare --- */
+.picture-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: -8px; }
+.picture-act { height: 28px; padding: 0 8px; border-radius: 8px; font-size: var(--text-xs); color: var(--ink-soft); transition: background var(--dur-fast) var(--ease-out); }
+.picture-act[aria-pressed='true'] { color: var(--accent); }
+.picture-act:disabled { opacity: .5; }
+@media (hover: hover) { .picture-act:hover:not(:disabled) { background: var(--q-wash); color: var(--ink); } }
+@media (pointer: coarse) { .picture-act { height: 44px; } }
+.picture-compare { position: relative; overflow: hidden; border-radius: 12px; }
+.picture-compare > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.picture-compare > img:nth-of-type(2) { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--p)) 0 0); }
+.picture-compare > span { position: absolute; top: 0; bottom: 0; left: var(--p); width: 2px; margin-left: -1px; background: var(--surface); pointer-events: none; }
+.picture-compare > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.picture-compare:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+/* --- The canvas beside the chat (wide windows) --- */
+.picture-canvas { display: flex; flex: 1; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; padding: 20px; border-left: 1px solid var(--line); animation: photo-menu-fade var(--dur-med) var(--ease-out) both; }
+.picture-canvas-view { display: grid; flex: 1; place-items: center; min-height: 0; min-width: 0; container-type: size; }
+/* The largest box of the picture's shape that fits, whichever side runs out first. */
+.picture-canvas-fit { width: min(100cqw, calc(100cqh * var(--ratio))); aspect-ratio: var(--ratio); }
+.picture-canvas-fit > img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 12px; cursor: pointer; }
+.picture-strip { display: flex; flex: none; gap: 8px; overflow-x: auto; padding: 4px; margin: -4px; }
+.picture-strip button { flex: none; width: 44px; height: 44px; border-radius: 8px; overflow: hidden; opacity: .7; }
+.picture-strip button[aria-current='true'] { opacity: 1; box-shadow: 0 0 0 2px var(--accent); }
+.picture-strip img { width: 100%; height: 100%; object-fit: cover; }

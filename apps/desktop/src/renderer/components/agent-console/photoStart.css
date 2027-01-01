@@ -61,7 +61,7 @@
 
 /* A narrow Photo window drops the captions ("Model", the ratio) before
    anything clips; the menus still say them. */
-.composer:has([data-photo-model-trigger]) { container-type: inline-size; }
+.composer:has([data-photo-model-trigger], .photo-stage) { container-type: inline-size; }
 @container (max-width: 560px) {
   .composer-bar :is([data-photo-model-trigger], [data-photo-shape-trigger]) .ctl-menu-label { display: none; }
 }

@@ -4,11 +4,22 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../Markdown.js', () => ({ Markdown: ({ text }: { text: string }) => <p>{text}</p> }));
 vi.mock('./rowState.js', () => ({ useRowState: (_key: string, value: unknown) => [value, vi.fn()] }));
 vi.mock('./ToolCard.js', () => ({ ToolCard: () => <div>Tool</div> }));
-import type { ImageCompanionStatus, ImageRecommendedOption, LocalModel, Recommendations } from '@nekko-agent/shared';
-import { MAX_PHOTO_EDGE, editSize, fitWithin, photoFiles } from './photoEdit.js';
+import type { ChatMessage, ImageCompanionStatus, ImageRecommendedOption, LocalModel, Recommendations } from '@nekko-agent/shared';
+import { MAX_PHOTO_EDGE, stageFirstPhoto, editSize, fitWithin, photoFiles } from './photoEdit.js';
 import { EditableList, editableModels } from './EditModelOffer.js';
 import { PhotoSetupSteps, photoSetupPhase } from './PhotoModelSetup.js';
 import { MessageBubble } from './MessageBubble.js';
+import { PictureProgress, Pictures } from './PictureResult.js';
+import { pictureVersions } from './photoStage.js';
+
+describe('the frame while a picture is made', () => {
+  it('breathes until steps are reported, and stays small for a very tall picture', () => {
+    const render = (share: number | null, ratio = 1) => renderToStaticMarkup(<PictureProgress share={share} ratio={ratio} />);
+    expect(render(null)).toContain('data-waiting');
+    expect(render(0.5)).not.toContain('data-waiting');
+    expect(render(null, 1 / 1536).match(/<i /g)!.length).toBe(14 * 56);
+  });
+});
 
 describe('photos to edit', () => {
   it('scales a big photo down to the longest side the engine is given, never up', () => {
@@ -79,21 +90,34 @@ describe('offering a model that edits', () => {
   });
 });
 
+/** One reply in a Photo chat, made from `photos`. */
+const inPhotoChat = (message: ChatMessage, photos?: string[]) => {
+  const versions = pictureVersions([{ id: 'ask', role: 'user', content: 'a fox', createdAt: 0, ...(photos ? { images: photos } : {}) }, message]);
+  const nothing = () => {};
+  return renderToStaticMarkup(
+    <Pictures.Provider value={{ versions: new Map(versions.map((v) => [v.id, v])), onEdit: nothing, onAnimate: nothing, onAgain: nothing, onSave: nothing, busy: false }}>
+      <MessageBubble message={message} chronological />
+    </Pictures.Provider>,
+  );
+};
+
 describe('Edit on a generated picture', () => {
   const generated = {
     id: 'a', role: 'assistant' as const, content: '', createdAt: 1, images: ['data:image/png;base64,AAAA'],
     generated: { modelId: 'image/x/z_image_turbo-Q4_K', width: 1024, height: 1024, steps: 8, cfgScale: 1, seed: 1, ms: 9000 },
   };
   it('puts an Edit button under each generated picture in a Photo chat', () => {
-    const onEditImage = vi.fn();
-    const html = renderToStaticMarkup(<MessageBubble message={generated} chronological onEditImage={onEditImage} />);
+    const html = inPhotoChat(generated);
     expect(html.match(/data-edit-image/g)).toHaveLength(1);
     expect(html).toContain('>Edit<');
+    // A new picture has nothing to compare with; one made from a photo does.
+    expect(html).not.toContain('>Compare<');
+    expect(inPhotoChat(generated, ['data:image/png;base64,BBBB'])).toContain('>Compare<');
   });
   it('shows none without the handler, or on a photo the user sent', () => {
     expect(renderToStaticMarkup(<MessageBubble message={generated} chronological />)).not.toContain('data-edit-image');
     const sent = { id: 'u', role: 'user' as const, content: 'make it orange', createdAt: 1, images: ['data:image/png;base64,AAAA'] };
-    expect(renderToStaticMarkup(<MessageBubble message={sent} chronological onEditImage={vi.fn()} />)).not.toContain('data-edit-image');
+    expect(inPhotoChat(sent)).not.toContain('data-edit-image');
   });
 });
 
@@ -103,7 +127,7 @@ describe('a clip from a video model', () => {
     generated: { modelId: 'image/QuantStack_Wan2.2-TI2V-5B-GGUF/Wan2.2-TI2V-5B-Q4_K_M', width: 832, height: 480, steps: 20, cfgScale: 6, seed: 5, ms: 61000, video: { frames: 33, fps: 16 } },
   };
   it('plays as an animated picture, says how long it is, and offers no Edit', () => {
-    const html = renderToStaticMarkup(<MessageBubble message={clip} chronological onEditImage={vi.fn()} />);
+    const html = inPhotoChat(clip);
     expect(html).toContain('Generated clip, 832×480');
     expect(html).toContain('33 frames at 16 fps (2.1 s clip)');
     expect(html).not.toContain('data-edit-image');
@@ -120,4 +144,10 @@ describe('a clip with incomplete details', () => {
     expect(html).toContain('· clip');
     expect(html).not.toMatch(/null|NaN/);
   });
+});
+
+it('rejects a new Animate frame if the tray filled during decoding, but promotes an existing one', () => {
+  const full = ['a', 'b', 'c', 'd'];
+  expect(stageFirstPhoto(full, 'new')).toBe(full);
+  expect(stageFirstPhoto(full, 'c')).toEqual(['c', 'a', 'b', 'd']);
 });

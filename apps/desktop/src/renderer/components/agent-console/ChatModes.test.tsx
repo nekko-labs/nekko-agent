@@ -2,6 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_VOICE_CHAT_PARAMS, type Session, type VoiceChatParams, type VoiceTask } from '@nekko-agent/shared';
+import { pairedPreset, saveStageFields } from './photoStage.js';
 import { chatModeOf, chatModesFor, ChatModePicker } from './ChatModePicker.js';
 import { ConfigurationsChip, configurationsOpenOf, panelModeOf } from './ConfigurationsPanel.js';
 import { isRecording, localeLanguage, mediaPathsOf, voiceLanguageOf, voicesForLanguage, RUNNABLE_VOICE_TASKS, suggestVoiceTask, VoiceConfigurations, VoiceTaskSettings, voiceParamsOf } from './VoiceConfigurations.js';
@@ -45,7 +46,7 @@ describe('the Configurations panel', () => {
   });
   it('opens when the mode is switched to Voice, Photo or Video, and not for Chat', async () => {
     const calls: Array<Record<string, unknown>> = [];
-    (globalThis as { window?: unknown }).window = { innerHeight: 800, nekko: { setSessionOptions: async (_id: string, patch: Record<string, unknown>) => { calls.push(patch); return null; } } };
+    (globalThis as { window?: unknown }).window = { innerHeight: 800, nekko: { getSession: async () => ({}), engineModels: async () => [], setSessionOptions: async (_id: string, patch: Record<string, unknown>) => { calls.push(patch); return null; } } };
     const { choosePanelMode } = await import('./ChatModePicker.js');
     for (const type of ['voice', 'image', 'video', 'multimodal'] as const) await choosePanelMode('s', type).catch(() => {});
     expect(calls).toEqual([
@@ -54,12 +55,61 @@ describe('the Configurations panel', () => {
       { chatType: 'video', configurationsOpen: true },
       { chatType: 'multimodal' },
     ]);
+    window.innerHeight = 480;
+    Object.assign(window.nekko, {
+      getSession: async () => ({ imageParams: { modelId: 'mine', width: 1024 } }),
+      engineModels: async () => ['clip', 'other', 'mine'].map(id => ({ id, modality: 'image' })),
+      engineImageCompanions: async (id: string) => ({ ready: true, defaults: { steps: 28, cfgScale: 4, width: 1024 }, capabilities: [id === 'clip' ? 'video' : 'create'] }),
+    });
+    await choosePanelMode('s', 'image', { chatType: 'video', imageParams: { modelId: 'mine', width: 1024 } } as Session);
+    expect(calls.at(-1)).toEqual({ chatType: 'image', configurationsOpen: false });
+    Object.assign(window.nekko, { getSession: async () => ({ imageParams: { modelId: 'clip', width: 576, videoFrames: 81, steps: 8, cfgScale: 1 } }) });
+    await choosePanelMode('s', 'image', { chatType: 'video', imageParams: { modelId: 'clip', width: 1024 } } as Session);
+    expect(calls.at(-1)).toMatchObject({ chatType: 'image', imageParams: { modelId: 'other', width: 576, videoFrames: 81, steps: 28, cfgScale: 4 } });
+    await choosePanelMode('s', 'multimodal', { chatType: 'video' } as Session);
+    await choosePanelMode('s', 'image', { chatType: 'multimodal' } as Session);
+    expect(calls.at(-1)).toMatchObject({ chatType: 'image', imageParams: { modelId: 'other', width: 576, videoFrames: 81 } });
+    Object.assign(window.nekko, { photoFields: async () => true });
+    await choosePanelMode('s', 'image', { chatType: 'multimodal' } as Session);
+    expect(calls.at(-1)).toMatchObject({ chatType: 'image', imageFields: { modelId: 'other', steps: 28, cfgScale: 4 } });
+    expect(calls.at(-1)).not.toHaveProperty('imageParams');
+    expect(calls.at(-1)?.imageFields).not.toHaveProperty('videoFrames');
+    let modernOwner = false;
+    Object.assign(window.nekko, { getSessionPage: async () => ({ photoFieldsSupported: modernOwner, imageParams: { modelId: 'clip', width: 576, videoFrames: 81 } }) });
+    await saveStageFields('@older:s', { width: 768, height: 512 });
+    expect(calls.at(-1)?.imageParams).toMatchObject({ modelId: 'clip', width: 768, height: 512 });
+    expect(calls.at(-1)?.imageParams).not.toHaveProperty('videoFrames');
+    await expect(saveStageFields('@older:s', { videoFrames: null })).rejects.toThrow('Update the paired computer');
+    await choosePanelMode('@older:s', 'image', { chatType: 'video' } as Session);
+    expect(calls.at(-1)).toEqual({ chatType: 'image', configurationsOpen: false });
+    const preset = { id: 'v', name: 'Wide', mode: 'video' as const, params: { modelId: 'wan', width: 1024, height: 576 } };
+    await pairedPreset('@older:s', preset);
+    expect(calls.at(-1)).toEqual({ imageParams: preset.params });
+    await pairedPreset('@older:s', { ...preset, params: { ...preset.params, videoFrames: 81 } });
+    expect(calls.at(-1)).toEqual({ imageParams: preset.params });
+    modernOwner = true;
+    await pairedPreset('@newer:s', preset);
+    expect(calls.at(-1)).toEqual({ imageFields: { ...preset.params, videoFrames: null } });
+    await pairedPreset('@newer:s', { ...preset, params: { ...preset.params, videoFrames: 81 } });
+    expect(calls.at(-1)).toEqual({ imageFields: { ...preset.params, videoFrames: 81 } });
+
+    await saveStageFields('@newer:s', { width: 768, height: 512 });
+    expect(calls.at(-1)).toEqual({ imageFields: { width: 768, height: 512 } });
+    await Promise.all([
+      choosePanelMode('s', 'image', { chatType: 'video', imageParams: { modelId: 'clip' } } as Session),
+      choosePanelMode('s', 'multimodal'),
+    ]);
+    expect(calls.at(-1)).toMatchObject({ chatType: 'multimodal' });
+    Object.assign(window.nekko, { engineModels: async () => [{ id: 'clip', modality: 'image' }] });
+    await choosePanelMode('s', 'image', { chatType: 'video', imageParams: { modelId: 'clip' } } as Session);
+    expect(calls.at(-1)).toMatchObject({ chatType: 'image', configurationsOpen: true });
     delete (globalThis as { window?: unknown }).window;
   });
   it('says the folded summary as persona and task, or model and shape', () => {
     const chip = (session: Partial<Session>) => renderToStaticMarkup(<ConfigurationsChip session={{ id: 's', ...session } as Session} open={false} onToggle={() => {}} />);
     expect(chip({ chatType: 'voice', voiceParams: { task: 'narrate' } })).toContain('System default · Narrate');
     expect(chip({ chatType: 'image', imageParams: { width: 1024, height: 576 } } as Partial<Session>)).toContain('16:9');
+    expect(chip({ chatType: 'video', imageParams: { videoFrames: 81 } } as Partial<Session>)).toContain('· 5 s');
     expect(chip({ chatType: 'voice' })).toContain('aria-expanded="false"');
   });
 });

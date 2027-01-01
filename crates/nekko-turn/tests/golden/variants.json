@@ -2604,6 +2604,13 @@
         "size": "512×768"
       },
       "output": "Generating a 512×768 image"
+    },
+    {
+      "input": {
+        "stage": "step:7/28",
+        "size": "512×768"
+      },
+      "output": "Generating a 512×768 image · step 7 of 28"
     }
   ],
   "images": [

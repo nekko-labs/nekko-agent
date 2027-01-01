@@ -137,6 +137,7 @@ Every action answers with motion: short, decelerating, never bouncing. One curve
 | A step arriving (sign-in, a code, onboarding) | Its heading, lines, fields and buttons rise 8px and fade in one after another, 35ms apart | 260ms each |
 | Submit that waits on the network | The pressed button's label goes and it folds to a circle around a spinner (Gentleface `loader-circle`; a `clip-path`, so nothing reflows) and unfolds if it fails; other choices dim to 40% | 240ms |
 | Refused (wrong code, a field the browser rejects, a failed send) | What was refused shakes side to side from 6px, each swing smaller; the reason fades in below in `--danger-text`; a refused code tints its digits until the next edit | 280ms |
+| A picture changing place (desktop Photo) | On Send the stage's frame moves and scales to where the picture will appear; Edit and Animate bring the picture back to the stage. Reduced motion skips it. The one move longer than 8px on the desktop | 280ms |
 | Settings banner changing state | The cat's eyes change and the banner's colour crosses to the new one; its figures count to their new value | 420ms |
 | A computer joining or leaving a fleet | It comes up onto the banner's shelf, or goes down behind it | 420ms |
 | A chat opening on another computer | A parcel goes from this computer to that one, again until the chat is open | 1.1s a trip |

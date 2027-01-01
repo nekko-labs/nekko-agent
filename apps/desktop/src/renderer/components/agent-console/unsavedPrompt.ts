@@ -43,9 +43,26 @@ export function refusedDraft(
   sent: ChatMessage,
   kept: ComposerContents,
   current: ComposerContents | null,
+  beforePhoto?: ReadonlySet<string>,
+  activeRun = false,
 ): ComposerContents | null {
-  if (blank(kept) || unsavedPrompt(saved, sent) === null) return null;
-  if (current && !blank(current)) return null;
+  if (blank(kept) || (activeRun && !beforePhoto)) return null;
+  if (beforePhoto) {
+    // An older identical prompt is not a receipt for this send.
+    if (saved.some((m) => !beforePhoto.has(m.id) && m.role === 'user' && m.content === sent.content &&
+      JSON.stringify(m.images ?? []) === JSON.stringify(sent.images ?? []))) return null;
+  } else if (unsavedPrompt(saved, sent) === null) return null;
+  if (current && beforePhoto) {
+    const same = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+    if (current.text || current.images.length || !same(current.paths, kept.paths) || !same(current.videos, kept.videos)) {
+      // Restore only what Photo consumed. Keep newer work first and never reattach removed files.
+      return {
+        ...current,
+        text: current.text === kept.text ? current.text : [current.text, kept.text].filter(Boolean).join('\n\n'),
+        images: [...current.images, ...kept.images.filter(image => !current.images.includes(image))],
+      };
+    }
+  } else if (current && !blank(current)) return null;
   return kept;
 }
 

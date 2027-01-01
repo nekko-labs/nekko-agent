@@ -15,7 +15,7 @@ export interface MediaConfiguration {
   id: string;
   name: string;
   mode: MediaConfigMode;
-  /** `VoiceChatParams` for voice, `ImageChatParams` for photo and video (video keeps its model and shape only). */
+  /** `VoiceChatParams` for voice, `ImageChatParams` for photo and video (video keeps its model, shape and length only). */
   params: Partial<VoiceChatParams> | Partial<ImageChatParams>;
 }
 
@@ -24,10 +24,10 @@ export interface ParamHolder { voiceParams?: Partial<VoiceChatParams>; imagePara
 
 export const MAX_CONFIGURATIONS_PER_MODE = 24;
 
-/** The image settings each mode saves. Video's panel holds a model and a shape; Photo's adds how it samples. */
+/** The image settings each mode saves. Video's panel holds a model, a shape and a length; Photo's adds how it samples. */
 const IMAGE_KEYS: Record<'photo' | 'video', ReadonlyArray<keyof ImageChatParams>> = {
   photo: ['modelId', 'width', 'height', 'steps', 'cfgScale', 'seed'],
-  video: ['modelId', 'width', 'height'],
+  video: ['modelId', 'width', 'height', 'videoFrames'],
 };
 
 /** A chat's settings for `mode`, in the form a configuration keeps (defaults filled in, undefined dropped). */
@@ -37,7 +37,7 @@ export function configParamsOf(mode: MediaConfigMode, session: ParamHolder): Med
     return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined)) as Partial<VoiceChatParams>;
   }
   const all = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...session.imageParams } as Record<string, unknown>;
-  return Object.fromEntries(IMAGE_KEYS[mode].filter((k) => all[k] !== undefined).map((k) => [k, all[k]])) as Partial<ImageChatParams>;
+  return Object.fromEntries(IMAGE_KEYS[mode].filter((k) => all[k] != null).map((k) => [k, all[k]])) as Partial<ImageChatParams>;
 }
 
 /** The session patch that applies a configuration: video leaves how the chat samples as it is. */
@@ -48,7 +48,10 @@ export function configPatch(config: MediaConfiguration, session: ParamHolder): {
     delete own.voiceId;
     return { voiceParams: { ...own, ...(config.params as Partial<VoiceChatParams>) } };
   }
-  return { imageParams: { ...DEFAULT_IMAGE_CHAT_PARAMS, ...session.imageParams, ...(config.params as Partial<ImageChatParams>) } };
+  const own: ImageChatParams = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...session.imageParams };
+  // A clip configuration with no length means the usual one, so the chat's own does not linger.
+  if (config.mode === 'video') own.videoFrames = null;
+  return { imageParams: { ...own, ...(config.params as Partial<ImageChatParams>) } };
 }
 
 const same = (a: Record<string, unknown>, b: Record<string, unknown>) => {

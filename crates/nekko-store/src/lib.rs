@@ -519,18 +519,35 @@ impl SessionStore {
         held.lock().unwrap_or_else(|e| e.into_inner()).get("messages").cloned()
     }
 
-    /// Stop holding chat `id`'s transcript, returning it.
-    pub(crate) fn release_incognito(&self, id: &str) -> Option<Value> {
+    /// Receipt checks need neither message bodies nor their picture blobs.
+    pub fn photo_receipt_ids(&self, id: &str) -> Option<Value> {
+        let held = self.incognito.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned();
+        if let Some(session) = held
+            && let Some(ids) = session.lock().unwrap_or_else(|e| e.into_inner()).get("clientMessageIds")
+        {
+            return Some(ids.clone());
+        }
+        self.meta(id)?.fields.remove("clientMessageIds")
+    }
+
+    /// Release the held transcript and its admission receipts together.
+    pub(crate) fn release_incognito(&self, id: &str) -> Option<(Value, Option<Value>)> {
         let held = self.incognito.lock().unwrap_or_else(|e| e.into_inner()).remove(id)?;
-        held.lock().unwrap_or_else(|e| e.into_inner()).get("messages").cloned()
+        let held = held.lock().unwrap_or_else(|e| e.into_inner());
+        Some((held.get("messages")?.clone(), held.get("clientMessageIds").cloned()))
     }
 
     /// A chat read from its file, with the transcript held for it in place of the file's.
     fn with_held(&self, id: &str, mut chat: Value) -> Value {
-        if let Some(messages) = self.held_transcript(id)
-            && let Some(obj) = chat.as_object_mut()
-        {
-            obj.insert("messages".into(), messages);
+        // Snapshot receipts with their prompts, without holding the registry lock.
+        let held = self.incognito.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned();
+        if let (Some(held), Some(obj)) = (held, chat.as_object_mut()) {
+            let held = held.lock().unwrap_or_else(|e| e.into_inner());
+            for key in ["messages", "clientMessageIds"] {
+                if let Some(value) = held.get(key) {
+                    obj.insert(key.into(), value.clone());
+                }
+            }
         }
         chat
     }
@@ -556,19 +573,18 @@ impl SessionStore {
         Self::read_as(&self.dir.join(format!("{id}.json")), false).map(|chat| self.with_held(id, chat))
     }
 
-    /// The transcript chat `id`'s file holds now, pictures left as references:
-    /// what a save of an incognito chat writes back unchanged.
-    pub(crate) fn file_transcript(&self, id: &str) -> Vec<Value> {
-        if !valid_id(id) {
-            return Vec::new();
-        }
-        match Self::read_as(&self.dir.join(format!("{id}.json")), false) {
-            Some(Value::Object(mut chat)) => match chat.remove("messages") {
+    /// Preserve the pre-Incognito transcript and receipts together on disk.
+    pub(crate) fn file_transcript(&self, id: &str) -> (Vec<Value>, Option<Value>) {
+        if valid_id(id)
+            && let Some(Value::Object(mut chat)) = Self::read_as(&self.dir.join(format!("{id}.json")), false)
+        {
+            let messages = match chat.remove("messages") {
                 Some(Value::Array(messages)) => messages,
                 _ => Vec::new(),
-            },
-            _ => Vec::new(),
+            };
+            return (messages, chat.remove("clientMessageIds"));
         }
+        (Vec::new(), None)
     }
 
     /// [`get`](Self::get) as the file stands, for a caller already inside the chat's lock.

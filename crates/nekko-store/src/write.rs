@@ -537,11 +537,23 @@ impl SessionStore {
             self.remove_review(&id)?;
             // Its transcript is held in memory, never written (#4767): the
             // file keeps the one it had, whatever `s` carries.
-            let kept = self.file_transcript(&id);
-            self.write_text(&id, &chat_text(&self.dir, s, Some(&kept))?)?;
+            let (kept, receipts) = self.file_transcript(&id);
+            let live = s.remove("clientMessageIds");
+            if let Some(ids) = receipts {
+                s.insert("clientMessageIds".into(), ids);
+            }
+            let text = chat_text(&self.dir, s, Some(&kept));
+            s.remove("clientMessageIds");
+            if let Some(ids) = live {
+                s.insert("clientMessageIds".into(), ids);
+            }
+            self.write_text(&id, &text?)?;
         } else {
             // Incognito was turned off: the transcript held for it is the chat's now.
-            if let Some(held) = self.release_incognito(&id) {
+            if let Some((held, receipts)) = self.release_incognito(&id) {
+                if let Some(ids) = receipts {
+                    s.insert("clientMessageIds".into(), ids);
+                }
                 s.insert("messages".into(), held);
             }
             self.write_text(&id, &chat_text(&self.dir, s, None)?)?;
@@ -868,6 +880,29 @@ impl SessionStore {
             Some(e) => Err(e),
             None => Ok(out),
         }
+    }
+
+    /// Admit against the live transcript and choose storage under the same chat lock.
+    pub fn admit_picture(
+        &self,
+        id: &str,
+        change: impl FnOnce(&mut Value) -> Result<bool, String>,
+    ) -> Result<Option<Value>, String> {
+        self.with_chat(id, || {
+            let Some(mut chat) = self.get_raw(id) else { return Ok(None) };
+            let private = nekko_js::truthy(chat.get("incognito"));
+            if private {
+                chat = self.with_held(id, chat);
+            }
+            if change(&mut chat)? {
+                if private {
+                    self.hold_incognito(&std::sync::Arc::new(std::sync::Mutex::new(chat.clone())));
+                } else {
+                    self.save(chat.as_object_mut().ok_or("Invalid picture chat")?)?;
+                }
+            }
+            Ok(Some(chat))
+        })
     }
 
     /// `saveSession(s)`: write the chat as it is (no merge with the disk), `s` updated to what was written.
@@ -1626,6 +1661,35 @@ impl SessionStore {
                 patch.shift_remove("orchestrate");
                 s.shift_remove("orchestrate");
             }
+            // Stage controls own only the fields edited, never another window's settings.
+            if let Some(fields) = patch.shift_remove("imageFields") {
+                let fields = fields.as_object().ok_or("Invalid picture settings")?;
+                let params = s.entry("imageParams").or_insert_with(|| json!({}));
+                let params = params.as_object_mut().ok_or("Invalid picture settings")?;
+                for (key, value) in fields {
+                    match key.as_str() {
+                        "videoFrames" | "modelId" if value.is_null() => {
+                            params.shift_remove(key);
+                            continue;
+                        }
+                        "modelId" if value.is_string() => {}
+                        "steps" | "cfgScale" | "seed" if value.is_number() => {}
+                        "width" | "height" | "videoFrames"
+                            if value.as_u64().is_some_and(|v| (1..=16384).contains(&v)) => {}
+                        _ => return Err("Invalid picture setting".into()),
+                    }
+                    params.insert(key.clone(), value.clone());
+                }
+            }
+            // A decoded first frame owns only the shape, not a stale window's model or length.
+            if let Some(shape) = patch.shift_remove("imageShape") {
+                let params = s.entry("imageParams").or_insert_with(|| json!({}));
+                let params = params.as_object_mut().ok_or("Invalid image settings")?;
+                for key in ["width", "height"] {
+                    let value = shape[key].as_u64().filter(|v| (1..=16384).contains(v)).ok_or("Invalid image shape")?;
+                    params.insert(key.into(), json!(value));
+                }
+            }
             // Only the options this signature names: the patch arrives over the wire.
             for (k, v) in &patch {
                 // Added to the ones there: a phone and the computer may answer different cards at once (#5804).
@@ -1636,7 +1700,17 @@ impl SessionStore {
                     continue;
                 }
                 if OPTION_KEYS.contains(&k.as_str()) {
-                    s.insert(k.clone(), v.clone());
+                    let mut v = v.clone();
+                    // A phone does not know a clip's length, so one it leaves out is kept; null takes it away.
+                    if k == "imageParams"
+                        && let Some(new) = v.as_object_mut()
+                    {
+                        let kept = s.get(k).and_then(|p| p.get("videoFrames")).cloned();
+                        if let Some(frames) = new.shift_remove("videoFrames").or(kept).filter(|f| !f.is_null()) {
+                            new.insert("videoFrames".into(), frames);
+                        }
+                    }
+                    s.insert(k.clone(), v);
                 }
             }
             if mode_patch {

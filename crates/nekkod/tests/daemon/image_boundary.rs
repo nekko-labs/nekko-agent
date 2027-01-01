@@ -12,6 +12,9 @@ async fn image_boundary_host_api_refuses_invalid_requests_without_saving_or_load
     let text = json!({"id": "s_text", "chatType": "multimodal", "title": "New chat", "messages": []});
     std::fs::write(data.join("sessions/s_img.json"), image.to_string()).unwrap();
     std::fs::write(data.join("sessions/s_text.json"), text.to_string()).unwrap();
+    let copied =
+        json!({"id": "s_copy", "chatType": "image", "messages": [], "home": { "deviceId": "other", "name": "Studio" }});
+    std::fs::write(data.join("sessions/s_copy.json"), copied.to_string()).unwrap();
     let d = start_with(data);
     let (_, info) = post(d.port, "app:info", json!([]), Some(TOKEN)).await;
     assert_eq!(info["capabilities"]["imageGeneration"], true, "support even with no installed runtime/model");
@@ -69,6 +72,25 @@ async fn image_boundary_host_api_refuses_invalid_requests_without_saving_or_load
     }, "images": [png, "data:image/jpeg;base64,/9j/4AAQ"], "size": { "width": 832, "height": 1216 } });
     let (_, desktop) = post(d.port, "chat:generateImage", json!([desktop]), Some(TOKEN)).await;
     assert_eq!(desktop["error"], "Choose an installed local image-generation model.", "{desktop}");
+    // A picture with its own settings for this once (Again, or a model that edits) passes it too.
+    for (once, error) in [
+        (json!(true), "Choose an installed local image-generation model."),
+        (json!("yes"), "Invalid image request: once"),
+    ] {
+        let mut opts = valid.clone();
+        opts["once"] = once;
+        let (_, body) = post(d.port, "chat:generateImage", json!([opts]), Some(TOKEN)).await;
+        assert_eq!(body["error"], error, "{opts}");
+    }
+    for (id, error) in [
+        ("a".repeat(32), "Choose an installed local image-generation model."),
+        ("invalid".to_owned(), "Invalid image request: clientMessageId"),
+    ] {
+        let mut opts = valid.clone();
+        opts["clientMessageId"] = json!(id);
+        let (_, body) = post(d.port, "chat:generateImage", json!([opts]), Some(TOKEN)).await;
+        assert_eq!(body["error"], error);
+    }
     let mut wrong_chat = valid.clone();
     wrong_chat["sessionId"] = json!("s_text");
     let (_, wrong_chat) = post(d.port, "chat:generateImage", json!([wrong_chat]), Some(TOKEN)).await;
@@ -77,6 +99,10 @@ async fn image_boundary_host_api_refuses_invalid_requests_without_saving_or_load
         let (_, saved) = post(d.port, "session:get", json!([id]), Some(TOKEN)).await;
         assert_eq!(saved, expected, "no transcript/title/model mutation before preflight");
     }
+    let mut copy = valid.clone();
+    copy["sessionId"] = json!("s_copy");
+    let (_, copy) = post(d.port, "chat:generateImage", json!([copy]), Some(TOKEN)).await;
+    assert_eq!(copy["error"], "This chat is a copy from another computer. Make the picture there.");
     let (_, running) = post(d.port, "chat:running", json!([]), Some(TOKEN)).await;
     assert_eq!(running, json!([]));
     drop(d);
