@@ -46,6 +46,26 @@ afterEach(async () => {
 });
 
 describe('host composer draft lifecycle', () => {
+  it('parks private frames locally through autosave, reload and a mode change', async () => {
+    const id = '@paired:video';
+    const first = mount(id);
+    first.composer.videoDraft(true);
+    await first.composer.pending;
+    const draft = contents('animate', { images: [picture] });
+    first.composer.update(draft);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(host.draft).toEqual(portable('animate'));
+    first.detach();
+    expect(loadDraft(id)).toMatchObject({ images: [picture], localFrames: true });
+    const reopened = mount(id);
+    await reopened.composer.pending;
+    expect(liveDraft(id)).toEqual(draft);
+    reopened.composer.update({ ...draft, text: 'edited' });
+    reopened.composer.flush();
+    await reopened.composer.pending;
+    expect(host.draft).toEqual(portable('edited'));
+    expect(JSON.stringify(set.mock.calls)).not.toContain(picture);
+  });
   it('parks a first send, retries its id after a remount, and clears only on its receipt', async () => {
     const id = 'a'.repeat(32);
     const draft = contents('first', { images: [picture], videos: [clip], paths: ['/tmp/file'] });

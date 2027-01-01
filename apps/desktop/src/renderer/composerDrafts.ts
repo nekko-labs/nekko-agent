@@ -35,6 +35,7 @@ export interface ComposerDraft {
   /** Local receipt for a first send that may not have answered yet. */
   firstSendId?: string;
   photoSend?: boolean;
+  localFrames?: boolean;
   sync?: DraftSyncStamp;
 }
 
@@ -55,6 +56,7 @@ function readAll(): DraftMap {
         videos: Array.isArray(d.videos) ? d.videos.filter((i): i is string => typeof i === 'string') : [],
         paths: Array.isArray(d.paths) ? d.paths.filter((i): i is string => typeof i === 'string') : [],
         savedAt: typeof d.savedAt === 'number' ? d.savedAt : 0,
+        ...(d.localFrames === true ? { localFrames: true } : {}),
         ...(d.photoSend === true ? { photoSend: true } : {}),
         ...(typeof d.firstSendId === 'string' && /^[a-f0-9]{32}$/.test(d.firstSendId) ? { firstSendId: d.firstSendId } : {}),
         ...(typeof d.sync?.dirty === 'boolean' ? { sync: { dirty: d.sync.dirty, revision: typeof d.sync.revision === 'string' ? d.sync.revision : undefined } } : {}),
@@ -127,7 +129,7 @@ export function loadDraft(sessionId: string): ComposerDraft | null {
 }
 
 /** Park a draft. An empty one (no text, images, videos or files) clears the entry instead. */
-export function saveDraft(sessionId: string, draft: { text: string; images: string[]; videos?: string[]; paths?: string[] }, stamp?: DraftSyncStamp | null, firstSendId?: string, photoSend = false): void {
+export function saveDraft(sessionId: string, draft: { text: string; images: string[]; videos?: string[]; paths?: string[] }, stamp?: DraftSyncStamp | null, firstSendId?: string, photoSend = false, localFrames = false): void {
   const videos = draft.videos ?? [];
   const paths = draft.paths ?? [];
   const empty = !draft.text.trim() && draft.images.length === 0 && videos.length === 0 && paths.length === 0;
@@ -141,7 +143,7 @@ export function saveDraft(sessionId: string, draft: { text: string; images: stri
     // Nothing changed, so don't churn localStorage on every keystroke's debounce.
     if (
       current &&
-      current.firstSendId === firstSendId && !!current.photoSend === photoSend && current.sync?.dirty === sync?.dirty && current.sync?.revision === sync?.revision &&
+      current.firstSendId === firstSendId && !!current.photoSend === photoSend && !!current.localFrames === localFrames && current.sync?.dirty === sync?.dirty && current.sync?.revision === sync?.revision &&
       current.text === draft.text &&
       current.images.length === draft.images.length &&
       current.images.every((image, i) => image === draft.images[i]) &&
@@ -152,7 +154,7 @@ export function saveDraft(sessionId: string, draft: { text: string; images: stri
     ) {
       return;
     }
-    map[sessionId] = { text: draft.text, images: [...draft.images], videos: [...videos], paths: [...paths], savedAt: Date.now(), sync, firstSendId, ...(photoSend ? { photoSend: true } : {}) };
+    map[sessionId] = { text: draft.text, images: [...draft.images], videos: [...videos], paths: [...paths], savedAt: Date.now(), sync, firstSendId, ...(localFrames ? { localFrames: true } : {}), ...(photoSend ? { photoSend: true } : {}) };
   }
   writeAll(map, sessionId);
 }

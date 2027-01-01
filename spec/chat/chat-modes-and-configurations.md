@@ -309,3 +309,5 @@ Video Send requires at most one first frame. Multiple photos stay in the draft f
 With a private first frame, explicit and Fusion-selected cloud clip calls are refused before payment. A frame alone supplies a local animation instruction without requiring vision routing. Image progress checks only mounted pending Photo receipts, one request at a time.
 
 Video retains the draft and refuses a private first frame before dispatch when a paired computer owns the chat. Sending that frame from a paired client is unsupported. Incognito Photo retries use the held receipt while the chat remains in memory; Incognito saves retain only the pre-existing transcript and receipts on disk.
+
+Video first frames stay in the device-local draft across autosave, mode changes and reload. Only portable content such as text syncs to the host. Remove the private frame before moving a blank chat to another computer. Live paired transport remains unverified.

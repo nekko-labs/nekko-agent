@@ -2006,10 +2006,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
   useLayoutEffect(() => {
     if (!editableComposer) return;
+    draftSync.current?.videoDraft(session?.id === sessionId && session.chatType === 'video');
     draftSync.current?.allowedOnHost(hostDraftAllowed, false);
     // The words on this computer are already in the box: asking the host for its copy waits for their frame (#1998).
     return afterPaint(() => draftSync.current?.refresh());
-  }, [sessionId, editableComposer, hostDraftAllowed]);
+  }, [sessionId, editableComposer, hostDraftAllowed, session?.chatType]);
 
   // A response can be lost or arrive after this pane is closed. On reopen,
   // the saved receipt clears the still-parked copy, not a different draft.
