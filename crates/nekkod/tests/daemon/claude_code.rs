@@ -1089,6 +1089,38 @@ async fn plan_usage_claude_code_printed_is_its_limits() {
     assert_eq!(read("cc").await, Value::Null, "an unread sign-in shows no plan usage");
 }
 
+/// One Claude account is connected once, whichever client saves it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_claude_account_is_not_saved_twice() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path().to_string_lossy();
+    let rig = rig_env("same-login", "guardrails", true, &[("HOME", Some(&h)), ("USERPROFILE", Some(&h))]);
+    let auth = |dir: &Path, org: &str, plan: &str| {
+        std::fs::create_dir_all(dir).unwrap();
+        let login = json!({ "loggedIn": true, "authMethod": "claude.ai", "email": "me@example.test", "orgId": org, "orgName": org, "subscriptionType": plan });
+        std::fs::write(dir.join("fake-auth.json"), login.to_string()).unwrap();
+    };
+    auth(&rig.data.join("claude-config"), "personal", "max");
+    auth(&home.path().join(".claude-account-2"), "personal", "max");
+    auth(&home.path().join(".claude-account-3"), "acme", "team");
+    let login = |id: &str, account: &str| json!({ "id": id, "kind": "claude-code", "label": id, "baseUrl": "", "enabled": true, "claudeCode": { "account": account } });
+    write_settings(&rig, json!({ "providers": [login("usual", "")] })).await;
+    let port = rig.d.port;
+    for (id, account) in [("same-folder", ""), ("same-login", "account-2")] {
+        let (_, body) = post(port, "providers:save", json!([login(id, account)]), Some(TOKEN)).await;
+        assert!(body.to_string().contains("already connected"), "{body}");
+    }
+    // The same email in an organization is another account, and a saved one can still be changed.
+    post(port, "providers:save", json!([login("work", "account-3")]), Some(TOKEN)).await;
+    let mut off = login("usual", "");
+    off["enabled"] = json!(false);
+    post(port, "providers:save", json!([off]), Some(TOKEN)).await;
+    let (_, list) = post(port, "providers:list", json!([]), Some(TOKEN)).await;
+    let mut ids: Vec<&str> = list.as_array().unwrap().iter().filter_map(|p| p["id"].as_str()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["usual", "work"], "{list}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn claude_plan_usage_pushes_and_survives_restart_per_account() {
     let home = tempfile::tempdir().unwrap();

@@ -82,6 +82,8 @@ File names come from the site. Both sides reduce them to a plain name (`download
 
 ### Prompts as cards
 
+Pause and take over are the person's controls, not tool requests: the chat's `WebTaskStrip` calls `webTask:state` and `webTask:control` on the window shell (`apps/desktop/src/main/index.ts`), which call `taskState` and `taskControl` on the bridge. The HTTP tool bridge has no such request, so the model cannot reach them. A paused or taken-over chat refuses every step with a sentence telling the model to wait.
+
 Every web task prompt goes through `Approver::approve_detailed` (or `approve_download`) with a `detail` value: `{ kind: 'task' | 'stop' | 'download' | 'sign_in', ... }`. The daemon parks it with the approval and sends it as `webTask` on `tool_approval_required` and in `chat:pending`. The renderer checks it with `parseWebTaskAsk` (`packages/shared/src/web-task.ts`); a shape it does not know is ignored and the plain `ApprovalBar` shows. `ApprovalBar` draws `WebTaskCard` when the prompt has a checked `webTask` and the surface passes `onChooseWebTask`.
 
 A no with a reason is `tool:approve` with `{ via: 'this computer', reason }` as its fourth argument. The route drops a reason that is not one of `DECLINE_REASONS` (`crates/nekko-web/src/web_task.rs`), the audit trail keeps it in `by`, and the tool reads it once with `Approver::decline_reason` to tell the model in fixed words.

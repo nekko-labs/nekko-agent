@@ -35,6 +35,8 @@ import com.nekko.android.data.PrefStore
 import com.nekko.android.data.Remote
 import com.nekko.android.data.SecureStore
 import com.nekko.android.monitors.EXPERT_MODE
+import com.nekko.android.monitors.WORKING_STEPS
+import com.nekko.protocol.WorkingSteps
 import com.nekko.android.ui.chat.ModeTags
 import com.nekko.android.ui.simple.PILL_TAB_TAG
 import com.nekko.android.ui.simple.PILL_TAG
@@ -245,22 +247,24 @@ class ChatModesTest {
     }
 
     /**
-     * A chat in Simple: the turn's steps on one line that opens in place, then a local model
+     * A chat in Simple with its steps folded: one line that opens in place, without the reasoning
+     * Simple leaves out, then a local model
      * loading brings the minimal monitor into the pill, and it opens the details. The monitor and
      * the menu's Advanced take touches over 48 dp.
      */
     @Test fun simpleChatStepsAndLocalModel() {
         computer.resident = false
+        prefs.set(WORKING_STEPS, WorkingSteps.FOLD)
         show()
         assertEquals(0, compose.onAllNodesWithTag(ModeTags.MONITOR).fetchSemanticsNodes().size)
-        assertTrue(compose.onAllNodes(hasText("Took 3 steps · 14s")).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodes(hasText("Took 2 steps · 14s")).fetchSemanticsNodes().isNotEmpty())
         assertEquals(0, compose.onAllNodes(hasText("Show reasoning")).fetchSemanticsNodes().size)
         shot("chat-simple-steps-folded")
 
         compose.onAllNodes(hasText("Show steps")).onFirst().performClick()
         settle()
         shot("chat-simple-steps-shown")
-        assertTrue(compose.onAllNodes(hasText("Show reasoning")).fetchSemanticsNodes().isNotEmpty())
+        assertEquals(0, compose.onAllNodes(hasText("Show reasoning")).fetchSemanticsNodes().size)
         assertTrue(compose.onAllNodes(hasText("Hide steps")).fetchSemanticsNodes().isNotEmpty())
         compose.onAllNodes(hasText("Hide steps")).onFirst().performClick()
         settle()
@@ -290,6 +294,21 @@ class ChatModesTest {
         compose.onNodeWithTag("menu.mode.detailed").performClick()
         settle()
         assertTrue(prefs.get(EXPERT_MODE))
+    }
+
+    /** #6212: Working steps decides the fold, whichever view: folded, then open the moment it is set to show. */
+    @Test fun workingStepsFoldTheChat() {
+        computer.resident = false
+        prefs.set(EXPERT_MODE, true)
+        prefs.set(WORKING_STEPS, WorkingSteps.FOLD)
+        show()
+        assertTrue(compose.onAllNodes(hasText("Took 3 steps · 14s")).fetchSemanticsNodes().isNotEmpty())
+        shot("working-steps-fold")
+        prefs.set(WORKING_STEPS, WorkingSteps.SHOW)
+        settle()
+        assertEquals(0, compose.onAllNodes(hasText("Took 3 steps · 14s")).fetchSemanticsNodes().size)
+        assertTrue(compose.onAllNodes(hasText("Show reasoning")).fetchSemanticsNodes().isNotEmpty())
+        shot("working-steps-show")
     }
 
     /**
@@ -729,7 +748,7 @@ class ChatModesTest {
                         add(buildJsonObject { put("id", "$id-m$i"); put("role", if (i % 2 == 0) "user" else "assistant"); put("createdAt", T0 - 100_000 + i); put("content", "Earlier message $i about the release notes.") })
                     }
                     add(buildJsonObject { put("id", "$id-u"); put("role", "user"); put("createdAt", T0); put("content", "Group the release notes by area and drop the duplicates.") })
-                    // The turn's steps: a thought and two tool calls, which Simple folds into one line.
+                    // The turn's steps: a thought and two tool calls, which fold into one line.
                     add(
                         buildJsonObject {
                             put("id", "$id-a0"); put("role", "assistant"); put("createdAt", T0 + 2_000); put("content", "")

@@ -50,7 +50,7 @@ import {
   DISPLAYS_DESKTOP_CHANNEL, DISPLAYS_GO_CHANNEL, DISPLAYS_SPACES_MODE_CHANNEL,
 } from '../displayWindows.js';
 import { START_FRESH_CHANNEL, STORAGE_CLEAR_CACHES_CHANNEL } from '../storageCaches.js';
-import { WEB_TASK_SIGN_OUT_CHANNEL, WEB_TASK_SITES_CHANNEL } from '../webTaskBrowser.js';
+import { WEB_TASK_CONTROL_CHANNEL, WEB_TASK_SIGN_OUT_CHANNEL, WEB_TASK_SITES_CHANNEL, WEB_TASK_STATE_CHANNEL } from '../webTaskBrowser.js';
 import { SCREEN_ACCESS_NEEDED_EVENT, SCREEN_ACCESS_REQUEST_CHANNEL, SCREEN_ACCESS_SETTINGS_CHANNEL, SCREEN_ACCESS_STATE_CHANNEL, type ScreenAccessNeeded } from '../screenAccess.js';
 
 // Every call goes to the engine's socket (see `routing.ts`).
@@ -156,6 +156,8 @@ const api: NekkoApi = {
   clearAppCaches: () => ipcRenderer.invoke(STORAGE_CLEAR_CACHES_CHANNEL),
   webTaskSites: () => ipcRenderer.invoke(WEB_TASK_SITES_CHANNEL),
   webTaskSignOut: (site) => ipcRenderer.invoke(WEB_TASK_SIGN_OUT_CHANNEL, site ?? null),
+  webTaskState: (sessionId) => ipcRenderer.invoke(WEB_TASK_STATE_CHANNEL, sessionId),
+  webTaskControl: (sessionId, op) => ipcRenderer.invoke(WEB_TASK_CONTROL_CHANNEL, sessionId, op),
   startFresh: () => ipcRenderer.invoke(START_FRESH_CHANNEL),
 
   // The main process serves these on loopback, not the engine (main/htmlPreview.ts).

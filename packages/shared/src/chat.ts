@@ -1662,6 +1662,8 @@ export interface SendOptions {
    * ignored. See `regenerate` for the destructive alternative.
    */
   resume?: boolean;
+  /** With `resume: true`, send at most 32,000 characters of prior history text, with omissions marked. Does not rewrite history or cap instructions, tool definitions, or new turn output. Native model chats only. */
+  lightweightRecovery?: boolean;
   /**
    * Only send the last N user-turn groups to the model (the full transcript is
    * still persisted). Used by long-running run-driven turns (Goals/Training) so

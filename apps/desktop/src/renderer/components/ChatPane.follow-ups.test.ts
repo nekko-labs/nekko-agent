@@ -14,6 +14,6 @@ describe('one desktop follow-up surface', () => {
     expect(source).toContain('<FollowUpChoices');
     expect(source).toContain('canDelegate={canDelegateFollowUp}');
     expect(source).toContain('canOfferSubagent(session, delegationStrategy)');
-    expect(source).toContain('onSend={text => { void send(text); }}');
+    expect(source).toContain('onSend={text => { void send(text, suggestedReply); }}');
   });
 });

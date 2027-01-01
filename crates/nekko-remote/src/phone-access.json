@@ -550,6 +550,7 @@
   "machine:summary",
   "notebook:get",
   "notebook:update",
+  "engine:modelSetup",
   "engine:saveModelPreset",
   "engine:settings",
   "engine:unloadAll",
@@ -755,6 +756,7 @@
   "security:challenge"
  ],
  "changeChannels": [
+  "engine:modelSetup",
   "chat:generateImage",
   "chat:voiceTurn",
   "chat:narrateRedo",
@@ -875,6 +877,7 @@
  "keyChannel": "device:registerKey",
  "activityLimit": 200,
  "settingsKeys": [
+  "agentTone",
   "chatPaneAction",
   "defaultChatMode",
   "defaultWorkspaceIds",
@@ -889,6 +892,7 @@
  "settingsView": [
   "accent",
   "accent2",
+  "agentTone",
   "automationsPaused",
   "chatPaneAction",
   "defaultChatMode",
@@ -917,6 +921,13 @@
   "voice.ignoredWords",
   "voice.commands"
  ],
+ "tones": {
+  "Default": "",
+  "Friendly": "Use a warm, approachable tone. Stay honest, clear and concise.",
+  "Professional": "Use a calm, professional tone with precise, direct language.",
+  "Concise": "Keep replies brief and focused on the answer, essential caveats and next steps.",
+  "Explanatory": "Explain the reasoning at a useful level, with clear examples when helpful."
+ },
  "providerView": [
   "account.email",
   "account.name",
@@ -1215,6 +1226,7 @@
   ]
  },
  "modelSettingChannels": [
+  "engine:modelSetup",
   "engine:saveModelPreset",
   "engine:settings",
   "engine:unloadAll",

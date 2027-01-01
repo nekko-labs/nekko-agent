@@ -119,6 +119,7 @@ import com.nekko.protocol.SecureRun
 import com.nekko.protocol.PurposeRun
 import com.nekko.protocol.TurnStrategy
 import com.nekko.android.chat.TurnSteps
+import com.nekko.protocol.WorkingSteps
 import com.nekko.android.ui.chat.StepsLine
 import java.util.Locale
 import android.content.ClipData
@@ -246,7 +247,9 @@ private fun ChatScreenContent(
 ) {
     val simple = LocalSimple.current
     val showHardware = simple.shown("hardware")
-    val showSteps = simple.shown("thinking")
+    // Working steps decides whether a turn's steps are open; Simple mode's Reasoning, what they include.
+    val reasoning = simple.shown("thinking")
+    val workingSteps by vm.workingSteps.collectAsStateWithLifecycle()
     val showGit = simple.shown("ph-git")
     val chat by vm.ui.collectAsStateWithLifecycle()
     val watches by vm.watches.collectAsStateWithLifecycle()
@@ -494,10 +497,14 @@ private fun ChatScreenContent(
     val transcript = remember(vm.sessionId) { TranscriptCache() }
     val keyed = remember(chat.blocks) { transcript.keyed(chat.blocks, chat.layout) }
     // Adjacent calls with one purpose fold into one card (spec/chat/tool-calls-grouped-by-purpose.md).
-    // Simple folds each turn's reasoning and tool steps into one line that opens in place (the approval card still asks).
+    // Folded, each turn's steps are one line that opens in place (the approval card still asks).
+    val opening = computers.summaries.firstOrNull { it.id == vm.sessionId }?.firstUserText
+        ?: chat.blocks.firstOrNull { it is Block.User }?.takeIf { chat.omittedMessages == 0 }?.let { (it as Block.User).text }
+    val coding = remember(opening) { WorkingSteps.isCodingRequest(opening) }
+    val showSteps = !workingSteps.folded(coding)
     var openTurns by remember(vm.sessionId) { mutableStateOf(setOf<String>()) }
-    val rows = remember(keyed, showSteps, chat.running, openTurns, chat.footers, chat.strategies) {
-        transcript.rows(transcriptRows(keyed, showSteps, chat.running, openTurns, chat.footers, chat.strategies))
+    val rows = remember(keyed, showSteps, reasoning, chat.running, openTurns, chat.footers, chat.strategies) {
+        transcript.rows(transcriptRows(keyed, showSteps, chat.running, openTurns, chat.footers, chat.strategies, reasoning))
     }
     // What the plan's line says. Waiting on the person or out of touch, nothing claims to be moving.
     val planSteps by vm.plan.collectAsStateWithLifecycle()
@@ -864,13 +871,13 @@ private fun ChatScreenContent(
                                                 } else null
                                             }
                                             CompositionLocalProvider(LocalChatPreviews provides previews, com.nekko.android.ui.chat.LocalSecureRunReplies provides said) {
-                                                val reasoning = (row as TranscriptRow.Run).stepsOpen
+                                                val thoughts = reasoning && (row as TranscriptRow.Run).stepsOpen
                                                 val voice = voices[run.item.first]
                                                 val pad = shortFirstRow == run.item.first
-                                                if (pane == null && !pad) BlockView(block, fork, voice, reasoning) else {
+                                                if (pane == null && !pad) BlockView(block, fork, voice, thoughts) else {
                                                     val source = if (pane == null) Modifier else Modifier.messageDragSource(block, vm.sessionId)
                                                     Box(if (pad) source.heightIn(min = 48.dp) else source) {
-                                                        BlockView(block, fork, voice, reasoning)
+                                                        BlockView(block, fork, voice, thoughts)
                                                     }
                                                 }
                                             }
@@ -1142,7 +1149,7 @@ private fun ChatScreenContent(
                                     state = chat.modeState,
                                     approvals = chat.mode ?: computers.pcSettings.effectiveMode,
                                     model = com.nekko.android.ui.chat.ModelChipState(
-                                        chat.modelName,
+                                        if (chat.automaticModel) stringResource(R.string.picker_auto) else chat.modelName,
                                         levels = computers.models.catalogEffort(chat.providerId, chat.modelId)?.levels.orEmpty(),
                                         effort = chat.modeState?.current?.effort,
                                         usage = com.nekko.protocol.LimitLine.tightest(chat.providerId?.let { computers.limits[it] }, chat.modelId),
@@ -1200,7 +1207,8 @@ private fun ChatModelPicker(vm: ChatViewModel, chat: ChatUi, computers: com.nekk
         computers, current, chat.modeState?.current?.effort,
         onPick = { if (it != current) save(pick = it) },
         onEffort = { save(effort = it) },
-        onLoad = { force -> vm.loadPicker(force) },
+        onLoad = { force -> vm.repo.loadPicker(force) },
+        setup = vm.repo::modelSetup,
         onDismiss = onDismiss, busy = busy, enabled = enabled && !saving, error = error,
     )
 }
@@ -1460,7 +1468,7 @@ private fun rememberAttach(vm: ChatViewModel, recordings: Boolean = false, note:
 private fun cameraUri(context: Context, file: File): Uri =
     FileProvider.getUriForFile(context, "${context.packageName}.photos", file)
 
-/** A transcript row: a message or a purpose group, or (Simple) one turn's folded steps. */
+/** A transcript row: a message or a purpose group, or one turn's folded steps. */
 internal sealed interface TranscriptRow {
     /** [stepsOpen] when its turn's steps show, so a reply's reasoning shows too. */
     data class Run(val run: PurposeRun<Pair<String, Block>>, val stepsOpen: Boolean) : TranscriptRow
@@ -1477,6 +1485,7 @@ internal fun transcriptRows(
     open: Set<String>,
     footers: Map<String, com.nekko.protocol.TurnDetails> = emptyMap(),
     strategies: Map<String, com.nekko.protocol.TurnStrategy> = emptyMap(),
+    reasoning: Boolean = true,
 ): List<TranscriptRow> {
     // Each footer goes right after its block, or (that block folded away in Simple) right after
     // the last thing shown before the next one, so it shows whether the steps are open or not.
@@ -1507,11 +1516,11 @@ internal fun transcriptRows(
         keyed.forEachIndexed { i, item ->
             footersBefore(i)
             pendingOpen = true
-            pending += item
+            if (reasoning || !TurnSteps.onlyThought(item.second)) pending += item
             strategyAfter(item)
         }
     } else {
-        val rows = TurnSteps.fold(keyed, { it.second }, { it.first }, running, open)
+        val rows = TurnSteps.fold(keyed, { it.second }, { it.first }, running, open, reasoning)
         // A turn's approach line opens with its steps; a turn with none to fold keeps it under the prompt.
         val foldedPrompts = HashSet<String>()
         var prompt: String? = null

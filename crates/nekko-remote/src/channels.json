@@ -114,6 +114,7 @@
  "engine:importModel",
  "engine:install",
  "engine:installPreview",
+ "engine:modelSetup",
  "engine:models",
  "engine:residentTtl",
  "engine:saveModelPreset",

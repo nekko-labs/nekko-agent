@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { basename, extname, join } from 'node:path';
 import type { AgentPage as Page } from './agentPage.js';
 import { validateBrowserInput } from '@nekko-agent/shared';
+import type { WebTaskControl, WebTaskState } from '@nekko-agent/shared';
 import { captureWindow } from './windowCapture.js';
 import { quietLoadFailures } from './quietLoadFailures.js';
 import { nativeDriver } from './agentNativeDriver.js';
@@ -209,10 +210,16 @@ export function errorLine(error: unknown): string {
 }
 
 /** A tab the person has in front of them to sign in. Nothing reads or drives it until they close the window. */
-interface HandOver { tab: Tab; done: boolean; finish: () => void; waiters: Array<() => void> }
-interface ChatBrowser { tabs: Tab[]; active: number; driver: BrowserDriver; lastUsed: number; queue: Promise<unknown>; /** Uses the profile that keeps sign-ins. */ kept: boolean; handOver?: HandOver; downloads: HeldDownload[] }
+interface HandOver { tab: Tab; /** A sign-in the agent asked for, or the person taking the window from the chat. */ kind: 'signIn' | 'takeOver'; done: boolean; finish: () => void; waiters: Array<() => void> }
+interface ChatBrowser { tabs: Tab[]; active: number; driver: BrowserDriver; lastUsed: number; queue: Promise<unknown>; /** Uses the profile that keeps sign-ins. */ kept: boolean; handOver?: HandOver; /** The person paused the task from the chat. */ paused?: boolean; /** The person took the window and gave it back; the next step says so once. */ returned?: boolean; downloads: HeldDownload[] }
 
 const PERSON_HAS_IT = 'The person has the browser window to sign in. Nothing can be done in it until they close the window.';
+const PERSON_TOOK_IT = 'The person took over the browser window. Nothing can be done in it until they hand it back. Do not try another way: tell them you are waiting and end your turn.';
+const PERSON_PAUSED = 'The person paused this web task. Nothing was done. Do not try another way: tell them you are waiting and end your turn.';
+const PERSON_RETURNED = 'The person took over the browser and has handed it back: the page may have changed. Take a snapshot before acting.';
+const heldBy = (state: HandOver) => state.kind === 'takeOver' ? PERSON_TOOK_IT : PERSON_HAS_IT;
+
+
 
 /** Private tool bridge. Only the backend receives its capability token, never page content. */
 export async function startAgentBrowser(options: {
@@ -240,7 +247,7 @@ export async function startAgentBrowser(options: {
   downloadSettleMs?: number;
   /** Called once per chat's partition: Settings > Connections' request guard. */
   guard?: (session: Electron.Session) => void;
-} = {}): Promise<{ url: string; token: string; close: () => void; /** The sites the browser that keeps sign-ins holds something for. */ signedInSites: () => Promise<string[]>; /** Forget one site's sign-in there, or every site's. */ signOut: (site?: string) => Promise<void> }> {
+} = {}): Promise<{ url: string; token: string; close: () => void; /** The sites the browser that keeps sign-ins holds something for. */ signedInSites: () => Promise<string[]>; /** Forget one site's sign-in there, or every site's. */ signOut: (site?: string) => Promise<void>; taskState: (sessionId: string) => WebTaskState; taskControl: (sessionId: string, op: WebTaskControl) => WebTaskState }> {
   const createDriver = options.driver ?? nativeDriver;
   const token = randomBytes(32).toString('hex');
   const chats = new Map<string, ChatBrowser>();
@@ -415,17 +422,22 @@ export async function startAgentBrowser(options: {
    * the site it is on. While it is open nothing reads, drives or captures it.
    * Closing the window gives it back (it is hidden, never destroyed).
    */
-  const handOver = (chat: ChatBrowser, tab: Tab): HandOver => {
+  const handOver = (chat: ChatBrowser, tab: Tab, kind: HandOver['kind'] = 'signIn'): HandOver => {
     const { win } = tab;
-    const title = () => { if (!win.isDestroyed()) win.setTitle(`Sign in to ${hostOf(tab.page.url()) || 'this site'} · Nekko cannot see this window · close it when you are done`); };
+    const title = () => {
+      if (win.isDestroyed()) return;
+      const host = hostOf(tab.page.url()) || 'this site';
+      win.setTitle(kind === 'takeOver' ? `${host} · You are driving · Nekko cannot see this window · close it to hand it back` : `Sign in to ${host} · Nekko cannot see this window · close it when you are done`);
+    };
     const keepTitle = (event: { preventDefault(): void }) => { event.preventDefault(); title(); };
     const onNavigate = () => title();
     const onClose = (event: { preventDefault(): void }) => { event.preventDefault(); state.finish(); };
     const state: HandOver = {
-      tab, done: false, waiters: [],
+      tab, kind, done: false, waiters: [],
       finish: () => {
         if (state.done) return;
         state.done = true;
+        if (kind === 'takeOver') chat.returned = true;
         if (!win.isDestroyed()) {
           win.off('close', onClose);
           win.webContents.off('page-title-updated', keepTitle);
@@ -443,7 +455,7 @@ export async function startAgentBrowser(options: {
     if (process.platform !== 'linux') win.setFocusable(true);
     win.setSkipTaskbar(false);
     title();
-    // The one place an owned window takes focus: the person asked to sign in.
+    // The one place an owned window takes focus: the person asked to sign in, or took the window.
     win.show();
     win.focus();
     return state;
@@ -464,6 +476,37 @@ export async function startAgentBrowser(options: {
   /** The sites the kept browser holds something for (Settings > Browser). */
   const signedInSites = async (): Promise<string[]> => {
     try { return sitesOfCookies(await keptSession()?.cookies.get({}) ?? []); } catch { return []; }
+  };
+
+  /** What the chat's strip shows: whether the chat has a browser that keeps sign-ins open, where it is, and who has it. */
+  const taskState = (sessionId: string): WebTaskState => {
+    const chat = chats.get(sessionId);
+    const tab = chat?.kept ? activeTab(chat) : undefined;
+    if (!chat || !tab || tab.win.isDestroyed()) return { active: false, host: '', paused: false, takenOver: false, signingIn: false };
+    const held = chat.handOver && !chat.handOver.done ? chat.handOver.kind : undefined;
+    return { active: true, host: hostOf(tab.page.url()), paused: !!chat.paused, takenOver: held === 'takeOver', signingIn: held === 'signIn' };
+  };
+
+  /**
+   * The person's own controls, from the chat: pause and resume the task, take
+   * the window and hand it back. Never reachable by the model (the tool
+   * bridge has no such request), so a page cannot ask for them.
+   */
+  const taskControl = (sessionId: string, op: WebTaskControl): WebTaskState => {
+    const chat = chats.get(sessionId);
+    const tab = chat?.kept ? activeTab(chat) : undefined;
+    if (!chat || !tab || tab.win.isDestroyed()) throw new Error('This chat has no web task open.');
+    const held = chat.handOver && !chat.handOver.done ? chat.handOver : undefined;
+    if (op === 'pause') chat.paused = true;
+    else if (op === 'resume') chat.paused = false;
+    else if (op === 'takeOver') {
+      if (held?.kind === 'signIn') throw new Error('The sign-in window is open. Close it first.');
+      if (!held) chat.handOver = handOver(chat, tab, 'takeOver');
+    } else if (op === 'handBack') {
+      if (held?.kind === 'takeOver') held.finish();
+    } else throw new Error('Unknown web task control.');
+    chat.lastUsed = Date.now();
+    return taskState(sessionId);
   };
 
   /** The web task requests that are not page actions: where the tab is, the sign-in hand-over, signing out. */
@@ -540,7 +583,8 @@ export async function startAgentBrowser(options: {
     const { mark } = trace;
     const chat = await ensureChat(sessionId, mark, kept);
     chat.lastUsed = Date.now();
-    if (chat.handOver && !chat.handOver.done) throw new Error(PERSON_HAS_IT);
+    if (chat.handOver && !chat.handOver.done) throw new Error(heldBy(chat.handOver));
+    if (chat.paused) throw new Error(PERSON_PAUSED);
     // A script can read a signed-in page's tokens and hand them to the model.
     if (chat.kept && action === 'evaluate') throw new Error('Scripts are not available in the browser that keeps your sign-ins. Use snapshot, extract or inspect to read the page.');
     // One action at a time per chat, so tab bookkeeping never interleaves.
@@ -593,6 +637,8 @@ export async function startAgentBrowser(options: {
         return { output: 'The address did not open as a page: it started a download.', downloads };
       }
       if (reply.stop) return reply;
+      // Said once, on the first step after the person hands the window back.
+      if (chat.returned) { chat.returned = false; reply = { ...reply, output: `${PERSON_RETURNED}\n${reply.output}` }; }
       const downloads = await newDownloads(chat, action === 'click');
       return downloads ? { ...reply, downloads } : reply;
     }).finally(() => { chat.lastUsed = Date.now(); });
@@ -671,7 +717,7 @@ export async function startAgentBrowser(options: {
       if (input.tool === 'webTask') { reply(200, await webTask(sessionId, input)); return; }
       if (input.tool === 'capture') {
         // Nothing sees the window the person is signing in through.
-        if (chats.get(sessionId)?.handOver && !chats.get(sessionId)!.handOver!.done) throw new Error(PERSON_HAS_IT);
+        if (chats.get(sessionId)?.handOver && !chats.get(sessionId)!.handOver!.done) throw new Error(heldBy(chats.get(sessionId)!.handOver!));
         const tab = activeTab(chats.get(sessionId));
         const owned = tab?.win;
         const capture = () => captureWindow(sessionId, input, recorderUrl, owned);
@@ -702,5 +748,5 @@ export async function startAgentBrowser(options: {
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Browser bridge did not start.');
   recorderUrl = `http://127.0.0.1:${address.port}${recorderPath}`;
-  return { url: `http://127.0.0.1:${address.port}/`, token, signedInSites, signOut, close: () => { clearInterval(reaper); for (const id of [...chats.keys()]) closeChat(id); if (holdDir) { try { rmSync(holdDir, { recursive: true, force: true }); } catch { /* the OS clears its temp folder */ } } server.close(); } };
+  return { url: `http://127.0.0.1:${address.port}/`, token, signedInSites, signOut, taskState, taskControl, close: () => { clearInterval(reaper); for (const id of [...chats.keys()]) closeChat(id); if (holdDir) { try { rmSync(holdDir, { recursive: true, force: true }); } catch { /* the OS clears its temp folder */ } } server.close(); } };
 }

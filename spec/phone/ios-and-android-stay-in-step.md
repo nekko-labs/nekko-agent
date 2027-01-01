@@ -34,6 +34,7 @@ Philip asked (2026-11-02) that the two phone apps do the same things, for what e
 | Device-held signing key | Secure Enclave | Android Keystore |
 | Dictation fallback on the phone | Apple's speech recognizer | Android's speech recognizer |
 | Stay connected in the background | Background time and grace | Keep-alive foreground service |
+| Offer [a crash report](../platform/send-feedback.md#after-an-iphone-or-android-app-crash-6254) on the next open | MetricKit's crash, native ones included | The uncaught-exception handler (Kotlin and Java only) |
 
 | Gap | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
@@ -200,7 +201,7 @@ Nothing is recorded as a true OS exclusive yet.
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
 | Collapsed progress notes and continuation summaries | Notes fold into the turn's status line instead (2026-12-09); summaries as before | Same folds (2026-11-13); the system bar hides the keyboard | #4506 |
-| Smart working steps (Smart, Always show, Always fold) | Implemented 2026-12-09 | Not implemented | #4506 |
+| Smart working steps (Smart, Always show, Always fold) | Implemented 2026-12-09 | Implemented 2026-12-31 in Customize (#6212); the iPhone's richer folded line is not | #4506 |
 | A chat's watchers above the message box with details and Cancel, and **Cancel watchers…** / **Mark as done** in the list ([spec](../agents/watch-lifecycle-and-delegation-recovery.md#watchers-on-the-phones-2026-12-24)) | Implemented 2026-12-24; the list's watchers open in a sheet | Implemented 2026-12-24; the list's watchers open in place | None in what they do; not yet used on a real phone. |
 | A Done chat's sub-agents fold behind "N sub-agents" | Implemented 2026-12-09 | Not implemented: always open | #4506 |
 | Saved chats and chat lists written off the main thread, unchanged chats skipped (#3386) | Implemented, unit-tested in NekkoKit | Not implemented: `OfflineFileStore.save` writes synchronously on the caller's thread | https://github.com/nekko-labs/nekko-agent/issues/3419 |
@@ -321,4 +322,4 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | Configurations lists a chat's folders and repositories by name, and the folder list opens on **In this chat** ([spec](../context/chat-environment-folders-and-repositories.md)), desktop first (#5849) | Not built | Not built | [#5860](https://github.com/nekko-labs/nekko-agent/issues/5860) |
 | Syncing pill, last known chat states, and milestones of larger turns ([spec](phone-sync-and-last-known-state.md)) | Built 2026-12-23 (#5606): unit-tested and captured in the simulator, not on a device | Not built | [#5610](https://github.com/nekko-labs/nekko-agent/issues/5610) |
 | Star, set the default, delete and download models on a connected computer ([spec](../desktop/connected-computers.md#managing-another-computers-models)), desktop first (#6152) | Not built | Not built | [#6154](https://github.com/nekko-labs/nekko-agent/issues/6154) |
-| Customize with themes first, a drawing and sample reply per tone, and a working steps example ([spec](../desktop/customize-experience.md#experience-redesigned-2026-12-31)), desktop first (#6210) | Not built | Not built | [#6211](https://github.com/nekko-labs/nekko-agent/issues/6211), [#6212](https://github.com/nekko-labs/nekko-agent/issues/6212) |
+| Customize with themes first, a drawing and sample reply per tone, and a working steps example ([spec](../desktop/customize-experience.md#experience-redesigned-2026-12-31)), desktop first (#6210) | Implemented 2026-12-31 (#6211), simulator only | Built 2026-12-31 (#6212), emulator only | none |

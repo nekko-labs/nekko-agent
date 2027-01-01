@@ -534,6 +534,8 @@ its branches give each environment its own database.
 4. Optional: a branch per environment (`neonctl branches create --name staging`)
    for a staging deploy or for trying a migration against a copy of production.
 
+Backups, and getting data back: [the runbook](../../docs/runbooks/database-backup-and-restore.md).
+
 The service is the only part of Nekko Agent that needs a database; the app,
 the Local Web UI and the relay run without one. See
 [Architecture: where data lives](../../docs/hub/architecture.md#where-data-lives).

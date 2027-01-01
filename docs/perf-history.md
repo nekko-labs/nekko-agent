@@ -15,6 +15,21 @@ Any PR that measures a performance change adds an entry here in the same PR (see
 AGENTS.md). Newest first, under the month. Keep to this shape:
 
 ```
+### #1998 Chat switches stop styling every element for highlights nobody sees (2027-01-01)
+Area: renderer, chat switch
+Result: improvement; part of what was lost since November, not all of it
+Conditions: Apple M1 Max, macOS 27.2, headless Chrome 159.0.8154.6, production renderer on the Local Web UI, one release nekkod for every run. `node scripts/perf/run.mjs --only latency --attempts 1 --no-gpu --report-only`, base `9c82894d3`, order base/fix/fix/base three times, so six runs each of 33 cold and 40 warm switches. The Mac was also doing other work. Not the Linux CI gate.
+
+| p50 / p95, mean of six runs | Before | After |
+|---|---:|---:|
+| Switch to a cold chat, frame painted | 17.1 / 23.2 ms | 15.4 / 20.2 ms |
+| Switch to a warm chat, to paint | 10.1 / 11.8 ms | 9.4 / 10.9 ms |
+| Keypress to paint while a reply streams | 4.5 / 6.1 ms | 4.5 / 6.3 ms |
+
+Why: a bare `::highlight()` rule matches every element, so each restyle matched and styled eight of them for the whole app. The four of the reply fade (#4686, 2026-12-11) now sit on the live reply; the four of chat and Settings search apply only while a search box is open. With the fade alone scoped, a traced run made 30% fewer selector checks per cold switch (483,000 to 336,000) and 44% fewer per warm one. Playing a parked pane's animations again (#3486) and the reads a shown pane owes (`useVisibleInterval`) ran inside the switch too; both now wait for its frame. The fade and the parked animations alone gave 17.6 to 16.6 ms cold p50 over four runs each.
+
+The slowdown itself is real, not runner noise. Over 263 CI `perf` reports from 2026-11-05 to 2026-12-31, set against the median of the same CPU model up to 2026-11-22, cold p50 is up about a third, warm p50 about half and streaming frame work about 45%. Locally the build of 2026-11-21 opened a cold chat in 12.4-13.4 ms p50 and that of 2026-12-31 in 16.1-17.8 ms, and the same gap showed on Chrome 153 and 159, so it is the app and not the browser. The rest is spread over many small additions: the rules tried on nearly every element went from 59 to 121, though dropping the 73 newest beyond the fade gained little.
+
 ### #6036 Agents stays ready behind every page (2026-12-29)
 Area: renderer, Agents
 Result: mixed: faster return, a little more memory and CPU while away
@@ -3191,6 +3206,8 @@ first token excluded). The model was never slow; we were reporting half its
 speed. Source: [#152](https://github.com/nekko-labs/nekko-agent/pull/152).
 
 ## Unmeasured
+
+- Chat startup (#6265): show the first prompt before waiting for host admission. Verified ordering with a deliberately stalled host, not wall-clock latency or provider response time.
 
 - Relay in several regions: a phone and computer near each other can meet on a relay machine near them instead of crossing an ocean twice. Nothing timed: production still runs one machine, and the before and after need a second one deployed.
 - iPhone Library cards draw their own pictures (#5926): when a file's computer sent no picture, the phone makes one from the synced file, two web pages or diagrams and two others at a time, only for cards on screen, then keeps it as a small JPEG beside the file. A web page costs the most: a hidden 1440-wide web view for about a second, 28 s at the longest for one that is stuck. Unit tests check what is drawn for each kind of file; scroll frame times, memory and battery on a phone with a real account's Library are not measured.

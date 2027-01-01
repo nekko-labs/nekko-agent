@@ -77,6 +77,15 @@ struct AccountView: View {
 
             // Plan and billing.
             Section {
+                if let account = cloud.account {
+                    MembershipSky(plan: account.plan)
+                    LabeledContent {
+                        if account.plan == "free" { Text("Pro").foregroundStyle(palette.accent) }
+                    } label: { Label("Nekko Relay · Connect without a VPN", image: "setting_relay") }
+                    LabeledContent {
+                        if account.plan == "free" { Text("Pro").foregroundStyle(palette.accent) }
+                    } label: { Label("Sync · Continue chats on another device", image: "setting_sync") }
+                }
                 planRow
                 billingRow
             } footer: {

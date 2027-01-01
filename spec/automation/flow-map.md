@@ -9,6 +9,8 @@ area: automation
 
 **User intent (Philip, 2026-12-31).** On Allocation: "fit into the new map design. I'm aiming for the visual design can be used for everything." On direction: "I want to have it show horizontal flows instead of vertical. (we can make this a setting)". On Kitt: "see the details of each workflow step without it coming from kitt. Kitt should be talking in reference to the content, not be the main talker."
 
+**User intent (Philip, 2027-01-01).** On Automations: "we need to have some visual separate for automations, and groupings for items. cards can be used, but should avoid overuse and cards in cards in cards."
+
 **Status: `[implemented 2026-12-31 behind the switch, desktop and Local Web UI; unit tests and a hidden capture with made-up data; used with a real model, and with a copy of one Mac's own automations (#6179); not yet with linked computers]`.** **Android:** `[implemented 2026-12-31 behind the same switch; unit and emulator tests with a made-up computer]`. **iPhone and iPad:** `[implemented 2026-12-31 behind the same switch; unit tests, and iPhone and iPad simulator tests with a made-up computer]`.
 
 - The switch: Settings > Developer > Experimental > **New automations**. Off, Fleet and Automations are as they were.
@@ -18,7 +20,8 @@ area: automation
 ## What is on it
 
 - **Everything at once**: people, their computers, what runs there, and the apps it uses. An app stands on the map **once**. Everything that uses it has a line to it, so what two automations or two people share is seen without looking for it.
-- **Lines and names, not boxes.** The only raised surfaces are the message box, what Kitt says, and the zoom buttons.
+- **Lines and names, not boxes.** The only raised surfaces are the message box, what Kitt says, the zoom buttons and, on Automations, one panel for each computer.
+- **One panel for each computer, on Automations** (2027-01-01, desktop and Local Web UI). A computer and everything that runs on it stand on one panel, with a hairline between one automation and the next. That is the only level: an automation, a step or an app never gets a surface of its own. Fleet's map, the folded people of a large company and an automation opened left to right have none.
 - **Fleet** is the broad map: scheduled automations, ones that start on an event, CI runners, the built-in ones, and chats at work, one line each. It is Fleet's **Map** tab.
 - **Automations** is the same map without chats, with more said about each: its steps, named, from left to right on one line that ends at its apps, its last result, and what starts it next. With more than six steps the last place counts the rest. In this direction every person stands on one side. **Map | List** switches to the list, which keeps history, categories and built-in ones.
 - **Something that runs has dots travelling along its lines.** With reduced motion, or out of sight, nothing travels.

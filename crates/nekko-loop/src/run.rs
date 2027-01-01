@@ -21,11 +21,9 @@ use crate::fit::{
     ELIDE_ALL, FIT_TARGET, apply_elision, elidable, elision_for, is_context_overflow, overflow_message, prompt_units,
     reported_window,
 };
-use crate::history::{
-    as_seen_by_chat_model, from_latest_compaction, latest_compaction_index, window_history, with_turn_context,
-    without_images,
-};
+use crate::history::{from_latest_compaction, latest_compaction_index, window_history};
 use crate::progress::{LOOP_WRAP_UP_PROMPT, LoopDetector, loop_note, loop_nudge};
+use crate::recovery::{model_message, prior_messages};
 use crate::resume::{INTERRUPTED_NOTE, RESUME_PROMPT, repair_interrupted_history};
 use crate::runaway::{RUNAWAY_NOTE, RunawayGuard};
 use nekko_js as js;
@@ -494,6 +492,7 @@ fn put_reasoning(m: &mut Map<String, Value>, reasoning: String, seconds: Option<
 struct Loop<'o, 'a, C, T, E> {
     single: Option<String>,
     no_retry: bool,
+    recovery: Option<(usize, Vec<Value>)>,
     opts: &'o mut RunOptions<'a>,
     client: &'o C,
     tools: &'o T,
@@ -529,19 +528,18 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
         let mut reasoning_started: Option<Instant> = None;
         let mut text_guard = RunawayGuard::default();
         let mut reasoning_guard = RunawayGuard::default();
-        // Only a compacted transcript is copied; most are sent as they are.
-        let compacted = latest_compaction_index(self.opts.history).map(|_| from_latest_compaction(self.opts.history));
-        let sent: &[Value] = compacted.as_deref().unwrap_or(self.opts.history);
         let blind = self.opts.image_input == Some(false);
-        let mut messages: Vec<Value> = if let Some(text) = &self.single {
+        let mut messages: Vec<Value> = if let Some((before, prior)) = &self.recovery {
+            // Every request, including retries and wrap-up, uses the same
+            // bounded prefix. Work produced during this run is not prior history.
+            prior.iter().cloned().chain(self.opts.history[*before..].iter().map(|m| model_message(m, blind))).collect()
+        } else if let Some(text) = &self.single {
             vec![json!({"role":"user","content":text})]
         } else {
-            window_history(sent, self.opts.max_history_turns)
-                .iter()
-                .map(as_seen_by_chat_model)
-                .map(|m| with_turn_context(&m))
-                .map(|m| if blind { without_images(&m) } else { m })
-                .collect()
+            let compacted =
+                latest_compaction_index(self.opts.history).map(|_| from_latest_compaction(self.opts.history));
+            let sent: &[Value] = compacted.as_deref().unwrap_or(self.opts.history);
+            window_history(sent, self.opts.max_history_turns).iter().map(|m| model_message(m, blind)).collect()
         };
         messages.extend(extra);
         let tools = if send_tools && !self.toolless { self.opts.tools.clone() } else { Vec::new() };
@@ -812,14 +810,28 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
     }
 
     async fn run(&mut self) -> ReplyOutcome {
-        // Carried provider items only matter within the turn that made them.
-        drop_carry_before_last_prompt(self.opts.history);
+        if self.recovery.is_none() {
+            // Carried provider items only matter within the turn that made them.
+            drop_carry_before_last_prompt(self.opts.history);
+            // A normal follow-up after Stop needs the same valid history as Resume.
+            repair_interrupted_history(self.opts.history);
+        }
         let mut resume_extra = Vec::new();
-        // A normal follow-up after Stop needs the same valid history as Resume.
-        repair_interrupted_history(self.opts.history);
-        if self.opts.resume
-            && self.opts.history.last().and_then(|m| m.get("role")).and_then(Value::as_str) == Some("assistant")
-        {
+        fn last_role(history: &[Value]) -> Option<&str> {
+            history.last()?.get("role")?.as_str()
+        }
+        let nudge_resume = if let Some((_, prior)) = &self.recovery {
+            // A large final work batch may not fit; resume even if the view
+            // now ends on the original user request rather than that batch.
+            match last_role(prior) {
+                Some("assistant") => true,
+                Some("user") => matches!(last_role(self.opts.history), Some("assistant" | "tool")),
+                _ => false,
+            }
+        } else {
+            last_role(self.opts.history) == Some("assistant")
+        };
+        if self.opts.resume && nudge_resume {
             resume_extra.push(user_nudge(RESUME_PROMPT));
         }
         if !self.opts.resume && self.single.is_none() {
@@ -1102,11 +1114,47 @@ pub async fn run_agent<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) 
 
 /// Apply a validated, turn-local workflow without changing the saved transcript.
 pub async fn run_workflow<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send>(
+    opts: RunOptions<'_>,
+    client: &C,
+    tools: &T,
+    emit: &mut E,
+    plan: crate::workflow::Workflow,
+) -> ReplyOutcome {
+    run(opts, client, tools, emit, plan, None).await
+}
+
+/// Resume with a bounded copy of saved history on every model request.
+pub async fn run_lightweight_recovery<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send>(
+    opts: RunOptions<'_>,
+    client: &C,
+    tools: &T,
+    emit: &mut E,
+) -> ReplyOutcome {
+    if !opts.resume {
+        emit(
+            json!({ "type": "error", "sessionId": opts.session_id, "message": "Lightweight recovery requires a resume." }),
+            opts.history,
+        );
+        return ReplyOutcome::Unknown;
+    }
+    let prior = match prior_messages(opts.history, opts.max_history_turns, opts.image_input == Some(false)) {
+        Ok(prior) => prior,
+        Err(message) => {
+            emit(json!({ "type": "error", "sessionId": opts.session_id, "message": message }), opts.history);
+            return ReplyOutcome::Unknown;
+        }
+    };
+    let recovery = Some((opts.history.len(), prior));
+    run(opts, client, tools, emit, Default::default(), recovery).await
+}
+
+async fn run<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send>(
     mut opts: RunOptions<'_>,
     client: &C,
     tools: &T,
     emit: &mut E,
     plan: crate::workflow::Workflow,
+    recovery: Option<(usize, Vec<Value>)>,
 ) -> ReplyOutcome {
     if plan.single.is_some() {
         opts.system.clear();
@@ -1125,6 +1173,7 @@ pub async fn run_workflow<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value
     Loop {
         single: plan.single,
         no_retry: plan.no_retry,
+        recovery,
         opts: &mut opts,
         client,
         tools,

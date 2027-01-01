@@ -4,12 +4,14 @@ import NekkoKit
 import NekkoProtocol
 
 /// "Ask my computer" for Shortcuts, Siri and Spotlight: starts a chat on the
-/// active computer with its default model and opens it, so a run can be
-/// kicked off hands-free. With the app lock on, nothing is sent until it is passed.
+/// active computer with its default model, without opening the app; the Lock
+/// Screen card shows how it goes. iOS asks for an unlocked iPhone first, which
+/// stands in for the app lock here: nothing from a chat is shown or read aloud.
 struct AskComputerIntent: AppIntent {
     static let title: LocalizedStringResource = "Ask my computer"
     static let description = IntentDescription("Start a chat with Nekko Agent on your computer.")
-    static let openAppWhenRun = true
+    static let openAppWhenRun = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
     @Parameter(title: "Message", requestValueDialog: "What should your computer do?")
     var message: String
@@ -19,14 +21,18 @@ struct AskComputerIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let app = AppModel.shared
-        guard await app.passAppLock() else {
-            return .result(dialog: "Unlock Nekko Agent, then ask again. Nothing was sent.")
-        }
+        let time = BackgroundTime("nekko.ask")
+        defer { time.end() }
         app.start(force: true)
-        guard let id = try await app.startChat(message) else {
-            return .result(dialog: "Pair a computer in Nekko Agent first.")
+        app.store.resume()
+        do {
+            guard try await app.startChat(message) != nil else {
+                return .result(dialog: "Pair a computer in Nekko Agent first.")
+            }
+        } catch {
+            // Said, not thrown: Siri replaces a thrown error with words of its own.
+            return .result(dialog: "\(error.localizedDescription)")
         }
-        app.openChat = id
         return .result(dialog: "Started on \(app.store.active?.name ?? "your computer").")
     }
 }
@@ -46,10 +52,29 @@ struct NeedsYouIntent: AppIntent {
     }
 }
 
+/// The Side button in Japan (iOS 26.2): people there can hold it to open this app
+/// instead of Siri. Apple asks for the app in front with the microphone on, so it
+/// opens a new chat in Talk. Needs the Side Button Access entitlement.
+@available(iOS 26.2, *)
+@AppIntent(schema: .assistant.activate)
+struct TalkFromSideButtonIntent {
+    static let supportedModes: IntentModes = .foreground
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        await AppModel.shared.talkInNewChat()
+        return .result()
+    }
+}
+
+/// `applicationName` is "Nekko Agent" or a short name from Info.plist (`INAlternativeAppNames`), so "Hey Nekko" works.
+/// A phrase can't carry the message itself: Apple allows only an `AppEntity` or `AppEnum` in one, so Siri asks for it.
 struct NekkoShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: AskComputerIntent(),
-                    phrases: ["Ask my computer with \(.applicationName)", "Start a \(.applicationName) chat"],
+                    phrases: ["Ask \(.applicationName)", "\(.applicationName)", "Hey \(.applicationName)", "Hi \(.applicationName)", "Hello \(.applicationName)",
+                              "Yo \(.applicationName)", "OK \(.applicationName)", "Tell \(.applicationName)", "Talk to \(.applicationName)",
+                              "Ask my computer with \(.applicationName)", "Start a \(.applicationName) chat"],
                     shortTitle: "Ask my computer",
                     systemImageName: "desktopcomputer")
         AppShortcut(intent: NeedsYouIntent(),
@@ -72,9 +97,35 @@ extension AppModel {
         return !lock.locked
     }
 
+    /// A new chat, already listening, once the app lock is passed. With no chat to
+    /// make (no computer in reach, no model picked), New chat opens and says why.
+    func talkInNewChat() async {
+        backgroundReturn.cancel()
+        guard await passAppLock() else { return }
+        start(force: true)
+        store.resume()
+        guard let id = (try? await makeChat()) ?? nil else {
+            newChatRequested = true
+            return
+        }
+        talkIn = id
+        openChat = id
+    }
+
     /// A new chat on the active computer with its default model and `text` as
     /// the first message. Nil when no computer is paired.
     func startChat(_ text: String) async throws -> String? {
+        guard let id = try await makeChat() else { return nil }
+        let chat = ChatModel(sessionId: id, store: store)
+        await chat.reload()
+        try await chat.send(text)
+        Haptics.tap()
+        return id
+    }
+
+    /// An empty chat on the active computer with the model last picked for it, else
+    /// its default. Nil when no computer is paired.
+    private func makeChat() async throws -> String? {
         guard !store.computers.isEmpty else { return nil }
         let deadline = Date().addingTimeInterval(12)
         while store.conn != .online {
@@ -91,11 +142,6 @@ extension AppModel {
             model = String(last[r.upperBound...])
         }
         guard let provider, let model, model != autoModelId else { throw RelayError("Choose a default model on your computer first.") }
-        let id = try await store.createChat(providerId: provider, modelId: model, workspaceId: nil, mode: nil)
-        let chat = ChatModel(sessionId: id, store: store)
-        await chat.reload()
-        try await chat.send(text)
-        Haptics.tap()
-        return id
+        return try await store.createChat(providerId: provider, modelId: model, workspaceId: nil, mode: nil)
     }
 }

@@ -147,6 +147,7 @@ export const IpcChannels = {
   engineInstallLatest: 'engine:installLatest',
   engineUninstall: 'engine:uninstall',
   engineSettingsSave: 'engine:settings',
+  engineModelSetup: 'engine:modelSetup',
   engineModels: 'engine:models',
   engineImportModel: 'engine:importModel',
   engineDeleteModel: 'engine:deleteModel',
@@ -1769,6 +1770,10 @@ export interface NekkoApi {
   webTaskSites?(): Promise<string[]>;
   /** Desktop only: forget one site's sign-in in that browser, or every site's. */
   webTaskSignOut?(site?: string): Promise<void>;
+  /** Desktop only: what a chat's web task is doing, for the strip above the composer. */
+  webTaskState?(sessionId: string): Promise<import('./web-task.js').WebTaskState>;
+  /** Desktop only: the person pauses or resumes the chat's web task, takes its window or hands it back. */
+  webTaskControl?(sessionId: string, op: import('./web-task.js').WebTaskControl): Promise<import('./web-task.js').WebTaskState>;
   /** Desktop only: clear the app's browser caches (not sign-ins, local storage or chats). Absent in the Local Web UI. */
   clearAppCaches?(): Promise<void>;
   /** Desktop only: clear all the app's windows keep, and open it as on a new computer. The page goes away. */

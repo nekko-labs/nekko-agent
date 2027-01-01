@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picker_auto">Auto</string>
+    <string name="picker_info">Détails du modèle : %1$s</string>
+    <string name="picker_params">Paramètres</string>
+    <string name="picker_active">Paramètres actifs</string>
+    <string name="picker_context">Fenêtre de contexte</string>
+    <string name="picker_configured">Contexte configuré</string>
+    <string name="picker_quant">Quantification</string>
+    <string name="picker_gpu">Couches GPU</string>
+    <string name="picker_cache">Cache KV</string>
+    <string name="picker_slots">Emplacements parallèles</string>
+    <string name="picker_draft">Modèle de brouillon</string>
+    <string name="picker_spec">Décodage spéculatif</string>
+    <string name="picker_size">Taille du fichier</string>
+    <string name="picker_path">Chemin du fichier</string>
+    <string name="picker_id">ID du modèle</string>
+    <string name="picker_on">Activé</string>
+    <string name="picker_off">Désactivé</string>
+</resources>

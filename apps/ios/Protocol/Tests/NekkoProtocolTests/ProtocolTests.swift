@@ -289,6 +289,9 @@ final class WireTests: XCTestCase {
         XCTAssertTrue(pc.voiceEnabled)
         XCTAssertTrue(pc.known)
         XCTAssertEqual(PcSettings.patch(mode: .ask), ["defaultChatMode": "ask"])
+        XCTAssertNil(pc.agentTone, "a computer that can't take a tone says none")
+        XCTAssertEqual(PcSettings.from(["agentTone": "Concise"]).agentTone, "Concise")
+        XCTAssertEqual(PcSettings.patch(tone: "Friendly"), ["agentTone": "Friendly"])
     }
 
     func testDecodesPhoneChanges() throws {

@@ -11,6 +11,12 @@ Issue: [#2929](https://github.com/nekko-labs/nekko-agent/issues/2929). `[impleme
 
 Philip (2026-11-17, from app 0.10.1005): reorganise Settings like Apple's own Settings. Your Nekko Cloud account is its own section at the very top, like the Apple Account row (iCloud inside it). Computers come second. The screen moves to the quiet design. Computers and the providers on this iPhone show as avatar rows that open for more detail, each list with a simple plus.
 
+## Phone settings refresh (iPhone and Android, verification in progress)
+
+The signed-in profile keeps the existing account mark. A pixel-art membership card opens the account. Free accounts can discover Pro sync and relay benefits without changing permissions or billing. An unavailable sync entitlement on a paid plan shows as unavailable, not an invitation to upgrade. The phone previews pairing and current chat progress for the active computer. The full set of permanent desktop milestones and guided automation are still planned for phones.
+
+Hardware artwork sits directly on the surface. The live connection label comes from that computer’s online socket, not the pairing address. When an active socket becomes a background connection or vice versa, keep its route with it. If the transport is unknown, show state alone. Connect through sits under the computer name. Do not label a local-only pairing Tailscale or promote a custom internet server. Highlight an available hosted Nekko Cloud Relay in gold and explain that choosing both routes is automatic. Keep saved preferences and the last enabled route intact.
+
 ## What the user sees
 
 - **Profile**: an avatar (your initial, or the cat when signed out), your email and one line (plan and sync state, such as "Pro · Up to date"; signed out, an invitation to sign in). A tap opens Nekko Cloud: sign-in, sync, synced chats, devices.

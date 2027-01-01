@@ -61,21 +61,21 @@ app.whenReady().then(async () => {
     await check(win, `${width}: Fusion is a third column, first in the stack when narrow`, width === 1200
       ? `document.querySelector('[data-model-layout="three"]') && ${top('[data-fusion-column]')} <= ${top('[data-model-column="cloud"]')} + 1 && document.querySelector('[data-fusion-column]').getBoundingClientRect().left > document.querySelector('[data-model-column="local"]').getBoundingClientRect().left`
       : `document.querySelector('[data-model-layout="stack"]') && ${top('[data-fusion-column]')} < ${top('[data-model-column="cloud"]')}`);
-    await check(win, 'No Auto anywhere, and no source filter until a search', "!document.body.innerText.includes('Auto') && !document.querySelector('[aria-label=\"Model source\"]')");
+    await check(win, 'Automatic heading, and no source filter until a search', "document.body.innerText.includes('Automatic') && !document.querySelector('[aria-label=\"Model source\"]')");
     await check(win, 'Off: Fusion is recommended with the switch off', "document.querySelector('[data-fusion-recommended]') && document.querySelector('[data-fusion-column] [aria-checked=false][role=switch]')");
     await capture(win, `column-off-${theme}-${width}`);
 
     await run(`document.querySelector('[data-fusion-column] [aria-checked=false][role=switch]').click()`);
     await wait(win, "window.integration.state().mode === 'all'");
-    await check(win, 'Use Fusion routes the chat', "window.integration.state().model === '__auto__' && document.querySelector('[aria-label=\"Fusion for this chat\"]')");
+    await check(win, 'Use Fusion routes the chat', "window.integration.state().model === '__auto__' && document.querySelector('[aria-label=\"Automatic for this chat\"]')");
     await check(win, 'Lead and Subagents each offer Cloud or Local', "document.querySelector('[aria-label=\"Lead prefers\"]') && document.querySelector('[aria-label=\"Subagents prefer\"]')");
     await run(`${radio('Lead prefers', 'Local')}.click()`);
     await wait(win, "window.integration.state().settings.fusion?.lead === 'local'");
     await run(`${radio('Subagents prefer', 'Local')}.click()`);
     await wait(win, "window.integration.state().settings.orchestration.subagentModel === 'auto-local'");
     await check(win, 'A strong local model leads; a weak one only takes subagent jobs', "document.querySelector('[data-fusion-lead]').innerText.includes('Qwen 32B leads everyday tasks') && document.querySelector('[data-fusion-subagents]').innerText.includes('2 local models are strong enough')");
-    await check(win, 'Approach is a four-way choice', `document.querySelectorAll('[aria-label="Fusion approach"] [role="radio"]').length === 4`);
-    await run(`${radio('Fusion approach', 'Quality first')}.click()`);
+    await check(win, 'Approach is a four-way choice', `document.querySelectorAll('[aria-label="Automatic approach"] [role="radio"]').length === 4`);
+    await run(`${radio('Automatic approach', 'Quality first')}.click()`);
     await wait(win, "window.integration.state().settings.fusion?.strategy === 'quality'");
     await capture(win, `column-on-${theme}-${width}`);
 
@@ -106,7 +106,7 @@ app.whenReady().then(async () => {
     await run(`(() => { const input = document.querySelector('[aria-label="Filter models"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ''); input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await wait(win, "document.querySelector('[data-fusion-column]') && !document.querySelector('[aria-label=\"Model source\"]')");
 
-    await run(`document.querySelector('[aria-label="Fusion for this chat"]').click()`);
+    await run(`document.querySelector('[aria-label="Automatic for this chat"]').click()`);
     await wait(win, "window.integration.state().mode === 'off'");
     await check(win, 'Fusion off lands on a concrete model', "window.integration.state().model === 'gpt-5' && document.querySelector('[data-fusion-column] [aria-checked=false][role=switch]')");
     win.destroy();
@@ -125,9 +125,9 @@ app.whenReady().then(async () => {
       }
       if (name === 'none') await check(win, 'With no local model, Fusion says it uses the cloud', "document.querySelector('[data-fusion-no-local]') && !document.querySelector('[aria-label=\"Lead prefers\"]')");
       if (name === 'provider') {
-        await check(win, 'An Auto chat from before reads as Fusion on its provider', "document.body.innerText.includes('Stays on ChatGPT.') && document.querySelector('[data-fusion-allow-all]') && !document.body.innerText.includes('Auto')");
+        await check(win, 'An Auto chat from before uses Automatic on its provider', "document.body.innerText.includes('Stays on ChatGPT.') && document.querySelector('[data-fusion-allow-all]') && document.body.innerText.includes('Automatic')");
         await capture(win, `column-old-auto-light-${width}`);
-        await run(`document.querySelector('[aria-label="Fusion"] button[data-fusion-allow-all]').click()`);
+        await run(`document.querySelector('[aria-label="Automatic"] button[data-fusion-allow-all]').click()`);
         await wait(win, "window.integration.state().mode === 'all'");
       } else await capture(win, `column-${name}-light-${width}`);
       win.destroy();
@@ -154,7 +154,7 @@ app.whenReady().then(async () => {
   }
 
   // The chip in the composer.
-  for (const [name, query, label] of [['fusion', { mode: 'all' }, "'Fusion'"], ['provider', { mode: 'provider' }, "'Fusion · ChatGPT only'"]]) {
+  for (const [name, query, label] of [['fusion', { mode: 'all' }, "'Auto'"], ['provider', { mode: 'provider' }, "'Auto · ChatGPT only'"]]) {
     const win = await open(query, 'light', 600, 220);
     await win.webContents.executeJavaScript(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
     await sleep(150);

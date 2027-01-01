@@ -1,6 +1,23 @@
 /** Settings > Browser asks the window shell about the browser that keeps web task sign-ins (spec/agents/web-tasks.md). */
 export const WEB_TASK_SITES_CHANNEL = 'webTask:signedInSites';
 export const WEB_TASK_SIGN_OUT_CHANNEL = 'webTask:signOut';
+/** The chat asks about its own web task and steers it (pause, take over). */
+export const WEB_TASK_STATE_CHANNEL = 'webTask:state';
+export const WEB_TASK_CONTROL_CHANNEL = 'webTask:control';
+
+export const WEB_TASK_CONTROLS = ['pause', 'resume', 'takeOver', 'handBack'] as const;
+
+/** A chat id and a control as the chat may send them. */
+export function controlArguments(sessionId: unknown, op: unknown): { sessionId: string; op: (typeof WEB_TASK_CONTROLS)[number] } {
+  const known = WEB_TASK_CONTROLS.find((c) => c === op);
+  if (!known) throw new Error('Not a web task control.');
+  return { sessionId: sessionArgument(sessionId), op: known };
+}
+
+export function sessionArgument(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw || raw.length > 200) throw new Error('Not a chat.');
+  return raw;
+}
 
 /** Most sites the list shows. */
 export const MAX_LISTED_SITES = 200;

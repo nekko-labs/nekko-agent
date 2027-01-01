@@ -99,6 +99,7 @@ mod media_tools;
 mod messaging;
 mod model_feed;
 mod model_server;
+mod model_setup;
 mod model_tunnel;
 mod native;
 mod nekko_app_offers;

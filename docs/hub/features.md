@@ -74,3 +74,7 @@ The native agent loop detects repeated tool calls or errors, nudges the model to
 - Phone beta support does not establish feature parity, app-store availability or verification on every device, including foldables.
 - General voice-driven computer control is planned, not available. Settings explicitly marked **Coming soon** are not capabilities to recommend as implemented; model selection and routing depend on the active mode and provider.
 - The [current release notes](https://github.com/nekko-labs/nekko-agent/releases) and each guide's availability notes take priority over a broad feature summary.
+
+## Compare an existing workflow
+
+For text tasks, start with the [offline ChatGPT comparison](/docs/private-chatgpt-alternative), the [private business memo checklist](/docs/private-ai-for-business) or the [Claude history migration](/docs/claude-alternative). For project work, compare [Claude Code](/docs/claude-code-alternative), [Cursor](/docs/cursor-alternative) and [GitHub Copilot](/docs/github-copilot-alternative). For Grok, choose the [chat comparison](/docs/grok-alternative) or [local still-image trial](/docs/grok-imagine-alternative).
