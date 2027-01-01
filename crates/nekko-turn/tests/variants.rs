@@ -37,6 +37,20 @@ fn compaction_keeps_the_cut_and_measures_only_live_history() {
     assert!(estimate_transcript_tokens(&continued) > estimate_transcript_tokens(&continued[..1]));
 }
 
+#[test]
+fn compaction_reduces_attachment_heavy_history_in_place() {
+    let messages = vec![
+        json!({"role":"user", "content":"Read this."}),
+        json!({"role":"assistant", "content":"", "attachments":[{"name":"notes.txt", "text":"Detail. ".repeat(500)}]}),
+    ];
+    let plan = compaction_plan(&messages, 8_000.0).unwrap();
+    let marker = compaction_result(&messages, &plan, "summary", "The notes describe the review in detail.", json!(4));
+    let compacted = compacted_transcript(&messages, &plan, &marker).unwrap();
+    assert_eq!(&compacted[..messages.len()], messages.as_slice());
+    assert_eq!(compacted.last(), Some(&marker));
+    assert!(marker["compaction"]["tokensBefore"].as_u64() > marker["compaction"]["tokensAfter"].as_u64());
+}
+
 fn golden() -> Value {
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("golden").join("variants.json");
     serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()

@@ -72,6 +72,16 @@ describe('voices', () => {
 });
 
 describe('toTranscriptRows', () => {
+  it('keeps an attachment-only reply but drops an empty reply', () => {
+    const prompt = msg('u', 'user', 'Send the notes.');
+    const reply = msg('a', 'assistant', '', { attachments: [{ name: 'notes.txt', text: 'Notes' }] });
+    const empty = msg('empty', 'assistant', '');
+    expect(rows([prompt, reply, empty])).toMatchObject([
+      { kind: 'msg', message: prompt },
+      { kind: 'msg', message: reply },
+    ]);
+  });
+
   it('lays a turn out as message, steps, answer', () => {
     const r = rows([
       msg('u', 'user', 'fix it'),

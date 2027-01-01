@@ -152,17 +152,19 @@ export const MessageBubble = memo(function MessageBubble({
     if (message.reasoning) {
       parts.push(<ReasoningBlock key="reasoning" text={message.reasoning} live={false} duration={message.reasoningSeconds ?? null} />);
     }
-    if (displayText && !message.transcript) {
+    const hasText = displayText && !message.transcript;
+    if (hasText || message.attachments?.length) {
       parts.push(
         <div key="text" className={`group ${entering ? 'fade-in ' : ''}flex justify-start`} data-vt-stamp={stamp || undefined}>
           <div className="msg-ai" data-voice={voice} data-likely-note={likelyNote || undefined}>
             {!entering && claudeCode && <ClaudeCodeSpeaker />}
             {voice === 'working' && <ThoughtIcon className="msg-voice-icon" />}
-            <div data-chat-search-text className={fading ? 'word-fade' : undefined} ref={textRef}><ReplyArtifactCards.Provider value={cards ?? null}><ReplyChoicesMessage.Provider value={choicesId}><Markdown basePath={basePath} text={replyText} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></ReplyChoicesMessage.Provider></ReplyArtifactCards.Provider></div>
+            {message.attachments?.length ? <AttachedTexts attachments={message.attachments} /> : null}
+            {hasText && <div data-chat-search-text className={fading ? 'word-fade' : undefined} ref={textRef}><ReplyArtifactCards.Provider value={cards ?? null}><ReplyChoicesMessage.Provider value={choicesId}><Markdown basePath={basePath} text={replyText} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></ReplyChoicesMessage.Provider></ReplyArtifactCards.Provider></div>}
             {/* A note between steps is not the end of anything. */}
             {!entering && <DoneRow done={!message.interrupted && !message.toolCalls?.length && voice !== 'working' && voice !== 'attention'} stats={message.turnStats} />}
             {!entering && !message.interrupted && <ReplyChoicesMessage.Provider value={message.id}><UntestedRow untested={message.turnStats?.untested} /></ReplyChoicesMessage.Provider>}
-            {displayText && message.content && (
+            {hasText && message.content && (
               // A note between steps floats its actions over its corner rather than holding an empty line open below it.
               <div className={`${voice === 'working' ? 'absolute right-0 top-0 rounded bg-surface px-1.5 py-0.5 touch:static touch:mt-1 touch:bg-transparent touch:p-0' : 'mt-1'} flex gap-3 text-2xs text-ink-faint opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 touch:opacity-70`} data-message-actions>
                 <button onClick={copy} title={tx('Copy message')} className="inline-flex items-center gap-1 hover:text-ink">{copied ? <CheckIcon className="h-3 w-3" /> : <CopyIcon className="h-3 w-3" />}{copied ? tx('Copied') : tx('Copy')}</button>
@@ -235,7 +237,7 @@ export const MessageBubble = memo(function MessageBubble({
             })}
           </div>
         ) : null}
-        {isUser && message.attachments?.length ? <AttachedTexts attachments={message.attachments} /> : null}
+        {message.attachments?.length ? <AttachedTexts attachments={message.attachments} /> : null}
         {!isUser && message.reasoning && (
           <ReasoningBlock text={message.reasoning} live={false} duration={message.reasoningSeconds ?? null} />
         )}

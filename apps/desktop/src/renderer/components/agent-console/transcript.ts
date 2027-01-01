@@ -293,7 +293,7 @@ export function toTranscriptRows(
         rows.push({ key: unique('c_' + m.id), kind: 'compaction', message: m, latest: m.id === latestSummary });
         continue;
       }
-      if (m.role === 'assistant' && !m.content && !m.reasoning && !m.toolCalls?.length && !m.images?.length && !m.audio?.length && !m.spoken?.convert) continue;
+      if (m.role === 'assistant' && !m.content && !m.reasoning && !m.toolCalls?.length && !m.attachments?.length && !m.images?.length && !m.audio?.length && !m.spoken?.convert) continue;
       const strategy = m.role === 'user' && m.turnStrategy;
       const gap = m.role === 'user' ? cold?.get(m.id) : undefined;
       if (gap) rows.push({ key: unique('cold_' + m.id), kind: 'cacheGap', idleMs: gap.idleMs, gapAfter: 8 });
