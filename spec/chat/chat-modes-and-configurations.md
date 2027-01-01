@@ -291,3 +291,5 @@ The desktop asks the connected host whether it accepts Photo receipts. Older hos
 An unchanged Photo retry already recorded by the host returns a duplicate acknowledgement. The desktop exits generation and reloads the saved reply without waiting for a second completion event.
 
 The host claims the generation slot before reading receipts. Both desktop and Local Web UI unknown-channel responses select legacy requests. Animate changes mode only after the chosen frame is first in the committed tray.
+
+After model lookup, the daemon checks the current saved chat and appends the prompt and receipt together under its write lock. One-off pictures preserve settings saved by another window during lookup.
