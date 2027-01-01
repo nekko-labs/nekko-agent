@@ -1839,7 +1839,9 @@ impl Turns {
                     // Kept here first: the original may go at any time (kept_files.rs).
                     if crate::made_files::keeps(&session) {
                         let shown = crate::made_files::shown(&session, base.as_deref());
-                        crate::kept_files::keep(&data, &id, shown.into_iter().map(|(link, f)| (link, f.path)));
+                        let videos = crate::made_files::recordings(&session, base.as_deref());
+                        let shown = shown.into_iter().map(|(link, f)| (link, f.path)).chain(videos);
+                        crate::kept_files::keep(&data, &id, shown);
                     }
                     Some(crate::made_files::of_turn(&session, base.as_deref()))
                 });

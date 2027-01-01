@@ -12,6 +12,7 @@ import type {
   DirEntry,
   FileContent,
   FileCopy,
+  VideoPart,
   FileChange,
   LineComment,
   RemoteImage,
@@ -426,6 +427,7 @@ export const IpcChannels = {
   fileRead: 'file:read',
   fileImageThumbnail: 'file:imageThumbnail',
   fileImageThumbnails: 'file:imageThumbnails',
+  fileVideoPart: 'file:videoPart',
   fileWrite: 'file:write',
   dirList: 'dir:list',
   /** Files in a chat's or saved folder, relative to it, secrets hidden (IO-33 FA-1). */
@@ -1788,6 +1790,8 @@ export interface NekkoApi {
   /** A bounded local raster preview; never returns the original bytes. */
   readImageThumbnail?(path: string): Promise<FileContent>;
   readImageThumbnails?(items: { path: string; chat: string }[]): Promise<(FileContent | null)[]>;
+  /** A part of a local video from byte `from`, for the player in a chat. Absent from older hosts. */
+  readVideoPart?(path: string, from: number): Promise<VideoPart>;
   /**
    * Serve a local .html page with its folder so it renders with its own
    * stylesheets, scripts and images (answered by the host, not the engine).
