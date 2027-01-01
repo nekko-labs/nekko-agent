@@ -94,8 +94,23 @@ extension ChatPicture {
 }
 
 struct ChatImageGallery: View {
-    let pictures: [ChatPicture]
-    @State private var index = 0
+    private struct PageID: Hashable {
+        let url: URL
+        let occurrence: Int
+    }
+
+    private struct Page: Identifiable {
+        let id: PageID
+        let picture: ChatPicture
+    }
+
+    private struct LoadID: Equatable, Sendable {
+        let url: URL
+        let attempt: Int
+    }
+
+    private let pages: [Page]
+    @State private var selectedID: PageID?
     @State private var expanded = false
     @State private var allowed = Set<URL>()
     // Most recently viewed first. Each decoded thumbnail is already capped at 2048 px.
@@ -104,7 +119,20 @@ struct ChatImageGallery: View {
     @State private var failed: URL?
     @State private var attempt = 0
 
+    init(pictures: [ChatPicture]) {
+        var occurrences: [URL: Int] = [:]
+        pages = pictures.map { picture in
+            let occurrence = occurrences[picture.url, default: 0]
+            occurrences[picture.url] = occurrence + 1
+            return Page(id: PageID(url: picture.url, occurrence: occurrence), picture: picture)
+        }
+    }
+
+    private var index: Int { pages.firstIndex { $0.id == selectedID } ?? 0 }
+
     var body: some View {
+        let item = pages[index].picture
+        let loadID = allowed.contains(item.url) ? LoadID(url: item.url, attempt: attempt) : nil
         pager(full: false)
             .fullScreenCover(isPresented: $expanded) {
                 VStack {
@@ -112,9 +140,8 @@ struct ChatImageGallery: View {
                     pager(full: true)
                 }.preferredColorScheme(.dark)
             }
-            .task(id: [index, attempt]) {
-                let item = pictures[index]
-                guard ChatPicture.trusted(item.url) || allowed.contains(item.url) else { return }
+            .task(id: loadID) {
+                guard loadID != nil else { return }
                 failed = nil
                 if let hit = images.firstIndex(where: { $0.url == item.url }) {
                     if hit > 0 {
@@ -135,24 +162,29 @@ struct ChatImageGallery: View {
     }
 
     private func pager(full: Bool) -> some View {
-        VStack(spacing: 6) {
-            TabView(selection: $index) {
-                ForEach(pictures.indices, id: \.self) { i in
-                    page(pictures[i]).tag(i)
+        let index = self.index
+        let selection = Binding(
+            get: { pages[self.index].id },
+            set: { selectedID = $0 }
+        )
+        return VStack(spacing: 6) {
+            TabView(selection: selection) {
+                ForEach(pages) { item in
+                    page(item.picture).tag(item.id)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .frame(height: full ? nil : 230)
             .background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
             HStack {
-                Text(pictures[index].caption).lineLimit(2)
+                Text(pages[index].picture.caption).lineLimit(2)
                 Spacer()
-                if pictures.count > 1 {
-                    Button { index -= 1 } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
+                if pages.count > 1 {
+                    Button { selectedID = pages[index - 1].id } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
                         .disabled(index == 0).accessibilityLabel("Previous image")
-                    Text("\(index + 1) / \(pictures.count)").monospacedDigit()
-                    Button { index += 1 } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
-                        .disabled(index == pictures.count - 1).accessibilityLabel("Next image")
+                    Text("\(index + 1) / \(pages.count)").monospacedDigit()
+                    Button { selectedID = pages[index + 1].id } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
+                        .disabled(index == pages.count - 1).accessibilityLabel("Next image")
                 }
             }.font(.caption).buttonStyle(.plain)
         }
@@ -169,10 +201,10 @@ struct ChatImageGallery: View {
                 Button("Retry") { attempt += 1 }
                 Link("Open original", destination: item.url)
             }
-        } else if !ChatPicture.trusted(item.url) && !allowed.contains(item.url) {
+        } else if !allowed.contains(item.url) {
             VStack {
                 Text(item.url.host ?? "").font(.caption)
-                Button("Load image") { allowed.insert(item.url); attempt += 1 }
+                Button("Load image") { allowed.insert(item.url) }
             }
         } else {
             ProgressView().accessibilityLabel("Loading image")

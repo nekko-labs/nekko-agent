@@ -133,7 +133,7 @@ struct MarkdownBlocks: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { i, block in
                 if let pages = galleries[i] {
-                    if !pages.isEmpty { ChatImageGallery(pictures: pages).id(pages) }
+                    if let first = pages.first { ChatImageGallery(pictures: pages).id(first.url) }
                     if let drawCards, cards.indices.contains(i), !cards[i].isEmpty { drawCards(cards[i]) }
                 } else if let drawCards, cards.indices.contains(i), !cards[i].isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
