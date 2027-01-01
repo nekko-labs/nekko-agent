@@ -45,6 +45,8 @@ describe('the photo stage', () => {
       { id: 'g', role: 'user', content: 'x' }, { id: 'h', role: 'assistant', content: '', images: ['nekko-blob:x'], generated },
     ] as ChatMessage[];
     expect(pictureVersions(messages).map((v) => [v.id, v.prompt, v.from])).toEqual([['b', 'a fox', []], ['f', 'in rain', ['one']]]);
+    const two = [{ id: 'a', role: 'user', content: 'x' }, { id: 'b', role: 'assistant', content: '', images: ['one', 'nekko-blob:x', 'two'], generated }] as ChatMessage[];
+    expect(pictureVersions(two).map((v) => [v.id, v.src]), 'each picture of one reply').toEqual([['b', 'one'], ['b#2', 'two']]);
     expect(lastPictureTime(messages, 'm')).toBe(18);
     expect(lastPictureTime(messages, 'other')).toBeNull();
   });

@@ -20,6 +20,7 @@ import { UntestedRow } from './UntestedRow.js';
 import { ClaudeCodeSpeaker, useClaudeCodeReply } from './ClaudeCodeResponse.js';
 import { missingPicture, PictureNotHere } from './PictureNotHere.js';
 import { PictureActionRow, PictureCompare, usePictures } from './PictureResult.js';
+import { pictureId } from './photoStage.js';
 import { useMotionAllowed, useWordFade } from './streamText.js';
 import { tx } from '../../texts.js';
 
@@ -529,32 +530,39 @@ function GeneratedImages({ message, entering, onImageClick, onImageContextMenu }
   const model = g?.modelId.split('/').pop();
   // A Photo chat's own actions; anywhere else a picture is only shown.
   const pictures = usePictures();
-  const version = pictures?.versions.get(message.id);
-  const [comparing, setComparing] = useState(false);
-  const large = version && pictures?.openIn;
+  const [comparing, setComparing] = useState<number | null>(null);
+  const large = pictures?.openIn;
   const shape = g ? { aspectRatio: `${g.width} / ${g.height}` } : undefined;
   return (
-    <div className={`${entering ? 'fade-in ' : ''}flex flex-col items-start gap-2`} data-picture>
-      {message.images!.map((image, i) => missingPicture(image) ? (
-        <PictureNotHere key={`${message.id}-${i}`} why={missingPicture(image)!} className="w-full max-w-[512px] rounded-xl"
-          style={{ aspectRatio: g ? `${g.width} / ${g.height}` : '1 / 1' }} />
-      ) : comparing && !large && i === 0 && version?.from[0] ? (
-        <PictureCompare key={`${message.id}-${i}`} before={version.from[0]} after={image} className="w-full max-w-[512px]" style={shape} />
-      ) : (
-        <img
-          key={`${message.id}-${i}`}
-          loading={g ? 'lazy' : 'eager'} decoding="async"
-          src={image}
-          alt={g ? `Generated ${g.video ? 'clip' : 'image'}, ${g.width}×${g.height}` : 'Generated image'}
-          className={`h-auto w-full ${large ? 'max-w-[200px]' : 'max-w-[512px]'} cursor-pointer rounded-xl border ${large && large.id === message.id ? 'border-accent' : 'border-line'}`}
-          style={shape}
-          onClick={() => (large ? large.choose(message.id) : onImageClick?.(image))}
-          onContextMenu={(e) => onImageContextMenu?.(e, image)}
-          title={large ? 'Show it beside the chat · right-click to copy or save' : 'Click to preview · right-click to copy or save'}
-          data-picture-image
-        />
-      ))}
-      {version && pictures && !large && <PictureActionRow version={version} actions={pictures} comparing={comparing} onCompare={setComparing} />}
+    <div className={`${entering ? 'fade-in ' : ''}flex flex-col items-start gap-2`}>
+      {message.images!.map((image, i) => {
+        const key = `${message.id}-${i}`;
+        const why = missingPicture(image);
+        if (why) return <PictureNotHere key={key} why={why} className="w-full max-w-[512px] rounded-xl" style={{ aspectRatio: g ? `${g.width} / ${g.height}` : '1 / 1' }} />;
+        const id = pictureId(message.id, i);
+        const version = pictures?.versions.get(id);
+        const beside = version && large;
+        return (
+          <div key={key} className="flex w-full flex-col items-start gap-2" data-picture>
+            {comparing === i && !beside && version?.from[0] ? (
+              <PictureCompare before={version.from[0]} after={image} className="w-full max-w-[512px]" style={shape} />
+            ) : (
+              <img
+                loading={g ? 'lazy' : 'eager'} decoding="async"
+                src={image}
+                alt={g ? `Generated ${g.video ? 'clip' : 'image'}, ${g.width}×${g.height}` : 'Generated image'}
+                className={`h-auto w-full ${beside ? 'max-w-[200px]' : 'max-w-[512px]'} cursor-pointer rounded-xl border ${beside && beside.id === id ? 'border-accent' : 'border-line'}`}
+                style={shape}
+                onClick={() => (beside ? beside.choose(id) : onImageClick?.(image))}
+                onContextMenu={(e) => onImageContextMenu?.(e, image)}
+                title={beside ? 'Show it beside the chat · right-click to copy or save' : 'Click to preview · right-click to copy or save'}
+                data-picture-image
+              />
+            )}
+            {version && pictures && !beside && <PictureActionRow version={version} actions={pictures} comparing={comparing === i} onCompare={(on) => setComparing(on ? i : null)} />}
+          </div>
+        );
+      })}
       {g && (
         <p className="text-2xs text-ink-faint">
           {model} · {g.width}×{g.height}{g.video?.frames && g.video.fps ? ` · ${g.video.frames} frames at ${g.video.fps} fps (${(g.video.frames / g.video.fps).toFixed(1)} s clip)` : g.video ? ' · clip' : ''} · {g.steps} steps · CFG {g.cfgScale} · seed {g.seed} · {(g.ms / 1000).toFixed(1)}s

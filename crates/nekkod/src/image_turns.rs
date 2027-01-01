@@ -95,6 +95,10 @@ impl ImageTurns {
             fail("That chat no longer exists.");
             return Ok(Value::Null);
         };
+        // The window blocks Send on a copy; its other buttons must not write to one either.
+        if nekko_cloud::records::home_of(&session).is_some() {
+            return Err("This chat is a copy from another computer. Make the picture there.".into());
+        }
         if session.get("chatType").and_then(Value::as_str) != Some("image") {
             return Err("Choose an image chat before generating an image.".into());
         }

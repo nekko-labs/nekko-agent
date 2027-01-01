@@ -216,6 +216,8 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
   const [runtime, setRuntime] = useState(true);
   const [fetching, setFetching] = useState(false);
   const [more, setMore] = useState(false);
+  /** The photo the offer of a model that edits was turned down for. */
+  const [notNow, setNotNow] = useState<string>();
 
   // The settings as they are now, not as they were when a photo began to load: each change touches only its own fields.
   const latest = useRef(session);
@@ -419,13 +421,13 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
         {saved}
       </div>
     </div>;
-  } else if (choice?.kind === 'none') {
+  } else if (choice?.kind === 'none' && notNow !== photo) {
     rail = <div className="stage-rail" key="none" data-stage-no-edit>
       <p className="stage-say">{current?.name ?? 'This model'} makes new pictures but can't change one.</p>
       <p className="config-note">Your photo and words are kept.</p>
       <div className="stage-row">
         <button type="button" className="btn btn-primary py-1 text-xs" onClick={stage?.onGetEditModel}>Get a model that edits</button>
-        <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => stage?.onRemove(0)}>Not now</button>
+        <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => setNotNow(photo)}>Not now</button>
       </div>
     </div>;
   } else {

@@ -12,6 +12,9 @@ async fn image_boundary_host_api_refuses_invalid_requests_without_saving_or_load
     let text = json!({"id": "s_text", "chatType": "multimodal", "title": "New chat", "messages": []});
     std::fs::write(data.join("sessions/s_img.json"), image.to_string()).unwrap();
     std::fs::write(data.join("sessions/s_text.json"), text.to_string()).unwrap();
+    let copied =
+        json!({"id": "s_copy", "chatType": "image", "messages": [], "home": { "deviceId": "other", "name": "Studio" }});
+    std::fs::write(data.join("sessions/s_copy.json"), copied.to_string()).unwrap();
     let d = start_with(data);
     let (_, info) = post(d.port, "app:info", json!([]), Some(TOKEN)).await;
     assert_eq!(info["capabilities"]["imageGeneration"], true, "support even with no installed runtime/model");
@@ -87,6 +90,10 @@ async fn image_boundary_host_api_refuses_invalid_requests_without_saving_or_load
         let (_, saved) = post(d.port, "session:get", json!([id]), Some(TOKEN)).await;
         assert_eq!(saved, expected, "no transcript/title/model mutation before preflight");
     }
+    let mut copy = valid.clone();
+    copy["sessionId"] = json!("s_copy");
+    let (_, copy) = post(d.port, "chat:generateImage", json!([copy]), Some(TOKEN)).await;
+    assert_eq!(copy["error"], "This chat is a copy from another computer. Make the picture there.");
     let (_, running) = post(d.port, "chat:running", json!([]), Some(TOKEN)).await;
     assert_eq!(running, json!([]));
     drop(d);

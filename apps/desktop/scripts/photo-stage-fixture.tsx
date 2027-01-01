@@ -56,6 +56,7 @@ const bridge: any = {
   onAgentEvent: (f: any) => { hear.add(f); return () => hear.delete(f); },
   stopChat: async () => { stopped = true; },
   generateImageTurn: async (o: any) => {
+    if (record.chatType !== 'image') { calls.push({ refused: true }); throw new Error('Choose an image chat before generating an image.'); }
     calls.push({ turn: { ...o, images: o.images?.length ?? 0 } }); stopped = false;
     if (!o.once || (window as any).photoStage.old) Object.assign(record, { imageParams: o.params, modelId: o.params.modelId });
     record.messages.push({ id: `u${now + record.messages.length}`, role: 'user', content: o.prompt, createdAt: Date.now(), ...(o.images ? { images: o.images } : {}) });

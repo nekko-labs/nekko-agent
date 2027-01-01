@@ -2198,6 +2198,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const [checkingImage, setCheckingImage] = useState(false);
   const sendImage = async (prompt: string, fromDraft: boolean, admitted?: () => void, again?: PictureVersion): Promise<boolean> => {
     if (!session) return false;
+    if (remoteBlock) {
+      useStore.getState().pushToast('error', `${remoteBlock}.`);
+      return false;
+    }
     const kept = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...session.imageParams };
     // Again repeats the picture's own settings with a fresh seed; the chat's come back after.
     let params = again?.meta
@@ -2211,7 +2215,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const sentDraft = { text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths };
     let images = again ? again.from : fromDraft ? pendingImages : [];
     let size: { width: number; height: number } | undefined;
-    // The mode stays put until the picture starts: the words and photos leave the box only for a Photo chat.
+    // The mode stays put until the picture starts.
     setCheckingImage(true);
     try {
       const [runtime, own] = await Promise.all([
@@ -2253,9 +2257,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       }
       // Again is made at the size the picture was, whatever the chat's shape is now.
       if (images.length) size = again?.meta && !again.meta.video ? againSize(again.meta) : editSize(await photoSize(images[0]), params);
-      // A change of mode already on its way when Send was pressed, here or on a phone.
-      const saved = await window.nekko.getSession(sessionId);
-      if (saved && saved.chatType !== 'image') { setSession(saved); return false; }
     } catch {
       useStore.getState().pushToast('error', tx('Could not check image setup. Try again or open Model Server.'));
       return false;
@@ -2263,6 +2264,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       setCheckingImage(false);
     }
     captureSendOrigin();
+    const origin = draftSync.current;
     if (fromDraft) clearSentDraft(sentDraft, { ...sentDraft, text: '', images: [] });
     setEditOffer(false);
     // The stage folds and its frame goes where the picture will be.
@@ -2279,6 +2281,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const { videoFrames: _length, ...picture } = params;
     try {
       await window.nekko.generateImageTurn({ sessionId, prompt, params: { ...picture, modelId: params.modelId as string }, ...(params !== kept ? { once: true } : {}), ...(images.length ? { images, size } : {}) });
+    } catch (e) {
+      // Refused before it was saved (a phone changed the mode meanwhile): the words and photos go back in the box.
+      if (fromDraft) await putBackRefused({ id: 'tmp', role: 'user', content: prompt, createdAt: Date.now(), ...(images.length ? { images } : {}) }, sentDraft, [], origin);
+      throw e;
     } finally {
       // `once` keeps these out of the chat. An older engine on a connected computer saves them: only then are the
       // chat's put back, so settings changed while this ran stand.
@@ -4003,9 +4009,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     onAnimate: (v, from) => pictureHandlers.current.onAnimate(v, from),
     onAgain: (v) => pictureHandlers.current.onAgain(v),
     onSave: (v) => pictureHandlers.current.onSave(v),
-    busy: streaming || readOnly || !canCompose,
+    busy: streaming || readOnly || !canCompose || !!remoteBlock,
     openIn: canvasShown ? { id: pictureId ?? versions[versions.length - 1]?.id ?? null, choose: setPictureId } : undefined,
-  } : null, [imageMode, versionById, versions, streaming, readOnly, canCompose, canvasShown, pictureId]);
+  } : null, [imageMode, versionById, versions, streaming, readOnly, canCompose, remoteBlock, canvasShown, pictureId]);
   // The frame being filled: the turn's shape, over the photo it changes.
   const asked = streaming && imageMode ? [...(session?.messages ?? [])].reverse().find((m) => m.role === 'user') : undefined;
   const askedPhoto = asked?.images?.[0];

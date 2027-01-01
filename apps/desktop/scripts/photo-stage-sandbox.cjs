@@ -80,11 +80,14 @@ app.whenReady().then(async () => {
       await open({ type: 'video', open: false }); await run('Object.assign(photoStage.record.imageParams, { width: 576, height: 1024 })');
       await paste(0); await sleep(900);
       await check('a folded stage still takes the shape of the photo', `!document.querySelector('.photo-stage') && photoStage.record.imageParams.width === 1024 && photoStage.record.imageParams.height === 576`);
+      // Turning the offer down keeps the photo, as it says.
+      await open({ edit: false }); await paste(0); await sleep(900); await press('Not now'); await sleep(200);
+      await check('Not now keeps the photo', `!document.querySelector('[data-stage-no-edit]') && !!document.querySelector('.stage-photo img')`);
       // The mode cannot move under a picture being sent, and a change already made keeps the draft.
       await open({}); await type('A quiet valley'); await run('photoStage.slowCheck = 600'); await click('[data-composer-action="send"]'); await sleep(200);
       await check('the mode is locked while Send checks', `document.querySelector('[data-chat-mode-trigger]').disabled`);
       await run(`photoStage.record.chatType = 'video'`); await sleep(1200);
-      await check('a mode changed meanwhile keeps the draft', `!photoStage.calls.some((c) => c.turn) && document.querySelector('.composer [contenteditable]').textContent.includes('A quiet valley')`);
+      await check('a mode changed meanwhile keeps the draft', `photoStage.calls.some((c) => c.refused) && !photoStage.calls.some((c) => c.turn) && document.querySelector('.composer [contenteditable]').textContent.includes('A quiet valley')`);
       // An engine from before one-off settings saves them as the chat's: both are put back.
       await open({ pictures: 2, open: false }, 1400, 860); await run('photoStage.old = true; photoStage.record.modelId = "gpt-fixture"');
       await press('Again'); await until(`photoStage.calls.some((c) => c.turn) && !document.querySelector('[data-live-picture]')`, 'Again on an older engine'); await sleep(500);

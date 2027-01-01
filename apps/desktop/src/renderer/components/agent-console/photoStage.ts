@@ -88,7 +88,7 @@ export function savedOneOff(saved: Partial<ImageChatParams> | undefined, sent: P
 }
 
 export interface PictureVersion {
-  /** The reply's message id. */
+  /** `pictureId` of its reply and its place there. */
   id: string;
   src: string;
   prompt: string;
@@ -97,16 +97,19 @@ export interface PictureVersion {
   meta?: GeneratedImageMeta;
 }
 
+/** One picture's id: a reply can hold several. */
+export const pictureId = (messageId: string, index: number) => (index ? `${messageId}#${index}` : messageId);
+
 /** Every picture this chat made, in order, with the words and photos it came from. */
 export function pictureVersions(messages: readonly ChatMessage[]): PictureVersion[] {
   const out: PictureVersion[] = [];
   let asked: ChatMessage | undefined;
   for (const m of messages) {
     if (m.role === 'user') asked = m;
-    const src = m.role === 'assistant' && m.generated ? m.images?.[0] : undefined;
-    if (!src || missingPicture(src)) continue;
+    if (m.role !== 'assistant' || !m.generated) continue;
     const from = (asked?.images ?? []).filter((p) => !missingPicture(p));
-    out.push({ id: m.id, src, prompt: typeof asked?.content === 'string' ? asked.content : '', from, meta: m.generated });
+    const prompt = typeof asked?.content === 'string' ? asked.content : '';
+    m.images?.forEach((src, i) => { if (!missingPicture(src)) out.push({ id: pictureId(m.id, i), src, prompt, from, meta: m.generated }); });
   }
   return out;
 }
