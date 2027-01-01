@@ -308,3 +308,7 @@ describe('one model picked for several jobs', () => {
     expect(rows[0].tight).toBe(true);
   });
 });
+
+it('does not pass an email-less API login off as a Claude plan', () => {
+  expect(m.cloudConnected('claude-code', [{ ...prov('claude-code'), account: { signedIn: true } }])).toBe(false);
+});

@@ -32,3 +32,5 @@ Setup checks the current Claude login before applying a cloud opt-in. An unavail
 Saved servers remain pending until their connection checks finish. Ready cannot select a server based on its saved configuration alone.
 
 Withdrawing cloud consent during verification prevents saving it. Download errors survive Back, and new servers must appear in the provider list before Ready offers them.
+
+Cloud setup selects the named provider, with automatic model selection confined to that provider. A Claude Code API login without a plan identity is not offered as a Claude plan. Server-only setup does not wait for engine status.

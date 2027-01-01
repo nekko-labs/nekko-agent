@@ -298,7 +298,7 @@ export async function applyStartOn(picked: Chosen, startOn: StartOn, providers: 
   if (!providerId) return;
   // New chats start in a mode that uses this choice: Fusion (the starter default) picks for itself
   // and, with no router yet, asked for a model instead of using the one just set up.
-  const mode = which === 'cloud' ? { defaultSavedModeId: 'cloud' } : localOnlyDefault(useStore.getState().settings);
+  const mode = which === 'cloud' ? { defaultSavedModeId: 'cloud', defaultSessionOptions: { autoModel: true, autoProviderSwitch: false, offline: false, cloudOnly: true } } : localOnlyDefault(useStore.getState().settings);
   const next = await window.nekko.updateSettings({ defaultProviderId: providerId, ...mode, ...(modelId ? { defaultModelId: modelId } : {}) });
   useStore.setState({ settings: next });
   forgetSetup();
@@ -322,6 +322,21 @@ let engineRequested = false;
 async function startSetup(c: Chosen, engineReady: boolean, installId: string | undefined, models: Parameters<typeof inLibrary>[1], providers: ProviderConfig[], fail: (k: string, m: string) => void, connected: (id: string) => void) {
   // A new attempt starts clean: an old refusal would outlive the download that then worked.
   const attempt = (k: string) => useModelsSetup.setState((s) => { const { [k]: _old, ...failures } = s.failures; return { failures }; });
+  for (const v of c.servers) {
+    const existing = providers.find((p) => p.kind === v.config.kind && p.baseUrl === v.config.baseUrl);
+    attempt(`server:${v.id}`);
+    try {
+      if (!existing) await window.nekko.saveProvider(v.config);
+      const probe = await window.nekko.testProvider(existing?.id ?? v.config.id);
+      if (!probe.ok) throw new Error(probe.message || 'Connection failed.');
+      if (!existing) {
+        const listed = await window.nekko.listProviders();
+        if (!listed.some((p) => p.id === v.config.id)) throw new Error('The server was not saved.');
+        useStore.setState({ providers: listed });
+      }
+      connected(v.id);
+    } catch (e) { fail(`server:${v.id}`, (e as Error).message); }
+  }
   const needsEngine = c.found.length > 0 || c.picks.length > 0;
   if (needsEngine && !engineReady && !engineRequested) {
     engineRequested = true;
@@ -356,21 +371,6 @@ async function startSetup(c: Chosen, engineReady: boolean, installId: string | u
       if (!res.ok) throw new Error(res.message);
     } catch (e) { fail(`dl:${p.key}`, (e as Error).message); }
   }
-  for (const v of c.servers) {
-    const existing = providers.find((p) => p.kind === v.config.kind && p.baseUrl === v.config.baseUrl);
-    attempt(`server:${v.id}`);
-    try {
-      if (!existing) await window.nekko.saveProvider(v.config);
-      const probe = await window.nekko.testProvider(existing?.id ?? v.config.id);
-      if (!probe.ok) throw new Error(probe.message || 'Connection failed.');
-      if (!existing) {
-        const listed = await window.nekko.listProviders();
-        if (!listed.some((p) => p.id === v.config.id)) throw new Error('The server was not saved.');
-        useStore.setState({ providers: listed });
-      }
-      connected(v.id);
-    } catch (e) { fail(`server:${v.id}`, (e as Error).message); }
-  }
   await useStore.getState().refreshProviders();
 }
 
@@ -401,11 +401,11 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
   const [verified, setVerified] = useState<string[]>([]);
   const picked = c ? [...c.picks.map((p) => p.key), ...c.found.map((f) => f.id), ...c.servers.map((v) => v.id)].join('|') : null;
   useEffect(() => {
-    if (picked === null || !c || !data.status) return;
+    if (picked === null || !c || (!data.status && (c.found.length || c.picks.length))) return;
     let live = true;
     setVerified([]);
     s.markStarted();
-    void startSetup(c, !!data.status.install.binPath, data.status.install.recommended?.id, data.models, providers,
+    void startSetup(c, !!data.status?.install.binPath, data.status?.install.recommended?.id, data.models, providers,
       (key, reason) => { if (live || key.startsWith('dl:')) s.fail(key, reason); },
       (id) => { if (live) setVerified((ids) => [...ids, id]); }).then(() => data.refresh());
     return () => { live = false; };

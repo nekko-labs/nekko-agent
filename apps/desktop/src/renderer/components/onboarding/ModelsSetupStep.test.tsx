@@ -17,6 +17,7 @@ it.each([['left alone', false], ['ticked', true]])('asks before a failed local m
   const pick = { key: 'test/gguf:Q4', repo: 'test/gguf', quant: 'Q4', files: ['test.gguf'], name: 'Test model', job: 'Everyday help' } as LocalPick;
   const updateSettings = vi.fn(async () => ({}));
   useStore.getState().providers.push({ id: 'c1', kind: 'claude-code', account: { signedIn: true, email: 'a@example.com' } } as never);
+  useStore.getState().providers.push({ id: 'other', kind: 'openai' } as never);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('nekko', {
     listProviders: async () => useStore.getState().providers,
@@ -58,13 +59,13 @@ it.each([['left alone', false], ['ticked', true]])('asks before a failed local m
     }
     await act(async () => { expect(await commitRef.current?.()).toBe(true); });
     expect(updateSettings.mock.calls).toEqual(tick
-      ? [[{ defaultProviderId: 'c1', defaultSavedModeId: 'cloud' }]]
+      ? [[{ defaultProviderId: 'c1', defaultSavedModeId: 'cloud', defaultSessionOptions: { autoModel: true, autoProviderSwitch: false, offline: false, cloudOnly: true } }]]
       : [[{ defaultSavedModeId: 'local' }]]);
   } finally {
     act(() => root.unmount());
     useModelsSetup.getState().reset();
     downloadedAs.delete(pick.key);
-    useStore.getState().providers.pop();
+    useStore.getState().providers.splice(0, 2);
     vi.unstubAllGlobals();
   }
 });
@@ -112,7 +113,7 @@ it('stays on Ready when Local only could not be saved, and asks again for anothe
     // The cloud, chosen and not saved, is the same.
     await act(async () => host.querySelector<HTMLButtonElement>('[data-start-on-option="cloud"]')!.click());
     await act(async () => { await expect(commitRef.current?.()).rejects.toThrow('The disk is full.'); });
-    expect(updateSettings).toHaveBeenLastCalledWith({ defaultProviderId: 'c1', defaultSavedModeId: 'cloud' });
+    expect(updateSettings).toHaveBeenLastCalledWith({ defaultProviderId: 'c1', defaultSavedModeId: 'cloud', defaultSessionOptions: { autoModel: true, autoProviderSwitch: false, offline: false, cloudOnly: true } });
     // Picked again and taken this time: the old refusal is gone.
     engineDownloadModel.mockResolvedValue({ ok: true, message: '' });
     await act(async () => useModelsSetup.setState({ picks: [] }));
@@ -177,6 +178,35 @@ it('shows a late engine install failure on Ready and does not save the downloade
     act(() => root.unmount());
     useModelsSetup.getState().reset();
     downloadedAs.delete(pick.key);
+    vi.unstubAllGlobals();
+  }
+});
+
+it('probes a server without engine status and selects its verified provider', async () => {
+  const { useStore } = await import('../../store.js');
+  const config = { id: 'box', kind: 'ollama', baseUrl: 'http://localhost:11434' } as never;
+  useStore.getState().providers.push(config);
+  const updateSettings = vi.fn(async () => ({}));
+  const testProvider = vi.fn(async () => ({ ok: true, message: '' }));
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('nekko', {
+    engineModels: async () => [], engineFolders: async () => null, machineRecommendations: async () => null, probeProviders: async () => [],
+    engineStatus: async () => { throw new Error('unavailable'); }, engineDownloads: async () => [], onDownloadsUpdated: () => () => {},
+    testProvider, updateSettings,
+  });
+  const root = createRoot(document.createElement('div'));
+  const commitRef: React.MutableRefObject<(() => Promise<void | boolean>) | null> = { current: null };
+  try {
+    useModelsSetup.setState({ known: { found: [], servers: [{ id: 'box', label: 'Box', baseUrl: 'http://localhost:11434', config }] } });
+    await act(async () => root.render(<ModelsSetupStep commitRef={commitRef} />));
+    expect(testProvider).toHaveBeenCalledWith('box');
+    await act(async () => { await commitRef.current?.(); });
+    await act(async () => { expect(await commitRef.current?.()).toBe(true); });
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ defaultProviderId: 'box' }));
+  } finally {
+    act(() => root.unmount());
+    useModelsSetup.getState().reset();
+    useStore.getState().providers.pop();
     vi.unstubAllGlobals();
   }
 });

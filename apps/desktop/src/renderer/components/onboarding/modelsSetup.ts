@@ -243,7 +243,7 @@ export interface CloudOption {
 
 /** Every provider the Models page offers, as the cloud step lists them. */
 export const CLOUD_OPTIONS: CloudOption[] = [
-  { id: 'claude-code', name: 'Claude plan', sub: 'Pro, Max or Team', how: 'plan', site: 'claude.ai', matches: (p) => p.kind === 'claude-code' },
+  { id: 'claude-code', name: 'Claude plan', sub: 'Pro, Max or Team', how: 'plan', site: 'claude.ai', matches: (p) => p.kind === 'claude-code' && (!p.account || !!p.account.email) },
   { id: 'chatgpt', name: 'ChatGPT plan', sub: 'Plus, Pro or Business', how: 'plan', site: 'chatgpt.com', matches: (p) => p.kind === 'chatgpt' },
   { id: 'anthropic', name: 'Claude API', sub: 'Anthropic API key', how: 'key', matches: (p) => p.kind === 'anthropic' },
   { id: 'openai', name: 'OpenAI', sub: 'OpenAI API key', how: 'key', matches: (p) => p.kind === 'openai' },
