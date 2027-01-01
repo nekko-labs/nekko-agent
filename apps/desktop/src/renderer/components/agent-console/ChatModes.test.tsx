@@ -68,6 +68,9 @@ describe('the Configurations panel', () => {
       choosePanelMode('s', 'multimodal'),
     ]);
     expect(calls.at(-1)).toMatchObject({ chatType: 'multimodal' });
+    Object.assign(window.nekko, { engineModels: async () => [{ id: 'clip', modality: 'image' }] });
+    await choosePanelMode('s', 'image', { chatType: 'video', imageParams: { modelId: 'clip' } } as Session);
+    expect(calls.at(-1)).toMatchObject({ chatType: 'image', configurationsOpen: true });
     delete (globalThis as { window?: unknown }).window;
   });
   it('says the folded summary as persona and task, or model and shape', () => {

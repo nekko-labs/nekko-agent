@@ -48,8 +48,8 @@ export function choosePanelMode(sessionId: string, type: ChatType, session?: Ses
       const choice = stills.find(m => m.id === session.imageParams?.modelId) ?? stills.find(m => statuses[m.id]?.ready) ?? stills[0];
       if (choice && session.imageParams && choice.id !== session.imageParams.modelId) {
         start.imageParams = { ...session.imageParams, ...statuses[choice.id]?.defaults, modelId: choice.id };
-      } else if (!choice && models.length && session.imageParams) {
-        throw new Error('Choose a model that makes still pictures before switching to Photo.');
+      } else if (!choice && session.imageParams) {
+        start.imageParams = { ...session.imageParams, modelId: undefined };
       }
       return window.nekko.setSessionOptions(sessionId, { chatType: type, ...start, configurationsOpen: !choice || window.innerHeight >= CONFIGURATIONS_MIN_WINDOW_HEIGHT });
     });

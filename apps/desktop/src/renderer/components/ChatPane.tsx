@@ -125,7 +125,7 @@ import { EditModelOffer } from './agent-console/EditModelOffer.js';
 import { MAX_EDIT_PHOTOS, editSize, photoFiles, photoSize, readPhoto } from './agent-console/photoEdit.js';
 import { ImageLiveTurn } from './agent-console/ImageLiveTurn.js';
 import { PictureCanvas, Pictures, type PictureActions } from './agent-console/PictureResult.js';
-import { awaitStage, againSize, captureFlight, clipShapeFrom, editChoice, lastPictureTime, pictureVersions, playFlight, readPictureModels, switchedParams, type PictureVersion } from './agent-console/photoStage.js';
+import { stageWrite, awaitStage, againSize, captureFlight, clipShapeFrom, editChoice, lastPictureTime, pictureVersions, playFlight, readPictureModels, switchedParams, type PictureVersion } from './agent-console/photoStage.js';
 import { ensureRecommendedOffload } from './agent-console/imageOffload.js';
 import type { StagePhotos } from './agent-console/ImageModeControls.js';
 import { durationText } from './engine/pictureModelText.js';
@@ -4048,12 +4048,13 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const clipPhoto = videoMode && !configurationsOpen ? pendingImages[0] : undefined;
   const shapeNow = useRef(session);
   shapeNow.current = session;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!clipPhoto) return;
     let live = true;
-    photoSize(clipPhoto).then((size) => {
+    void stageWrite(sessionId, async () => {
+      const size = await photoSize(clipPhoto);
       const now = shapeNow.current;
-      const shape = live && now ? clipShapeFrom(sessionId, clipPhoto, size) : null;
+      const shape = live && now?.id === sessionId ? clipShapeFrom(sessionId, clipPhoto, size) : null;
       if (!now || !shape) return;
       const imageParams = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...now.imageParams, ...shape };
       setSession((prev) => (prev ? { ...prev, imageParams } : prev));

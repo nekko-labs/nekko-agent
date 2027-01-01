@@ -90,3 +90,24 @@ it('waits for a delayed Length save before writing the final value', async () =>
   await Promise.all([first, last, send]);
   expect(values).toEqual([49, 81, 100]);
 });
+
+it('waits for first-frame measurement and the resulting write before Send', async () => {
+  const steps: string[] = [];
+  let measured!: () => void, saved!: () => void;
+  const size = new Promise<void>(resolve => { measured = resolve; });
+  const write = new Promise<void>(resolve => { saved = resolve; });
+  const frame = stageWrite('frame', async () => {
+    await size;
+    steps.push('measured');
+    await write;
+    steps.push('saved');
+  });
+  const send = awaitStage('frame').then(() => steps.push('sent'));
+  await Promise.resolve();
+  measured();
+  await Promise.resolve();
+  expect(steps).toEqual(['measured']);
+  saved();
+  await Promise.all([frame, send]);
+  expect(steps).toEqual(['measured', 'saved', 'sent']);
+});
