@@ -71,8 +71,9 @@ struct NewChatView: View {
     /// The same screen, opened from the Configurations sheet, which must present it itself.
     /// The message box's text view, so a swipe that starts on it can scroll it instead of minimizing.
     @State private var editor = MarkdownEditorState()
-    /// Where a swipe that scrolls the message box began: that whole swipe is the text's.
-    @State private var textSwipe: CGPoint?
+    /// Where a swipe that belongs to a scroller began, even if it later leaves the viewport.
+    @State private var scrollSwipe: CGPoint?
+    @State private var notesFrame = FieldFrame()
     @State private var glowBox = GlowBox()
     @State private var fieldFrame = FieldFrame()
     @State private var restored = false
@@ -269,7 +270,11 @@ struct NewChatView: View {
                         notes
                         limitLine.padding(.horizontal, 12)
                     }
-                    ScrollView { VStack(spacing: 14) { notes } }.scrollBounceBehavior(.basedOnSize)
+                    ScrollView { VStack(spacing: 14) { notes } }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .accessibilityIdentifier("newChat.notesScroll")
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { notesFrame.rect = $0 }
+                        .onDisappear { notesFrame.rect = .zero }
                 }
                 .frame(maxWidth: 600).padding(.horizontal, 16).padding(.top, 8)
                 .follows(morph) { ($0 - 0.6) * 2.5 }
@@ -286,13 +291,15 @@ struct NewChatView: View {
         .contentShape(Rectangle())
         .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged { v in
-                if !morph.held && editor.scrollsBack(from: v.startLocation) { textSwipe = v.startLocation }
-                guard textSwipe != v.startLocation, morph.held || (v.translation.height > 8 && v.translation.height > abs(v.translation.width)) else { return }
+                if !morph.held && (notesFrame.rect.contains(v.startLocation) || editor.scrollsBack(from: v.startLocation)) {
+                    scrollSwipe = v.startLocation
+                }
+                guard scrollSwipe != v.startLocation, morph.held || (v.translation.height > 8 && v.translation.height > abs(v.translation.width)) else { return }
                 if !morph.held { typing = false }
                 morph.drag(dy: v.translation.height)
             }
             .onEnded { v in
-                textSwipe = nil
+                scrollSwipe = nil
                 guard morph.held else { return }
                 // Sprung back open, the keyboard stays down: the swipe put it away.
                 morph.release(velocity: v.velocity.height / 1000) { minimize() }

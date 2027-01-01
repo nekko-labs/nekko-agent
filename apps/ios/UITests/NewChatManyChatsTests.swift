@@ -43,6 +43,36 @@ final class NewChatManyChatsTests: XCTestCase {
         check(app, hide)
     }
 
+    func testScrollingNewChatNotesInBothDirectionsKeepsComposerOpen() {
+        continueAfterFailure = false
+        let app = launch(chats: "0", extra: ["-uiTestScrollableNewChatNotes"])
+        let bar = app.buttons["agents.compose"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 15))
+        bar.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        let notes = app.scrollViews["newChat.notesScroll"]
+        XCTAssertTrue(notes.waitForExistence(timeout: 5))
+        let close = app.buttons["connectChecklist.close"]
+        let last = app.buttons["connectChecklist.tasks"]
+        XCTAssertTrue(close.isHittable)
+        let top = close.frame.midY
+        XCTAssertTrue(!last.isHittable || last.frame.maxY > notes.frame.maxY, "The checklist must overflow the viewport")
+
+        notes.swipeUp(velocity: .fast)
+        XCTAssertTrue(last.isHittable, "Scrolling forward reveals the last note")
+        XCTAssertLessThanOrEqual(last.frame.maxY, notes.frame.maxY + 1)
+        XCTAssertTrue(app.buttons["newChat.minimize"].isHittable)
+        XCTAssertTrue(keyboard.exists)
+
+        notes.swipeDown(velocity: .fast)
+        XCTAssertTrue(close.isHittable, "Scrolling back reveals the first note")
+        XCTAssertEqual(close.frame.midY, top, accuracy: 1)
+        XCTAssertTrue(app.buttons["newChat.minimize"].isHittable, "A downward flick in the notes must not minimize New chat")
+        XCTAssertTrue(keyboard.exists)
+        XCTAssertFalse(bar.exists)
+    }
+
     /// The rows dissolve before the slim bar, and scrolled to the end the last one rests clear of the fade.
     func testRowsFadeBeforeTheSlimBar() {
         let app = launch(chats: "8", extra: ["-theme", "nekko-plum"])
