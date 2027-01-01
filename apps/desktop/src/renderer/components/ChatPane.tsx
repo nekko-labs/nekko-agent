@@ -239,6 +239,10 @@ const NO_PRS: PrInfo[] = []; // stable empty ref so the store selector doesn't c
  */
 const DRAFT_MIRROR_MS = 150;
 
+function newClientMessageId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 function queuedTitle(item: QueuedPrompt): string {
   const payload = queueItemPayload(item);
   const bits = [payload.text || '(no text)'];
@@ -2469,7 +2473,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       if (override === undefined) await queueDraft(report);
       else {
         const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(applyWorkflow(input), images, skills, videos));
-        if (updated) { report?.(); setSession(updated); refreshSessions(); }
+        if (updated) {
+          if (!updated.incognito) report?.();
+          setSession(updated);
+          refreshSessions();
+        }
       }
       return;
     }
@@ -2553,14 +2561,23 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       setSentPrompt(sent);
       setSession((prev) => prev ? { ...prev, messages: [...prev.messages, sent] } : prev);
       admitted?.();
-      // sendChat can last the entire turn. Count the engine's start, or a
-      // successful completion on hosts without that signal, never both.
+      // Neither a session-wide start event nor a resolved send proves this
+      // prompt was saved. Check its id at turn start or, failing that, at completion.
+      const clientMessageId = report ? newClientMessageId() : undefined;
+      let acknowledged = false;
+      const confirm = async () => {
+        if (!clientMessageId || acknowledged) return;
+        const fresh = await loadSession(sessionId).catch(() => null);
+        if (acknowledged || !fresh?.clientMessageIds?.includes(clientMessageId)) return;
+        acknowledged = true;
+        if (!fresh.incognito) report?.();
+      };
       const unsubscribe = report && window.nekko.onAgentEvent(event => {
-        if (event.sessionId === sessionId && event.type === 'session_meta' && event.turnStarted) report();
+        if (event.sessionId === sessionId && event.type === 'session_meta' && event.turnStarted) void confirm();
       });
       try {
-        await window.nekko.sendChat(opts);
-        report?.();
+        await window.nekko.sendChat(clientMessageId ? { ...opts, clientMessageId } : opts);
+        if (report) await confirm();
         if (session) rememberSetup(session);
       } finally {
         // The turn is over (or was refused): its prompt is saved or was never taken.
@@ -2595,7 +2612,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   /** Leave the first draft on its chat until the engine confirms it saved this message. */
   const sendFirstDraft = async (opts: SendOptions, kept: LiveDraft, skills: SkillDef[], finishStarting: () => void, report?: () => void): Promise<boolean> => {
     const origin = draftSync.current;
-    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    const id = newClientMessageId();
     const clientMessageId = origin?.prepareFirstSend(kept, id) ?? id;
     let accepted = false;
     let settled = false;
@@ -2673,7 +2690,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if (!text && images.length === 0 && videos.length === 0 && !activeSkills.length) return;
     const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(applyWorkflow(text), images, skills, videos));
     if (!updated) return;
-    report?.();
+    if (!updated.incognito) report?.();
     clearSentDraft({ text: draft, images, videos, paths: freshPaths });
     clearActiveSkills();
     setSession(updated);
