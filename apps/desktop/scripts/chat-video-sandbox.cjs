@@ -27,8 +27,8 @@ ipcMain.handle('part', async (_e, p, at) => {
   const file = files[i ?? 0];
   if (!file) return { state: 'missing' };
   const bytes = fs.readFileSync(file);
-  // The bigger one only says it is big; playing it reads the real bytes.
-  const size = i === undefined && !report.bigAsked ? 140_000_000 : bytes.length;
+  report.reads = (report.reads || 0) + 1;
+  const size = p === '/demo/big.webm' ? 1_400_000_000 : bytes.length;
   return { state: 'ok', mime: 'video/webm', size, modified: 1, bytesBase64: bytes.subarray(at, at + 200_000).toString('base64') };
 });
 
@@ -73,6 +73,9 @@ app.whenReady().then(async () => {
   };
   try {
     await win.loadFile(path.join(out, 'index.html'));
+    // The page hears focus moves as in a window in front, which this one never is.
+    win.webContents.debugger.attach();
+    await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
     assert(await until('!!window.layoutFixture && !!document.querySelector("[data-command-wall]")'), 'fixture');
     await run(`(() => {
       const f = window.layoutFixture;
@@ -104,16 +107,28 @@ app.whenReady().then(async () => {
           const after = await frame(host).executeJavaScript('document.querySelector("video").currentTime');
           check('expanding goes on from where it was', after > state.at, [state.at, after]);
           await shot('web-youtube-expanded');
+          // With the focus in the site's player the page hears no keys; leaving it leads to Close, not to the chat behind.
+          await run('document.querySelector("[data-video-frame]").focus()');
+          check('the player can have the focus', await run('document.activeElement?.tagName === "IFRAME"'));
+          await run('document.querySelector(".md-link-card a").focus()');
+          check('leaving the player leads to Close', await run('document.activeElement?.hasAttribute("data-video-close")'), await run('document.activeElement?.outerHTML.slice(0, 80) + document.hasFocus()'));
           await run('document.querySelector("[data-video-close]").click()'); await wait(600);
           check('closed again, still playing', await frame(host).executeJavaScript('!document.querySelector("video").paused'));
         }
         await run('document.querySelector("[data-video-embed] [aria-label=\\"Close video\\"]").click()'); await wait(300);
       }
     } else {
-      assert(await until('!!document.querySelector("[data-video-card] video")'), 'cards');
+      assert(await until('document.querySelectorAll("[data-video-play]").length > 1'), 'cards');
+      await wait(2000);
+      check('nothing is read before Play', !report.reads, report.reads);
+      for (const t of ['dark', 'light']) { await theme(t); await shot(`rest-${t}`); }
+      await theme('dark');
+      await run('document.querySelectorAll("[data-video-play]").forEach((b) => b.click())');
       await run('document.querySelector("[data-video-card]").scrollIntoView({ block: "start" })');
       check('every recording is ready', await until(`document.querySelectorAll('[data-video-state="ready"] video').length === ${files.length}`), await run('[...document.querySelectorAll("[data-video-state]")].map((e) => e.dataset.videoState)'));
+      check('Play starts them', await run('[...document.querySelectorAll("[data-video-card] video")].every((v) => !v.paused || v.ended)'));
       check('each has a length', await until('[...document.querySelectorAll("[data-video-card] video")].every((v) => Number.isFinite(v.duration) && v.duration > 0)'), await run('[...document.querySelectorAll("[data-video-card] video")].map((v) => v.duration)'));
+      await run('document.querySelectorAll("[data-video-card] video").forEach((v) => { v.pause(); v.currentTime = 0; })');
       await wait(2000);
       for (const t of ['dark', 'light']) { await theme(t); await shot(`cards-${t}`); }
       await theme('dark');
@@ -137,11 +152,9 @@ app.whenReady().then(async () => {
       await run('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))'); await wait(500);
       check('Escape returns it to the chat', !await run('!!document.querySelector(".video-stage[data-expanded]")') && await width() === widths[0], await width());
       check('the focus returns to Expand', await run('document.activeElement?.hasAttribute("data-video-expand")'));
-      await run('document.querySelector("[data-video-play]").scrollIntoView({ block: "center" })'); await shot('big-and-missing');
+      await run('document.querySelector("[data-video-open-file]").scrollIntoView({ block: "center" })'); await shot('big-and-missing');
+      check('one too big offers the file itself', await run('document.body.innerText.includes("over 1 GB")'));
       check('a missing one says so', await run('document.body.innerText.includes("File not found")'));
-      report.bigAsked = true;
-      await run('document.querySelector("[data-video-play]").click()');
-      check('Play reads the big one and starts it', await until('[...document.querySelectorAll("[data-video-card] video")].some((v) => !v.paused || v.ended)'));
       win.setContentSize(400, 900); await wait(800); await run('document.querySelector("[data-video-card]")?.scrollIntoView({ block: "center" })'); await shot('narrow');
       check('nothing is wider than a narrow window', await run('[...document.querySelectorAll("[data-video-card]")].every((e) => e.getBoundingClientRect().right <= innerWidth)'));
     }

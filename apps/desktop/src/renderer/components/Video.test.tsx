@@ -36,7 +36,11 @@ describe('videos in a chat', () => {
   it('a linked recording is a card with Expand; a Sandbox chat never reads it', () => {
     vi.stubGlobal('window', { nekko: {}, addEventListener() {}, removeEventListener() {} });
     const card = <ChatArtifacts sessionId="s" artifacts={[{ path: '/r/motion.webm', title: 'Motion', filename: 'motion.webm' }]} />;
-    expect(renderToStaticMarkup(card)).toContain('data-video-expand');
+    const out = renderToStaticMarkup(card);
+    expect(out).toContain('data-video-expand');
+    // Nothing of the file is read before Play.
+    expect(out).toContain('data-video-state="idle"');
+    expect(out).toContain('aria-label="Play Motion"');
     const sandbox = renderToStaticMarkup(<MarkdownSandbox.Provider value>{card}</MarkdownSandbox.Provider>);
     expect(sandbox).toContain('unavailable in Sandbox');
     expect(sandbox).not.toContain('data-video-state');

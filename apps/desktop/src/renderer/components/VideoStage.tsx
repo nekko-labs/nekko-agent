@@ -83,8 +83,11 @@ export function VideoStage({ title, ratio, expanded, onClose, actions, children 
         (e.shiftKey ? stops.at(-1) : stops[0])?.focus();
       }
     };
+    // Keys pressed inside a site's player stay there, Escape too. Tab leads out of it, and back to Close.
+    const onFocus = (e: FocusEvent) => { if (!stage.current?.contains(e.target as Node)) close.current?.focus({ preventScroll: true }); };
     document.addEventListener('keydown', onKey, true);
-    return () => document.removeEventListener('keydown', onKey, true);
+    document.addEventListener('focusin', onFocus);
+    return () => { document.removeEventListener('keydown', onKey, true); document.removeEventListener('focusin', onFocus); };
   }, [open]);
 
   const shut = (e: React.SyntheticEvent) => { e.stopPropagation(); onClose(); };

@@ -16,23 +16,18 @@ describe('readVideo', () => {
     const read = host(part('abc', 5), part('de', 5));
     const seen: number[] = [];
     const blob = await readVideo('/a.webm', { onPart: (n) => seen.push(n) });
-    expect(await blob!.text()).toBe('abcde');
-    expect(blob!.type).toBe('video/webm');
+    expect(await blob.text()).toBe('abcde');
+    expect(blob.type).toBe('video/webm');
     expect(read.mock.calls).toEqual([['/a.webm', 0], ['/a.webm', 3]]);
     expect(seen).toEqual([3, 5]);
   });
   it('starts over when the file changes, so two versions are never joined', async () => {
     host(part('abc', 5), part('XX', 5, 2), part('vwxyz', 5, 2));
-    expect(await (await readVideo('/a.webm'))!.text()).toBe('vwxyz');
+    expect(await (await readVideo('/a.webm')).text()).toBe('vwxyz');
   });
   it('gives up on a file that never stops changing', async () => {
     host(part('a', 5, 1), part('b', 5, 2), part('a', 5, 3), part('b', 5, 4));
     await expect(readVideo('/a.webm')).rejects.toMatchObject({ reason: 'failed' });
-  });
-  it('leaves a big one for the person to ask for', async () => {
-    const read = host(part('abc', 50));
-    expect(await readVideo('/a.webm', { limit: 10 })).toBeNull();
-    expect(read).toHaveBeenCalledTimes(1);
   });
   it.each([[{ state: 'missing' }, 'missing'], [{ state: 'unsupported' }, 'unsupported'], [part('a', 2e9), 'too-large'], [part('', 5), 'failed']])('says why not: %o', async (answer, reason) => {
     host(answer);
