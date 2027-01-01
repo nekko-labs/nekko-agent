@@ -362,6 +362,16 @@ class ComputersRepository(
 
     /** Work that outlives a screen (leaving a terminal after its page is gone). */
     val appScope: CoroutineScope get() = scope
+    private val allocationSession = com.nekko.android.beyond.AllocationSession()
+
+    @androidx.annotation.MainThread
+    fun allocationFor(id: String?) = allocationSession.forLink(id, linkEpoch) {
+        com.nekko.android.beyond.FleetAllocationController(
+            com.nekko.android.beyond.RepoMapHost(this, id),
+            { state.value.active?.name.orEmpty() },
+            CoroutineScope(scope.coroutineContext + Dispatchers.Main.immediate),
+        )
+    }
 
     private val _terminalEvents = MutableSharedFlow<TerminalEvent>(extraBufferCapacity = 512)
     /** The output of the terminals this phone opened on the active computer (AN-31). */

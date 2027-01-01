@@ -81,6 +81,20 @@ class FleetAllocationControllerTest {
         assertEquals(AllocationNotice.Offline, c.state.value.notice)
     }
 
+    @Test fun reopeningBeforeHoursSettleKeepsTheLastChoice() = runTest(UnconfinedTestDispatcher()) {
+        val h = Host()
+        val session = com.nekko.android.beyond.AllocationSession()
+        val original = opened(h)
+        session.forLink("mac", 1) { original }.change(Change.InHours("box", Hours(setOf(1), 60, 0)))
+        advanceTimeBy(100)
+        val reopened = session.forLink("mac", 1) { error("lost the pending edit") }
+        reopened.change(Change.Takes("box", When.OFF))
+        advanceTimeBy(1_000)
+        assertEquals(listOf(json("""{"profile":"p_home","hosts":{"box":{"when":"off"}}}""")), h.sent())
+        val next = opened(h)
+        assertTrue(session.forLink("mac", 2) { next } === next)
+    }
+
     @Test fun rapidChangesWaitForThePreviousWrite() = runTest(UnconfinedTestDispatcher()) {
         val h = Host()
         val c = opened(h)

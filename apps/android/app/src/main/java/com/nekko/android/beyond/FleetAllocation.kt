@@ -112,3 +112,15 @@ class FleetAllocationController(
 
     private fun refusal(e: Exception): PhoneRefusal? = (e as? RelayException)?.refusal ?: PhoneRefusal.parse(e.message)
 }
+
+/** Owned by one repository. Reopening the screen on the same link joins the same pending edits. */
+class AllocationSession {
+    private var current: FleetAllocationController? = null
+    private var key: Pair<String?, Long>? = null
+
+    fun forLink(id: String?, epoch: Long, create: () -> FleetAllocationController): FleetAllocationController {
+        val next = id to epoch
+        if (key == next) current?.let { return it }
+        return create().also { current = it; key = next }
+    }
+}
