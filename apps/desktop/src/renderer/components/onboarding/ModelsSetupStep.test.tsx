@@ -3,7 +3,8 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { STARTER_MODES, type DownloadJob } from '@nekko-agent/shared';
-import { ModelsSetupStep, localOnlyDefault } from './ModelsSetupStep.js';
+import { ModelsSetupStep } from './ModelsSetupStep.js';
+import { localOnlyDefault, startsOffline } from './offlineDefault.js';
 import { downloadedAs, useModelsSetup, type LocalPick } from './modelsSetup.js';
 
 vi.mock('../../store.js', () => {
@@ -34,6 +35,13 @@ it.each([['left alone', false], ['ticked', true]])('asks before a failed local m
     const cloud = host.querySelector<HTMLButtonElement>('[data-start-on-option="cloud"]');
     expect(cloud).not.toBeNull();
     if (tick) await act(async () => cloud!.click());
+    if (tick) {
+      // Another account of the same service took its place: the yes does not carry over.
+      const [mine] = useStore.getState().providers.splice(0, 1, { id: 'c2', kind: 'claude-code' } as never);
+      await act(async () => { expect(await commitRef.current?.()).toBe(false); });
+      expect(updateSettings).not.toHaveBeenCalled();
+      useStore.getState().providers.splice(0, 1, mine);
+    }
     await act(async () => { expect(await commitRef.current?.()).toBe(true); });
     expect(updateSettings.mock.calls).toEqual(tick
       ? [[{ defaultProviderId: 'c1', defaultSavedModeId: 'cloud' }]]
@@ -50,11 +58,14 @@ it.each([['left alone', false], ['ticked', true]])('asks before a failed local m
 it('starts new chats on this computer even when Local only was changed or deleted', () => {
   expect(localOnlyDefault(null)).toEqual({ defaultSavedModeId: 'local' });
   const edited = STARTER_MODES.map((m) => (m.id === 'local' ? { ...m, options: { ...m.options, offline: false } } : m));
-  for (const savedModes of [[], edited]) {
+  // A mode of the person's own can hold the id setup would use.
+  const theirs = [{ ...edited[0], id: 'this-computer', name: 'Mine', options: { ...edited[0].options, offline: false } }];
+  for (const savedModes of [[], edited, theirs]) {
     const next = localOnlyDefault({ savedModes } as never);
     expect(next.savedModes?.slice(0, -1), 'the person’s own modes stay').toEqual(savedModes);
     expect(next.savedModes?.at(-1)).toMatchObject({ id: next.defaultSavedModeId, options: { offline: true } });
     expect(localOnlyDefault({ savedModes: next.savedModes } as never), 'added once').toEqual({ defaultSavedModeId: next.defaultSavedModeId });
+    expect(startsOffline({ savedModes: next.savedModes, defaultSavedModeId: next.defaultSavedModeId } as never), 'Make it yours shows internet off').toBe(true);
   }
 });
 
@@ -75,7 +86,7 @@ it('stays on Ready when Local only could not be saved, and asks again for anothe
   const root = createRoot(host);
   const commitRef: React.MutableRefObject<(() => Promise<void | boolean>) | null> = { current: null };
   try {
-    useModelsSetup.setState({ picks: [pick], known: { found: [], servers: [] }, startOn: 'cloud', startOnCloud: 'chatgpt' });
+    useModelsSetup.setState({ picks: [pick], known: { found: [], servers: [] }, startOn: 'cloud', startOnCloud: 'c0||' });
     await act(async () => root.render(<ModelsSetupStep commitRef={commitRef} />));
     await act(async () => { await commitRef.current?.(); });
     await act(async () => { await expect(commitRef.current?.()).rejects.toThrow('The disk is full.'); });

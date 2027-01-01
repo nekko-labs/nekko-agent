@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { STARTER_MODES, savedModes, type ProviderConfig, type AppSettings } from '@nekko-agent/shared';
+import type { ProviderConfig } from '@nekko-agent/shared';
 import { resolveCatalogLabel } from '../engine/catalogLabel.js';
+import { useAccountIdentities } from '../../providerAccounts.js';
 import { useStore } from '../../store.js';
 import { CheckIcon, WarningIcon } from '../../icons.js';
 import { AddProvider } from '../providers/AddProvider.js';
@@ -28,6 +29,7 @@ import {
   type SetupRow,
   type StartOn,
 } from './modelsSetup.js';
+import { localOnlyDefault } from './offlineDefault.js';
 import { useChosen } from './useChosen.js';
 import { useDownloads, useModelsData, useReportBusy, useStillLoading } from './useModelsData.js';
 import { PickRow } from './modelsStepParts.js';
@@ -154,11 +156,17 @@ export interface ReadyProps {
   /** What could not be set up: its row's key and why (`failedRows`). */
   failed?: Record<string, string>;
   startOn: StartOn;
+  /** The cloud account new chats would use. */
+  account?: ProviderConfig;
   onStartOn: (v: StartOn) => void;
 }
 
 /** Ready to run: each model named; with local and cloud both, what new chats start on. */
-export function ModelsReady({ c: picked, pending, failed = {}, startOn, onStartOn }: ReadyProps) {
+export function ModelsReady({ c: picked, pending, failed = {}, startOn, account, onStartOn }: ReadyProps) {
+  // Which account: two can share a service.
+  const accounts = useMemo(() => (account ? [account] : []), [account]);
+  const identity = useAccountIdentities(accounts)[account?.id ?? ''];
+  const who = identity?.email ?? identity?.name;
   const c = readyChosen(withoutFailed(picked, failed));
   const names = readyNames(c);
   const stopped = failedNames(picked, failed);
@@ -205,7 +213,7 @@ export function ModelsReady({ c: picked, pending, failed = {}, startOn, onStartO
           <h2 className="mb-2 text-sm font-semibold">New chats start on</h2>
           <div role="radiogroup" aria-label="New chats start on" className="flex flex-col">
             {startOnOptions(c).map((o) => (
-              <PickRow key={o.id} on={startOn === o.id} title={o.title} detail={o.detail} onToggle={() => onStartOn(o.id)} data-start-on-option={o.id} />
+              <PickRow key={o.id} on={startOn === o.id} title={o.title} detail={o.id === 'cloud' && who ? who : o.detail} onToggle={() => onStartOn(o.id)} data-start-on-option={o.id} />
             ))}
           </div>
         </section>
@@ -214,7 +222,7 @@ export function ModelsReady({ c: picked, pending, failed = {}, startOn, onStartO
         <section className="mt-6" aria-label="New chats start on" data-start-on>
           <h2 className="mb-1 text-sm font-semibold">Start new chats on {firstCloudName(c)}?</h2>
           <p className="mb-2 text-xs text-ink-faint">What you send goes to {firstCloudName(c)}. Leave this off and new chats stay on this computer, and need a model here first.</p>
-          <PickRow on={startOn === 'cloud'} title={firstCloudName(c)} detail="The strongest answers, on your plan" onToggle={() => onStartOn(startOn === 'cloud' ? 'local' : 'cloud')} data-start-on-option="cloud" />
+          <PickRow on={startOn === 'cloud'} title={firstCloudName(c)} detail={who ?? 'The strongest answers, on your plan'} onToggle={() => onStartOn(startOn === 'cloud' ? 'local' : 'cloud')} data-start-on-option="cloud" />
         </section>
       )}
     </div>
@@ -235,15 +243,6 @@ export function onlyCloudLeft(picked: Chosen, failed: Record<string, string>, st
   return startOn !== 'cloud' && mixOf(readyChosen(picked)) === 'both' && mixOf(readyChosen(withoutFailed(picked, failed))) === 'cloud';
 }
 
-/** The settings that start new chats on this computer only, also when the person changed or deleted the Local only mode. */
-export function localOnlyDefault(settings: AppSettings | null | undefined): Pick<AppSettings, 'defaultSavedModeId'> & Partial<Pick<AppSettings, 'savedModes'>> {
-  const modes = savedModes(settings);
-  const own = modes.find((m) => (m.id === 'local' || m.id === 'this-computer') && m.options.offline === true && m.options.models !== 'cloud');
-  if (own) return { defaultSavedModeId: own.id };
-  const mode = { ...STARTER_MODES.find((m) => m.id === 'local')!, id: 'this-computer' };
-  return { savedModes: [...modes.filter((m) => m.id !== mode.id), mode], defaultSavedModeId: mode.id };
-}
-
 /** Each pick that could not be set up, named as the Ready list names it, with why. */
 export function failedNames(c: Chosen, failed: Record<string, string>): Array<{ name: string; reason: string }> {
   return [
@@ -252,6 +251,12 @@ export function failedNames(c: Chosen, failed: Record<string, string>): Array<{ 
     ...c.picks.map((p) => ({ name: p.name, reason: failed[`dl:${p.key}`] })),
   ].filter((f): f is { name: string; reason: string } => !!f.reason);
 }
+
+/** The cloud account new chats would use: the first connected kind's first account. */
+const cloudAccount = (c: Chosen | null, providers: ProviderConfig[]) => (c?.connected[0] ? providers.find(cloudOption(c.connected[0]).matches) : undefined);
+
+/** One account, also when another signs in under the same provider. */
+const accountKey = (p: ProviderConfig | undefined) => p && [p.id, p.accountId, p.claudeCode?.account].join('|');
 
 // ----- the step -----
 
@@ -407,12 +412,14 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
     if ((s.started && rows.length === 0) || finished) { const t = setTimeout(() => setPhase('ready'), 900); return () => clearTimeout(t); }
   }, [phase, c, finished, rows.length, s.started]);
 
-  const cloudNow = c?.connected[0];
-  const startOn = s.startOn === 'cloud' && s.startOnCloud !== cloudNow ? 'local' : s.startOn;
+  const account = cloudAccount(c, providers);
+  const startOn = s.startOn === 'cloud' && s.startOnCloud !== accountKey(account) ? 'local' : s.startOn;
   const pendingRef = useRef<Record<string, number>>({});
   useEffect(() => {
     commitRef.current = async () => {
       if (phase === 'setting-up') { setPhase('ready'); return false; }
+      // The account may have changed since the screen was drawn: ask about the new one.
+      if (startOn === 'cloud' && accountKey(cloudAccount(c, useStore.getState().providers)) !== s.startOnCloud) return false;
       // Never move someone to the cloud because their own model failed: that takes their say.
       if (c && onlyCloudLeft(c, failed, startOn)) {
         // Not saved, chats would still go to the cloud: the error stays on Ready, where Next tries again.
@@ -421,7 +428,7 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
       return true;
     };
     return () => { commitRef.current = null; };
-  }, [commitRef, phase, c, failed, usable, startOn]);
+  }, [commitRef, phase, c, failed, usable, startOn, s.startOnCloud]);
 
   const pending = useMemo(() => {
     const out: Record<string, number> = {};
@@ -434,6 +441,6 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
   const renderCloud = useCallback((o: CloudOption) => <AddProvider fixedKind={o.id} bare onDone={() => void refreshProviders()} />, [refreshProviders]);
 
   if (!c) return <p className="text-sm text-ink-faint" role="status">One moment…</p>;
-  if (phase === 'ready') return <ModelsReady c={c} pending={pending} failed={failed} startOn={startOn} onStartOn={(v) => s.setStartOn(v, cloudNow)} />;
+  if (phase === 'ready') return <ModelsReady c={c} pending={pending} failed={failed} startOn={startOn} account={account} onStartOn={(v) => s.setStartOn(v, accountKey(account))} />;
   return <ModelsSettingUp line={setupLine(c)} rows={rows} onKeepGoing={() => setPhase('ready')} renderCloud={renderCloud} />;
 }

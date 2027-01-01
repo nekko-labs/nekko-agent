@@ -5,7 +5,7 @@ import { useT } from '../../i18n.js';
 import { useOnboardingT, type OnboardingKey } from '../../onboardingMessages.js';
 import { useStore } from '../../store.js';
 import { SETUP_NEKKO_SIZE, SetupNekko } from './AboutYouSteps.js';
-import { OFFLINE_MODE_ID } from './MakeItYoursStep.js';
+import { startsOffline } from './offlineDefault.js';
 
 /** In You's place after signing in brought the account's answers back (#4621): what came, then on to this computer's models. */
 export function WelcomeBackStep() {
@@ -18,7 +18,7 @@ export function WelcomeBackStep() {
   const rows = [
     you && [t('restoredYou'), you],
     preset && [tr('settings.theme'), preset.familyLabel ?? preset.label],
-    settings?.defaultSavedModeId === OFFLINE_MODE_ID && [t('netTitle'), t('netOff')],
+    startsOffline(settings) && [t('netTitle'), t('netOff')],
   ].filter((row): row is string[] => !!row);
   return (
     <div className="flex w-full flex-col items-center">

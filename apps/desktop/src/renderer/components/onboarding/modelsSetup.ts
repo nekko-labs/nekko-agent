@@ -281,7 +281,7 @@ export interface ModelsSetupState {
   /** Cloud providers ticked (`CloudOption.id`). */
   cloud: string[];
   startOn: StartOn;
-  /** The cloud account on screen when `startOn` was chosen: a yes to one is not a yes to another. */
+  /** The cloud account on screen when `startOn` was chosen (`accountKey`): a yes to one is not a yes to another. */
   startOnCloud?: string;
   /** The picks were seeded from the machine's recommendations once; the person's changes win after that. */
   seeded: boolean;

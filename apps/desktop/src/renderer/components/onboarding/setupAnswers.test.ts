@@ -10,7 +10,6 @@ vi.mock('../../store.js', () => ({
   }),
 }));
 vi.mock('./seedDetail.js', () => ({ seedDetailFromUses: seed }));
-vi.mock('./MakeItYoursStep.js', () => ({ OFFLINE_MODE_ID: 'local' }));
 
 const { answersOf, cleanSetupAnswers, restoreSetupAnswers, saveSetupAnswers } = await import('./setupAnswers.js');
 
