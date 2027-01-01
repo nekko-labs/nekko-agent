@@ -323,19 +323,23 @@ async function startSetup(c: Chosen, engineReady: boolean, installId: string | u
   // A new attempt starts clean: an old refusal would outlive the download that then worked.
   const attempt = (k: string) => useModelsSetup.setState((s) => { const { [k]: _old, ...failures } = s.failures; return { failures }; });
   for (const v of c.servers) {
+    if (!current()) return;
     const existing = providers.find((p) => p.kind === v.config.kind && p.baseUrl === v.config.baseUrl);
     attempt(`server:${v.id}`);
     try {
       if (!existing) await window.nekko.saveProvider(v.config);
+      if (!current()) return;
       const probe = await window.nekko.testProvider(existing?.id ?? v.config.id);
+      if (!current()) return;
       if (!probe.ok) throw new Error(probe.message || 'Connection failed.');
       if (!existing) {
         const listed = await window.nekko.listProviders();
+        if (!current()) return;
         if (!listed.some((p) => p.id === v.config.id)) throw new Error('The server was not saved.');
         useStore.setState({ providers: listed });
       }
       connected(v.id);
-    } catch (e) { fail(`server:${v.id}`, (e as Error).message); }
+    } catch (e) { if (current()) fail(`server:${v.id}`, (e as Error).message); }
   }
   if (!current()) return;
   const needsEngine = c.found.length > 0 || c.picks.length > 0;

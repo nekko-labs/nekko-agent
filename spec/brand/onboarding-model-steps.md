@@ -48,3 +48,5 @@ Ready saves Local only and clears inherited remote routing during a pending loca
 Consent belongs to the selected connection, including its non-secret token-store reference. Replacing the reference requires fresh consent. Disabled Ollama Cloud providers are excluded.
 
 Local fallback clears both the previous provider and model. Found models wait for the engine. A pending installation refusal remains visible after Back and return.
+
+After Back and return, a superseded server check cannot start another probe or change the newer pass’s failure state.

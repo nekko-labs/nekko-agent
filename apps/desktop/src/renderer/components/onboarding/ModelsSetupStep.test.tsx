@@ -129,6 +129,54 @@ it('stays on Ready when Local only could not be saved, and asks again for anothe
   }
 });
 
+it('reports an install refusal after Back and return', async () => {
+  const pick = { key: 'test/gguf:Q4', repo: 'test/gguf', quant: 'Q4', files: ['test.gguf'], name: 'Test model', job: 'Everyday help' } as LocalPick;
+  const engine: DownloadJob = { id: 'engine:llama:new', kind: 'engine', label: 'llama.cpp', target: 'new', state: 'queued', receivedBytes: 0, startedAt: 1 };
+  const oldEngine: DownloadJob = { ...engine, id: 'engine:llama:old', state: 'failed', message: 'An older install failed.' };
+  const weights: DownloadJob = { id: 'model:' + pick.key, kind: 'model', label: pick.name, target: pick.repo, state: 'done', receivedBytes: 10, totalBytes: 10, startedAt: 1 };
+  let publishJobs: (jobs: DownloadJob[]) => void = () => {};
+  let refuse!: () => void;
+  const pending = new Promise<void>(resolve => { refuse = resolve; });
+  const engineInstall = vi.fn(async () => { await pending; return { ok: false, message: 'Install refused' }; });
+  const runtimeStart = vi.fn(async () => {});
+  const updateSettings = vi.fn(async () => ({}));
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('nekko', {
+    engineInstall,
+    engineModels: async () => [],
+    engineFolders: async () => null,
+    engineStatus: async () => ({ install: { recommended: { id: engine.target } } }),
+    machineRecommendations: async () => null,
+    probeProviders: async () => [],
+    engineDownloads: async () => [oldEngine, engine],
+    onDownloadsUpdated: (listener: typeof publishJobs) => { publishJobs = listener; return () => {}; },
+    engineCatalogModel: async () => null,
+    engineDownloadModel: async () => ({ ok: true }),
+    runtimeStart,
+    listModels: async () => [{ id: 'test', name: pick.name }],
+    updateSettings,
+  });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const commitRef: React.MutableRefObject<(() => Promise<void | boolean>) | null> = { current: null };
+  try {
+    useModelsSetup.setState({ picks: [pick], known: { found: [], servers: [] } });
+    await act(async () => root.render(<ModelsSetupStep commitRef={commitRef} />));
+    expect(engineInstall).toHaveBeenCalledWith(engine.target);
+
+    await act(async () => root.render(null));
+    await act(async () => root.render(<ModelsSetupStep commitRef={commitRef} />));
+    await act(async () => refuse());
+    expect(engineInstall).toHaveBeenCalledTimes(1);
+    expect(useModelsSetup.getState().failures.engine).toBe('Install refused');
+  } finally {
+    act(() => root.unmount());
+    useModelsSetup.getState().reset();
+    downloadedAs.delete(pick.key);
+    vi.unstubAllGlobals();
+  }
+});
+
 it('shows a late engine install failure on Ready and does not save the downloaded model on Next', async () => {
   const pick = { key: 'test/gguf:Q4', repo: 'test/gguf', quant: 'Q4', files: ['test.gguf'], name: 'Test model', job: 'Everyday help' } as LocalPick;
   const engine: DownloadJob = { id: 'engine:llama:new', kind: 'engine', label: 'llama.cpp', target: 'new', state: 'queued', receivedBytes: 0, startedAt: 1 };
@@ -217,4 +265,43 @@ it.each([false, true])('probes a server without engine status (with local pick: 
 it('requires fresh consent when OpenRouter replaces the connection under the same id', () => {
   const provider = { id: 'same', kind: 'openrouter' as const, label: 'OpenRouter', enabled: true, baseUrl: 'https://openrouter.ai/api/v1' };
   expect(accountKey({ ...provider, tokenKey: 'connection-a' })).not.toBe(accountKey({ ...provider, tokenKey: 'connection-b' }));
+});
+it('ignores an older probe after Back and return to two servers', async () => {
+  const { useStore } = await import('../../store.js');
+  const config = { id: 'box', kind: 'ollama', baseUrl: 'http://localhost:11434' } as never;
+  const other = { id: 'other', kind: 'ollama', baseUrl: 'http://localhost:11435' } as never;
+  useStore.getState().providers.push(config, other);
+  const updateSettings = vi.fn(async () => ({}));
+  let finish!: () => void;
+  const slow = new Promise<void>(resolve => { finish = resolve; });
+  const testProvider = vi.fn(async (id: string) => ({ ok: id === 'box', message: 'Unavailable' }))
+    .mockImplementationOnce(async () => { await slow; return { ok: true, message: '' }; });
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('nekko', {
+    engineModels: async () => [], engineFolders: async () => null, machineRecommendations: async () => null, probeProviders: async () => [],
+    engineStatus: async () => { throw new Error('unavailable'); }, engineDownloads: async () => [], onDownloadsUpdated: () => () => {},
+    testProvider, updateSettings,
+  });
+  const root = createRoot(document.createElement('div'));
+  const commitRef: React.MutableRefObject<(() => Promise<void | boolean>) | null> = { current: null };
+  try {
+    useModelsSetup.setState({ picks: [], known: { found: [], servers: [
+      { id: 'box', label: 'Box', baseUrl: 'http://localhost:11434', config },
+      { id: 'other', label: 'Other', baseUrl: 'http://localhost:11435', config: other },
+    ] } });
+    await act(async () => root.render(<ModelsSetupStep commitRef={commitRef} />));
+    await act(async () => root.render(null));
+    await act(async () => root.render(<ModelsSetupStep commitRef={commitRef} />));
+    await act(async () => finish());
+    expect(testProvider.mock.calls.map(([id]) => id)).toEqual(['box', 'box', 'other']);
+    expect(useModelsSetup.getState().failures['server:other']).toBe('Unavailable');
+    await act(async () => { await commitRef.current?.(); });
+    await act(async () => { expect(await commitRef.current?.()).toBe(true); });
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ defaultProviderId: 'box' }));
+  } finally {
+    act(() => root.unmount());
+    useModelsSetup.getState().reset();
+    useStore.getState().providers.splice(-2);
+    vi.unstubAllGlobals();
+  }
 });
