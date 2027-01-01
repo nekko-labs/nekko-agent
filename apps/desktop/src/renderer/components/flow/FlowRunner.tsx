@@ -14,18 +14,20 @@ const jobName = (j: JobRef) => [j.repo, j.workflow, j.job].filter(Boolean).join(
 const sizeOf = (v: RunnerView) => [v.host.cpusPerVm ? tx('{n} cores', { n: v.host.cpusPerVm }) : '', tx('{n} GB of memory', { n: Math.round(v.config.settings.memoryPerVmMb / 1024) })].filter(Boolean).join(', ');
 
 /** What a workflow file writes for its job to come here. */
-export function asksFor(v: RunnerView, gitlab: boolean): string {
+function asksFor(v: RunnerView): string {
   const { label, settings } = v.config;
-  if (gitlab) return `tags: [${label}, macos, arm64]`;
+  if (v.provider === 'gitlab') return [settings.macosSlots ? `tags: [${label}, macos, arm64]` : '', settings.linuxSlots ? `tags: [${label}-linux, linux, arm64]` : ''].filter(Boolean).join('\n');
+  if (v.provider !== 'github') return '';
   return [settings.macosSlots ? `runs-on: [self-hosted, macOS, ARM64, ${label}]` : '', settings.linuxSlots ? `runs-on: ${label}-linux` : ''].filter(Boolean).join('\n');
 }
 
 /** What one stop of the runner does, field by field. */
 export function RunnerDoes({ item, stop }: { item: FlowItem; stop: Stop }) {
   const v = item.ci!, s = v.config.settings, now = Date.now() / 1000;
+  const syntax = stop.key === 't:job' ? asksFor(v) : '';
   if (stop.key === 't:job') return <dl className="flow-facts">
     <Fact label={tx('Listens to')}>{item.repos!.join('\n')}</Fact>
-    <Fact label={tx('Takes jobs that ask for')} mono>{asksFor(v, stop.app === 'gitlab')}</Fact>
+    {syntax && <Fact label={tx('Takes jobs that ask for')} mono>{syntax}</Fact>}
     {v.reasons.length > 0 && <Fact label={tx('Takes none right now')}>{v.reasons.map((r) => reasonText(r).sentence).join('\n')}</Fact>}
     {v.queue?.length ? <Fact label={tx('Waiting now')}>{v.queue.map((j) => `${jobName(j)} · ${waitingText(j.createdAt, now)}`).join('\n')}</Fact> : null}
   </dl>;

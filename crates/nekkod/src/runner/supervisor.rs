@@ -172,6 +172,7 @@ pub struct SlotView {
 #[serde(rename_all = "camelCase")]
 pub struct RunnerView {
     pub config: RunnerConfig,
+    pub provider: &'static str,
     pub state: RunnerState,
     pub slots: Vec<SlotView>,
     pub reasons: Vec<Reason>,
@@ -1067,6 +1068,7 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
             .filter(|r| !r.dropped)
             .map(|r| RunnerView {
                 config: r.record.config.clone(),
+                provider: r.record.provider(),
                 state: if vm_error.is_some() && r.record.config.settings.enabled {
                     RunnerState::Error
                 } else {

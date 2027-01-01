@@ -56,11 +56,18 @@ export function unfinishedList(rows: ReviewChat[], sessions: SessionSummary[]): 
   ].join('\n\n');
 }
 
+/** Whether `/unfinished` is attached. By id: an installed skill may share the name. */
+export const hasUnfinished = (skills: readonly SkillDef[]) => skills.some((s) => s.id === 'unfinished');
+
+/** Never queued: the list would be kept as text, and go out even if Read other chats was turned off meanwhile. */
+export const UNFINISHED_BUSY = 'This agent is busy. Send /unfinished when it finishes, or start it in a new agent.';
+/** Fleet takes the typed words only, so the command would be lost. */
+export const UNFINISHED_ON_FLEET = 'Fleet can’t run /unfinished yet. Choose a computer under Run on, then send it again.';
+
 type Reader = Pick<Session, 'id' | 'incognito' | 'readOtherChats' | 'executionMode'>;
 
-/** The prompt's skills, with the list added to `/unfinished` as it is sent. Others pass through untouched. */
+/** The prompt's skills, with the list added to `/unfinished` as it is sent (never when queued). Others pass through untouched. */
 export async function withUnfinishedChats(skills: SkillDef[], chat: Reader | null | undefined): Promise<SkillDef[]> {
-  // The built-in one: an installed skill may share the name, never the id.
   const at = skills.findIndex((s) => s.id === 'unfinished');
   if (at < 0) return skills;
   let list: string;

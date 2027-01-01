@@ -88,8 +88,57 @@ it('a start says which repository, events and branches it listens to', async () 
   expect(host.querySelector('[data-flow-full="t:h"]')!.textContent).toContain('Every repository it can see');
 });
 
+it('History keeps all attempts and their chats, even when a step was deleted', async () => {
+  const startedAt = Date.now() - 10000;
+  const older = { id: 'old', workflowId: flow.id, status: 'success', triggerKind: 'manual', startedAt, steps: [
+    { stepId: 'ask', status: 'failure', attempt: 1, startedAt, output: 'Partial answer', error: 'Timed out', sessionId: 'first-chat' },
+    { stepId: 'ask', status: 'success', attempt: 2, startedAt, output: 'Final answer', sessionId: 'retry-chat' },
+    { stepId: 'removed', status: 'success', attempt: 1, startedAt, output: 'Saved answer from removed step', sessionId: 'removed-chat' },
+  ] };
+  const latest = { ...older, id: 'latest', startedAt: startedAt + 5000, steps: [] };
+  api.listWorkflows = async () => ({ workflows, runs: [latest, older] });
+  const openChatPane = vi.fn();
+  useStore.setState({ openChatPane } as never);
+  await draw(<WorkflowsView />);
+  await click('[data-flow-item="here/flow"]');
+  await click('[data-run-id="old"]');
+  await click('[data-flow-stop="s:ask"]');
+  const output = () => [...host.querySelectorAll('[data-flow-output]')].map((el) => el.textContent);
+  expect(output()).toEqual(['Partial answer', 'Final answer']);
+  expect(host.querySelector('[data-flow-error]')?.textContent).toBe('Timed out');
+  for (const button of [...host.querySelectorAll('button')].filter((b) => b.textContent === 'Open chat')) {
+    await act(async () => button.click());
+  }
+  await click('[data-flow-stop="s:removed"]');
+  expect(output()).toEqual(['Saved answer from removed step']);
+  await press('Open chat');
+  expect(openChatPane.mock.calls).toEqual([['first-chat'], ['retry-chat'], ['removed-chat']]);
+  await press('Show the latest run');
+  expect(host.querySelector('[data-flow-stop="s:removed"]')).toBeNull();
+  expect(output()).toEqual([]);
+});
+
+it.each([
+  [2, 1, 'tags: [studio, macos, arm64]\ntags: [studio-linux, linux, arm64]'],
+  [0, 1, 'tags: [studio-linux, linux, arm64]'],
+  [2, 0, 'tags: [studio, macos, arm64]'],
+])('uses configured tags for an idle GitLab runner with %i macOS and %i Linux slots', async (macosSlots, linuxSlots, tags) => {
+  api.listRunners = async () => [{
+    provider: 'gitlab', config: { id: 'gl', scope: { kind: 'org', org: 'acme' }, label: 'studio', settings: { ...DEFAULT_RUNNER_SETTINGS, macosSlots, linuxSlots } },
+    state: 'ready', slots: [], reasons: [], host: {}, today: { jobs: 0, seconds: 0 }, repos: [], recent: [],
+  }];
+  await draw(<WorkflowsView />);
+  expect(host.querySelector('[data-flow-app="gitlab"]')).not.toBeNull();
+  await click('[data-flow-item="here/ci:gl"]');
+  await click('[data-flow-stop="t:job"]');
+  const details = host.querySelector('[data-flow-full="t:job"]')!;
+  expect(details.querySelector('dd.font-mono')?.textContent).toBe(tags);
+  expect(details.textContent).not.toContain('runs-on');
+});
+
 it('a CI runner says what it is for, and each of its steps opens', async () => {
   const view = {
+    provider: 'github',
     config: { id: 'r1', scope: { kind: 'org', org: 'acme' }, label: 'nekko-cloud-mac', settings: { ...DEFAULT_RUNNER_SETTINGS, enabled: true } }, state: 'waiting', slots: [], reasons: ['onBattery'], available: 1, limit: null, awake: false, error: null,
     today: { jobs: 2, seconds: 600 }, host: { ramMb: 0, cores: 0, recommendedMemoryMb: 0, runnerMemoryMb: 0, cpusPerVm: 6, onBattery: null, batteryPct: null, networkId: null, networkTrusted: false }, repos: ['acme/app', 'acme/site'], forkApprovalOpen: false, suggestedSize: null,
     recent: [{ ts: 1, runnerId: 'r1', repo: 'acme/app', workflow: 'CI', job: 'build', result: 'finished', seconds: 300, reason: [] }],

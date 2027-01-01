@@ -126,8 +126,8 @@ export function unfinishedWork(sessions: SessionSummary[], running: ReadonlySet<
   const rows: ReviewChat[] = [];
   for (const s of sessions) {
     if (s.archivedAt || s.parentSessionId || s.unattended || s.taskId || running.has(s.id) || waiting.has(s.id)) continue;
-    // A review of this list ends in choices, which would list it here too.
-    if (s.firstUserText?.startsWith(UNFINISHED_REVIEW_START)) continue;
+    // A review of this list ends in choices, which are not work of its own. Picked work that stops or stays open is.
+    const isReview = !!s.firstUserText?.startsWith(UNFINISHED_REVIEW_START);
     if (!s.messageCount || s.queue?.length || s.activeWatchCount || s.backgroundWatchCount || (s.turnFailure?.continueAt ?? 0) > now) continue;
     const stopped = !!(s.stalled || s.turnFailure) && now - s.updatedAt <= UNFINISHED_WINDOW_MS;
     const plan = (s.agentPlan ?? []).filter((p) => p.status === 'active' || p.status === 'pending' ||
@@ -137,7 +137,7 @@ export function unfinishedWork(sessions: SessionSummary[], running: ReadonlySet<
     const suggestions: string[] = [];
     for (const item of s.replyFollowUps ?? []) {
       if (item.kind === 'unfinished') steps.add(item.text);
-      else if (!steps.has(item.text)) suggestions.push(item.text);
+      else if (!isReview && !steps.has(item.text)) suggestions.push(item.text);
     }
     if (!stopped && !steps.size && !suggestions.length) continue;
     const why = stopped ? (s.turnFailure ? 'stopped on an error' : 'stopped part-way through a reply')

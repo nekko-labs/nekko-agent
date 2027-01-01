@@ -22,7 +22,7 @@ export function KindIcon({ kind }: { kind: FlowKind }) { const I = KIND_ICON[kin
 /** A stop's own picture: the app's logo where it is one, else what kind of step it is. */
 export function StopGlyph({ stop, size = 16 }: { stop: Stop; size?: number }) {
   if (stop.app) return <span className="flow-logo" aria-hidden="true"><ConnectorIcon kind={stop.app} size={size} /></span>;
-  const I = stop.role === 'start' ? (stop.key === 't:hand' ? GfPlayCircleIcon : ClockIcon) : stop.role === 'agent' ? SparkleIcon : stop.role === 'ask' ? HandIcon : stop.role === 'command' ? GfTerminalIcon : stop.role === 'automation' ? RepeatIcon : stop.role === 'machine' ? ComputerIcon : PlugIcon;
+  const I = stop.role === 'start' ? (stop.key === 't:hand' ? GfPlayCircleIcon : ClockIcon) : stop.role === 'agent' ? SparkleIcon : stop.role === 'ask' ? HandIcon : stop.role === 'command' ? GfTerminalIcon : stop.role === 'automation' ? RepeatIcon : stop.role === 'machine' ? ComputerIcon : stop.role === 'removed' ? ClockIcon : PlugIcon;
   return <I className="flow-glyph" />;
 }
 

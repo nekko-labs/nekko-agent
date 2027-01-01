@@ -11,8 +11,11 @@ repository, events, branches or channel it listens to, and when it runs next; a 
 does and how its last run went. **Run now**, **Pause**, **Edit**, **Duplicate** and **Delete** are above
 the steps. What Nekko Agent set up for you is under **Built in**.
 
+Choose a run in **History** to see each recorded attempt, including its output, errors, and any
+chat transcript. Steps that have since been removed are still available in that run.
+
 A **CI jobs for ...** line is this Mac's [CI runner](ci-runners.md). Its steps say which repositories it
-listens to, the `runs-on` labels it answers, and what happens to each job.
+listens to, the GitHub `runs-on` labels or GitLab tags it answers, and what happens to each job.
 
 On the **Top to bottom** Automations map, open a folded person to see their first matching
 automations at a readable zoom. Pan down to see more.
@@ -86,7 +89,8 @@ Runs a skill on every new pull request in a repo and keeps its verdict in one co
   else the built-in `review`; any skill a step can run is offered. It gets the PR number as its
   arguments and runs with only the tools its `allowed-tools` lists.
 - **Where it runs.** On a checkout of the PR's head made for the run and removed after it; your
-  own checkout is never touched. A draft PR waits until it is marked ready.
+  own checkout is never touched. A project folder that is not a clone of the PR's repo fails the
+  run. A draft PR waits until it is marked ready.
 - **Untrusted PRs.** A PR from a fork, or from someone who cannot push to the repo, never runs its
   code: package managers, builds, linters and scripts are off, and the comment says
   *lint/audit skipped: untrusted PR*.
