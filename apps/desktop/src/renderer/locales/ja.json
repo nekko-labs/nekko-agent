@@ -993,6 +993,7 @@
   "Could not measure storage: {error}": "ストレージを計測できませんでした: {error}",
   "Could not open a terminal in {name}: {error}": "{name} でターミナルを開けませんでした: {error}",
   "Could not open a terminal: {error}": "ターミナルを開けませんでした: {error}",
+  "Could not open this chat.": "このチャットを開けませんでした。",
   "Could not open Claude Code: {error}": "Claude Code を開けませんでした: {error}",
   "Could not pause automations: {error}": "自動化を一時停止できませんでした: {error}",
   "Could not pin the chat: {error}": "チャットを固定できませんでした: {error}",

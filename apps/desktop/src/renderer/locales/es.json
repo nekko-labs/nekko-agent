@@ -993,6 +993,7 @@
   "Could not measure storage: {error}": "No se pudo medir el almacenamiento: {error}",
   "Could not open a terminal in {name}: {error}": "No se pudo abrir un terminal en {name}: {error}",
   "Could not open a terminal: {error}": "No se pudo abrir un terminal: {error}",
+  "Could not open this chat.": "No se pudo abrir este chat.",
   "Could not open Claude Code: {error}": "No se pudo abrir Claude Code: {error}",
   "Could not pause automations: {error}": "No se pudieron pausar las automatizaciones: {error}",
   "Could not pin the chat: {error}": "No se pudo fijar el chat: {error}",

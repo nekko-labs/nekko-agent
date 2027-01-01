@@ -993,6 +993,7 @@
   "Could not measure storage: {error}": "无法测量存储：{error}",
   "Could not open a terminal in {name}: {error}": "无法在 {name} 中打开终端：{error}",
   "Could not open a terminal: {error}": "无法打开终端：{error}",
+  "Could not open this chat.": "无法打开此聊天。",
   "Could not open Claude Code: {error}": "无法打开 Claude Code：{error}",
   "Could not pause automations: {error}": "无法暂停自动化：{error}",
   "Could not pin the chat: {error}": "无法固定聊天：{error}",
