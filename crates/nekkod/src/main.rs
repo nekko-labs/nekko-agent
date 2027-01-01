@@ -27,6 +27,7 @@ mod billing;
 mod dependency_manager;
 mod energy;
 mod recovery;
+mod web_task_report;
 
 mod boot;
 mod builds;
@@ -70,6 +71,7 @@ mod federation;
 mod feedback;
 mod fleet;
 mod fleet_alerts;
+mod fleet_allocation;
 mod fleet_setup;
 mod folder_trust;
 mod gcp;
@@ -97,6 +99,7 @@ mod media_tools;
 mod messaging;
 mod model_feed;
 mod model_server;
+mod model_setup;
 mod model_tunnel;
 mod native;
 mod nekko_app_offers;
@@ -177,6 +180,7 @@ mod storage_runners;
 mod subagent_model;
 mod subagents;
 mod svg_safe;
+mod system_permission;
 mod taint;
 mod telemetry;
 mod todos;
@@ -448,6 +452,8 @@ const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 const DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
 /// A shutdown that takes longer than this is cut short (children ended, exit 1).
 const SHUTDOWN_DEADLINE: std::time::Duration = std::time::Duration::from_secs(8);
+/// Saving the replies still being written gets this long.
+const CUT_REPLIES: std::time::Duration = std::time::Duration::from_secs(1);
 /// Shutting down agents' simulators gets this long, from the start of cleanup.
 /// Well inside [`SHUTDOWN_DEADLINE`], and inside the 6 s the desktop app gives
 /// the daemon before it sends SIGTERM (engine-process.ts `stop`).
@@ -521,6 +527,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     profiles.deny_always(keys::stand_in_files(&machine_dir).iter().map(|p| p.to_string_lossy().into_owned()).collect());
     let (sessions, settings) = (first.sessions.clone(), first.settings.clone());
     simulators::init(&machine_dir, hub.clone(), settings.store.clone(), sessions.clone());
+    system_permission::init(&machine_dir);
     processes::start_auto_stop(settings.store.clone());
     for stores in profiles.each() {
         // Older builds signed in to Claude plans; delete what they left (claude_plan.rs).
@@ -919,11 +926,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
         r = &mut serve => r?,
         why = shutdown_signal(cfg.exit_on_stdin_close, &mut signals) => {
             procgroup::begin_stop();
-            // A second signal, or a shutdown that hangs, ends it hard.
-            tokio::spawn(async move {
-                let why = signals.next().await;
-                procgroup::hard_exit(&format!("{why} during shutdown"));
-            });
+            // A shutdown that hangs ends hard.
             std::thread::spawn(|| {
                 std::thread::sleep(SHUTDOWN_DEADLINE);
                 procgroup::hard_exit("shutdown took too long");
@@ -934,6 +937,14 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             for stores in profiles.each() {
                 stores.automation.workflows.stop();
             }
+            // A reply being written is kept as far as it got.
+            after.turns.save_cut_replies(CUT_REPLIES).await;
+            // From here a second signal ends it hard. Not sooner: logging out or
+            // shutting down sends the signal and closes stdin at once.
+            tokio::spawn(async move {
+                let why = signals.next().await;
+                procgroup::hard_exit(&format!("{why} during shutdown"));
+            });
             let _ = drain_tx.send(());
             after.turns.dependency_setup.pilots.shutdown().await;
             if tokio::time::timeout(DRAIN, &mut serve).await.is_err() {

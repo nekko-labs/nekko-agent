@@ -50,6 +50,7 @@ import {
   DISPLAYS_DESKTOP_CHANNEL, DISPLAYS_GO_CHANNEL, DISPLAYS_SPACES_MODE_CHANNEL,
 } from '../displayWindows.js';
 import { START_FRESH_CHANNEL, STORAGE_CLEAR_CACHES_CHANNEL } from '../storageCaches.js';
+import { WEB_TASK_CONTROL_CHANNEL, WEB_TASK_SIGN_OUT_CHANNEL, WEB_TASK_SITES_CHANNEL, WEB_TASK_STATE_CHANNEL } from '../webTaskBrowser.js';
 import { SCREEN_ACCESS_NEEDED_EVENT, SCREEN_ACCESS_REQUEST_CHANNEL, SCREEN_ACCESS_SETTINGS_CHANNEL, SCREEN_ACCESS_STATE_CHANNEL, type ScreenAccessNeeded } from '../screenAccess.js';
 
 // Every call goes to the engine's socket (see `routing.ts`).
@@ -153,6 +154,10 @@ const api: NekkoApi = {
     return path ? inv(IpcChannels.workspaceAddByPath, path) : inv(IpcChannels.workspaceList);
   },
   clearAppCaches: () => ipcRenderer.invoke(STORAGE_CLEAR_CACHES_CHANNEL),
+  webTaskSites: () => ipcRenderer.invoke(WEB_TASK_SITES_CHANNEL),
+  webTaskSignOut: (site) => ipcRenderer.invoke(WEB_TASK_SIGN_OUT_CHANNEL, site ?? null),
+  webTaskState: (sessionId) => ipcRenderer.invoke(WEB_TASK_STATE_CHANNEL, sessionId),
+  webTaskControl: (sessionId, op) => ipcRenderer.invoke(WEB_TASK_CONTROL_CHANNEL, sessionId, op),
   startFresh: () => ipcRenderer.invoke(START_FRESH_CHANNEL),
 
   // The main process serves these on loopback, not the engine (main/htmlPreview.ts).
@@ -225,7 +230,9 @@ const api: NekkoApi = {
   computerRead: (id, channel, args = []) => inv(IpcChannels.computersCall, id, channel, args),
   computerModelServer: (id, channel, args = []) => inv(IpcChannels.computersCall, id, channel, args),
   computerModels: (id, channel, args = []) => inv(IpcChannels.computersCall, id, channel, args),
-  createSessionOn: (computerId, workspaceId) => inv(IpcChannels.computersCreateSession, computerId, workspaceId),
+  createSessionOn: (computerId, workspaceId, expectedProfile) => expectedProfile
+    ? inv(IpcChannels.computersCreateSession, computerId, workspaceId, { expectedProfile })
+    : inv(IpcChannels.computersCreateSession, computerId, workspaceId),
   connectFleetComputer: (orgId, deviceId) => inv(IpcChannels.computersConnectFleet, orgId, deviceId),
   nearbyComputers: () => inv(IpcChannels.computersNearby),
   openComputerLobby: (link) => inv(IpcChannels.computersLobbyOpen, link),
@@ -291,6 +298,11 @@ const api: NekkoApi = {
     const listener = (_: unknown, crash: EngineCrash) => cb(crash);
     bus.on(IpcEvents.engineRecovered, listener);
     return () => bus.removeListener(IpcEvents.engineRecovered, listener);
+  },
+  onEngineDisconnected: (cb) => {
+    const listener = () => cb();
+    bus.on('daemon:disconnected', listener);
+    return () => bus.removeListener('daemon:disconnected', listener);
   },
   onEngineLagged: (cb) => {
     const listener = () => cb();
@@ -367,6 +379,11 @@ const api: NekkoApi = {
     const listener = (_: unknown, e: import('@nekko-agent/shared').ComputerLobbyEvent) => cb(e);
     bus.on(IpcEvents.computersLobby, listener);
     return () => bus.removeListener(IpcEvents.computersLobby, listener);
+  },
+  onFleetAllocation: (cb) => {
+    const listener = (_: unknown, now: import('@nekko-agent/shared').FleetAllocationEvent) => cb(now);
+    bus.on(IpcEvents.fleetAllocationChanged, listener);
+    return () => bus.removeListener(IpcEvents.fleetAllocationChanged, listener);
   },
   onComputersUpdated: (cb) => {
     const listener = () => cb();

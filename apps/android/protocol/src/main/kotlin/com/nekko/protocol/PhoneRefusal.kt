@@ -28,6 +28,7 @@ data class PhoneRefusal(val code: String, val detail: String) {
 
     /** What to tell the owner, or null to show the computer's message as it is. */
     fun message(computer: String): String? = stepUp?.message ?: when {
+        code == "profile-changed" -> "Another profile is active on $computer now. Check its Allocation before trying again."
         code == "read-off" ->
             "Reading from this phone is turned off on $computer. Turn it on in Remote access → What phones can do."
         code == "change-off" ->

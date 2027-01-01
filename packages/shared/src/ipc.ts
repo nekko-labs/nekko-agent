@@ -147,6 +147,7 @@ export const IpcChannels = {
   engineInstallLatest: 'engine:installLatest',
   engineUninstall: 'engine:uninstall',
   engineSettingsSave: 'engine:settings',
+  engineModelSetup: 'engine:modelSetup',
   engineModels: 'engine:models',
   engineImportModel: 'engine:importModel',
   engineDeleteModel: 'engine:deleteModel',
@@ -424,6 +425,7 @@ export const IpcChannels = {
 
   fileRead: 'file:read',
   fileImageThumbnail: 'file:imageThumbnail',
+  fileImageThumbnails: 'file:imageThumbnails',
   fileWrite: 'file:write',
   dirList: 'dir:list',
   /** Files in a chat's or saved folder, relative to it, secrets hidden (IO-33 FA-1). */
@@ -804,6 +806,7 @@ export const IpcChannels = {
   syncDeleteAll: 'sync:deleteAll',
   // The files Library lists on this computer, for Library sync (crates/nekko-cloud, #2748).
   librarySync: 'library:sync',
+  libraryPreviews: 'library:previews',
   // Nekko Cloud organizations and the shared computer fleet (crates/nekko-cloud).
   orgList: 'org:list',
   orgCreate: 'org:create',
@@ -818,6 +821,10 @@ export const IpcChannels = {
   fleetList: 'fleet:list',
   fleetStatus: 'fleet:status',
   fleetRunners: 'fleet:runners',
+  /** Fleet's Allocation as it stands, for the phones (#6197): `FleetAllocationView`, or null while Fleet is off. */
+  fleetAllocation: 'fleet:allocation',
+  /** Change one computer's part or who goes first (`FleetAllocationChange`); answers with the setting. */
+  fleetSetAllocation: 'fleet:setAllocation',
   /** A phone asks this computer to show Fleet setup (#5794); answered with what was shown. */
   fleetOpenSetup: 'fleet:openSetup',
   /** Main tells the engine what it showed for a `fleet:setupAsked`: `(id, 'window' | 'notice' | 'muted')`. */
@@ -912,6 +919,8 @@ export const IpcEvents = {
   runnersFleetAlert: 'runners:fleetAlert',
   /** A phone asked for Fleet setup here (`{ id, open }`): main opens it, or shows a notification when someone is at the computer. */
   fleetSetupAsked: 'fleet:setupAsked',
+  /** Fleet's Allocation changed, here or from a phone (a `FleetAllocation`). */
+  fleetAllocationChanged: 'fleet:allocationChanged',
   /** The to-dos or notes changed (a `TodoBook`), from the panel, an agent or a reminder rolling on. */
   todosUpdated: 'todos:updated',
   /** A to-do's reminder came due (`TodoReminder`): main shows a notification. */
@@ -1089,6 +1098,7 @@ export interface NekkoApi {
    * when Library sync is open to the account (`status.library` is not null).
    * Merged with what it already knows; a file leaves only when it is gone from disk.
    */
+  libraryPreviews?(items: import('./cloud.js').LibraryPreviewRequest[]): Promise<Record<string, string>>;
   librarySync(files: import('./cloud.js').LibrarySyncFile[]): Promise<import('./cloud.js').CloudStatus>;
   /** Organizations you belong to and invites waiting for you. */
   orgList(): Promise<import('./cloud.js').OrgList>;
@@ -1380,6 +1390,10 @@ export interface NekkoApi {
   getGpuStats(): Promise<import('./models.js').GpuStats | null>;
   /** CPU load + RAM use for the monitor surfaces (null if unavailable). */
   fleetActivity?(): Promise<unknown>;
+  /** Lay a change over Fleet's Allocation (`fleet:setAllocation`). */
+  fleetAllocationSupported?(): Promise<boolean>;
+  fleetSetAllocation?(change: import('./fleet-allocation.js').FleetAllocationChange): Promise<import('./fleet-allocation.js').FleetAllocation>;
+  onFleetAllocation?(cb: (now: import('./fleet-allocation.js').FleetAllocationEvent) => void): () => void;
   getSystemStats(): Promise<import('./monitor.js').SystemStats | null>;
   /** The web pages served on this computer (`servers:list`). Absent where the host cannot look. */
   serversList?(): Promise<import('./servers.js').ServedSites>;
@@ -1412,7 +1426,7 @@ export interface NekkoApi {
   sandboxStatus(sessionId: string): Promise<import('./chat.js').SandboxStatus>;
   sandboxDiff(sessionId: string): Promise<import('./chat.js').SandboxDiff>;
   applySandboxDiff(sessionId: string, identity: string, diffId: string, paths: string[]): Promise<never>;
-  createSession(workspaceId?: string): Promise<Session>;
+  createSession(workspaceId?: string, expectedProfile?: string): Promise<Session>;
   /**
    * A chat. Its pictures are data URLs, unless `pictures: 'refs'` leaves each
    * one the `nekko-blob:<name>` reference the chat file holds (a long agent
@@ -1474,7 +1488,7 @@ export interface NekkoApi {
   abortChat(sessionId: string): Promise<void>;
   stopTask(sessionId: string, toolUseId: string): Promise<void>;
   backgroundTask(sessionId: string, toolUseId: string): Promise<void>;
-  compactSession(sessionId: string, opts?: { newChat?: boolean }): Promise<Session>;
+  compactSession(sessionId: string, opts?: { newChat?: boolean; preserveLastTurn?: boolean }): Promise<Session>;
   cancelSessionCompaction(sessionId: string): Promise<void>;
   /** Append a prompt to a chat's run-queue (runs when the current turn ends). */
   queuePrompt(sessionId: string, input: string | import('./chat.js').QueuePayload): Promise<Session | null>;
@@ -1529,7 +1543,7 @@ export interface NekkoApi {
     sessionId: string,
     callId: string,
     answers: import('./ask.js').AskAnswer[],
-  ): Promise<void>;
+  ): Promise<boolean | null>; // false if already answered; older engines return null.
   /**
    * Answer a `request_secret` call from the chat's secret box (#2594): the
    * value goes to the engine, which sets it for the chat's commands and tells
@@ -1753,6 +1767,14 @@ export interface NekkoApi {
   listAgentItems?(): Promise<import('./storage.js').AgentItems>;
   /** Remove one unused item from that list (checked again first; only Docker data and temp folders). */
   removeAgentItem?(item: { kind: import('./storage.js').AgentItemKind; name: string }): Promise<{ freed: number }>;
+  /** Desktop only: the sites the browser that keeps web task sign-ins holds something for. Absent in the Local Web UI. */
+  webTaskSites?(): Promise<string[]>;
+  /** Desktop only: forget one site's sign-in in that browser, or every site's. */
+  webTaskSignOut?(site?: string): Promise<void>;
+  /** Desktop only: what a chat's web task is doing, for the strip above the composer. */
+  webTaskState?(sessionId: string): Promise<import('./web-task.js').WebTaskState>;
+  /** Desktop only: the person pauses or resumes the chat's web task, takes its window or hands it back. */
+  webTaskControl?(sessionId: string, op: import('./web-task.js').WebTaskControl): Promise<import('./web-task.js').WebTaskState>;
   /** Desktop only: clear the app's browser caches (not sign-ins, local storage or chats). Absent in the Local Web UI. */
   clearAppCaches?(): Promise<void>;
   /** Desktop only: clear all the app's windows keep, and open it as on a new computer. The page goes away. */
@@ -1765,6 +1787,7 @@ export interface NekkoApi {
   readFile(path: string, opts: { copy: true }): Promise<FileCopy>;
   /** A bounded local raster preview; never returns the original bytes. */
   readImageThumbnail?(path: string): Promise<FileContent>;
+  readImageThumbnails?(items: { path: string; chat: string }[]): Promise<(FileContent | null)[]>;
   /**
    * Serve a local .html page with its folder so it renders with its own
    * stylesheets, scripts and images (answered by the host, not the engine).
@@ -2181,7 +2204,7 @@ export interface NekkoApi {
    */
   computerModels(id: string, channel: ComputerModelsChannel, args?: unknown[]): Promise<unknown>;
   /** A new chat on that computer, in one of its folders. */
-  createSessionOn(computerId: string, workspaceId?: string): Promise<Session>;
+  createSessionOn(computerId: string, workspaceId?: string, expectedProfile?: string): Promise<Session>;
   /**
    * Connect to one of your own computers from an organization's list, with no
    * pairing (decision 0102). Answers its row in the Computers list; rejects
@@ -2348,6 +2371,7 @@ export interface NekkoApi {
   /** A running turn's events so far, for a chat just added to `subscribeAgentEvents`. */
   onAgentReplay?(cb: (r: AgentReplay) => void): () => void;
   /** The engine dropped events this window had not read yet (`ENGINE_LAGGED`). */
+  onEngineDisconnected?(cb: () => void): () => void;
   onEngineLagged?(cb: () => void): () => void;
   /** Desktop only: the engine exited on its own and is back (main/engine-process.ts `onRecovered`). */
   onEngineRecovered?(cb: (crash: EngineCrash) => void): () => void;

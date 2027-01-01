@@ -24,7 +24,7 @@ export function engineOf(model: Pick<LocalModel, 'format' | 'preset'>, engines: 
  * pick is saved to that variant's load settings, which every load uses (the
  * drawer below, a chat, the engine starting).
  */
-export function ModelSetup({ variants, models, engines, onChanged, modelKey }: {
+export function ModelSetup({ variants, models, engines, onChanged, modelKey, savePreset }: {
   modelKey?: string | null;
   /** The family's runnable files, biggest loaded first. */
   variants: LocalModel[];
@@ -32,6 +32,7 @@ export function ModelSetup({ variants, models, engines, onChanged, modelKey }: {
   models: LocalModel[];
   engines: EngineOption[];
   onChanged: () => void;
+  savePreset?: (id: string, patch: EngineLoadPreset) => Promise<void>;
 }) {
   useTexts();
   const pushToast = useStore((s) => s.pushToast);
@@ -50,7 +51,8 @@ export function ModelSetup({ variants, models, engines, onChanged, modelKey }: {
   const save = async (patch: Partial<EngineLoadPreset>) => {
     setSaving(true);
     try {
-      await window.nekko.engineSaveModelPreset(variant.id, { ...preset, ...patch });
+      if (savePreset) await savePreset(variant.id, patch);
+      else await window.nekko.engineSaveModelPreset(variant.id, { ...preset, ...patch });
       onChanged();
     } catch {
       pushToast('error', tx('Couldn’t save the setup for {model}.', { model: variant.name }));
@@ -76,7 +78,7 @@ export function ModelSetup({ variants, models, engines, onChanged, modelKey }: {
             <select className="quiet-field" value={draft} disabled={saving} aria-label={tx('Draft model')} data-model-setup-draft
               onChange={(e) => {
                 const id = e.target.value || (byDefault ? '' : undefined);
-                void save({ draftModelId: id, speculative: id ? undefined : preset.speculative });
+                void save({ draftModelId: id, ...(id ? { speculative: undefined } : {}) });
               }}>
               <option value="">{tx('None')}</option>
               {draft && !drafts.some((m) => m.id === draft) && <option value={draft} disabled>{tx('Saved draft unavailable')}</option>}

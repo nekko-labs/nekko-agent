@@ -1,9 +1,9 @@
 {
- "about": "The Live Activity card's rules (buildCard). Run by LiveCardTests (Swift, apps/ios/Protocol), crates/nekko-remote card tests (Rust) and LiveCardTest (Kotlin, apps/android/protocol, which skips the 4 KB cases), so change them together. Dates are seconds since 2001-01-01, ActivityKit's default JSONDecoder date form. A chat or card leaves out empty text, false, zero and missing values; read them as empty. bytes is the card's size as Swift's JSONEncoder writes it (a slash counts twice).",
+ "about": "The Live Activity card's rules (buildCard). Run by LiveCardTests (Swift, apps/ios/Protocol), crates/nekko-remote card tests (Rust) and LiveCardTest (Kotlin, apps/android/protocol, which skips the 4 KB cases), so change them together. Dates are seconds since 2001-01-01, ActivityKit's default JSONDecoder date form. headline is the card's one line (cardHeadline, phones only). A chat or card leaves out empty text, false, zero and missing values; read them as empty. bytes is the card's size as Swift's JSONEncoder writes it (a slash counts twice).",
  "now": 800000000,
  "build": [
   {
-   "name": "sorts by state, then most recent finish; focus is the first",
+   "name": "sorts in headline order: needs you, a new error, working, watching, done; then most recent finish",
    "level": "detailed",
    "chats": [
     {
@@ -52,6 +52,12 @@
       "severity": "high"
      },
      {
+      "id": "f",
+      "state": "failed",
+      "closeWord": "Got it",
+      "finishedAt": 799999940
+     },
+     {
       "id": "r",
       "state": "working",
       "startedAt": 799999910
@@ -72,12 +78,6 @@
       "state": "done",
       "closeWord": "Cool",
       "finishedAt": 799999400
-     },
-     {
-      "id": "f",
-      "state": "failed",
-      "closeWord": "Got it",
-      "finishedAt": 799999940
      }
     ],
     "focusId": "n",
@@ -92,9 +92,14 @@
    "bytes": 768
   },
   {
-   "name": "a finished chat stays two hours",
+   "name": "a finished chat counts for two hours while one finished in the last 15 minutes",
    "level": "detailed",
    "chats": [
+    {
+     "id": "new",
+     "state": "done",
+     "finishedAt": 799999100
+    },
     {
      "id": "old",
      "state": "done",
@@ -119,6 +124,11 @@
    "card": {
     "chats": [
      {
+      "id": "new",
+      "state": "done",
+      "finishedAt": 799999100
+     },
+     {
       "id": "ok",
       "state": "done",
       "finishedAt": 799992860
@@ -129,12 +139,107 @@
       "finishedAt": 799992800
      }
     ],
-    "focusId": "ok",
+    "focusId": "new",
     "counts": {
-     "done": 2
+     "done": 3
     }
    },
-   "bytes": 280
+   "bytes": 379
+  },
+  {
+   "name": "all done: the card leaves 15 minutes after the last finish",
+   "level": "detailed",
+   "chats": [
+    {
+     "id": "a",
+     "state": "done",
+     "finishedAt": 799999099
+    },
+    {
+     "id": "b",
+     "state": "failed",
+     "finishedAt": 799998800
+    }
+   ],
+   "card": null
+  },
+  {
+   "name": "an error with no time does not hold the card up",
+   "level": "detailed",
+   "chats": [
+    {
+     "id": "a",
+     "state": "failed"
+    }
+   ],
+   "card": null
+  },
+  {
+   "name": "an error stops leading once it was seen, or after 15 minutes",
+   "level": "detailed",
+   "chats": [
+    {
+     "id": "seen",
+     "state": "failed",
+     "finishedAt": 799999970,
+     "seen": true
+    },
+    {
+     "id": "old",
+     "state": "failed",
+     "finishedAt": 799999099
+    },
+    {
+     "id": "w",
+     "state": "working"
+    },
+    {
+     "id": "d",
+     "state": "done",
+     "finishedAt": 799995000
+    },
+    {
+     "id": "new",
+     "state": "failed",
+     "finishedAt": 799999100
+    }
+   ],
+   "card": {
+    "chats": [
+     {
+      "id": "new",
+      "state": "failed",
+      "finishedAt": 799999100
+     },
+     {
+      "id": "w",
+      "state": "working"
+     },
+     {
+      "id": "d",
+      "state": "done",
+      "finishedAt": 799995000
+     },
+     {
+      "id": "seen",
+      "state": "failed",
+      "finishedAt": 799999970,
+      "seen": true
+     },
+     {
+      "id": "old",
+      "state": "failed",
+      "finishedAt": 799999099
+     }
+    ],
+    "focusId": "new",
+    "counts": {
+     "failed": 3,
+     "working": 1,
+     "done": 1
+    }
+   },
+   "bytes": 593
   },
   {
    "name": "nothing to show",
@@ -1152,6 +1257,11 @@
       "state": "needsYou"
      },
      {
+      "id": "fail",
+      "state": "failed",
+      "finishedAt": 800000000
+     },
+     {
       "id": "work",
       "state": "working"
      },
@@ -1176,11 +1286,6 @@
      },
      {
       "id": "done-3",
-      "state": "done",
-      "finishedAt": 799992800
-     },
-     {
-      "id": "done-4",
       "state": "done",
       "finishedAt": 799992800
      }
@@ -1369,5 +1474,174 @@
    "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
    "word word word word word word word word word word word word…"
   ]
+ ],
+ "headline": [
+  {
+   "name": "needs you comes before everything",
+   "json": {
+    "chats": [
+     {
+      "id": "n",
+      "state": "needsYou"
+     },
+     {
+      "id": "f",
+      "state": "failed",
+      "finishedAt": 799999940
+     },
+     {
+      "id": "w",
+      "state": "working"
+     }
+    ],
+    "counts": {
+     "needsYou": 1,
+     "failed": 1,
+     "working": 1
+    }
+   },
+   "headline": "needsYou",
+   "chat": "n"
+  },
+  {
+   "name": "a new error comes before work, wherever an older computer put it",
+   "json": {
+    "chats": [
+     {
+      "id": "w",
+      "state": "working"
+     },
+     {
+      "id": "f",
+      "state": "failed",
+      "finishedAt": 799999100
+     }
+    ],
+    "counts": {
+     "failed": 1,
+     "working": 1
+    }
+   },
+   "headline": "failed",
+   "chat": "f"
+  },
+  {
+   "name": "an error older than 15 minutes does not lead",
+   "json": {
+    "chats": [
+     {
+      "id": "w",
+      "state": "working"
+     },
+     {
+      "id": "f",
+      "state": "failed",
+      "finishedAt": 799999099
+     }
+    ],
+    "counts": {
+     "failed": 1,
+     "working": 1
+    }
+   },
+   "headline": "working",
+   "chat": "w"
+  },
+  {
+   "name": "a seen error does not lead",
+   "json": {
+    "chats": [
+     {
+      "id": "f",
+      "state": "failed",
+      "finishedAt": 799999995,
+      "seen": true
+     },
+     {
+      "id": "w",
+      "state": "working"
+     }
+    ],
+    "counts": {
+     "failed": 1,
+     "working": 1
+    }
+   },
+   "headline": "working",
+   "chat": "w"
+  },
+  {
+   "name": "watching when nothing works",
+   "json": {
+    "chats": [
+     {
+      "id": "p",
+      "state": "watching"
+     },
+     {
+      "id": "d",
+      "state": "done",
+      "finishedAt": 799999995
+     }
+    ],
+    "counts": {
+     "watching": 1,
+     "done": 1
+    }
+   },
+   "headline": "watching",
+   "chat": "p"
+  },
+  {
+   "name": "all done, an old error included",
+   "json": {
+    "chats": [
+     {
+      "id": "d",
+      "state": "done",
+      "finishedAt": 799999995
+     },
+     {
+      "id": "f",
+      "state": "failed",
+      "finishedAt": 799999099
+     }
+    ],
+    "counts": {
+     "done": 1,
+     "failed": 1
+    }
+   },
+   "headline": "allDone"
+  },
+  {
+   "name": "counts stand in for chats left off the card",
+   "json": {
+    "chats": [],
+    "counts": {
+     "working": 3,
+     "done": 2
+    }
+   },
+   "headline": "working"
+  },
+  {
+   "name": "without counts the chats decide",
+   "json": {
+    "chats": [
+     {
+      "id": "w",
+      "state": "working"
+     }
+    ]
+   },
+   "headline": "working",
+   "chat": "w"
+  },
+  {
+   "name": "nothing at all",
+   "json": {},
+   "headline": "none"
+  }
  ]
 }

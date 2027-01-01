@@ -126,4 +126,12 @@ Full docs in one file: https://nekkoagent.com/llms-full.txt. Each page is also a
 
 - [Nekko Agent vs Ollama](https://nekkoagent.com/docs/nekko-agent-vs-ollama.md): Use Ollama with a project agent, compare local engines, and rerun the code edit with Nekko Bench.
 - [Nekko Agent vs LM Studio](https://nekkoagent.com/docs/nekko-agent-vs-lm-studio.md): Compare project workflows, keep your LM Studio models, and test both local engines with Nekko Bench.
+- [Local Claude Code alternative](https://nekkoagent.com/docs/claude-code-alternative.md): Compare hosted Claude Code, Claude Code with Ollama, and Nekko Agent with a local model on one small coding task.
+- [Claude alternative with chat import](https://nekkoagent.com/docs/claude-alternative.md): Preview a Claude export, import one conversation, and decide what to carry into a new local chat.
+- [Private, offline ChatGPT alternative](https://nekkoagent.com/docs/private-chatgpt-alternative.md): Try a text task without a hosted model after setup, and check storage and tool boundaries separately.
+- [Private AI for business](https://nekkoagent.com/docs/private-ai-for-business.md): Use a synthetic memo to check an offline workflow before introducing real business documents.
+- [Grok chat alternative](https://nekkoagent.com/docs/grok-alternative.md): Decide whether to keep Grok for current information or use a local model with a document you select.
+- [Grok Imagine alternative](https://nekkoagent.com/docs/grok-imagine-alternative.md): Try local still-image generation and understand how it differs from hosted image and video services.
+- [Cursor alternative for file edits](https://nekkoagent.com/docs/cursor-alternative.md): Compare editor-first coding with a local project agent that can review an edit in a diff.
+- [GitHub Copilot alternative for local coding](https://nekkoagent.com/docs/github-copilot-alternative.md): Compare editor suggestions with a local coding chat that explains a test you select.
 <!-- docs:end -->

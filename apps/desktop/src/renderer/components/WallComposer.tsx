@@ -6,6 +6,7 @@ import { ChatPane } from './ChatPane.js';
 import { observeWallComposer } from '../composerSizing.js';
 import { ChatIcon, LayoutIcon } from '../icons.js';
 import { FocusIcon } from '../gentleface-icons.js';
+import { windowKey } from '../windowKeys.js';
 import { composerMaxWidth, type ComposerDock, type ComposerAlign, type ComposerSide } from '../commandWall.js';
 
 /** One agent window the composer can be pointed at: its number on the wall and what it is doing. */
@@ -205,7 +206,7 @@ export function WallComposer({
       {!agent && <div className="composer-head flex shrink-0 items-center gap-2 border-b border-line px-2 py-1 text-xs" data-composer-head>{head}</div>}
       {agent ? (
         <div className="wall-composer-body min-h-0">
-          <ChatPane key={agent.session.id} sessionId={agent.session.id} commandCenter surface="composer" header={head} />
+          <ChatPane key={windowKey(agent.session.id)} sessionId={agent.session.id} commandCenter surface="composer" header={head} />
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-3 px-4 py-4 text-xs text-ink-faint">

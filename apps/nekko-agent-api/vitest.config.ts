@@ -10,7 +10,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   resolve: { alias: { yjs: fileURLToPath(new URL('./node_modules/yjs/dist/yjs.mjs', import.meta.url)) } },
   test: {
-    exclude: ['node_modules/**', 'dist/**'],
+    // CI runs these release checks with `node --test scripts/guards.test.mjs` before Vitest.
+    exclude: ['node_modules/**', 'dist/**', 'scripts/guards.test.mjs'],
     testTimeout: 60_000,
     hookTimeout: 60_000,
   },

@@ -113,7 +113,7 @@ describe('a relay on two machines', () => {
     await phone.has({ type: 'agent-online' });
     phone.send({ enc: 'question' });
     await computer.has({ type: 'c', data: '{"enc":"question"}' });
-    computer.send({ type: 'd', cid: computer.got[0].cid, data: '{"enc":"answer"}' });
+    computer.send({ type: 'd', cid: computer.got.find((m) => m.type === 'client-open')!.cid, data: '{"enc":"answer"}' });
     await phone.has({ enc: 'answer' });
     expect(tokyo.rooms.size).toBe(0);
   });

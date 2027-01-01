@@ -56,6 +56,9 @@ A leaked GitHub deploy token (`FLY_API_TOKEN` or `FLY_RELAY_DEPLOY_TOKEN` on the
 `fly tokens revoke <id>`) and set a new one (`apps/nekko-agent-api/README.md`, "From
 GitHub Actions").
 
+Data lost or changed by mistake: [Database backup and restore](database-backup-and-restore.md). On the
+Free plan there are only six hours to go back, so branch the database first.
+
 ## What to record
 
 Keep one note per incident in the workspace (date-named), even when nothing is

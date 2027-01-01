@@ -35,7 +35,8 @@ pub fn turn_can_ask(session: &Value) -> bool {
 /// is the TS `TurnToolInput`: `session`, `offline`, `orchestration`,
 /// `allowBrowserControl`, `mcpTools`, `decide`, `noTools`, and the daemon's
 /// own `media` and `video` (this computer has a picture / video model ready)
-/// and `simulators` (it can run iOS simulators or Android emulators).
+/// `simulators` (it can run iOS simulators or Android emulators) and
+/// `systemPermissions` (it is a Mac, which asks before one app controls another).
 pub fn turn_tools(input: &Value) -> Vec<Value> {
     let offline = truthy(input, "offline");
     let c = catalog();
@@ -151,6 +152,13 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
     // #2594: the user gives a secret the agent's commands use and it never sees.
     if can_ask && !disabled.contains(crate::secret::REQUEST_SECRET) {
         tools.push(crate::secret::request_secret_tool());
+    }
+    // Only on a Mac, where controlling another app needs the person's word.
+    if truthy(input, "systemPermissions")
+        && can_ask
+        && !disabled.contains(crate::system_permission::REQUEST_SYSTEM_PERMISSION)
+    {
+        tools.push(crate::system_permission::tool());
     }
     if truthy(input, "decide") && !offline && !disabled.contains(name(&c.decide)) {
         tools.push(c.decide.clone());

@@ -12,6 +12,7 @@
  * phone's own app lock is not a boundary; this is.
  */
 
+import { SHAPE_APPS } from './workflows.js';
 import { clientMessageIdOf } from './chat.js';
 import { PHONE_IMAGE_POLICY, phoneImageModels, phoneImageParamsProblem, phoneImageRequestProblem } from './phone-access-image.js';
 import {
@@ -29,8 +30,9 @@ import type { ImageCompanionRole } from './engine.js';
 import { interpretOk, voiceListOk } from './voice.js';
 import { SERVICE_CHANNELS, SERVICE_READ_CHANNELS, SERVICE_CHANGE_CHANNELS } from './service-management.js';
 import { COMPUTER_ICONS } from './computers.js';
-import { PHONE_AUTOMATION_CHANNELS, PHONE_AUTOMATION_READ_CHANNELS, phoneAutomationsPolicy } from './phone-automations.js';
+import { PHONE_AUTOMATION_CHANNELS, PHONE_AUTOMATION_READ_CHANNELS, phoneAutomationAnswersOk, phoneAutomationsPolicy } from './phone-automations.js';
 import { skillTurnText } from './skills.js';
+import { isTone, readTone, TONES, withTone } from './tone.js';
 import { stepUpPolicy, STEP_UP_CHALLENGE } from './step-up.js';
 import { phoneChangesView, PHONE_CHANGES_VIEW } from './phone-changes.js';
 import {
@@ -195,8 +197,10 @@ export const PHONE_CHANNELS = [
   'files:read',
   'files:search',
   'files:write',
+  'fleet:allocation',
   'fleet:openSetup',
   'fleet:runners',
+  'fleet:setAllocation',
   'git:branches',
   'git:commit',
   'git:commitMessage',
@@ -216,6 +220,7 @@ export const PHONE_CHANNELS = [
   'machine:summary',
   'notebook:get',
   'notebook:update',
+  'engine:modelSetup',
   'engine:saveModelPreset',
   'engine:settings',
   'engine:unloadAll',
@@ -499,6 +504,19 @@ export const PHONE_MONITOR_READ_CHANNELS: readonly string[] = ['context:preview'
  * been idle, its battery or its temperatures.
  */
 export const PHONE_ACTIVITY_READ_CHANNELS: readonly string[] = ['activity:state'];
+/**
+ * Fleet's Allocation (#6197): `fleet:allocation` is each computer's part and where the next task of each size
+ * goes, or null while Fleet is off. `fleet:setAllocation` changes one part or who goes first: settings a tap puts
+ * back, so agent class, as the model server's are.
+ */
+export const PHONE_FLEET_READ_CHANNELS: readonly string[] = ['fleet:allocation'];
+export const PHONE_FLEET_ALLOCATION = {
+  computerView: ['form', 'hours', 'id', 'live', 'loaded', 'model', 'name', 'tier', 'when'],
+  hoursView: ['days', 'from', 'to'],
+  sizeView: ['can', 'first', 'size', 'state'],
+  changeKeys: ['hosts', 'preference', 'profile'],
+  partKeys: ['hours', 'model', 'tier', 'when'],
+} as const;
 export const PHONE_ACTIVITY_VIEW = ['chatActive', 'form', 'headless', 'strain', 'userActive'] as const;
 /**
  * `privacy:preview(chatId, draft)` from a phone (decision 0141): Privacy Shield's
@@ -517,6 +535,7 @@ export const PHONE_READ_CHANNELS: readonly string[] = [
   ...PHONE_AUTOMATION_READ_CHANNELS,
   ...PHONE_MONITOR_READ_CHANNELS,
   ...PHONE_ACTIVITY_READ_CHANNELS,
+  ...PHONE_FLEET_READ_CHANNELS,
   ...PHONE_GIT_READ_CHANNELS,
   ...PHONE_FILES_READ_CHANNELS,
   ...PHONE_TERMINAL_READ_CHANNELS,
@@ -579,6 +598,7 @@ export const PHONE_AGENT_CHANNELS: readonly string[] = [
   'workflow:run',
   // Shows Fleet setup on the computer (#5794). It carries nothing and changes nothing; the person sets it up there.
   'fleet:openSetup',
+  'fleet:setAllocation',
 ];
 /** Any paired phone, whatever its switches: which Nekko Agent version it talks to. */
 export const PHONE_OPEN_CHANNELS: readonly string[] = ['app:info'];
@@ -590,6 +610,7 @@ export const PHONE_OPEN_CHANNELS: readonly string[] = ['app:info'];
  */
 export const PHONE_PROVIDER_CHANGE_CHANNELS: readonly string[] = ['providers:saveSealed', 'providers:setEnabled'];
 export const PHONE_CHANGE_CHANNELS: readonly string[] = [
+  'engine:modelSetup',
   'chat:generateImage',
   // A voice turn on the computer (Narrate, Voice over, Edit, Convert, Transcribe): phone-access-voice.ts.
   'chat:voiceTurn',
@@ -632,6 +653,17 @@ export function phoneChannelClass(channel: string): PhoneChannelClass {
   if (PHONE_READ_CHANNELS.includes(channel)) return 'read';
   if (PHONE_OPEN_CHANNELS.includes(channel)) return 'open';
   return null;
+}
+
+/** `fleet:allocation` field by field: null while Fleet is off on the computer. */
+export function phoneFleetAllocationView(result: unknown): unknown {
+  if (!isObj(result)) return null;
+  const rows = (v: unknown, keys: readonly string[]) => (Array.isArray(v) ? v.filter(isObj).map((r) => pick(r, keys) as Record<string, unknown>) : []);
+  return {
+    ...(pick(result, ['preference', 'profile']) as object),
+    sizes: rows(result.sizes, PHONE_FLEET_ALLOCATION.sizeView),
+    computers: rows(result.computers, PHONE_FLEET_ALLOCATION.computerView).map((c) => (own(c, 'hours') ? { ...c, hours: pick(c.hours, PHONE_FLEET_ALLOCATION.hoursView) } : c)),
+  };
 }
 
 /**
@@ -730,6 +762,8 @@ export function checkPhoneAccess(channel: string, access: PhoneDeviceAccess): vo
  * patch refuses the whole update: nothing is applied.
  */
 export const PHONE_SETTINGS_KEYS = [
+  // One of `TONES` by name; saved as its block in `systemInstructions`, which a phone never sends or reads.
+  'agentTone',
   'chatPaneAction',
   'defaultChatMode',
   'defaultWorkspaceIds',
@@ -751,6 +785,8 @@ export const PHONE_SETTINGS_KEYS = [
 export const PHONE_SETTINGS_VIEW = [
   'accent',
   'accent2',
+  // The tone's name, read out of the instructions (never the instructions).
+  'agentTone',
   // Whether the computer's automations are paused (read only; set on the computer).
   'automationsPaused',
   'chatPaneAction',
@@ -886,6 +922,8 @@ export const PHONE_SESSION_OPTION_KEYS = [
   'autoModel',
   'autoProviderSwitch',
   'autoQuality',
+  // What the person did with the automations drafted in the chat (`phoneAutomationAnswersOk`); a phone only.
+  'automationAnswers',
   'chatGroup',
   'chatType',
   'cloudOnly',
@@ -961,7 +999,7 @@ export const PHONE_OPTION_VALUES = {
 export const PHONE_ENGINE_KEYS = ['autoStart', 'autoload', 'idleTtlSeconds', 'jitLoad', 'maxLoaded', 'overloadGuard'] as const;
 export const PHONE_MODEL_SERVER_VIEW = [...PHONE_ENGINE_KEYS, 'clientModelSettings', 'shareWithComputers', 'overloadReserveMB'] as const;
 /** Refused with `server-locked` while the Model Server sets its own. */
-export const PHONE_MODEL_SETTING_CHANNELS = ['engine:saveModelPreset', 'engine:settings', 'engine:unloadAll', 'model:load'] as const;
+export const PHONE_MODEL_SETTING_CHANNELS = ['engine:modelSetup', 'engine:saveModelPreset', 'engine:settings', 'engine:unloadAll', 'model:load'] as const;
 /** A preset's keys that name files on the machine, which stay there. */
 export const PHONE_PRESET_PATH_KEYS = ['clip_g', 'clip_l', 'llm', 'llm_vision', 't5xxl', 'taesd', 'vae'] as const satisfies readonly ImageCompanionRole[];
 // A new companion role fails to compile here until a phone is refused its path too.
@@ -1205,6 +1243,9 @@ function chatMode(value: unknown, what: string): void {
 /** One phone-settable setting's value, or why not. */
 function settingValue(path: string, value: unknown): void {
   switch (path) {
+    case 'agentTone':
+      if (isTone(value)) return;
+      break;
     case 'defaultWorkspaceIds':
       if (Array.isArray(value) && value.length <= 100 && value.every((id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(id))) return;
       break;
@@ -1428,6 +1469,10 @@ export function screenPhoneCall(
       // Passed to a runtime's own CLI on the computer: a leading dash would read as a flag.
       if (typeof args[1] !== 'string' || args[1] === '' || args[1].startsWith('-')) throw new PhoneAccessError('value-invalid', 'model id');
       return {};
+    case 'engine:modelSetup':
+      if (typeof args[0] !== 'string' || !args[0]) throw new PhoneAccessError('value-invalid', 'model id');
+      if (args.length > 2 || (args.length === 2 && !isObj(args[1]))) throw new PhoneAccessError('value-invalid', 'preset');
+      return {};
     case 'engine:saveModelPreset': {
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'model id');
       if (!isObj(args[1])) throw new PhoneAccessError('value-invalid', 'preset');
@@ -1435,6 +1480,20 @@ export function screenPhoneCall(
       for (const key of PHONE_PRESET_PATH_KEYS) {
         if (isObj(diffusion) && own(diffusion, key)) throw new PhoneAccessError('option-denied', key);
       }
+      return {};
+    }
+    case 'fleet:setAllocation': {
+      const keys = (v: unknown, allowed: readonly string[], what: string) => {
+        if (!isObj(v)) throw new PhoneAccessError('value-invalid', what);
+        for (const key of Object.keys(v)) if (!allowed.includes(key)) throw new PhoneAccessError('option-denied', key);
+        return v;
+      };
+      const change = keys(args[0], PHONE_FLEET_ALLOCATION.changeKeys, 'allocation');
+      if (own(change, 'hosts')) {
+        if (!isObj(change.hosts)) throw new PhoneAccessError('value-invalid', 'computers');
+        for (const part of Object.values(change.hosts)) keys(part, PHONE_FLEET_ALLOCATION.partKeys, 'computer');
+      }
+      if (args.length > 1) throw new PhoneAccessError('option-denied', 'extra argument');
       return {};
     }
     case 'engine:settings': {
@@ -1519,6 +1578,7 @@ export function screenPhoneCall(
       if (own(patch, 'mode')) chatMode(patch.mode, 'mode');
       if (own(patch, 'allowedMcpTools') && !isMcpToolList(patch.allowedMcpTools)) throw new PhoneAccessError('value-invalid', 'allowedMcpTools');
       if (own(patch, 'knownRecipients') && !isRecipientList(patch.knownRecipients)) throw new PhoneAccessError('value-invalid', 'knownRecipients');
+      if (own(patch, 'automationAnswers') && !phoneAutomationAnswersOk(patch.automationAnswers)) throw new PhoneAccessError('value-invalid', 'automationAnswers');
       if (own(patch, 'effort') && !(PHONE_EFFORT_LEVELS as readonly unknown[]).includes(patch.effort)) throw new PhoneAccessError('value-invalid', 'effort');
       for (const [key, allowed] of Object.entries(PHONE_OPTION_VALUES)) {
         if (own(patch, key) && !(allowed as readonly unknown[]).includes(patch[key])) throw new PhoneAccessError('value-invalid', key);
@@ -1613,6 +1673,8 @@ function expandPhoneSkill(
   return { ...base, text: skillTurnText(found.template as string, skill.input), skill };
 }
 
+const instructionsOf = (settings: unknown): string => (isObj(settings) && typeof settings.systemInstructions === 'string' ? settings.systemInstructions : '');
+
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
@@ -1625,6 +1687,10 @@ export function phoneSettingsUpdate(sets: Array<[string, unknown]>, current: unk
   for (const [path, value] of sets) {
     if (!(PHONE_SETTINGS_KEYS as readonly string[]).includes(path)) continue;
     const [head, sub] = path.split('.', 2);
+    if (path === 'agentTone') {
+      if (isTone(value)) patch.systemInstructions = withTone(instructionsOf(current), value);
+      continue;
+    }
     if (UNSAFE_KEYS.has(head) || (sub !== undefined && UNSAFE_KEYS.has(sub))) continue;
     if (sub === undefined) {
       patch[head] = value;
@@ -1702,6 +1768,9 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
         if (media) Object.assign(view, media);
         if (modes.defaultSavedModeId !== undefined) view.defaultSavedModeId = modes.defaultSavedModeId;
         else delete view.defaultSavedModeId;
+        view.agentTone = readTone(instructionsOf(result));
+        // Once a switch: phones read it as "this computer's agent can draft and change automations" (#5829).
+        view.experimental = { ...(isObj(view.experimental) ? view.experimental : {}), newAutomations: true };
       }
       return view;
     }
@@ -1740,6 +1809,10 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
       return pick(result, PHONE_MODEL_SERVER_VIEW);
     case 'fleet:openSetup':
       return pick(result, ['shown']);
+    case 'fleet:allocation':
+      return phoneFleetAllocationView(result);
+    case 'fleet:setAllocation':
+      return { saved: true };
     case 'activity:state':
       return pick(result, PHONE_ACTIVITY_VIEW);
     case 'tasks:list':
@@ -1831,7 +1904,8 @@ function phoneMessage(m: unknown, n: number): unknown {
   const out: Obj = phoneVoiceMessage(m);
   if (isObj(m.toolResult)) {
     const r: Obj = { ...m.toolResult };
-    // An automation the agent drafted (#5804) is for the card on its own computer.
+    // An automation the agent drafted (#5804). Only the daemon can tell what in it is secret, so only its gate
+    // (`draft_view`, phone_automations.rs) sends one to a phone.
     delete r.automation;
     if (Array.isArray(r.images)) {
       if (r.images.length) r.omittedImages = r.images.length;
@@ -2021,7 +2095,7 @@ export async function callFromPhone(
   if (channel === 'settings:get') callArgs = [];
   if (channel === 'system:stats' || channel === 'gpu:stats' || channel === 'engine:status') callArgs = [];
   // The computer's own idle threshold: the phone never sets it.
-  if (channel === 'activity:state') callArgs = [];
+  if (channel === 'activity:state' || channel === 'fleet:allocation') callArgs = [];
   // A chat's own context only: the phone never attaches a path.
   if (channel === 'context:preview') callArgs = [args[0], []];
   if (channel === 'privacy:preview') callArgs = [args[0], args[1]];
@@ -2045,7 +2119,7 @@ export async function callFromPhone(
     callArgs = [key, false];
   }
   if (settingsPatch) {
-    const nested = settingsPatch.some(([path]) => path.includes('.'));
+    const nested = settingsPatch.some(([path]) => path.includes('.') || path === 'agentTone');
     const current = nested ? await dispatch('settings:get', []) : undefined;
     callArgs = [phoneSettingsUpdate(settingsPatch, current)];
   }
@@ -2081,6 +2155,7 @@ export function phoneAccessPolicy() {
     repo: PHONE_REPO_POLICY,
     savedModes: PHONE_SAVED_MODES,
     mediaConfigurations: PHONE_MEDIA_CONFIGURATIONS,
+    shapeApps: [...SHAPE_APPS],
     channels: [...PHONE_CHANNELS],
     alwaysDenied: PHONE_ALWAYS_DENIED,
     readChannels: [...PHONE_READ_CHANNELS],
@@ -2096,6 +2171,7 @@ export function phoneAccessPolicy() {
     activityLimit: PHONE_ACTIVITY_LIMIT,
     settingsKeys: [...PHONE_SETTINGS_KEYS],
     settingsView: [...PHONE_SETTINGS_VIEW],
+    tones: { ...TONES },
     providerView: [...PHONE_PROVIDER_VIEW],
     summaryOmit: [...PHONE_SUMMARY_OMIT],
     profiles: { view: [...PHONE_PROFILES.view], createKeys: [...PHONE_PROFILES.createKeys], idChars: PHONE_PROFILES.idChars, iconChars: PHONE_PROFILES.iconChars },
@@ -2118,6 +2194,7 @@ export function phoneAccessPolicy() {
     engineKeys: [...PHONE_ENGINE_KEYS],
     modelServerView: [...PHONE_MODEL_SERVER_VIEW],
     activityView: [...PHONE_ACTIVITY_VIEW],
+    fleetAllocation: PHONE_FLEET_ALLOCATION,
     privacyPreview: { draftChars: PHONE_PRIVACY_PREVIEW.draftChars, findingView: [...PHONE_PRIVACY_PREVIEW.findingView] },
     modelSettingChannels: [...PHONE_MODEL_SETTING_CHANNELS],
     presetPathKeys: [...PHONE_PRESET_PATH_KEYS],

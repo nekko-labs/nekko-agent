@@ -474,6 +474,16 @@ pub async fn turn_record(rig: &TurnRig, turn_id: &str, session_id: &str) -> (Vec
     (events, json!({ "stop": stop, "aborted": aborted }))
 }
 
+/// The system permission card of `session_id` at `phase` (`ask`, `off`, ...).
+pub async fn wait_permission(port: u16, session_id: &str, phase: &str) -> Value {
+    until("the permission card", Duration::from_secs(30), || async {
+        let (_, pending) = post(port, "chat:pending", json!([]), Some(TOKEN)).await;
+        let approval = pending[session_id]["approval"].clone();
+        (approval["systemPermission"]["phase"] == phase).then_some(approval)
+    })
+    .await
+}
+
 pub async fn wait_pending(port: u16, session_id: &str, key: &str, call_id: &str) -> Value {
     until(&format!("pending {key} {call_id}"), Duration::from_secs(30), || async {
         let (_, pending) = post(port, "chat:pending", json!([]), Some(TOKEN)).await;

@@ -122,15 +122,15 @@ export function FusionColumn({
 
   const on = mode !== 'off';
   return (
-    <section aria-label="Fusion" className="min-w-0 px-1 pb-1" data-fusion-column data-fusion-mode={mode}>
+    <section aria-label="Automatic" className="min-w-0 px-1 pb-1" data-fusion-column data-fusion-mode={mode}>
       <h3 className="quiet-group-label-dense flex shrink-0 items-center gap-1.5 px-3 pb-2">
-        <FusionIcon className={`h-3.5 w-3.5 shrink-0 ${on ? 'text-accent' : ''}`} />Fusion
+        <FusionIcon className={`h-3.5 w-3.5 shrink-0 ${on ? 'text-accent' : ''}`} />Automatic
         {!on && <span className="ml-auto font-normal text-2xs text-info" data-fusion-recommended>Recommended</span>}
       </h3>
       <div className="flex min-w-0 items-center gap-2 px-3 pb-1">
         <span className="min-w-0 flex-1 text-base font-semibold text-ink">{on ? 'Nekko decides' : 'Let Nekko decide'}</span>
-        <button type="button" role="switch" aria-checked={on} aria-label="Fusion for this chat"
-          title={on ? 'Turn Fusion off and stay on one model' : unavailable ?? (loading ? 'Loading available models…' : 'Turn Fusion on for this chat')}
+        <button type="button" role="switch" aria-checked={on} aria-label="Automatic for this chat"
+          title={on ? 'Turn Automatic off and stay on one model' : unavailable ?? (loading ? 'Loading available models…' : 'Turn Automatic on for this chat')}
           className="quiet-switch shrink-0" disabled={!on && (!!unavailable || loading)} onClick={() => onToggle(!on)} />
       </div>
       <p className="px-3 pb-1 text-xs text-ink-soft" title={on ? next?.reason : undefined} data-fusion-pitch>
@@ -142,7 +142,7 @@ export function FusionColumn({
       {on && onClearPrimary && <button type="button" className="quiet-row text-xs text-ink-soft" onClick={onClearPrimary}>Clear primary model</button>}
       {mode === 'provider' && !unavailable && <button type="button" className="quiet-row text-2xs text-accent" onClick={onAllowAll} disabled={loading} data-fusion-allow-all>Use every provider <span aria-hidden="true">›</span></button>}
 
-      <div className="pt-3" role="radiogroup" aria-label="Fusion approach" data-fusion-approach>
+      <div className="pt-3" role="radiogroup" aria-label="Automatic approach" data-fusion-approach>
         <p className="quiet-group-label-dense px-3 pb-1">Approach</p>
         <div className="grid grid-cols-2 gap-1 px-1">
           {FUSION_APPROACHES.map((a) => {
@@ -176,15 +176,15 @@ export function FusionColumn({
           </>}
         </div>}
       </> : <div className="pt-3" data-fusion-no-local>
-        <StatusLine tone="info" text="Fusion uses your cloud models. Add a local model to run work on this computer for free." />
+        <StatusLine tone="info" text="Nekko uses your cloud models. Add a local model to run work on this computer for free." />
         <button type="button" className="quiet-row text-2xs text-accent" onClick={onOpenModels}>Get a local model <span aria-hidden="true">›</span></button>
       </div>)}
 
       <div className="pt-2">
         {mode === 'off'
-          ? <button type="button" className="quiet-row text-2xs text-ink-faint" onClick={() => setView('models')}>Change what Fusion uses <span aria-hidden="true">›</span></button>
+          ? <button type="button" className="quiet-row text-2xs text-ink-faint" onClick={() => setView('models')}>Change what Nekko uses <span aria-hidden="true">›</span></button>
           : <button type="button" className="quiet-row text-xs" onClick={() => setView('models')} data-fusion-models-row>
-              <span className="flex-1 text-ink">Models Fusion can use</span>
+              <span className="flex-1 text-ink">Models Nekko can use</span>
               <span className="shrink-0 text-ink-soft" data-fusion-models-count>{inUse} of {usable} <span aria-hidden="true">›</span></span>
             </button>}
         {mode !== 'off' && <button type="button" className="quiet-row text-2xs text-ink-faint" onClick={() => openSettingsGroup('fusion-routing')}>
@@ -225,7 +225,7 @@ function Check({ checked, mixed = false, disabled, label, onChange }: { checked:
 }
 
 /**
- * Models Fusion can use, in place of the column: one list, a Lead and a
+ * Models Nekko can use, in place of the column: one list, a Lead and a
  * Subagents tick column. Each column's box sits right of its heading and ticks
  * or clears the whole column; every row's box lines up under it.
  */
@@ -248,9 +248,9 @@ function FusionModels({ entries, fusion, onFusion, onBack }: { entries: Entry[];
   const lead = column('lead');
   const grid = 'grid grid-cols-[minmax(0,1fr)_76px_100px] items-center pr-3';
   return (
-    <section aria-label="Models Fusion can use" className="flex min-h-32 min-w-0 flex-col px-1 pb-1" data-fusion-models>
+    <section aria-label="Models Nekko can use" className="flex min-h-32 min-w-0 flex-col px-1 pb-1" data-fusion-models>
       <button type="button" className="quiet-row shrink-0 text-xs font-semibold text-ink" onClick={onBack} data-fusion-models-back>
-        <span aria-hidden="true">‹</span>Models Fusion can use
+        <span aria-hidden="true">‹</span>Models Nekko can use
       </button>
       {/* Header and list reserve the same scrollbar gutter, so the header boxes stay over the row boxes when the list scrolls. */}
       <div className={`${grid} shrink-0 overflow-hidden py-1 text-2xs text-ink-soft [scrollbar-gutter:stable]`} role="row">
@@ -291,8 +291,8 @@ function FusionModels({ entries, fusion, onFusion, onBack }: { entries: Entry[];
       </div>
       <div className="flex shrink-0 gap-2 px-3 pt-2 text-2xs text-ink-faint" data-fusion-models-foot>
         {lead.list.length > 0 && lead.ticked === 0
-          ? <span className="text-warning-text">Tick at least one Lead model. Until then Fusion can't pick a model for a prompt.</span>
-          : <><span>Lead: {lead.ticked} · Subagents: {column('subagents').ticked}</span><span className="ml-auto">Applies to every Fusion chat</span></>}
+          ? <span className="text-warning-text">Tick at least one Lead model. Until then Nekko can't pick a model for a prompt.</span>
+          : <><span>Lead: {lead.ticked} · Subagents: {column('subagents').ticked}</span><span className="ml-auto">Applies to every chat using Automatic</span></>}
       </div>
     </section>
   );

@@ -39,8 +39,7 @@ function Changed({ was, now }: { was?: string; now: string }) {
 const STATE = { new: msg('New step'), changed: msg('Changed step'), removed: msg('Removed step') } as const;
 
 /** Every step in full: the person says yes to these words, so none are cut. */
-function Steps({ rows, order }: { rows: StepChange[]; order?: string[] | null }) {
-  const all = rows.filter((r) => r.state !== 'removed').map((r) => r.step);
+function Steps({ rows, order, all }: { rows: StepChange[]; order?: string[] | null; all: readonly WorkflowStep[] }) {
   return (
     <ol className="flex flex-col gap-2">
       {order && <li className="text-xs text-ink-faint" data-proposal-order>{tx('Order before: {steps}', { steps: order.join(', ') })}</li>}
@@ -80,7 +79,7 @@ const starts = (triggers: NewWorkflow['triggers']) => (triggers ?? []).map(start
  * spec/automation/automations-made-by-asking.md). The agent can only draft:
  * nothing is saved, on or running until the person presses the button here.
  */
-export function AutomationProposalCard({ result }: { result: ToolResult }) {
+export function AutomationProposalCard({ result, onlyChanges }: { result: ToolResult; /** The steps that stay as they are are on screen beside it (the flow map). */ onlyChanges?: boolean }) {
   useTexts();
   const chat = React.useContext(AutomationProposals);
   const providers = useStore((s) => s.providers);
@@ -192,7 +191,7 @@ export function AutomationProposalCard({ result }: { result: ToolResult }) {
             {draft ? starts(draft.triggers) : <Changed was={before ? starts(before.triggers.filter(replacedByStart)) : undefined} now={starts(patch!.triggers)} />}
           </Field>
         )}
-        {stepsMoved && <Field name="does" label={tx('What it does')}><Steps rows={stepRows} order={order} /></Field>}
+        {stepsMoved && <Field name="does" label={tx('What it does')}><Steps rows={onlyChanges && !draft ? stepRows.filter((r) => r.state !== 'same') : stepRows} order={order} all={stepsAfter} /></Field>}
         {(draft || mayMoved) && (
           <Field name="may" label={tx('What it may do')}>
             {draft ? accessWords(draft) : <Changed was={mayWas} now={mayNow} />}

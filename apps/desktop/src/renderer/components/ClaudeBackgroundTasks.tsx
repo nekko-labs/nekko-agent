@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { BackgroundItem, SessionSummary } from '@nekko-agent/shared';
+import { afterPaint } from '../afterPaint.js';
 import { getLiveRun, useLiveRunsVersion } from '../liveRuns.js';
 import { useStore } from '../store.js';
 import { childActivity } from '../subagentActivity.js';
@@ -15,13 +16,16 @@ export function useClaudeBackgroundTasks(sessionId: string): number {
   useEffect(() => {
     let live = true;
     setTasks(0);
-    window.nekko.claudeBackgroundTasks?.()
-      .then((all) => { if (live) setTasks(all?.[sessionId] ?? 0); })
-      .catch(() => {});
+    // Every chat pane asks: wait for the frame that shows it (#1998).
+    const cancel = afterPaint(() => {
+      window.nekko.claudeBackgroundTasks?.()
+        .then((all) => { if (live) setTasks(all?.[sessionId] ?? 0); })
+        .catch(() => {});
+    });
     const off = window.nekko.onAgentEvent((e) => {
       if (e.type === 'claude_code_background' && e.sessionId === sessionId) setTasks(e.tasks);
     });
-    return () => { live = false; off(); };
+    return () => { live = false; cancel(); off(); };
   }, [sessionId]);
   return tasks;
 }

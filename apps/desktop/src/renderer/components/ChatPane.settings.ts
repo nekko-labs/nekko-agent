@@ -52,7 +52,7 @@ function fallbackProviderId(state: BrainState): string | null {
 export function initialChatBrain(session: Session | null | undefined, state: BrainState): { providerId: string | null; modelId: string | null } {
   const own = !!session?.providerId;
   const saved = !own && !!state.settings?.defaultProviderId;
-  const providerId = session?.providerId ?? state.settings?.defaultProviderId ?? fallbackProviderId(state);
+  const providerId = session?.providerId || state.settings?.defaultProviderId || fallbackProviderId(state);
 
   // The active model belongs to the active provider, and goes no further.
   const fallbackModelId = providerId === state.activeProviderId ? state.activeModelId : null;

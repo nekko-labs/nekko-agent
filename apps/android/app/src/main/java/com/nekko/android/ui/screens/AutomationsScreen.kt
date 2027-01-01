@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.nekko.android.beyond.AutomationMapController
 import com.nekko.android.beyond.AutomationsController
 import com.nekko.android.beyond.AutomationsState
 import com.nekko.android.beyond.WaitingState
@@ -77,7 +78,7 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Page(title: String, onBack: () -> Unit, onRefresh: () -> Unit, content: @Composable (PaddingValues) -> Unit) {
+private fun Page(title: String, onBack: () -> Unit, onRefresh: () -> Unit, wide: Boolean = false, content: @Composable (PaddingValues) -> Unit) {
     val p = Nekko.palette
     Scaffold(
         containerColor = p.paper,
@@ -92,7 +93,7 @@ private fun Page(title: String, onBack: () -> Unit, onRefresh: () -> Unit, conte
     ) { padding ->
         // On an open folding phone, keep the list a readable width.
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-            Box(Modifier.widthIn(max = 720.dp).fillMaxSize()) { content(PaddingValues(16.dp)) }
+            Box(Modifier.then(if (wide) Modifier else Modifier.widthIn(max = 720.dp)).fillMaxSize()) { content(PaddingValues(16.dp)) }
         }
     }
 }
@@ -137,13 +138,18 @@ internal class OfficeSetupDraft : ViewModel() {
     fun close() { request = null }
 }
 
-/**
- * The computer's automations (AN-29, the iPhone's `AutomationsView`): its
- * tasks and workflows, how each last went, and **Run now**. Setting them up
- * and changing them happens on the computer.
- */
+/** Fleet and Automations as one flow map, or the office welcome while the computer has no automations yet (the iPhone's `AutomationsView`). */
 @Composable
-fun AutomationsScreen(repo: ComputersRepository, prefs: PhonePrefs, onBack: () -> Unit, onQuestion: (computerId: String, runId: String) -> Unit = { _, _ -> }) {
+fun AutomationsScreen(
+    repo: ComputersRepository,
+    prefs: PhonePrefs,
+    onBack: () -> Unit,
+    onQuestion: (computerId: String, runId: String) -> Unit = { _, _ -> },
+    /** Open the chat a message on the map went to. */
+    onOpenChat: (chatId: String) -> Unit = {},
+    /** Where the last list of each other computer is kept; the app's own when null. */
+    listCache: com.nekko.android.beyond.AutomationListCache? = null,
+) {
     val c by repo.state.collectAsStateWithLifecycle()
     val draft: OfficeSetupDraft = viewModel()
     val computerId = c.activeId
@@ -151,180 +157,85 @@ fun AutomationsScreen(repo: ComputersRepository, prefs: PhonePrefs, onBack: () -
     // Wait for that answer before discarding, but never show another computer's text.
     SideEffect { if (c.ready) draft.discardUnlessFor(computerId) }
     val scope = rememberCoroutineScope()
-    val a = remember(repo, c.activeId) { AutomationsController(repo.caller, { repo.state.value.conn == RelayState.ONLINE }, scope) }
+    val a = remember(repo, c.activeId) { AutomationsController(repo.caller) }
     val s by a.state.collectAsStateWithLifecycle()
-    var running by remember { mutableStateOf<String?>(null) }
-    var failed by remember { mutableStateOf<String?>(null) }
     val computer = c.active?.name ?: stringResource(R.string.your_computer)
     val res = LocalResources.current
     val w = rememberWaiting(repo, computerId)
     val waiting by w.state.collectAsStateWithLifecycle()
     LaunchedEffect(a) { a.load() }
-    fun run(id: String, call: suspend () -> Unit) {
-        running = id
-        scope.launch {
-            try {
-                call()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                failed = e.message ?: res.getString(R.string.settings_couldnt_run)
-            } finally {
-                running = null
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val cache = listCache ?: remember(context) { runCatching { (context.applicationContext as com.nekko.android.NekkoApp).automationLists }.getOrNull() }
+    val map = remember(repo, computerId, cache) { AutomationMapController(com.nekko.android.beyond.RepoMapHost(repo, computerId), cache, scope) }
+    val allocation = repo.allocationFor(computerId)
+    val online = c.conn == RelayState.ONLINE
+    LaunchedEffect(allocation, online) { if (online) allocation.load() }
+    // Offline too: what each computer listed last still shows.
+    LaunchedEffect(map, online) { map.load() }
+    LaunchedEffect(map) { repo.automationChanges.collect { (id, _) -> if (id == computerId) map.load() } }
+    val mapState by map.state.collectAsStateWithLifecycle()
+    var stepUp by remember { mutableStateOf<com.nekko.android.ui.security.PendingStepUp?>(null) }
+    LaunchedEffect(mapState.needsStepUp) {
+        val d = mapState.draft
+        if (mapState.needsStepUp) {
+            stepUp = com.nekko.android.ui.security.PendingStepUp(res.getString(R.string.map_step_up, computer)) { proof ->
+                if (d == null) map.turnBackOn(proof) else if (d.proposal is com.nekko.protocol.AutomationProposal.New) map.turnOn(proof) else map.keep(proof)
             }
         }
     }
-    AutomationsContent(s, prefs, computer, c.pcSettings.automationsPaused, running, onBack,
+    val mic = rememberMapMic(repo, computer)
+    val older = c.pcSettings.known && !c.pcSettings.newAutomations
+    AutomationsContent(s, prefs, computer, c.pcSettings.automationsPaused, older, onBack,
         onSetup = { draft.update(computerId, it) },
         onRefresh = {
             scope.launch { a.load() }
             scope.launch { w.load() }
+            scope.launch { map.load() }
+            scope.launch { allocation.load() }
         },
-        onRunTask = { id -> run(id) { a.runTask(id) } },
-        onRunWorkflow = { id -> run(id) { a.runWorkflow(id) } },
-        waiting = waiting,
-        onQuestion = { run -> computerId?.let { onQuestion(it, run) } },
-    )
+    ) { notes, onExamples ->
+        AutomationMapBody(
+            map, computer, waiting, onQuestion = { run -> computerId?.let { onQuestion(it, run) } },
+            onConnect = { id -> scope.launch { repo.connect(id) } }, onOpenChat = onOpenChat, mic = mic, allocation = allocation,
+            notes = if (older) notes + stringResource(R.string.map_older, computer) else notes, onExamples = onExamples,
+        )
+    }
+    stepUp?.let { pending ->
+        com.nekko.android.ui.security.StepUpSheet(repo, pending, onDone = { stepUp = null }, onDismiss = { stepUp = null; map.clearNotice() })
+    }
     draft.forComputer(computerId)?.let { text ->
         OfficeSetupRequest(text, onEdit = { draft.update(computerId, it) }, onClose = draft::close)
-    }
-    failed?.let { m ->
-        AlertDialog(
-            onDismissRequest = { failed = null },
-            title = { Text(stringResource(R.string.settings_couldnt_run_title)) },
-            text = { Text(m) },
-            confirmButton = { TextButton(onClick = { failed = null }) { Text(stringResource(R.string.settings_ok)) } },
-        )
     }
 }
 
 @Composable
-internal fun AutomationsContent(
+private fun AutomationsContent(
     s: AutomationsState,
     prefs: PhonePrefs,
     computer: String,
     paused: Boolean,
-    running: String? = null,
-    onBack: () -> Unit = {},
-    onRefresh: () -> Unit = {},
+    older: Boolean,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
     onSetup: (String) -> Unit,
-    onRunTask: (String) -> Unit = {},
-    onRunWorkflow: (String) -> Unit = {},
-    waiting: WaitingState = WaitingState(),
-    onQuestion: (String) -> Unit = {},
+    /** The map, with what to say above its rows, and how to show the examples again while there are no automations. */
+    map: @Composable (notes: List<String>, onExamples: (() -> Unit)?) -> Unit,
 ) {
-    val p = Nekko.palette
     val dismissed by prefs.flow(AutomationWelcome.dismissed).collectAsStateWithLifecycle()
     var examplesOpen by rememberSaveable { mutableStateOf(false) }
-    val eligible = AutomationWelcome.isAvailable(s)
+    val eligible = AutomationWelcome.isAvailable(s, older)
     val unavailable = s.loaded && !s.loading && !eligible
     LaunchedEffect(unavailable) { if (unavailable) examplesOpen = false }
-    val pausedNote = stringResource(R.string.settings_automations_paused_on, computer)
-    val noneYet = stringResource(R.string.settings_no_automations, computer)
-    val tasksLabel = stringResource(R.string.settings_tasks)
-    val workflowsLabel = stringResource(R.string.settings_workflows)
-    val needsYou = stringResource(R.string.automation_needs_you)
-    Page(stringResource(R.string.settings_automations), onBack, onRefresh = onRefresh) { pad ->
+    val pausedNote = stringResource(R.string.settings_automations_paused_on, computer).takeIf { paused }
+    Page(stringResource(R.string.settings_automations), onBack, onRefresh = onRefresh, wide = true) {
         if (eligible && (!dismissed || examplesOpen)) {
-            AutomationOfficeWelcome(pausedNote.takeIf { paused }, onDismiss = {
+            AutomationOfficeWelcome(pausedNote, onDismiss = {
                 prefs.set(AutomationWelcome.dismissed, true)
                 examplesOpen = false
             }, onSetup = onSetup)
-            return@Page
+        } else {
+            map(listOfNotNull(pausedNote), if (eligible) ({ examplesOpen = true }) else null)
         }
-        LazyColumn(Modifier.fillMaxSize().testTag("automations.list"), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (waiting.runs.isNotEmpty()) {
-                item { Label(needsYou) }
-                items(waiting.runs, key = { "q:${it.runId}" }) { q -> WaitingRow(q) { onQuestion(q.runId) } }
-            }
-            if (paused) item { Notice(pausedNote, Tone.WARNING) }
-            s.error?.let { item { Notice(it, Tone.DANGER) } }
-            if (s.loaded && s.error == null && s.isEmpty) {
-                item { Text(noneYet, color = p.inkSoft) }
-                if (eligible && dismissed) item {
-                    TextButton(onClick = { examplesOpen = true }) { Text(stringResource(R.string.automation_show_examples)) }
-                }
-            }
-            if (s.tasks.isNotEmpty()) {
-                item { Label(tasksLabel) }
-                items(s.tasks, key = { "t:${it.id}" }) { t ->
-                    AutomationRow(
-                        t.title, t.cadence { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it)) },
-                        taskStatus(t), t.lastResult, t.lastRunAt, started = t.id in s.started, busy = running == t.id,
-                    ) { onRunTask(t.id) }
-                }
-            }
-            if (s.workflows.isNotEmpty()) {
-                item { Label(workflowsLabel) }
-                items(s.workflows, key = { "w:${it.id}" }) { w ->
-                    AutomationRow(w.name, w.detail, workflowStatus(w, computer.takeUnless { waiting.supported }), w.description, w.lastRunAt, started = w.id in s.started, busy = running == w.id) {
-                        onRunWorkflow(w.id)
-                    }
-                }
-            }
-            if (!s.loaded) item { CircularProgressIndicator(color = p.accent) }
-        }
-    }
-}
-
-@Composable
-private fun taskStatus(t: AutomationTask): Pair<String, Color>? {
-    val p = Nekko.palette
-    return when {
-        t.failed -> stringResource(R.string.settings_last_run_failed) to p.danger
-        t.paused -> stringResource(R.string.settings_paused) to p.inkSoft
-        t.status == "done" -> stringResource(R.string.settings_task_done) to p.success
-        else -> null
-    }
-}
-
-@Composable
-private fun workflowStatus(w: AutomationWorkflow, answerOn: String?): Pair<String, Color>? {
-    val p = Nekko.palette
-    return when (w.lastStatus) {
-        "success" -> stringResource(R.string.settings_last_run_passed) to p.success
-        "failure" -> stringResource(R.string.settings_last_run_failed) to p.danger
-        "running", "queued" -> stringResource(R.string.settings_running) to p.info
-        // An older computer can't be answered from here: say where.
-        "waiting" -> (if (answerOn == null) stringResource(R.string.automation_waits) else stringResource(R.string.automation_waits_there, answerOn)) to p.warning
-        "cancelled" -> stringResource(R.string.settings_last_run_cancelled) to p.inkSoft
-        else -> null
-    }
-}
-
-@Composable
-private fun AutomationRow(
-    title: String,
-    detail: String,
-    status: Pair<String, Color>?,
-    result: String?,
-    lastRun: Long?,
-    started: Boolean,
-    busy: Boolean,
-    onRun: () -> Unit,
-) {
-    val p = Nekko.palette
-    Card {
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = p.ink)
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
-            }
-            Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-                if (busy) {
-                    CircularProgressIndicator(color = p.accent, modifier = Modifier.size(20.dp))
-                } else {
-                    val description = stringResource(if (started) R.string.settings_started_cd else R.string.settings_run_now_cd, title)
-                    TextButton(
-                        onClick = onRun,
-                        modifier = Modifier.testTag("automations.run").semantics { contentDescription = description },
-                    ) { Text(if (started) stringResource(R.string.settings_started) else stringResource(R.string.settings_run_now), color = if (started) p.inkSoft else p.accent, fontWeight = FontWeight.SemiBold) }
-                }
-            }
-        }
-        status?.let { (text, color) -> Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = color) }
-        lastRun?.let { Text(stringResource(R.string.settings_last_run, ago(it)), style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
-        result?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, maxLines = 4) }
     }
 }
 
@@ -503,4 +414,31 @@ internal fun compactNumber(n: Long): String = when {
     n >= 1_000_000 -> String.format(Locale.US, "%.1fM", n / 1e6).replace(".0M", "M")
     n >= 1_000 -> String.format(Locale.US, "%.1fK", n / 1e3).replace(".0K", "K")
     else -> n.toString()
+}
+
+/** The mic of the message box: the dictation the chats use (Settings → Dictation), typing the words into the box. */
+@Composable
+private fun rememberMapMic(repo: ComputersRepository, computer: String): com.nekko.android.ui.chat.MicUi? {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = com.nekko.android.ui.security.LocalPhonePrefs.current
+    val on = prefs?.flow(com.nekko.android.voice.Dictation.ENABLED)?.collectAsStateWithLifecycle()?.value == true
+    val dictation = remember(prefs) {
+        prefs?.let { pr ->
+            com.nekko.android.voice.DictationController(
+                scope = scope,
+                caller = repo.caller,
+                hardware = com.nekko.android.voice.AndroidMic(context),
+                settings = { pr.get(com.nekko.android.voice.Dictation.ENGINE) to pr.get(com.nekko.android.voice.Dictation.LANGUAGE) },
+                computer = {
+                    val st = repo.state.value
+                    com.nekko.android.voice.DictationController.computerVoice(repo.caller, st.conn == RelayState.ONLINE, st.pcSettings.voiceEnabled)
+                },
+                computerName = { repo.state.value.active?.name ?: computer },
+                vocabulary = { com.nekko.android.voice.VoiceVocabulary.of(repo, pr).snapshot() },
+            )
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(dictation) { onDispose { dictation?.cancel() } }
+    return rememberMic(dictation.takeIf { on }, repo.state) { repo.state.value.conn == RelayState.ONLINE }
 }

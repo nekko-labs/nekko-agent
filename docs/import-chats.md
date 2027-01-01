@@ -25,3 +25,7 @@ Imported chats sync like your other chats. Your other computers and phones get s
 ## Can I undo an import?
 
 Yes. **Settings › System › Backup and import** lists earlier imports with **Undo**, even after a restart. Undo removes the chats and memory notes of that import, on every synced device, except any you changed since. An import that stopped part-way shows **Retry** and **Dismiss**. Importing the same file again adds nothing new.
+
+## Compare before switching
+
+See the [Claude migration walkthrough](/docs/claude-alternative) or the [Grok chat comparison](/docs/grok-alternative) to decide which history to bring and when to keep using the original assistant.

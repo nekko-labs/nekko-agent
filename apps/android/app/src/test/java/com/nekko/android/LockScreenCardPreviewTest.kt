@@ -1,7 +1,7 @@
 package com.nekko.android
 
-import com.nekko.android.connection.StatusDashboard
 import com.nekko.android.ui.settings.LiveCardSample
+import com.nekko.protocol.LiveHeadline
 import com.nekko.protocol.LiveLevel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -18,13 +18,12 @@ class LockScreenCardPreviewTest {
         assertEquals(3, LiveCardSample.running(now))
     }
 
-    @Test fun everyEnabledLevelDrawsTheSameContentFreeTotals() {
-        val lines = listOf(LiveLevel.MINIMAL, LiveLevel.STANDARD, LiveLevel.DETAILED).map { level ->
-            StatusDashboard.lines(LiveCardSample.card(level, now)!!, "Voice opens the app.")
+    @Test fun everyEnabledLevelLeadsWithTheChatThatNeedsYou() {
+        for (level in listOf(LiveLevel.MINIMAL, LiveLevel.STANDARD, LiveLevel.DETAILED)) {
+            val card = LiveCardSample.card(level, now)!!
+            assertEquals(LiveHeadline.Kind.NEEDS_YOU, card.headline(now).kind)
+            assertTrue(card.chats.none { "npm test" in it.step })
         }
-        assertEquals(listOf("1 Building · 1 Need input · 1 Done", "1 Watching", "Voice opens the app."), lines[0])
-        assertTrue(lines.all { it == lines[0] })
-        for (line in lines.flatten()) for (text in listOf("Billing", "npm test", "Want me to", "login")) assertTrue(line, text !in line)
     }
 
     @Test fun theSampleIsBuiltAsThePushWouldBeAtThatLevel() {

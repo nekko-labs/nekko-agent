@@ -2,12 +2,9 @@
 <!-- Answering a waiting automation (#5806). -->
 <resources>
     <string name="automation_notice_title">Eine Automatisierung braucht dein Ja</string>
-    <string name="automation_notice_text">Öffne Nekko Agent, um zu sehen, was sie fragt.</string>
-    <string name="automation_needs_you">Braucht dich</string>
+    <string name="automation_notice_text">Öffne Nekko Agent, um zu sehen, was sie fragt</string>
     <string name="automation_unnamed">Eine Automatisierung</string>
     <string name="automation_see_question">Ansehen, was sie fragt</string>
-    <string name="automation_waits">Wartet auf dein Ja</string>
-    <string name="automation_waits_there">Wartet auf dein Ja. Antworte auf %1$s.</string>
     <string name="automation_waiting_for_you">Wartet auf dich</string>
     <string name="automation_needs_yes">Sie braucht dein Ja</string>
     <string name="automation_file_changed">Eine Datei hat sich nach der Frage geändert, deshalb fragt sie noch einmal.</string>

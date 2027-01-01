@@ -117,7 +117,8 @@ class HostDraft {
     this.park();
   }
 
-  allowedOnHost(allowed: boolean | undefined): void {
+  /** `read` false leaves the host read to the caller's own `refresh()`; a draft already handed over still lands now. */
+  allowedOnHost(allowed: boolean | undefined, read = true): void {
     if (allowed === this.allowed) return;
     this.allowed = allowed;
     this.checked = false;
@@ -130,7 +131,9 @@ class HostDraft {
       this.rejoin = true;
       this.park();
     }
-    if (allowed) this.refresh();
+    if (!allowed) return;
+    if (read) this.refresh();
+    else if (!this.pending) this.takeSeed();
   }
 
   update(next: LiveDraft, sent?: LiveDraft): void {
@@ -209,6 +212,13 @@ class HostDraft {
     }
   }
 
+  private takeSeed(): void {
+    const seed = seeds.get(this.id);
+    if (!seed) return;
+    seeds.delete(this.id);
+    this.accept(seed.revision, seed.draft);
+  }
+
   private pump(): void {
     if (this.pending || !this.allowed || this.paused || this.finished) return;
     this.pending = this.work().finally(() => {
@@ -225,11 +235,7 @@ class HostDraft {
       this.wantRead = this.wantWrite = false;
       try {
         if (read) {
-          const seed = seeds.get(this.id);
-          if (seed) {
-            seeds.delete(this.id);
-            this.accept(seed.revision, seed.draft);
-          }
+          this.takeSeed();
           this.reading = true;
           const host = await window.nekko.getComposerDraft(this.id);
           this.reading = false;

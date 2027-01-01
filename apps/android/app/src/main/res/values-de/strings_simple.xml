@@ -72,8 +72,8 @@
     <string name="simple_hint_context">Wie voll dieser Chat ist, in Tokens</string>
     <string name="simple_item_run">Ausführungseinstellungen</string>
     <string name="simple_hint_run">Offline, Inkognito, Git-Branch und Werkzeugstil im Modellmenü</string>
-    <string name="simple_item_thinking">Überlegungen und Werkzeugschritte</string>
-    <string name="simple_hint_thinking">Was das Modell gedacht hat und jeder Schritt</string>
+    <string name="simple_item_thinking">Überlegungen</string>
+    <string name="simple_hint_thinking">Was das Modell gedacht hat, in jeder Gruppe von Arbeitsschritten</string>
     <string name="simple_item_pr">Pull-Request-Status</string>
     <string name="simple_hint_pr">Der PR-Chip. Nur solange dieser Chat einen Pull Request hat</string>
     <string name="simple_item_git">Git</string>

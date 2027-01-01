@@ -3,6 +3,16 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDisplayName</key><string>Nekko Agent</string>
+    <!-- Siri takes "Nekko" for the app's name too, wherever a phrase in Shortcuts.swift says the app's name. -->
+    <key>INAlternativeAppNames</key>
+    <array>
+        <dict>
+            <key>INAlternativeAppName</key><string>Nekko</string>
+            <key>INAlternativeAppNamePronunciationHint</key><string>neck oh</string>
+        </dict>
+        <!-- What Siri may write down when it hears "Nekko". -->
+        <dict><key>INAlternativeAppName</key><string>Neko</string></dict>
+    </array>
     <!-- The desktop's languages (apps/desktop/src/renderer/i18n.ts LANGUAGES); strings in App/Localizable.xcstrings. -->
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleLocalizations</key>

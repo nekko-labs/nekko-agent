@@ -76,6 +76,8 @@ pub struct LibraryFile {
     pub kind: String,
     /// The chat it came from (its title), or the project for a designs-folder file.
     pub chat: String,
+    /// Local preview cache key, never sent to the service. Older reports had none.
+    pub thumbnail_revision: Option<u64>,
     /// A small thumbnail for the file (base64url PNG or WebP, capped at ~200 KB), as reported
     /// by the app. Embedded in the sealed record so other computers can show it (#3044).
     pub thumbnail_data: String,
@@ -265,6 +267,9 @@ pub struct State {
     pub library: BTreeMap<String, LibrarySynced>,
     /// Other computers' Library files, per object id.
     pub library_remote: BTreeMap<String, RemoteFile>,
+    /// Preview sequence within the current file revision, never the file's own counter.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub preview_revisions: BTreeMap<String, u64>,
     /// `picture` records, per local id (`<home>\n<blob name>`).
     pub pictures: BTreeMap<String, PictureSynced>,
     /// Pictures a chat here refers to that are not beside the chats yet, per local id: fetched
@@ -384,7 +389,7 @@ impl State {
             crate::records::CHAT | crate::records::PICTURE | crate::chat_groups::COLLECTION | crate::records::PINS => {
                 !self.kind_on("chats")
             }
-            crate::library::LIBRARY => !self.kind_on("library"),
+            crate::library::LIBRARY | crate::previews::COLLECTION => !self.kind_on("library"),
             crate::reusable::COLLECTION => {
                 !self.enabled
                     || !self.kind_on(crate::reusable::COLLECTION)

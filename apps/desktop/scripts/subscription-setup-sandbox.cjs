@@ -42,13 +42,12 @@ app.whenReady().then(async () => {
     check('the plan is the chosen way in', await run('document.querySelector("[data-claude-option=plan]")?.getAttribute("aria-checked") === "true"'));
     check('one button for everything left', ready.includes('Install and sign in'));
     check('the notice names Google and says it is the subscription, not Nekko', ready.includes('goes to Google') && ready.includes('not with Nekko'));
-    check('protections wait behind a tap', !(await run('!!document.querySelector("[data-subscription-protections]")')));
+    check('what Nekko does and what it can’t do are both open', (await run('document.querySelectorAll("[data-subscription-list]").length')) === 2 && ready.includes('usage sharing turned off') && ready.includes('What Nekko can’t do for you'));
     check('no CLI name or install command on the first screen', !ready.includes('agy') && !ready.includes('curl'));
     await shot('google-ready-dark');
     await press('What Nekko does to protect you');
-    await wait('!!document.querySelector("[data-subscription-protections]")', 'the protections');
-    check('usage sharing off is listed', (await text()).includes('usage sharing turned off'));
-    await shot('google-protections-dark');
+    check('a list folds on its own', (await run('document.querySelectorAll("[data-subscription-list]").length')) === 1);
+    await press('What Nekko does to protect you');
     await run("window.fixture.theme('light')");
     await sleep(300);
     await shot('google-protections-light');
@@ -93,9 +92,8 @@ app.whenReady().then(async () => {
     await wait('document.body.innerText.includes("Use this account?")', 'the Claude account step');
     const claude = await text();
     check('Claude notice names Anthropic and Claude Code', claude.includes('goes to Anthropic') && claude.includes('through Claude Code'));
-    await press('What Nekko does to protect you');
-    await wait('!!document.querySelector("[data-subscription-protections]")', 'Claude protections');
-    check('no usage-sharing line for Claude', !(await text()).includes('usage sharing'));
+    check('no usage-sharing line for Claude', !claude.includes('usage sharing'));
+    check('Claude’s own limit is listed, with its details', claude.includes('scheduled tasks or Nekko tools') && claude.includes('Details'));
     await shot('claude-account-notice-dark');
   } catch (e) {
     report.errors.push(String(e && e.stack || e));

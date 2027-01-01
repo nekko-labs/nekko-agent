@@ -2,6 +2,8 @@
 // How often a model turns a plain request into the right automation draft
 // (#5804): node scripts/automation-drafts/run.mjs --url http://127.0.0.1:PORT/v1 --model NAME
 //   --only id,id   some requests   --out FILE   every answer, as JSON   --min-free GB   stop below this much free memory
+//   --at-once N   requests in flight together (1)   --times N   ask each this often (1): one run of a small model is noisy
+//   --set FILE   other requests than requests.json, with its clock and automations (held-out.json)
 // The endpoint speaks OpenAI chat completions; a key, if it needs one, is read from
 // the variable named by --key-env and never printed. The tool list, the system prompt
 // and the reading of each call are the app's own (crates/nekko-automation/examples/draft_call.rs).
@@ -16,11 +18,13 @@ import { grade } from './grade.mjs';
 const { values: args } = parseArgs({ options: {
   url: { type: 'string' }, model: { type: 'string' }, only: { type: 'string' }, out: { type: 'string' },
   'key-env': { type: 'string' }, 'min-free': { type: 'string', default: '10' }, extra: { type: 'string', default: '{}' },
+  'at-once': { type: 'string', default: '1' }, times: { type: 'string', default: '1' }, set: { type: 'string' },
 } });
 if (!args.url || !args.model) { console.error('Give --url and --model.'); process.exit(2); }
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const set = JSON.parse(readFileSync(new URL('./requests.json', import.meta.url), 'utf8'));
+const fixed = JSON.parse(readFileSync(new URL('./requests.json', import.meta.url), 'utf8'));
+const set = { ...fixed, ...(args.set ? JSON.parse(readFileSync(args.set, 'utf8')) : {}) };
 execFileSync('cargo', ['build', '-q', '-p', 'nekko-automation', '--example', 'draft_call'], { cwd: root, stdio: 'inherit' });
 const target = JSON.parse(execFileSync('cargo', ['metadata', '--no-deps', '--format-version', '1'], { cwd: root, maxBuffer: 1 << 28 })).target_directory;
 const drafter = `${target}/debug/examples/draft_call${process.platform === 'win32' ? '.exe' : ''}`;
@@ -74,18 +78,28 @@ async function run(request) {
 }
 
 const only = args.only?.split(',');
+const times = Number(args.times);
+const todo = set.requests.filter((r) => !only || only.includes(r.id)).flatMap((r) => Array(times).fill(r));
 const results = [];
-for (const request of set.requests.filter((r) => !only || only.includes(r.id))) {
-  const free = freemem() / 2 ** 30;
-  if (free < Number(args['min-free'])) { console.error(`Stopped: ${free.toFixed(1)} GB of memory free.`); process.exitCode = 3; break; }
-  const started = Date.now();
-  let got;
-  try { got = await run(request); } catch (e) { got = { calls: [], reply: '', failed: String(e) }; }
-  const wrong = got.failed ? `failed: ${got.failed}` : grade(request.want, got);
-  const repairs = got.calls.filter((c) => c.error).length;
-  results.push({ id: request.id, pass: !wrong, wrong, repairs, ms: Date.now() - started, ...got });
-  console.log(`${wrong ? 'no ' : 'yes'} ${request.id}${wrong ? `: ${wrong}` : ''}${repairs ? ` (${repairs} refused calls)` : ''}`);
+async function worker() {
+  for (let request; (request = todo.shift());) {
+    const free = freemem() / 2 ** 30;
+    if (free < Number(args['min-free'])) {
+      if (todo.length) console.error(`Stopped: ${free.toFixed(1)} GB of memory free.`);
+      todo.length = 0;
+      process.exitCode = 3;
+      return;
+    }
+    const started = Date.now();
+    let got;
+    try { got = await run(request); } catch (e) { got = { calls: [], reply: '', failed: String(e) }; }
+    const wrong = got.failed ? `failed: ${got.failed}` : grade(request.want, got);
+    const repairs = got.calls.filter((c) => c.error).length;
+    results.push({ id: request.id, pass: !wrong, wrong, repairs, ms: Date.now() - started, ...got });
+    console.log(`${wrong ? 'no ' : 'yes'} ${request.id}${wrong ? `: ${wrong}` : ''}${repairs ? ` (${repairs} refused calls)` : ''}`);
+  }
 }
+await Promise.all(Array.from({ length: Math.max(1, Number(args['at-once'])) }, worker));
 const passed = results.filter((r) => r.pass).length;
 console.log(`${passed} of ${results.length} right with ${args.model}`);
 if (args.out) writeFileSync(args.out, `${JSON.stringify({ model: args.model, passed, of: results.length, results }, null, 2)}\n`);

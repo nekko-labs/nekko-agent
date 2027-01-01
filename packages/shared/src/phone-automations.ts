@@ -13,7 +13,7 @@
  * The daemon's gate decides (crates/nekko-remote/src/phone_automations.rs); it
  * reads these lists from `phone-access.json` (`automations`).
  */
-import type { WorkflowRunStatus, WorkflowStepStatus, WorkflowTriggerKind, WorkflowNotify } from './workflows.js';
+import type { WorkflowRunReason, WorkflowRunStatus, WorkflowStepStatus, WorkflowTriggerKind, WorkflowNotify } from './workflows.js';
 import type { WorkflowToolAccess } from './workflow-access.js';
 import type { AutomationRunPolicy } from './tasks.js';
 
@@ -67,15 +67,72 @@ export const PHONE_AUTOMATION_LIMITS = {
   runs: 20,
   runSteps: 100,
   outputChars: 600,
+  /** The same for the newest run: all the engine keeps of a step's output. */
+  lastOutputChars: 4000,
   /** `automations:waiting`: the most runs in one reply, the oldest question first. */
   waitingRuns: 100,
   /** A file to approve: past this a phone cannot show all of it, so it cannot say yes. */
   approvalFileBytes: 4 * 1024 * 1024,
   /** The same for text, which a phone lays out whole. */
   approvalTextBytes: 200_000,
+  /** `automationAnswers`: the cards one `session:setOptions` may answer. */
+  answers: 20,
   /** After *Not now* or *Take back* the computer does not ask about that phone again for this long. */
   askAgainMs: 10 * 60 * 1000,
 } as const;
+
+/**
+ * Whether a phone's `automationAnswers` (`session:setOptions`) is one it may send: what the person did with the
+ * drafts of a chat, by tool-call id. The computer adds them to the ones it has.
+ */
+export function phoneAutomationAnswersOk(value: unknown): boolean {
+  const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+  // eslint-disable-next-line no-control-regex
+  const id = (v: unknown) => typeof v === 'string' && v.trim() !== '' && v.length <= PHONE_AUTOMATION_LIMITS.nameChars && !/[\u0000-\u001f\u007f-\u009f]/.test(v);
+  if (!isObj(value)) return false;
+  const all = Object.entries(value);
+  return all.length > 0 && all.length <= PHONE_AUTOMATION_LIMITS.answers && all.every(([call, a]) =>
+    id(call) && isObj(a) && (a.did === 'on' || a.did === 'kept' || a.did === 'dismissed') &&
+    Object.entries(a).every(([k, v]) => k === 'did' || (k === 'workflowId' && id(v))));
+}
+
+/**
+ * `toolResult.automation` as a phone gets it (#5804). `draft` holds only what `workflow:create` takes from a phone, so it
+ * is sent back as it came. A `change` is laid over the automation the phone reads with `automations:flow`
+ * (`editedStep`, `replacedByStart`), unless its `updatedAt` is another by then, and sent as `workflow:update`.
+ * `atComputer`: something in it was left out or hidden, so it is answered there. A paired computer gets neither.
+ */
+export type PhoneAutomationProposal =
+  | {
+    kind: 'new';
+    /** When it was drafted (epoch ms). */
+    at: number;
+    draft: {
+      name: string;
+      steps: PhoneFlowStep[];
+      triggers: PhoneFlowTrigger[];
+      toolAccess?: WorkflowToolAccess | null;
+      notify?: WorkflowNotify;
+      [key: string]: unknown;
+    };
+    /** Why the chat's own model may not run it with nobody there: the person picks another. */
+    refused?: string;
+    atComputer?: true;
+  }
+  | {
+    kind: 'change';
+    at: number;
+    workflowId: string;
+    name: string;
+    updatedAt: number | null;
+    /** `AutomationChange` with hidden values marked. */
+    patch: {
+      steps?: Array<{ add: PhoneFlowStep } | { keep: string; set?: Partial<PhoneFlowStep>; unset?: string[] }>;
+      triggers?: PhoneFlowTrigger[];
+      [key: string]: unknown;
+    };
+    atComputer?: true;
+  };
 
 /** The policy as data, for the Rust gate. */
 export function phoneAutomationsPolicy() {
@@ -125,6 +182,16 @@ export interface PhoneFlowTrigger {
   [key: string]: unknown;
 }
 
+/** One thing an automation is missing (`WorkflowNeed`): its name, never its value. `app` for a connector of `shapeApps`. */
+export interface PhoneNeed {
+  kind: 'connector' | 'hypergate' | 'model';
+  label?: string;
+  app?: string;
+  /** It exists, and is not allowed to be used yet. */
+  access?: true;
+  stepIds: string[];
+}
+
 /** `automations:flow [workflowId]`: `null` when there is no such automation. */
 export interface PhoneAutomationFlow {
   workflow: {
@@ -138,15 +205,20 @@ export interface PhoneAutomationFlow {
     toolAccess?: WorkflowToolAccess | null;
     notify?: WorkflowNotify;
     runPolicy?: AutomationRunPolicy | null;
+    needs?: PhoneNeed[];
+    /** It kept failing and turned itself off. */
+    autoPaused?: { at: number; failures: number; since: number };
     [key: string]: unknown;
   };
-  /** Newest first. */
+  /** Newest first. The first carries the whole output the computer kept. */
   runs: Array<{
     id: string;
     status: WorkflowRunStatus;
     startedAt: number;
     endedAt?: number;
     message?: string;
+    /** Why it stopped, when that is something a person can act on in a known way. */
+    reason?: { kind: WorkflowRunReason['kind']; need?: PhoneNeed };
     steps: Array<{ stepId: string; status: WorkflowStepStatus; attempt: number; startedAt: number; endedAt?: number; sessionId?: string; output?: string; error?: string }>;
     [key: string]: unknown;
   }>;

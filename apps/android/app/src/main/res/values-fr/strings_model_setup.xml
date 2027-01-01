@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setup_details">Détails du modèle</string>
+    <string name="setup_configure">Configurer : %1$s</string>
+    <string name="setup_apply">Enregistrer pour le prochain chargement</string>
+    <string name="setup_failed">Réglages indisponibles. Vérifiez les accès sur l’ordinateur.</string>
+    <string name="setup_none">Aucun</string>
+    <string name="setup_more">Plus de réglages</string>
+    <string name="setup_engine">Moteur</string>
+    <string name="setup_draftmodelid">Modèle de brouillon</string>
+    <string name="setup_contexttokens">Contexte total (jetons)</string>
+    <string name="setup_parallelslots">Slots parallèles</string>
+    <string name="setup_gpulayers">Couches GPU</string>
+    <string name="setup_kvcachedtype">Cache KV</string>
+    <string name="setup_threads">Threads CPU</string>
+    <string name="setup_threadsbatch">Threads par lot</string>
+    <string name="setup_batchsize">Taille du lot</string>
+    <string name="setup_ubatchsize">Taille du micro-lot</string>
+    <string name="setup_cpumoelayers">Couches expertes sur CPU</string>
+    <string name="setup_cpuffnlayers">Couches FFN sur CPU</string>
+    <string name="setup_moecachemib">Cache expert (Mio)</string>
+    <string name="setup_seed">Graine</string>
+    <string name="setup_flashattention">Flash Attention</string>
+    <string name="setup_mmap">Mappage mémoire</string>
+    <string name="setup_mlock">Verrouiller en mémoire</string>
+    <string name="setup_kvongpu">Cache KV sur GPU</string>
+    <string name="setup_lazytables">Charger les tables à la demande</string>
+    <string name="setup_ttlseconds">Garder en mémoire (secondes)</string>
+    <string name="setup_thinking">Réflexion</string>
+</resources>

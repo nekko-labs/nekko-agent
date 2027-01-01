@@ -108,6 +108,24 @@ fn told(v: &Value) -> String {
     if secretish(&s) { HIDDEN.into() } else { s }
 }
 
+/// A step's name and kind, as the agent is shown them.
+fn listed(s: &Value) -> String {
+    let name = match told(&s["name"]) {
+        hidden if hidden == HIDDEN => told(&s["id"]),
+        name => name,
+    };
+    let kind = match s["kind"].as_str() {
+        Some("approve") => "ask_me, waits for the user's yes".into(),
+        _ => nekko_js::display(&s["kind"]),
+    };
+    format!("{name} ({kind})")
+}
+
+/// What a step does, as the agent is shown it.
+fn shown(run: &Value) -> String {
+    cut(&told(run), 600)
+}
+
 fn cut(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
@@ -177,7 +195,8 @@ fn days(input: &Value) -> Result<Vec<u32>, String> {
     Ok(out)
 }
 
-const STARTS: &str = "once, minutes, hours, daily, weekdays, weekly, monthly, pr_opened, pr_updated or checks_failed";
+const STARTS: &str =
+    "once, every_day, weekdays, weekly, monthly, every_minutes, every_hours, pr_opened, pr_updated or checks_failed";
 
 #[derive(Debug, Clone, PartialEq)]
 enum Start {
@@ -242,6 +261,60 @@ fn cron_triggers(times: &[NaiveTime], rest: &str, ids: &dyn Fn() -> String) -> V
         .collect()
 }
 
+/// Why "every day" cannot be what the user said: their own words, which the
+/// call copies, name weekdays or days of the week. Small models copy "weekdays
+/// at 9" and then pick every day (#5804). Nothing is changed for them: the
+/// agent sends it again, so the words decide and not this list of them.
+fn not_every_day(input: &Value) -> Option<String> {
+    const DAYS: &[&str] = &[
+        "weekday",
+        "workday",
+        "working day",
+        "business day",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+        "weekend",
+        "werktag",
+        "montag",
+        "dienstag",
+        "mittwoch",
+        "donnerstag",
+        "freitag",
+        "samstag",
+        "sonntag",
+        "wochenende",
+        "lundi",
+        "mardi",
+        "mercredi",
+        "jeudi",
+        "vendredi",
+        "samedi",
+        "dimanche",
+        "lunes",
+        "martes",
+        "miércoles",
+        "jueves",
+        "viernes",
+        "sábado",
+        "domingo",
+        "平日",
+        "曜",
+    ];
+    let said = field(input, &["when_said"])?;
+    let low = said.to_lowercase();
+    DAYS.iter().any(|d| low.contains(d)).then(|| {
+        format!(
+            "You wrote that the user said {:?}, but `start` is every day, all seven days. Use weekdays for Monday to Friday, or weekly with `days` for the days they named. If they did mean every day, leave out `when_said`.",
+            cut(&said, 200)
+        )
+    })
+}
+
 /// The triggers a call describes, or `None` with what is missing in `ask`.
 fn triggers<Tz: TimeZone>(
     zone: &Tz,
@@ -292,7 +365,12 @@ fn triggers<Tz: TimeZone>(
         Start::Hours => interval(3_600_000, ask, "hours")?,
         // "Every day" with days named means those days.
         Start::Daily | Start::Weekdays if !days(input)?.is_empty() => on_days(ask)?,
-        Start::Daily => need_time(ask).then(|| cron_triggers(&times, "* * *", ctx.ids)),
+        Start::Daily => {
+            if let Some(why) = not_every_day(input) {
+                return Err(why);
+            }
+            need_time(ask).then(|| cron_triggers(&times, "* * *", ctx.ids))
+        }
         Start::Weekdays => need_time(ask).then(|| cron_triggers(&times, "* * 1-5", ctx.ids)),
         Start::Weekly => on_days(ask)?,
         Start::Monthly => {
@@ -419,6 +497,39 @@ fn asks(step: &Value) -> bool {
         || matches!(word("kind").as_deref(), Some("approve" | "ask" | "ask_me"))
 }
 
+/// Whether a step that does work says it will wait for the user. It cannot:
+/// the run would go straight on and send what they wanted to see first.
+fn only_says_it_waits(text: &str) -> bool {
+    const SAYS: &[&str] = &[
+        "wait for approval",
+        "wait for the user",
+        "wait for user",
+        "wait for my",
+        "wait for confirmation",
+        "user approves",
+        "user confirms",
+        "user's approval",
+        "user approval",
+        "approval from the user",
+        "approved by the user",
+        "once approved",
+        "if approved",
+        "after approval",
+        "upon approval",
+        "draft for approval",
+        "for approval and",
+        "to the user for review",
+        "to the user for approval",
+        "ask for approval",
+        "request approval",
+        "once i approve",
+        "after i approve",
+        "until i approve",
+    ];
+    let low = text.to_lowercase();
+    SAYS.iter().any(|s| low.contains(s))
+}
+
 const REF: (&str, &str) = ("{{steps.", ".output}}");
 
 /// The steps whose results a text shows, and the text without them.
@@ -514,7 +625,9 @@ fn steps(input: &Value, base: Option<&Value>, ask: &mut Vec<String>) -> Result<O
         // By its name, or by its id when the name was hidden from the agent.
         let kept = s.name.as_deref().and_then(|n| {
             let by = |k: &str| old.iter().find(|o| o.get(k).and_then(Value::as_str).is_some_and(|have| same(have, n)));
-            by("name").or_else(|| by("id"))
+            // Or as it was listed, with its kind behind it: read as a new step, it would lose
+            // everything the agent is not shown, such as where an action posts.
+            by("name").or_else(|| by("id")).or_else(|| old.iter().find(|o| same(&listed(o), n)))
         });
         let name = match (&s.name, &s.run) {
             (Some(n), _) => cut(n, MAX_NAME),
@@ -529,6 +642,14 @@ fn steps(input: &Value, base: Option<&Value>, ask: &mut Vec<String>) -> Result<O
         }
         // The agent wrote back what it was shown for a hidden text: the step stays as it is.
         if kept.is_some() && s.run.as_deref() == Some(HIDDEN) {
+            s.run = None;
+        }
+        // It wrote back what it was shown, word for word: nothing about the step changed. An action
+        // or a skill cannot be rewritten here, so without this, listing it again would be refused.
+        if !s.asks
+            && let Some(k) = kept.filter(|k| k["kind"] != json!("approve"))
+            && s.run.as_deref().is_some_and(|r| r.trim() == shown(&k["run"]).trim())
+        {
             s.run = None;
         }
         if s.run.as_deref().is_some_and(|r| r.contains(HIDDEN)) {
@@ -581,6 +702,12 @@ fn steps(input: &Value, base: Option<&Value>, ask: &mut Vec<String>) -> Result<O
             Some(_) if !matches!(step.get("kind").and_then(Value::as_str), Some("prompt" | "shell")) => {
                 return Err(format!(
                     "The step {name:?} is not an instruction, so it cannot be rewritten here. To keep it, give only its name; the user can change it on the Automations page."
+                ));
+            }
+            // Fine for what comes after a step that does wait ("post the approved update").
+            Some(run) if only_says_it_waits(&run) && !out.iter().any(|o| o["kind"] == json!("approve")) => {
+                return Err(format!(
+                    "The step {name:?} speaks of the user's approval, but nothing stops the run there: only a step with `ask_me` waits. Give the step that makes the thing, then one with `ask_me` true, then the step that sends or posts it. If it means somebody else's approval, such as a review on GitHub, say whose."
                 ));
             }
             Some(run) => {
@@ -646,7 +773,7 @@ fn steps(input: &Value, base: Option<&Value>, ask: &mut Vec<String>) -> Result<O
         && old.last().is_none_or(|o| o["id"] != last["id"])
     {
         return Err(format!(
-            "The step {} only asks. Put what should happen after the yes in a step of its own after it. If the user only wants to be shown the result, leave out the step that asks: they are told after every run.",
+            "The step {0} has `ask_me`, so it only asks and does no work, and nothing comes after it. If it should do the work or show the user the result, call again without `ask_me` on it: they are told after every run. If the user wants to say yes first, put what should happen after the yes in a step of its own after {0}.",
             last["name"]
         ));
     }
@@ -683,7 +810,8 @@ fn edit_of(old: &Value, new: &Value) -> Value {
     edit
 }
 
-/// `changes_things`, or `can`: whether a run may change things.
+/// `access`, `changes_things` or `can`: whether a run may change things.
+/// `access` names both answers: a small model sets a yes or no to yes by habit (#5804).
 fn may_change(input: &Value) -> Result<Option<bool>, String> {
     match input.get("changes_things").filter(|v| !v.is_null()).map(|v| nekko_js::display(v).to_lowercase()).as_deref() {
         Some("true" | "yes") => return Ok(Some(true)),
@@ -691,11 +819,11 @@ fn may_change(input: &Value) -> Result<Option<bool>, String> {
         Some(other) => return Err(format!("`changes_things` must be true or false, not {other:?}.")),
         None => {}
     }
-    let Some(raw) = field(input, &["can", "access"]) else { return Ok(None) };
+    let Some(raw) = field(input, &["access", "can"]) else { return Ok(None) };
     match raw.to_lowercase().replace(['-', ' '], "_").as_str() {
-        "read" | "read_only" | "readonly" | "look" => Ok(Some(false)),
-        "change" | "write" | "everything" | "all" | "full" => Ok(Some(true)),
-        _ => Err(format!("`can` must be read or change, not {raw:?}.")),
+        "look_and_report" | "read" | "read_only" | "readonly" | "look" => Ok(Some(false)),
+        "edit_or_post" | "change" | "write" | "everything" | "all" | "full" => Ok(Some(true)),
+        _ => Err(format!("`access` must be look_and_report or edit_or_post, not {raw:?}.")),
     }
 }
 
@@ -745,9 +873,15 @@ where
     }
 }
 
-fn unknown(missing: Vec<String>) -> Outcome {
+/// What the agent has to add. The user's own words for when come back to it: a
+/// small model drops a time it copied a moment ago, and sends the same call again.
+fn unknown(input: &Value, missing: Vec<String>) -> Outcome {
+    let said = field(input, &["when_said"]).map_or_else(
+        || "If the user already said it,".to_string(),
+        |w| format!("You wrote that the user said {:?}. If it is in there or anywhere in their message,", cut(&w, 200)),
+    );
     let text = format!(
-        "Nothing was shown to the user yet. Still unknown:\n{}\nIf the user already said it, call propose_automation again with it filled in. Otherwise ask them only for this, one thing at a time and in plain words, then call again with the whole draft. Do not guess.",
+        "Nothing was shown to the user yet. Still unknown:\n{}\n{said} call propose_automation again with the same fields and this one added; the same call gives the same answer. Otherwise ask them only for this, one thing at a time and in plain words, then call again with the whole draft. Do not guess.",
         missing.iter().map(|m| format!("- {m}")).collect::<Vec<_>>().join("\n")
     );
     Outcome::Unknown { text, missing }
@@ -761,10 +895,17 @@ fn propose_new<Tz: TimeZone>(zone: &Tz, input: &Value, ctx: &Context<'_>) -> Res
 where
     Tz::Offset: std::fmt::Display,
 {
+    // Before what is missing: a call to change one often lacks a time or steps,
+    // and asking the person for them would be asking what is already known.
+    if let Some((have, name)) =
+        field(input, &["name", "title"]).map(|n| cut(&n, MAX_NAME)).and_then(|n| Some((existing(ctx, &n)?, n)))
+    {
+        return Err(already_there(zone, have, &name));
+    }
     let mut ask = Vec::new();
     let found = steps(input, None, &mut ask)?;
     if found.is_none() {
-        ask.push("what it should do each time (`steps`)".into());
+        ask.push("what it should do each time (`steps`: a list, each with a `name` and what to `do`)".into());
     }
     let nothing = found.is_none() && start_of(input)?.is_none();
     let starts = triggers(zone, input, ctx, &mut ask)?;
@@ -777,14 +918,12 @@ where
             missing: ask,
         });
     }
-    let (Some(mut steps), Some(starts), true) = (found, starts, ask.is_empty()) else { return Ok(unknown(ask)) };
+    let (Some(mut steps), Some(starts), true) = (found, starts, ask.is_empty()) else { return Ok(unknown(input, ask)) };
     let name = field(input, &["name", "title"])
         .map_or_else(|| name_from(steps[0]["run"].as_str().unwrap_or("")), |n| cut(&n, MAX_NAME));
     // "Make my X run at 9" sent as a new one: a second X is hardly ever meant.
-    if ctx.workflows.iter().any(|w| w.get("name").and_then(Value::as_str).is_some_and(|have| same(have, &name))) {
-        return Err(format!(
-            "The user already has an automation called {name:?}. To change it, give `change`: {name:?} and only the fields that change. For a second one, use another name."
-        ));
+    if let Some(have) = existing(ctx, &name) {
+        return Err(already_there(zone, have, &name));
     }
     let mut draft = Map::new();
     draft.insert("name".into(), json!(name));
@@ -812,19 +951,35 @@ where
     }
     let draft = Value::Object(draft);
     let mut text = format!(
-        "The user now sees a card with this draft:\n{}\nIt is not saved and not on. In one or two sentences, say what it will do and that they turn it on with the button on the card.",
+        "The user now sees this draft, with a button to turn it on:\n{}\nIt is not saved and not on. In one or two sentences, say what it will do and that it starts once they turn it on. Do not say where the draft or its button is: it can be in this chat or on their Automations map.",
         describe(zone, &draft)
     );
+    let waits = draft["steps"].as_array().is_some_and(|s| s.iter().any(|s| s["kind"] == "approve"));
+    if change && !waits {
+        text.push_str(" Nothing in it waits for their yes: if they asked to see or approve something first, call again now with a step that has `ask_me`.");
+    }
     if let Some(why) = ctx.refused {
-        text.push_str(&format!(
-            " This chat's model cannot run it ({why}), so they also pick another model on the card."
-        ));
+        text.push_str(&format!(" This chat's model cannot run it ({why}), so they also pick another model there."));
     }
     let mut proposal = json!({ "kind": "new", "at": crate::json::num(ctx.now), "draft": draft });
     if let Some(why) = ctx.refused {
         proposal["refused"] = json!(why);
     }
     Ok(Outcome::Ready { text, proposal })
+}
+
+fn existing<'a>(ctx: &Context<'a>, name: &str) -> Option<&'a Value> {
+    ctx.workflows.iter().find(|w| w.get("name").and_then(Value::as_str).is_some_and(|have| same(have, name)))
+}
+
+fn already_there<Tz: TimeZone>(zone: &Tz, have: &Value, name: &str) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    format!(
+        "The user already has an automation called {name:?}. As it is now:\n{}\nTo change it, give `change`: {name:?} and only the fields the user wants different; what you leave out stays as it is. For a second one, use another name.",
+        describe(zone, have)
+    )
 }
 
 fn find<'a>(list: &'a [Value], name: &str) -> Result<&'a Value, String> {
@@ -882,6 +1037,11 @@ where
     {
         patch.insert("name".into(), json!(n));
     }
+    // One instruction would take the place of every step it has.
+    if input.get("steps").is_none_or(Value::is_null) && field(input, &["do", "prompt", "instruction", "task"]).is_some()
+    {
+        return Err("To change what an existing automation does, give `steps` in place of `do`: name every step to keep, in order, and the new or changed ones with their `do`. If only its time, days or notices change, leave out both.".into());
+    }
     let old: Vec<Value> = wf["steps"].as_array().cloned().unwrap_or_default();
     let mut new = steps(input, Some(wf), &mut ask)?.unwrap_or_else(|| old.clone());
     let timed = ["time", "every"].iter().any(|k| field(input, &[k]).is_some()) || !list(input, "time").is_empty();
@@ -934,7 +1094,7 @@ where
     }
     ask.extend(asked(input));
     if !ask.is_empty() {
-        return Ok(unknown(ask));
+        return Ok(unknown(input, ask));
     }
     if patch.is_empty() {
         return Ok(Outcome::Current {
@@ -953,7 +1113,7 @@ where
     }
     let name = told(&wf["name"]);
     let text = format!(
-        "The user now sees a card with this change to {name:?}:\n{}\nIt is not saved. In one or two sentences, say what changes and that they keep it with the button on the card.",
+        "The user now sees this change to {name:?}, with a button to keep it:\n{}\nIt is not saved. In one or two sentences, say what changes and that nothing changes until they keep it. Do not say where the change or its button is: it can be in this chat or on their Automations map.",
         describe(zone, &Value::Object(after))
     );
     let proposal = json!({
@@ -968,7 +1128,7 @@ where
 /// from a run from ever getting that far.
 fn fix_refusal(patch: &Map<String, Value>, old: &[Value], new: &[Value]) -> Option<String> {
     if patch.get("toolAccess").and_then(Value::as_str) == Some("workspace") {
-        return Some("A fix may not let the automation do more than it may now. Leave out `changes_things`; if the work needs it, tell the user, who can change it on the Automations page.".into());
+        return Some("A fix may not let the automation do more than it may now. Leave out `access`; if the work needs it, tell the user, who can change it on the Automations page.".into());
     }
     if patch.contains_key("triggers") {
         return Some("A fix may not change what starts the automation. Give only `steps`.".into());
@@ -998,14 +1158,25 @@ fn fix_refusal(patch: &Map<String, Value>, old: &[Value], new: &[Value]) -> Opti
 }
 
 /// "Make it 9 instead": a call with a time and no `start` keeps the days the
-/// automation runs on now.
+/// automation runs on now. "Only on weekdays": one with days and no time keeps the time.
 fn with_old_schedule(input: &Value, wf: &Value) -> Value {
     let mut out = input.clone();
-    if start_of(input).ok().flatten().is_some() {
-        return out;
-    }
     let old = wf["triggers"].as_array().into_iter().flatten().find(|t| t["kind"] == "schedule");
     let Some(old) = old else { return out };
+    if let Some(start) = start_of(input).ok().flatten() {
+        let by_day = matches!(start, Start::Daily | Start::Weekdays | Start::Weekly | Start::Monthly);
+        let cron = old.get("cron").and_then(Value::as_str).unwrap_or_default();
+        let mut parts = cron.split(' ');
+        let minute = parts.next().and_then(|m| m.parse::<u32>().ok());
+        let hours: Option<Vec<u32>> = parts.next().map(|h| h.split(',').map(str::parse).collect()).and_then(Result::ok);
+        // Every cron it has at a plain time, or the other ones would be lost unseen.
+        let only = wf["triggers"].as_array().into_iter().flatten().filter(|t| t["kind"] == "schedule").count() == 1;
+        if let (true, true, true, Some(m), Some(hours)) = (by_day, only, list(input, "time").is_empty(), minute, hours)
+        {
+            out["time"] = hours.iter().map(|h| format!("{h}:{m:02}")).collect::<Vec<_>>().into();
+        }
+        return out;
+    }
     if let Some(ms) = old.get("intervalMs").and_then(Value::as_f64).filter(|_| field(input, &["every"]).is_some()) {
         out["start"] = json!(if ms % 3_600_000.0 == 0.0 { "hours" } else { "minutes" });
         return out;
@@ -1059,15 +1230,7 @@ where
         _ => "changes things: no".to_string(),
     });
     for (i, s) in wf["steps"].as_array().into_iter().flatten().enumerate() {
-        let name = match told(&s["name"]) {
-            hidden if hidden == HIDDEN => told(&s["id"]),
-            name => name,
-        };
-        let kind = match s["kind"].as_str() {
-            Some("approve") => "ask_me, waits for the user's yes".into(),
-            _ => nekko_js::display(&s["kind"]),
-        };
-        out.push(format!("step {}: {name} ({kind}): {}", i + 1, cut(&told(&s["run"]), 600)));
+        out.push(format!("step {}: {}: {}", i + 1, listed(s), shown(&s["run"])));
     }
     out.join("\n")
 }

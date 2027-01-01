@@ -20,11 +20,14 @@ import { AccountCloseSection, AccountDataSection, AccountOverviewSection, type A
 import { CloudSignIn, CODE_LIFETIME_MS, hasBeenWelcomed, type PendingCode } from '../cloud/CloudSignIn.js';
 import { OrganizationSettings } from '../cloud/OrganizationSettings.js';
 import { TeamSwitches } from '../cloud/PlanAndBilling.js';
+import { NekkoCloudMark } from '../cloud/NekkoCloudMark.js';
 import { SyncSettings } from '../cloud/SyncSettings.js';
+import { DeviceArt } from '../cloud/SyncVisual.js';
+import { ComputerArt } from '../fleet/ComputerArt.js';
 import { orgGate } from '../cloud/orgModel.js';
 import { useCloudStatus } from '../cloud/useCloudStatus.js';
-import { SettingsPanel, useSettingsPanelOpen } from '../SettingsPanel.js';
-import { goToSettingsPanel } from '../settingsPanels.js';
+import { SettingsHub, SettingsHubHome, SettingsPanel, useSettingsPanelOpen } from '../SettingsPanel.js';
+import { goToSettingsPanel, useSettingsPanels } from '../settingsPanels.js';
 import { useFleetGlance } from './fleetGlance.js';
 import { planWord, syncGlance } from './cloudGlance.js';
 import { CloudInvite } from './CloudInvite.js';
@@ -32,7 +35,11 @@ import { FleetOnOwnServer } from './FleetOnOwnServer.js';
 import { MembershipCard } from './MembershipCard.js';
 import { Milestones } from './Milestones.js';
 import { hostingLine, ServerPanel, useRemoteStatus } from './ServerPanel.js';
+import { YourCat } from './YourCat.js';
 import './account.css';
+
+/** The pages only someone signed in has. */
+const SIGNED_IN_PAGES = ['plan', 'data'];
 
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
 
@@ -43,6 +50,17 @@ export function planLine(status: CloudStatus | null, billing: BillingGlance | nu
   if (billing?.status === 'trialing' && billing.trialEndsAt) return tx('Trial, ends {date}', { date: shortDate(billing.trialEndsAt) });
   if (billing?.status === 'active' && billing.currentPeriodEnd) return tx(billing.cancelAtPeriodEnd ? msg('{plan}, ends {date}') : msg('{plan}, renews {date}'), { plan, date: shortDate(billing.currentPeriodEnd) });
   return plan;
+}
+
+/** A part of your account, drawn as what it is. Opens its page. */
+function Tile({ id, title, line, attention = false, children }: { id: string; title: string; line: string; attention?: boolean; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={() => goToSettingsPanel(id)} data-settings-open={id}>
+      <span className="account-tile-art" aria-hidden="true">{children}</span>
+      <span className="text-sm font-medium">{title}</span>
+      <span className={`truncate text-xs ${attention ? 'text-warning-text' : 'text-ink-faint'}`}>{line}</span>
+    </button>
+  );
 }
 
 function PlanIncludes({ status }: { status: CloudStatus }) {
@@ -59,8 +77,8 @@ function PlanIncludes({ status }: { status: CloudStatus }) {
 }
 
 /**
- * Settings > Account (#5763): your membership, your milestones, then one panel
- * for each thing that belongs to you: plan, sync, fleet, server, profiles,
+ * Settings > Account (#5763): your membership, sync, fleet and plan as tiles,
+ * your milestones and your cat, then a page each for the server, profile,
  * storage, privacy and helping the team.
  */
 export function AccountPage({ settings, update, active, goTo }: {
@@ -87,13 +105,19 @@ export function AccountPage({ settings, update, active, goTo }: {
   const signedIn = !!status?.signedIn;
   const email = status?.account?.email;
   useEffect(() => {
-    if (!signedIn) { setProfile(null); setBilling(null); return; }
+    if (!signedIn) { setProfile(null); setBilling(null); setError(''); return; }
     setPendingCode(null);
     let live = true;
     // The card does without the name and date when the service can't be reached.
     void cloudApi<AccountProfile>('GET', '/v1/account/profile').then((p) => { if (live) setProfile(p); }).catch(() => {});
     return () => { live = false; };
   }, [signedIn, email]);
+
+  // Closing the account takes its pages away: forget the open one, so signing in again starts at the overview.
+  const signedOut = !!status && !signedIn;
+  useEffect(() => {
+    if (signedOut && SIGNED_IN_PAGES.includes(useSettingsPanels.getState().account ?? '')) useSettingsPanels.setState({ account: null });
+  }, [signedOut]);
 
   const startSignIn = (create: boolean) => {
     if (pendingCode && Date.now() - pendingCode.sentAt > CODE_LIFETIME_MS) setPendingCode(null);
@@ -115,22 +139,41 @@ export function AccountPage({ settings, update, active, goTo }: {
   const usage = status?.sync.usage;
   const name = profile?.displayName || settings.userName?.trim() || '';
   const editName = () => {
-    goToSettingsPanel('data');
+    goToSettingsPanel('profile');
     requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[data-testid="account-name-edit"]')?.click());
   };
 
+  const devices = (status?.sync.devices ?? []).filter((d) => !d.revoked && (d.trusted || d.thisDevice));
+  const fleetLine = fleet?.computers ? tx('{n} of {total} online', { n: fleet.online, total: fleet.computers }) : hasFleet || ownFleet ? tx('Ready') : tx('Off');
+  const resting = sync.tone === 'quiet';
+
   return (
     <div className="account-page" data-testid="account-page">
+      <SettingsHub name={tx('Account')} unavailable={signedIn ? undefined : SIGNED_IN_PAGES}>
+      <SettingsHubHome className="account-home">
       <MembershipCard status={status} name={name} memberSince={profile?.createdAt} trialEndsAt={billing?.status === 'trialing' ? billing.trialEndsAt : null}
         fleet={fleet} firstChatAt={firstChatAt} chats={mine.length}
         action={signedIn
           ? <button type="button" className="btn" onClick={editName}>{tx('Edit')}</button>
           : <button type="button" className="btn btn-primary" onClick={() => startSignIn(!hasBeenWelcomed())} data-testid="account-sign-in">{pendingCode ? tx('Enter your sign-in code') : tx('Sign up or sign in')}</button>} />
-      {error && <p role="alert" className="text-xs text-danger-text">{error}</p>}
+      <div className="account-tiles">
+        <Tile id="cloud" title={tx('Sync')} line={sync.text} attention={sync.tone === 'attention'}>
+          {(devices.length ? devices : [{ id: 'this', label: null }]).slice(0, 3).map((d) => <DeviceArt key={d.id} label={d.label} width={56} off={resting} />)}
+        </Tile>
+        <Tile id="fleet" title={tx('Fleet')} line={fleetLine}>
+          <ComputerArt kind="server" state={fleet?.online ? 'free' : 'paused'} width={56} /><ComputerArt kind="pc" state={fleet?.online ? 'free' : 'paused'} width={56} />
+        </Tile>
+        {signedIn && status && <Tile id="plan" title={tx('Plan and billing')} line={planLine(status, billing)} attention={billing?.status === 'past_due'}><NekkoCloudMark size={60} hop={false} /></Tile>}
+      </div>
+      {/* Someone with nothing set up sees what Sync is for before they go looking. */}
+      {status && !signedIn && <CloudInvite kind="sync" {...invite} />}
       <ErrorBoundary label={msg('Milestones')}><Milestones cloud={status} active={active} /></ErrorBoundary>
+      <YourCat settings={settings} />
+      <h3 className="settings-more">{tx('More')}</h3>
+      </SettingsHubHome>
 
       {signedIn && status && (
-        <SettingsPanel id="plan" title={tx('Plan and billing')} line={planLine(status, billing)} attention={billing?.status === 'past_due'} Icon={StarIcon}>
+        <SettingsPanel id="plan" title={tx('Plan and billing')} line={planLine(status, billing)} attention={billing?.status === 'past_due'} Icon={StarIcon} row={false}>
           <PlanIncludes status={status} />
           {sells && <ErrorBoundary label={msg('Plan and billing')}><AccountBilling status={status} onBilling={setBilling} /></ErrorBoundary>}
           {/* Decision 0092: how Nekko staff turn billing features on (team accounts only). */}
@@ -138,12 +181,11 @@ export function AccountPage({ settings, update, active, goTo }: {
         </SettingsPanel>
       )}
 
-      {/* Someone with nothing set up sees what Sync is for before they go looking. */}
-      <SettingsPanel id="cloud" openByDefault={!!status && !signedIn} title={tx('Sync')} line={sync.text} attention={sync.tone === 'attention'} Icon={CloudIcon}>
+      <SettingsPanel id="cloud" row={false} title={tx('Sync')} line={sync.text} attention={sync.tone === 'attention'} Icon={CloudIcon}>
         <ErrorBoundary label={msg('Sync')}>{syncs ? <SyncSettings /> : <CloudInvite kind="sync" {...invite} />}</ErrorBoundary>
       </SettingsPanel>
 
-      <SettingsPanel id="fleet" title={tx('Fleet')} Icon={GfServerIcon} line={fleet?.computers ? tx('{n} of {total} online', { n: fleet.online, total: fleet.computers }) : hasFleet || ownFleet ? tx('Ready') : tx('Off')}>
+      <SettingsPanel id="fleet" row={false} title={tx('Fleet')} Icon={GfServerIcon} line={fleetLine}>
         <ErrorBoundary label={msg('Fleet')}>
           {gate !== 'signed-out' && gate !== 'needs-plan' ? <OrganizationSettings />
             : ownFleet ? <FleetOnOwnServer settings={settings} update={update} />
@@ -157,7 +199,13 @@ export function AccountPage({ settings, update, active, goTo }: {
         </ErrorBoundary>
       </SettingsPanel>
 
-      <SettingsPanel id="profile" title={profilesEnabled(settings) ? tx('Profiles') : tx('About you')} line={profilesEnabled(settings) ? activeProfile(settings).name : settings.userName?.trim()} Icon={UserIcon}>
+      <SettingsPanel id="profile" title={profilesEnabled(settings) ? tx('Profiles') : tx('Your profile')} line={profilesEnabled(settings) ? activeProfile(settings).name : name} Icon={UserIcon}>
+        {signedIn && status && (
+          <ErrorBoundary label={msg('Account')}>
+            <AccountOverviewSection status={status} busy={busy} setBusy={setBusy} setStatus={setStatus} setError={setError} onProfile={setProfile} />
+            {error && <p role="alert" className="text-xs text-danger-text">{error}</p>}
+          </ErrorBoundary>
+        )}
         <ErrorBoundary label={msg('Profiles')}><ProfilesSection /></ErrorBoundary>
         <AboutYouSection settings={settings} update={update} />
       </SettingsPanel>
@@ -171,7 +219,6 @@ export function AccountPage({ settings, update, active, goTo }: {
       {signedIn && status && (
         <SettingsPanel id="data" title={tx('Privacy and data')} Icon={ShieldIcon}>
           <ErrorBoundary label={msg('Account')}>
-            <AccountOverviewSection status={status} busy={busy} setBusy={setBusy} setStatus={setStatus} setError={setError} onProfile={setProfile} />
             <AccountDataSection />
             <AccountCloseSection status={status} busy={busy} setBusy={setBusy} setStatus={setStatus} />
           </ErrorBoundary>
@@ -182,6 +229,8 @@ export function AccountPage({ settings, update, active, goTo }: {
         <ErrorBoundary label={msg('Usage reports')}><UsageReportsSection settings={settings} update={update} /></ErrorBoundary>
         <ErrorBoundary label={msg('GitHub support')}><GitHubStarSupport /></ErrorBoundary>
       </SettingsPanel>
+
+      </SettingsHub>
 
       {signIn && <CloudSignIn start={signIn} status={status} pending={pendingCode} onPending={setPendingCode} onClose={() => setSignIn(null)} />}
     </div>

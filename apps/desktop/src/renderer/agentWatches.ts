@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
 import { parsePrUrl, truncateWords, type AgentEvent, type AgentWatchView, type ToolCall, type ToolResult } from '@nekko-agent/shared';
+import { afterPaint } from './afterPaint.js';
 import { compactSentence } from './subagentActivity.js';
 
 /**
@@ -242,7 +243,8 @@ export function refreshAgentWatches(sessionId: string): void {
 function start(sessionId: string, e: Entry): void {
   const api = typeof window !== 'undefined' ? window.nekko : undefined;
   if (!api) return;
-  refreshAgentWatches(sessionId);
+  // The list is not in the first frame either way: asking for it waits until that frame is out (#1998).
+  const cancelFirst = afterPaint(() => refreshAgentWatches(sessionId));
   // The slow fallback poll skips while the window is hidden, and the list is read at once when it is shown again.
   const timer = setInterval(() => { if (!document.hidden) refreshAgentWatches(sessionId); }, POLL_MS);
   const shown = () => { if (!document.hidden) refreshAgentWatches(sessionId); };
@@ -252,7 +254,7 @@ function start(sessionId: string, e: Entry): void {
   const off = api.onAgentEvent?.((event) => {
     if (event.sessionId === sessionId && changes(event)) refreshAgentWatches(sessionId);
   });
-  e.stop = () => { clearInterval(timer); document.removeEventListener('visibilitychange', shown); off?.(); };
+  e.stop = () => { cancelFirst(); clearInterval(timer); document.removeEventListener('visibilitychange', shown); off?.(); };
 }
 
 function subscribe(sessionId: string, fn: () => void): () => void {

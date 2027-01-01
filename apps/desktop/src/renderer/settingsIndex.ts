@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import { AUTO_ARCHIVE_CHOICES, autoArchiveDays, telemetryChoice, type AppSettings } from '@nekko-agent/shared';
+import { densityOf } from './density.js';
 import { languageChoices, languagePatch, supportedLanguage, translate } from './i18n.js';
 import { railItemVisible } from './nav-order.js';
 import { textScaleOf, useStore } from './store.js';
@@ -15,6 +17,26 @@ export async function saveSettings(patch: Partial<AppSettings>) {
   } catch (e) { useStore.getState().pushToast('error', (e as Error).message); }
 }
 
+/**
+ * Keep the standing instructions current while a page shows them or the tone
+ * inside them: a paired phone may have picked another tone since they were
+ * read. Read when the page opens and when the window is come back to.
+ */
+export function useFreshInstructions() {
+  useEffect(() => {
+    let gone = false;
+    const read = async () => {
+      const next = await Promise.resolve().then(() => window.nekko.getSettings()).catch(() => null);
+      const { settings } = useStore.getState();
+      if (gone || !next || !settings || next.systemInstructions === settings.systemInstructions) return;
+      useStore.setState({ settings: { ...settings, systemInstructions: next.systemInstructions } });
+    };
+    void read();
+    window.addEventListener('focus', read);
+    return () => { gone = true; window.removeEventListener('focus', read); };
+  }, []);
+}
+
 /** The in-progress surfaces under Settings > Developer > Experimental. */
 export const EXPERIMENTAL_FLAGS = [
   { key: 'resourceQueue', label: 'Developer resource queue', desc: 'Experimental outbound coordinator: register this machine and manually claim prompt jobs in Model Server. No automatic pickup.' },
@@ -24,7 +46,6 @@ export const EXPERIMENTAL_FLAGS = [
   { key: 'voice', label: 'Voice mode', desc: 'Add Voice beside Chat, Photo and Video in the message box: narration, voice-overs, edits and conversions. Narrate reads text and Markdown aloud with this computer\'s own voices; the other tasks wait for a voice model.' },
   { key: 'memory', label: 'Memory', desc: 'Show the Memory tab: browse and edit global and per-project memory.' },
   { key: 'fleet', label: 'Fleet', desc: 'Show Fleet in the sidebar before this account has a fleet. With a fleet it shows on its own.' },
-  { key: 'newAutomations', label: 'New automations', desc: 'For the new automations, which are still being built. Ask for one in a chat: the agent drafts it, and you turn it on.' },
   { key: 'workflowLoopbackListener', label: 'Scheduled task loopback listener', desc: 'Listen on 127.0.0.1:1441 for inbound scheduled task webhooks (desktop only).' },
 ] as const;
 
@@ -36,7 +57,7 @@ export interface SettingEntry {
   id: string;
   label: string;
   /** The Settings group (`settings-<group>` on the page) it lives in. */
-  group: 'support' | 'general' | 'customize' | 'agents' | 'safety' | 'git' | 'system' | 'developer';
+  group: 'support' | 'general' | 'notifications' | 'customize' | 'agents' | 'safety' | 'git' | 'system' | 'developer';
   /** Extra words people search for that the label does not say. */
   keywords?: string;
   control: SettingControl;
@@ -67,7 +88,9 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: 'reduce-motion', label: 'Reduce motion', group: 'customize', keywords: 'accessibility animation animations motion still calm vestibular', control: { kind: 'select', options: [{ value: 'system', label: 'Match system' }, { value: 'always', label: 'Always' }], get: (s) => (s.reduceMotion === 'always' ? 'always' : 'system'), set: (v) => ({ reduceMotion: v === 'always' ? 'always' : 'system' }) } },
   { id: 'agent-activity-animation', label: 'Agent activity animation', group: 'customize', keywords: 'animations accessibility motion reduce nekko moving panel', control: toggle((s) => s.agentActivityAnimation !== false, (v) => ({ agentActivityAnimation: v })) },
   { id: 'mascot', label: 'Show Nekko mascot', group: 'customize', keywords: 'fun cat', control: toggle((s) => s.mascotEnabled === true, (v) => ({ mascotEnabled: v })) },
-  { id: 'desktop-notifications', label: 'Desktop notifications', group: 'general', keywords: 'alerts system', control: toggle((s) => s.desktopNotifications !== false, (v) => ({ desktopNotifications: v })) },
+  { id: 'desktop-notifications', label: 'Desktop notifications', group: 'notifications', keywords: 'alerts system', control: toggle((s) => s.desktopNotifications !== false, (v) => ({ desktopNotifications: v })) },
+  { id: 'notify-when-needed', label: 'Notify only when I’m needed', group: 'notifications', keywords: 'alerts quiet finished replies fewer', control: toggle((s) => s.notifyWhenNeeded === true, (v) => ({ notifyWhenNeeded: v })) },
+  { id: 'density', label: 'Density', group: 'customize', keywords: 'compact comfortable spacing tight rows chats', control: { kind: 'select', options: [{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }], get: densityOf, set: (v) => ({ density: v === 'compact' ? 'compact' : 'comfortable' }) } },
   { id: 'plan-display', label: 'Plan display', group: 'customize', keywords: 'composer hidden restore full balanced rows completed timeline dots', control: { kind: 'select', options: PLAN_DISPLAYS, get: s => s.planDisplay ?? 'balanced', set: v => ({ planDisplay: v as PlanDisplay }) } },
   { id: 'text-size', label: 'Text size', group: 'customize', keywords: 'font scale zoom accessibility bigger larger smaller preview', control: { kind: 'select', options: TEXT_SCALES.map((n) => ({ value: String(n), label: `${n}%` })), get: (s) => String(textScaleOf(s.textScale)), set: (v) => ({ textScale: Number(v) }) } },
   { id: 'internet-recovery', label: 'Automatically resume after internet restoration', group: 'agents', keywords: 'offline reconnect retry', control: toggle((s) => s.autoResumeOnInternetRestore === true, (v) => ({ autoResumeOnInternetRestore: v })) },
@@ -84,25 +107,26 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 /** Each Settings group with the sections it holds, so searching "hooks" or "guardrails" can jump there. */
 export const SETTINGS_PAGES: Array<{ group: string; label: string; keywords: string }> = [
   { group: 'usage', label: msg('Usage and limits'), keywords: 'spending budget electricity savings admin billing' },
-  { group: 'account', label: 'Account', keywords: 'membership plan sign in sign out milestones achievements member since' },
+  { group: 'account', label: 'Account', keywords: 'membership plan sign in milestones achievements member since' },
   { group: 'plan', label: 'Plan and billing', keywords: 'subscription pro enterprise trial invoices payment card upgrade cancel' },
-  { group: 'profile', label: 'Profiles and about you', keywords: 'about you name email what you do role work profile account me' },
+  { group: 'profile', label: 'Your profile', keywords: 'profiles and about you display name email devices sign out what you do role work profile account me' },
   { group: 'support', label: 'Help out the Nekko team', keywords: 'support star starred github improve usage crash reports telemetry privacy' },
   { group: 'cloud', label: 'Sync', keywords: 'nekko cloud sync chats library devices recovery key approve computer' },
   { group: 'fleet', label: 'Fleet', keywords: 'fleet management organization team members invite share computers' },
   { group: 'hosting', label: 'Nekko Cloud or your own server', keywords: 'nekko cloud self host self-host own server relay switch' },
   { group: 'storage', label: 'Storage', keywords: 'disk space cleanup caches chat history size nekko cloud storage' },
-  { group: 'data', label: 'Privacy and data', keywords: 'account download export email preferences signed-in devices close delete account display name' },
-  { group: 'general', label: 'General', keywords: 'voice dictation voice downloads kokoro ffmpeg mp3 notifications chat history chats archive complete idle delete confirm desktop behavior close window tray low memory language tips setup wizard' },
-  { group: 'customize', label: 'Look and layout', keywords: 'appearance look layout message box composer panel card terminal dock bottom ide your look export style plugin sync follow other computers this computer only customize view theme agents wall fun style fonts text size accessibility bigger larger smaller sidebar motion animation animations reduce what shows show hide pieces controls simple detailed working steps smart tool calls fold reasoning hide show developer screens desktops monitors new agents placement balanced main screen' },
+  { group: 'data', label: 'Privacy and data', keywords: 'account download export email preferences signed-in devices close delete account' },
+  { group: 'general', label: 'General', keywords: 'voice dictation voice downloads kokoro ffmpeg mp3 chat history chats archive complete idle delete confirm desktop behavior close window tray low memory language tips setup wizard' },
+  { group: 'notifications', label: 'Notifications', keywords: 'alerts desktop toast billing notify finished needed approval question' },
+  { group: 'customize', label: 'Look and layout', keywords: 'appearance density compact comfortable tone cat look layout message box composer panel card terminal dock bottom ide your look export style plugin sync follow other computers this computer only customize view theme agents wall fun style fonts text size accessibility bigger larger smaller sidebar motion animation animations reduce what shows show hide pieces controls simple detailed working steps smart tool calls fold reasoning hide show developer screens desktops monitors new agents placement balanced main screen' },
   { group: 'agents', label: 'Agents', keywords: 'system prompt wrapper customization prompt size profiles hooks spec-driven development orchestration delegation routes automations' },
-  { group: 'safety', label: 'Safety', keywords: 'chat modes default mode no restrictions yolo ask security step-up sandbox guardrails permissions' },
+  { group: 'safety', label: 'Safety', keywords: 'chat modes default mode no restrictions yolo ask security step-up sandbox guardrails permissions browser web tasks sign out signed in sites downloads never use' },
   { group: 'connectors', label: 'Connectors and tools', keywords: 'mcp servers terminal shell agent server cli accounts connect sign in disconnect github gitlab google gmail drive calendar microsoft outlook slack discord linear jira trello notion token key privacy' },
   { group: 'connections', label: 'Connections', keywords: 'network activity log all connections off' },
   { group: 'phone', label: 'Phone and computers', keywords: 'phone pairing qr mobile iphone remote access relay tailscale computers fleet devices' },
   { group: 'git', label: 'Git', keywords: 'git management worktrees repository projects dependency reuse separate security domain repositories checkout branch baseline remove merged project management issues pull requests' },
   { group: 'system', label: 'System', keywords: 'updates service backup import export delete reset data privacy' },
-  { group: 'developer', label: 'Developer', keywords: 'developer experimental feature flags setup replay reset onboarding open a state first chat first local model simulate restore server controls token notice' },
+  { group: 'developer', label: 'Developer', keywords: 'developer experimental feature flags setup replay reset onboarding first visits introductions guides open a state first chat first local model simulate restore server controls token notice' },
 ];
 
 /** Fired when openSettingsGroup() leaves a target for a Settings page already on screen. */

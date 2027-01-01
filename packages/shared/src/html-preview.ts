@@ -17,6 +17,8 @@ export const HTML_PREVIEW_CHANNELS = {
 } as const;
 
 export interface HtmlPreviewOptions {
+  /** With an empty path, serve only these already-authorized HTML bytes. Never a folder or internet access. */
+  source?: string;
   /** Let the page load from the internet (https and wss only). Off by default. */
   internet: boolean;
   /**

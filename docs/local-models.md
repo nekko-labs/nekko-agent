@@ -9,6 +9,8 @@ For supported models, the model's page shows **Ways to run**: a list of tested c
 
 An opened model starts with its **setup**: the variant, the **Engine** it loads on and its **Draft model**, side by side. Each pick is saved for that file and used by every load, so different models can run on different engines (llama.cpp for one, flyx for another). The Engines block still sets the default a model uses until you pick. Search covers every file type by default (**All formats**), and **Drafts** lists draft models. A drafter downloads on its own even before its base model is here; opened, it links to the base models in the list it is made for, and once both are on disk you pick it as the base's **Draft model**.
 
+In the desktop chat picker, if a load setting fails to save, use **Retry save** or change another load setting to retry it. A newer choice saved in the model’s setup takes precedence for that setting.
+
 ## Create and edit photos
 
 Open **Photo** to make pictures from a prompt. If you do not have a picture model yet, choose one of the models picked for your computer and press **Download and set up**. Nekko handles the model and its supporting files; they are not separate models you need to choose yourself. The image engine is also installed when needed. Downloads are shared with the **Models** list, where they lead the list with their progress and a cancel button.
@@ -113,6 +115,8 @@ the engine before it starts. If an engine still dies for a missing DLL, the erro
 and links Microsoft's 25 MB redistributable.
 
 ### Engines
+
+On a paired iPhone or Android phone, changing **Engine** in a model’s settings updates the controls without saving. Compatible edits stay pending. To resolve incompatible edits, switch back or choose **Discard incompatible edits**. If a retained draft is unavailable for the new engine, choose **None** or a compatible draft before tapping **Save for next load**.
 
 An engine is the program that runs a model. **Models > Local model server > Engines** lists every engine Nekko knows, one group per kind of model. It starts folded and names the engine in use; click it, or **Engines** in the side menu, to open it.
 
@@ -602,3 +606,7 @@ Open **Models** in the app rail. **Local model server** contains the built-in en
 ## Automatic routing and local subagents
 
 Local models participate in cross-provider routing only when the chat explicitly enables Fusion. A saved prefer-local subagent preference does not grant permission. Classify models as Small/Medium/Large/Frontier and set a separate subagent capability target in Settings → Agents. See [Fusion routing and model tiers](fusion-routing.md) for strategies, provider boundaries and setup steps.
+
+## Compare local workflows
+
+Try the [offline coding task](/docs/claude-code-alternative), [offline ChatGPT comparison](/docs/private-chatgpt-alternative) or [local still-image trial](/docs/grok-imagine-alternative) to see what to check before switching.

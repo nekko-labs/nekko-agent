@@ -49,7 +49,7 @@ running (GitHub reports that job as failed) or when one of its runners stops wit
 Turn these off with the other desktop notifications in Settings.
 
 Your phone hears about the same two things through the computer it is paired with. On the
-iPhone, Nekko Cloud's relay pushes "CI runner alert: A Mac in your organization needs a look.",
+iPhone, Nekko Cloud's relay pushes "CI runner alert: A Mac in your organization needs a look",
 without the Mac's name, because the relay cannot read what your computers say. While the app
 is still connected in the background, the iPhone and Android phones show the full words
 instead. Several of your Macs may send the same alert; the phone shows it once. Tap it to open

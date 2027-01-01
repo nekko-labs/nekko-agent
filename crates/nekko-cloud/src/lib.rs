@@ -38,6 +38,7 @@ mod org_records;
 mod orgs;
 mod pace;
 pub mod prefs;
+mod previews;
 mod project_icons;
 pub mod reach;
 pub mod records;
@@ -108,6 +109,7 @@ pub const CHANNELS: &[&str] = &[
     "sync:setKind",
     "sync:deleteAll",
     "library:sync",
+    "library:previews",
     "org:list",
     "org:create",
     "org:get",
@@ -192,6 +194,7 @@ struct Live {
     /// the same one again waits five minutes, so a failing write isn't retried every few seconds.
     reach_kicked: Option<(String, std::time::Instant)>,
     syncing: bool,
+    preview_batches: bool,
     reusable_version: u64,
     chat_metadata_version: u64,
     /// Counts the profile's look and settings taken from the cloud, so clients know to re-read them.
@@ -617,6 +620,7 @@ impl Cloud {
             "sync:deleteAll" => self.delete_all().await,
             // The files Library lists on this computer (#2748). Kept only while Library sync is
             // available to this account; a new or changed file starts a sync at once.
+            "library:previews" => self.read_previews(args.first().unwrap_or(&Value::Null)).await,
             "library:sync" => {
                 if !self.library_available() {
                     return Ok(self.status());
@@ -624,8 +628,10 @@ impl Cloud {
                 let files = library::files_from_app(args.first().unwrap_or(&Value::Null));
                 let mut fresh = false;
                 self.edit(|s| {
-                    for f in files {
-                        if s.library_files.len() >= library::MAX_FILES && !s.library_files.contains_key(&f.path) {
+                    for mut f in files {
+                        if let Some(old) = s.library_files.get(&f.path) {
+                            library::keep_preview(&mut f, old);
+                        } else if s.library_files.len() >= library::MAX_FILES {
                             continue;
                         }
                         if s.library_files.get(&f.path) != Some(&f) {
@@ -1099,7 +1105,10 @@ impl Cloud {
                         "id": id, "deviceId": f.device_id, "device": f.device, "path": path, "originalPath": f.path,
                         "title": f.title, "kind": f.kind, "chat": f.chat, "modifiedAt": f.modified_at, "size": f.size,
                     });
-                    if !f.thumbnail_data.is_empty() {
+                    if let Some(rev) = s.preview_revisions.get(id).filter(|_| on) {
+                        obj["previewRevision"] = json!(rev);
+                        obj["fileRevision"] = json!(s.revisions.get(id));
+                    } else if !f.thumbnail_data.is_empty() {
                         obj["thumbnailData"] = json!(f.thumbnail_data);
                     }
                     if f.thumb_only {
@@ -2250,8 +2259,12 @@ impl Cloud {
                 let s = lock(&self.state);
                 (s.cursor, s.rewinds)
             };
-            let page =
-                self.api.get(token, &format!("/v1/sync/pull?since={since}&limit={PULL_PAGE}")).await.map_err(e)?;
+            let page = self
+                .api
+                .get(token, &format!("/v1/sync/pull?since={since}&limit={PULL_PAGE}&previews=defer"))
+                .await
+                .map_err(e)?;
+            lock(&self.live).preview_batches = page["previewBatches"] == true;
             let objects = page["objects"].as_array().cloned().unwrap_or_default();
             let held = self.key_id();
             // Moves the cursor on, unless a kind came back on since this page began.
@@ -2300,6 +2313,9 @@ impl Cloud {
     /// still write. Anything that doesn't open, or isn't newer than a revision
     /// seen before (a rollback), is ignored.
     fn apply(&self, account_id: &str, o: &Value) -> Result<(), String> {
+        if o["collection"] == previews::COLLECTION {
+            return self.note_preview(o);
+        }
         let (Some(collection), Some(oid), Some(rev), Some(kid), Some(blob)) = (
             o["collection"].as_str(),
             o["objectId"].as_str(),
@@ -2575,6 +2591,7 @@ impl Cloud {
         };
         if from == mine {
             return self.edit(|s| {
+                s.preview_revisions.remove(oid);
                 s.revisions.insert(oid.into(), rev);
             });
         }
@@ -2592,6 +2609,7 @@ impl Cloud {
                     // Store the metadata and thumbnail but write nothing to disk.
                     lock(&self.live).pulled += 1;
                     return self.edit(|s| {
+                        s.preview_revisions.remove(oid);
                         s.revisions.insert(oid.into(), rev);
                         s.library_remote.insert(oid.into(), f);
                     });
@@ -2606,6 +2624,7 @@ impl Cloud {
                     lock(&self.live).pulled += 1;
                 }
                 self.edit(|s| {
+                    s.preview_revisions.remove(oid);
                     s.revisions.insert(oid.into(), rev);
                     if written {
                         s.library_remote.insert(oid.into(), f);
@@ -2615,6 +2634,7 @@ impl Cloud {
                 })
             }
             LibraryRecord::Deleted { .. } => self.edit(|s| {
+                s.preview_revisions.remove(oid);
                 s.revisions.insert(oid.into(), rev);
                 s.library_remote.remove(oid);
             }),
@@ -3050,6 +3070,7 @@ impl Cloud {
         let key_id = self.key_id();
         let keyring = self.keyring(key_id).ok_or("This device has no sync keys.")?;
 
+        let separate = lock(&self.live).preview_batches;
         enum Work {
             File {
                 path: String,
@@ -3105,18 +3126,19 @@ impl Cloud {
                         k.key_id == key_id
                             && k.size == size
                             && k.modified_at == modified
-                            && k.thumbnail_digest
-                                == st
-                                    .library_files
-                                    .get(path)
-                                    .map(|f| {
-                                        if f.thumbnail_data.is_empty() {
-                                            String::new()
-                                        } else {
-                                            records::digest(f.thumbnail_data.as_bytes())
-                                        }
-                                    })
-                                    .unwrap_or_default()
+                            && (separate
+                                || k.thumbnail_digest
+                                    == st
+                                        .library_files
+                                        .get(path)
+                                        .map(|f| {
+                                            if f.thumbnail_data.is_empty() {
+                                                String::new()
+                                            } else {
+                                                records::digest(f.thumbnail_data.as_bytes())
+                                            }
+                                        })
+                                        .unwrap_or_default())
                     }) {
                         work.push(Work::File { path: path.clone(), size, modified });
                     }
@@ -3202,10 +3224,17 @@ impl Cloud {
                         // whose thumbnail hasn't changed) is only noted, not uploaded.
                         let what = serde_json::to_vec(&json!([f.title, f.kind, f.chat])).unwrap_or_default();
                         let digest = records::digest(&[what, data.clone()].concat());
-                        let thumbnail_digest = if f.thumbnail_data.is_empty() {
-                            String::new()
-                        } else {
+                        // A saved file can change before a new screen capture arrives.
+                        // Don't attach the old still to the new contents. A re-key of
+                        // unchanged contents does need a freshly sealed preview.
+                        let thumbnail_digest = if !separate && !f.thumbnail_data.is_empty() {
                             records::digest(f.thumbnail_data.as_bytes())
+                        } else {
+                            st.library
+                                .get(&path)
+                                .filter(|old| old.digest != digest)
+                                .map(|old| old.thumbnail_digest.clone())
+                                .unwrap_or_default()
                         };
                         let synced = LibrarySynced {
                             modified_at: modified,
@@ -3219,14 +3248,21 @@ impl Cloud {
                             !k.deleted
                                 && k.key_id == key_id
                                 && k.digest == synced.digest
-                                && k.thumbnail_digest == synced.thumbnail_digest
+                                && (separate || k.thumbnail_digest == synced.thumbnail_digest)
                         }) {
                             self.edit(|s| {
-                                s.library.insert(path.clone(), synced.clone());
+                                if let Some(previous) = s.library.get_mut(&path) {
+                                    previous.modified_at = modified;
+                                    previous.size = size;
+                                }
                             })?;
                             continue;
                         }
-                        let plain = library::file_plaintext(&device_id, &st.device_label, f, modified, &data);
+                        let mut original = f.clone();
+                        if separate {
+                            original.thumbnail_data.clear();
+                        }
+                        let plain = library::file_plaintext(&device_id, &st.device_label, &original, modified, &data);
                         (path, plain, synced)
                     }
                 };
@@ -3273,6 +3309,7 @@ impl Cloud {
                     Some("ok") => {
                         lock(&self.live).pushed += 1;
                         self.edit(|s| {
+                            s.preview_revisions.remove(&oid);
                             s.revisions.insert(oid, revision);
                             s.library.insert(path, synced);
                         })?;
@@ -3288,6 +3325,10 @@ impl Cloud {
                     _ => {}
                 }
             }
+        }
+        if separate && !again {
+            // A missing picture must never block originals or unrelated sync kinds.
+            again |= self.push_previews(token, &st, &skipped).await.unwrap_or(false);
         }
         lock(&self.live).library_skipped = skipped;
         Ok(again)

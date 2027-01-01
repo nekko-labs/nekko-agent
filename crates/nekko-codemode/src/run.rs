@@ -197,6 +197,23 @@ const PRELUDE: &str = r#"
       return r.output;
     };
   }
+  // Lower to the ordinary checked tool BEFORE approval, hooks and execution.
+  if (tools.bash && !tools.exec) tools.exec = async ({program, args = [], cwd}) => {
+    if (typeof program !== 'string' || !/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(program) || !Array.isArray(args))
+      throw new Error('Use a simple executable name and an array of string arguments.');
+    const quote = a => {
+      if (typeof a !== 'string' || /[\x00-\x1f"$%!`\\^]/.test(a))
+        throw new Error('Unsupported argument: use forward slashes and a script file for complex expressions.');
+      return /^[a-zA-Z0-9_./:=+-]+$/.test(a) ? a : '"' + a + '"';
+    };
+    const command = [program, ...args.map(quote)].join(' ');
+    const output = await tools.bash({command, cwd, argv:[program,...args], splitOutput:true});
+    try {
+      const result = parse(output);
+      if (typeof result.stdout === 'string' && typeof result.stderr === 'string') return result;
+    } catch {}
+    throw new Error('Incomplete or unsupported structured output. Read any saved result instead. ' + output);
+  };
   globalThis.tools = Object.freeze(tools);
   // setTimeout / clearTimeout: registering is immediate; the host driver
   // sleeps between pending jobs and fires callbacks when they come due.
@@ -704,6 +721,23 @@ mod tests {
         let out = run(code, &names(&["list", "read", "boom"]), &limits, Box::new(|| false), host(log.clone()));
         let calls = log.take();
         (out, calls)
+    }
+
+    #[test]
+    fn exec_keeps_query_whole_and_diagnostics_out_of_json() {
+        let out = run(
+            "return JSON.parse((await tools.exec({program:'gh',args:['api','commits?a=b&c=d']})).stdout).sha",
+            &names(&["bash"]),
+            &Limits::default(),
+            Box::new(|| false),
+            Box::new(|name, input| {
+                assert_eq!(name, "bash");
+                assert_eq!(input["command"], r#"gh api "commits?a=b&c=d""#);
+                assert_eq!(input["argv"], json!(["gh", "api", "commits?a=b&c=d"]));
+                (json!({"stdout":json!({"sha":"abc"}).to_string(),"stderr":"diagnostic"}).to_string(), false)
+            }),
+        );
+        assert_eq!(out.output, "abc");
     }
 
     #[test]

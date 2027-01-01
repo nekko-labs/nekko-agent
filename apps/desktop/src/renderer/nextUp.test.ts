@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PendingInput, SessionSummary } from '@nekko-agent/shared';
-import { canMoveTodo, composeBrief, dueWords, indentTodo, moveNote, moveTodo, needsYou, outdentTodo, readNextUp, readNotebook, repeatWords, reminderWords, shiftTodo, sortAssigned, sortTodos, todoRows, unfinishedWork, waited, writeNotebook, NOTEBOOK_KEY, type AssignedItem, type Todo } from './nextUp.js';
+import { canMoveTodo, composeBrief, dueWords, indentTodo, moveNote, moveTodo, needsYou, nextUpCount, outdentTodo, readNextUp, readNotebook, repeatWords, reminderWords, shiftTodo, sortAssigned, sortTodos, todoRows, unfinishedWork, waited, writeNotebook, NOTEBOOK_KEY, type AssignedItem, type Todo } from './nextUp.js';
 import { loadWallState, toWallSetting, DEFAULT_WALL_STATE } from './commandWall.js';
 
 const NOW = new Date(2026, 11, 18, 9, 0).getTime();
@@ -18,6 +18,11 @@ describe('needs you', () => {
     expect(items.map((i) => i.sessionId)).toEqual(['b', 'a']);
     expect(items[0]).toMatchObject({ kind: 'approval', ask: 'Wants to run npm publish', title: 'Chat b' });
     expect(items[1]).toMatchObject({ kind: 'question', ask: 'Keep the old price IDs?' });
+  });
+  it('leaves out a chat this window does not list, since it has no chat to open', () => {
+    const pending = { listed: question('listed', NOW), hidden: question('hidden', NOW - 3600000) };
+    expect(needsYou(pending, [chat('listed')], NOW).map((i) => i.sessionId)).toEqual(['listed']);
+    expect(nextUpCount(pending, [chat('listed')])).toBe(1);
   });
 });
 

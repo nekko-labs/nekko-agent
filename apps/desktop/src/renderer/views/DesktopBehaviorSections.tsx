@@ -1,6 +1,6 @@
 import React from 'react';
 import type { AppSettings } from '@nekko-agent/shared';
-import { useT } from '../i18n.js';
+import { SlideToggle } from '../components/library/SlideToggle.js';
 import { Toggle } from './SettingsView.js';
 import { SettingRow, SettingsSection } from '../components/SettingsSection.js';
 import { tx, useTexts } from '../texts.js';
@@ -54,19 +54,9 @@ export function AccessibilitySection({ settings, update }: Props) {
   // The OS preference on its own, to say why "Match system" is already still.
   const osReduced = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const choice = settings.reduceMotion === 'always' ? 'always' : 'system';
-  return <SettingRow id="accessibility" title={tx('Reduce motion')} htmlFor="accessibility-reduce-motion"
+  return <SettingRow id="accessibility" title={tx('Reduce motion')}
       detail={choice === 'system'
         ? osReduced ? tx('Your system asks for less motion, so Nekko keeps still: no animated reply text, fades or moving backgrounds.') : tx('Follows your system. Always stops animated reply text, fades, moving backgrounds and other decorative movement in Nekko only.')
         : tx('Nekko keeps still: no animated reply text, fades or moving backgrounds. Text and changes still appear straight away.')}
-      control={<select id="accessibility-reduce-motion" className="quiet-field max-w-[200px] py-1.5" value={choice} onChange={e => update({ reduceMotion: e.target.value === 'always' ? 'always' : 'system' })}>
-        <option value="system">{tx('Match system')}</option><option value="always">{tx('Always')}</option>
-      </select>} />;
-}
-
-export function FunSection({ settings, update }: Props) {
-  const tr = useT();
-  return <SettingsSection id="fun" title={tx('Fun')}>
-    <SettingRow className="mt-(--q-inline)" title={tr('settings.mascot')}
-      control={<Toggle aria-label={tx('Show Nekko mascot')} on={settings.mascotEnabled} onChange={v => update({ mascotEnabled: v })} />} />
-  </SettingsSection>;
+      control={<SlideToggle label={tx('Reduce motion')} value={choice} onChange={(reduceMotion) => update({ reduceMotion })} options={[{ id: 'system', label: tx('Match system') }, { id: 'always', label: tx('Always') }]} />} />;
 }

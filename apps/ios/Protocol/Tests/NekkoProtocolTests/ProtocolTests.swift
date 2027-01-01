@@ -57,6 +57,9 @@ final class E2ETests: XCTestCase {
         XCTAssertEqual(E2E.activityTag("s2"), "c999df987ff9835d74f4acf7bae0b592")
         // A fleet runner alert's tag, as `runner_tag` in crates/nekko-remote computes it.
         XCTAssertEqual(E2E.runnerTag("offline:o1/d2"), "2427d817a2aa3293201e92116978c72b")
+        // The same vector as the relay's push.test.ts.
+        XCTAssertEqual(E2E.finishedId(room: "Room-1"), "d23305248c71d638358c5cdd55e13c4a")
+        XCTAssertEqual(E2E.needsYouId(room: "Room-1"), "bf6a961fbc726814cf60ff07926e2b4c")
     }
 
     func testHex() {
@@ -287,6 +290,9 @@ final class WireTests: XCTestCase {
         XCTAssertTrue(pc.voiceEnabled)
         XCTAssertTrue(pc.known)
         XCTAssertEqual(PcSettings.patch(mode: .ask), ["defaultChatMode": "ask"])
+        XCTAssertNil(pc.agentTone, "a computer that can't take a tone says none")
+        XCTAssertEqual(PcSettings.from(["agentTone": "Concise"]).agentTone, "Concise")
+        XCTAssertEqual(PcSettings.patch(tone: "Friendly"), ["agentTone": "Friendly"])
     }
 
     func testDecodesPhoneChanges() throws {

@@ -256,6 +256,7 @@ struct ModelPicker: View {
     @Environment(ComputersStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
+    @State private var inspected: ModelInfo?
     @State private var query = ""
     @FocusState private var searching: Bool
     @State private var scope = ModelScope.all
@@ -305,6 +306,7 @@ struct ModelPicker: View {
         }
         .pawRefreshable { await store.loadAllModels(force: true); await store.loadAllLimits() }
         .onChange(of: query.isEmpty) { _, empty in if empty { scope = .all } }
+        .sheet(item: $inspected) { LocalModelDetails(computer: store.activeId, model: $0) }
         .watchingProvider(selected.0)
         .task(id: [store.activeId, store.conn == .online ? "online" : nil]) {
             await store.loadAllModels()
@@ -522,28 +524,104 @@ struct ModelPicker: View {
     /// `provider` names the account beside a starred model, so the same model starred on two Claude accounts reads apart.
     private func row(_ p: String, _ m: String, _ name: String, loaded: Bool = false, provider: String? = nil, meta: String? = nil) -> some View {
         let plan = planWords(p, m)
-        return ModelRow(name: name, detail: [name != m ? m : nil, provider].compactMap { $0 }.joined(separator: " · "),
-                        // The desktop shows this on hover; a phone has none, so it sits under the name.
-                        why: plan.detail, whyId: "modelPicker.planDetail.\(m)",
-                        selected: selected.0 == p && selected.1 == m, blocked: plan.blocked) {
-            // The account slider follows the pick, also from Recent after looking at another account.
-            viewing = nil
-            pick(p, m)
-            if setEffort == nil { dismiss() }
-        } trailing: {
-            if plan.blocked, let blocked = plan.note {
-                Text(blocked).foregroundStyle(palette.danger).accessibilityIdentifier("modelPicker.blocked.\(m)")
-            } else if let note = plan.note {
-                // In place of the context, as the desktop puts it in place of the price.
-                Text(note).accessibilityIdentifier("modelPicker.planNote.\(m)")
-            } else if let meta {
-                // Size or context (#2925): only what the provider reported.
-                Text(verbatim: meta)
+        let local = store.providers.first { $0.id == p }?.isLocal == true || p.hasPrefix("computer:")
+        let title = local ? shortLocalName(name) : name
+        return HStack(spacing: 0) {
+            ModelRow(name: title, detail: [!local && name != m ? m : nil, provider].compactMap { $0 }.joined(separator: " · "),
+                     // The desktop shows this on hover; a phone has none, so it sits under the name.
+                     why: plan.detail, whyId: "modelPicker.planDetail.\(m)",
+                     selected: selected.0 == p && selected.1 == m, blocked: plan.blocked) {
+                // The account slider follows the pick, also from Recent after looking at another account.
+                viewing = nil
+                pick(p, m)
+                if setEffort == nil { dismiss() }
+            } trailing: {
+                if plan.blocked, let blocked = plan.note {
+                    Text(blocked).foregroundStyle(palette.danger).accessibilityIdentifier("modelPicker.blocked.\(m)")
+                } else if let note = plan.note {
+                    // In place of the context, as the desktop puts it in place of the price.
+                    Text(note).accessibilityIdentifier("modelPicker.planNote.\(m)")
+                } else if !local, let meta {
+                    // Size or context (#2925): only what the provider reported.
+                    Text(verbatim: meta)
+                }
+                if store.defaults.defaultProviderId == p && store.defaults.defaultModelId == m {
+                    Text("Default").foregroundStyle(palette.accent)
+                }
+                if loaded { Text("Loaded").foregroundStyle(palette.success) }
             }
-            if store.defaults.defaultProviderId == p && store.defaults.defaultModelId == m {
-                Text("Default").foregroundStyle(palette.accent)
+            if local, let model = store.models[p]?.first(where: { $0.id == m }) {
+                Button { inspected = model } label: {
+                    Image(systemName: p == engineProviderId ? "slider.horizontal.3" : "info.circle").frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(palette.inkSoft)
+                .accessibilityLabel(p == engineProviderId ? Text("Configure: \(title)") : Text("Model details: \(title)"))
+                .accessibilityIdentifier(p == engineProviderId ? "modelPicker.configure" : "modelPicker.info")
             }
-            if loaded { Text("Loaded").foregroundStyle(palette.success) }
         }
+    }
+}
+
+private func shortLocalName(_ name: String) -> String {
+    let leaf = String(name.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last ?? Substring(name))
+    return leaf.lowercased().hasSuffix(".gguf") ? String(leaf.dropLast(5)) : leaf
+}
+
+private struct LocalModelDetails: View {
+    let computer: String?
+    let model: ModelInfo
+    @Environment(\.palette) private var palette
+    @Environment(\.dismiss) private var dismiss
+
+    private var facts: some View {
+        ForEach(fields, id: \.0) { label, value in
+            if let value, !value.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(label).font(.footnote).foregroundStyle(palette.inkSoft)
+                    Text(verbatim: value).textSelection(.enabled)
+                }
+            }
+        }
+    }
+
+    private var fields: [(String, String?)] {
+        let d = model.details, c = model.loadSettings
+        let path = d["path"] ?? (model.id.contains("/") || model.id.contains("\\") ? model.id : nil)
+        let active = d["activeParams"] ?? d["activeParameters"] ?? d["active_params"]
+        let quant = d["quantization"] ?? d["quantization_level"] ?? d["quant"]
+        let spec = c["speculative"].flatMap { Bool($0) }.map { $0 ? String(localized: "On") : String(localized: "Off") }
+        return [
+            (String(localized: "Parameters"), model.parameters ?? d["parameter_size"]),
+            (String(localized: "Active parameters"), active),
+            (String(localized: "Context window"), model.contextLength?.formatted()),
+            (String(localized: "Configured context"), c["contextTokens"]),
+            (String(localized: "Quantization"), quant),
+            (String(localized: "GPU layers"), c["gpuLayers"]),
+            (String(localized: "KV cache"), c["kvCacheDtype"]),
+            (String(localized: "Parallel slots"), c["parallelSlots"]),
+            (String(localized: "Draft model"), c["draftModelId"]),
+            (String(localized: "Speculative decoding"), spec),
+            (String(localized: "File size"), model.sizeBytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }),
+            (String(localized: "File path"), path),
+            (String(localized: "Model ID"), path == model.id ? nil : model.id),
+        ]
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text(shortLocalName(model.name)).font(.headline)
+                    Spacer()
+                    Button("Done") { dismiss() }.frame(minHeight: 44)
+                }
+                if model.providerId == engineProviderId {
+                    ModelSetupEditor(model: model.id, computer: computer) { facts }
+                } else { facts }
+
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding().foregroundStyle(palette.ink)
+        }
+        .presentationDetents(model.providerId == engineProviderId ? [.large] : [.medium, .large]).presentationDragIndicator(.visible)
     }
 }

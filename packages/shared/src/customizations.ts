@@ -30,6 +30,7 @@ export interface Customizations {
   nav: { order: string[] | null; views: { skills?: boolean; connectors?: boolean } | null };
   /** Surface id to a slot, or `{ slot, layout }`. */
   placements: Record<string, string | { slot: string; layout?: string }>;
+  /** The background of the Fleet map before the flow map (#5829). Nothing here draws it; kept so older versions that share these settings keep theirs. */
   fleetCanvas?: { background: 'dots' | 'grid' | 'plain'; spacing: 16 | 24 | 32 } | null;
   /**
    * The plugin layout (`<plugin id>:<layout id>`) the Agents page draws on

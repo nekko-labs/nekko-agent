@@ -15,7 +15,9 @@
 //! agent -> relay : { type:'kick', cid }           (relay closes that client)
 //! agent -> relay : { type:'welcomed', cid, deviceId } (sent before the sealed welcome;
 //!                  only this may register for pushes, which the relay can't read)
-//! agent -> relay : { type:'notify', kind, tag?, deviceId?, title, body } (content-free push trigger)
+//! agent -> relay : { type:'notify', kind, tag?, deviceId?, quiet?, title, body } (content-free push trigger)
+//! agent -> relay : { type:'notify', kind:'idle' } (nothing has worked for a minute, `finishes.rs`)
+//! relay -> agent : { type:'relay', features } (what this relay knows: 'idle')
 //! agent -> relay : { type:'dismiss', tag }        (a needs-you push was handled)
 //! agent -> relay : { type:'attention-snapshot', tags } (complete pending-chat set)
 //! agent -> relay : { type:'attention-unknown' }    (withdraw completeness)
@@ -48,6 +50,8 @@
 
 use crate::card::{CARD_CHANNEL, Cards, REFERENCE_DATE};
 use crate::e2e::{self, Ephemeral, Key};
+use crate::finishes::{Finishes, Tell};
+use crate::phone::Reader;
 use crate::phone_terminal::{Coalescer, PhoneTerminals, data_event};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -135,6 +139,8 @@ struct Conn {
     seq: u64,
     /// The owner's Read switch: without it a connection gets no events.
     reads: bool,
+    /// A paired computer, not a phone.
+    computer: bool,
 }
 
 /// Who this agent is: the room it serves and the key its devices pinned.
@@ -163,6 +169,10 @@ pub struct AgentCore {
     epoch: Instant,
     /// The iPhone's Live Activity card, for the phones that asked for one.
     cards: Cards,
+    /// Finished runs, held until the chat list says whether to tell the phones.
+    finishes: Finishes,
+    /// This relay keeps finishes quiet and announces `idle` (its `relay` frame).
+    relay_idle: bool,
     clock: CardClock,
     /// The runs that wait for a yes, by run: the question last heard of (#5806).
     asking: HashMap<String, String>,
@@ -189,6 +199,8 @@ impl AgentCore {
             flow: Coalescer::from_policy(),
             epoch: Instant::now(),
             cards: Cards::default(),
+            finishes: Finishes::default(),
+            relay_idle: false,
             clock: Box::new(wall_clock),
             asking: HashMap::new(),
         }
@@ -200,16 +212,41 @@ impl AgentCore {
         self
     }
 
-    /// Whether the card needs the chat list (`sessions:summaries`) read: the
-    /// caller reads it and hands it to `set_summaries`. True once per need.
+    /// Whether the card or a finished run needs the chat list
+    /// (`sessions:summaries`) read: the caller reads it and hands it to
+    /// `set_summaries`. True once per need.
     pub fn wants_summaries(&mut self) -> bool {
-        self.cards.wants_summaries()
+        let finishes = self.finishes.wants_list();
+        self.cards.wants_summaries() || finishes
     }
 
-    /// The chat list for the card: its titles, reply lines and watches.
+    /// The chat list: titles, reply lines and watches for the card, and which
+    /// finished runs the phones hear of.
     pub fn set_summaries(&mut self, list: &Value) -> Vec<String> {
         let now = (self.clock)();
-        self.cards.set_summaries(list, now).into_iter().map(frame).collect()
+        let mut out = self.cards.set_summaries(list, now);
+        let tells = self.finishes.listed(&self.cards, now);
+        out.extend(self.finish_frames(tells));
+        out.into_iter().map(frame).collect()
+    }
+
+    /// `notify` frames for finished runs. `quiet` says an `idle` follows once
+    /// everything stopped, so the relay need not make a sound for each; a relay
+    /// that does not know `idle` would announce it as one more finished run.
+    fn finish_frames(&self, tells: Vec<Tell>) -> Vec<Value> {
+        let quiet = |mut f: Value| {
+            if self.relay_idle {
+                f["quiet"] = json!(true);
+            }
+            f
+        };
+        tells
+            .into_iter()
+            .filter_map(|t| match t {
+                Tell::Ended { chat, kind } => Some(quiet(notify_frame(kind, Some(&chat), None, None))),
+                Tell::Idle => self.relay_idle.then(|| json!({ "type": "notify", "kind": "idle" })),
+            })
+            .collect()
     }
 
     /// Share the phone gate's terminal attachments (`phone::gate_shared`).
@@ -330,6 +367,7 @@ impl AgentCore {
         let before = self.connected_devices();
         self.conns.clear();
         self.cards.reconnected();
+        self.relay_idle = false;
         self.forget_gone(before);
     }
 
@@ -351,6 +389,12 @@ impl AgentCore {
                 let cid = cid();
                 self.open_conn(&cid);
                 vec![Out::Send(self.challenge(&cid))]
+            }
+            // What the relay can do; one from before this frame says nothing.
+            Some("relay") => {
+                self.relay_idle =
+                    msg.get("features").and_then(Value::as_array).is_some_and(|f| f.iter().any(|x| x == "idle"));
+                Vec::new()
             }
             Some("client-close") => {
                 self.conns.remove(&cid());
@@ -412,7 +456,10 @@ impl AgentCore {
         if welcomed {
             let device = reply.pointer("/device/id").map(nekko_js::display);
             let reads = reply.pointer("/device/access/read") != Some(&Value::Bool(false));
+            let computer =
+                reply.pointer("/device/kind").and_then(Value::as_str) == Some(crate::hello::COMPUTER_PLATFORM);
             let conn = self.conn(cid);
+            conn.computer = computer;
             conn.device = device.clone();
             conn.session = Some(key.clone());
             conn.bound = issued;
@@ -476,7 +523,6 @@ impl AgentCore {
         let device_id = self.conn(cid).device.clone().unwrap_or_default();
         let proof = f.get("proof").filter(|p| !p.is_null()).cloned();
         let step_up = f.get("stepUp").filter(|p| !p.is_null()).cloned();
-        self.cards.phone_call(&channel, &args, (self.clock)());
         vec![Out::Dispatch { cid: cid.to_string(), id, device_id, channel, args, proof, step_up }]
     }
 
@@ -521,6 +567,11 @@ impl AgentCore {
         if channel == "terminal:event" {
             return self.terminal_event(payload, now);
         }
+        // A wait in a chat another program started: the phone does not list that
+        // chat, so a push or a badge for it would lead nowhere.
+        if channel == "agent:event" && api_run(payload) {
+            return Vec::new();
+        }
         let mut out = Vec::new();
         if channel == RUNNER_ALERT
             && let Some(id) = payload.get("id").and_then(Value::as_str)
@@ -531,6 +582,7 @@ impl AgentCore {
             out.extend(self.relay_frames(payload).into_iter().map(frame));
             let now = (self.clock)();
             out.extend(self.cards.on_event(payload, now).into_iter().map(frame));
+            self.finishes.on_event(payload, stopped(payload), now);
         }
         let mut event = json!({ "type": "event", "channel": channel, "payload": payload });
         if channel == "workflows:updated" {
@@ -538,11 +590,21 @@ impl AgentCore {
             // The computer's own copy holds every step, output and webhook secret.
             event["payload"] = crate::phone_automations::updated_view(payload);
         }
-        if channel == "agent:event" {
-            crate::phone::event_view(&mut event["payload"]);
-        }
+        // Only a drafted automation reads differently on a phone and on a computer.
+        let for_reader = |to| {
+            let mut event = event.clone();
+            crate::phone::event_view(&mut event["payload"], to);
+            event
+        };
+        let drafted = channel == "agent:event" && payload.pointer("/result/automation").is_some();
+        let views = drafted.then(|| (for_reader(Reader::Phone), for_reader(Reader::Computer)));
         for cid in self.readers() {
-            out.extend(self.send_to(&cid, &event));
+            let event = match &views {
+                Some((_, computer)) if self.conns[&cid].computer => computer,
+                Some((phone, _)) => phone,
+                None => &event,
+            };
+            out.extend(self.send_to(&cid, event));
         }
         out
     }
@@ -563,7 +625,9 @@ impl AgentCore {
         for (id, hash, at) in asked {
             let new = self.asking.insert(id.clone(), hash.clone()) != Some(hash);
             if new && now - at < FRESH_QUESTION_S * 1000.0 {
-                out.push(notify_frame("needs-you", Some(&run_key(&id)), None, Some("question")));
+                let mut notify = notify_frame("needs-you", Some(&run_key(&id)), None, Some("question"));
+                notify["automation"] = json!(true);
+                out.push(notify);
             }
         }
         if !out.is_empty() {
@@ -626,6 +690,8 @@ impl AgentCore {
     pub fn tick_at(&mut self, now: u64) -> Vec<String> {
         let wall = (self.clock)();
         let mut out: Vec<String> = self.cards.tick(wall).into_iter().map(frame).collect();
+        let tells = self.finishes.tick(&self.cards, wall);
+        out.extend(self.finish_frames(tells).into_iter().map(frame));
         if self.flow.is_idle() {
             return out;
         }
@@ -651,6 +717,10 @@ impl AgentCore {
                 return Self::attention_unknown();
             }
             let waits = |key| entry.get(key).is_some_and(Value::is_object);
+            // Not on the phone's list; or only a secret, which the computer asks for itself.
+            if api_run(entry) || (waits("secret") && !waits("approval") && !waits("question")) {
+                continue;
+            }
             if !waits("approval") && !waits("question") {
                 return Self::attention_unknown();
             }
@@ -696,10 +766,9 @@ impl AgentCore {
         ) {
             out.push(json!({ "type": "attention-unknown" }));
         }
-        match e.get("type").and_then(Value::as_str) {
-            Some("done") => out.push(notify_frame("finished", sid.as_deref(), None, None)),
-            Some("error") if !stopped(e) => out.push(notify_frame("failed", sid.as_deref(), None, None)),
-            _ => {}
+        // A chat's own end waits for the chat list (`finishes`); this one has no chat to look up.
+        if sid.is_none() && e.get("type").and_then(Value::as_str) == Some("error") && !stopped(e) {
+            out.push(notify_frame("failed", None, None, None));
         }
         let Some(activity) = self.activity_frame(e) else { return out };
         let phase = activity.get("phase").and_then(Value::as_str).unwrap_or("").to_string();
@@ -875,6 +944,12 @@ pub fn hello_protocol(hello: &serde_json::Map<String, Value>) -> u64 {
 /// The phone channel the relay agent answers itself (`PUSH_TEST_CHANNEL`).
 pub const PUSH_TEST_CHANNEL: &str = "push:test";
 
+/// Whether an event or a `chat:pending` entry is a chat's that another program
+/// started through the API server, which no app lists (#5990).
+pub(crate) fn api_run(v: &Value) -> bool {
+    v.get("apiCreated") == Some(&Value::Bool(true))
+}
+
 /// An `error` event that is the user stopping the run, not a failure.
 fn stopped(e: &Value) -> bool {
     e.get("message")
@@ -1009,6 +1084,9 @@ mod tests {
             out.iter()
                 .map(|f| serde_json::from_str::<Value>(f).unwrap())
                 .map(|f| {
+                    if f["type"] == "notify" {
+                        assert_eq!(f["automation"], true, "the relay must keep this wait outside chat snapshots");
+                    }
                     format!("{} {}", f["type"].as_str().unwrap(), f["tag"].as_str().unwrap_or("")).trim().to_string()
                 })
                 .collect()
@@ -1025,11 +1103,33 @@ mod tests {
     }
 
     #[test]
+    fn a_wait_in_a_chat_another_program_started_never_reaches_a_phone() {
+        let (mut core, _) = core();
+        hello_on(&mut core, "c1", "phone-1");
+        for ty in ["question", "tool_approval_required"] {
+            let mut e = json!({ "type": ty, "sessionId": "s1", "call": { "id": "c" }, "request": { "callId": "c" } });
+            assert!(core.on_event("agent:event", &e).iter().any(|f| f.contains("needs-you")), "{ty}");
+            e["sessionId"] = json!("api");
+            e["apiCreated"] = json!(true);
+            assert!(core.on_event("agent:event", &e).is_empty(), "{ty}");
+        }
+        // Nor does it, or a secret the computer asks for itself, count or hide the count.
+        let pending =
+            json!({ "s1": { "question": {} }, "api": { "apiCreated": true, "question": {} }, "s2": { "secret": {} } });
+        let snapshot: Value = serde_json::from_str(&core.attention_snapshot(&pending)).unwrap();
+        assert_eq!(snapshot, json!({ "type": "attention-snapshot", "tags": [activity_tag("s1")] }));
+    }
+
+    #[test]
     fn a_changed_list_reaches_a_phone_without_steps_runs_or_secrets() {
-        let list = json!({ "workflows": [{ "id": "w", "name": "Payroll", "steps": [{ "run": "SECRET" }], "triggers": [{ "webhookSecret": "SECRET" }] }],
+        let list = json!({ "workflows": [{ "id": "w", "name": "Payroll", "steps": [{ "kind": "action", "name": "SECRET", "run": "secret.pay" }, { "kind": "action", "run": "slack.postMessage", "params": { "text": "SECRET" } }], "triggers": [{ "kind": "webhook", "webhookSecret": "SECRET" }] }],
             "runs": [{ "id": "r1", "status": "waiting", "approval": { "text": "SECRET" } }] });
         let seen = crate::phone_automations::updated_view(&list);
-        assert_eq!(seen, json!({ "workflows": [{ "id": "w", "name": "Payroll", "stepCount": 1 }], "runs": [] }));
+        assert_eq!(
+            seen,
+            json!({ "workflows": [{ "id": "w", "name": "Payroll", "stepCount": 2,
+            "shape": ["start:webhook", "action", "action:slack"] }], "runs": [] })
+        );
     }
 
     #[test]
@@ -1086,6 +1186,34 @@ mod tests {
         assert!(out.is_empty(), "its old key is worth nothing now: {out:?}");
     }
 
+    /// A finished run waits for the chat list; only a relay that knows `idle` gets quiet ones and an all done.
+    #[test]
+    fn a_finished_run_is_told_after_the_list_and_all_done_only_to_a_relay_that_knows_it() {
+        for knows in [true, false] {
+            let (core, _) = core();
+            let time = Arc::new(std::sync::Mutex::new(0.0));
+            let clock = time.clone();
+            let mut core = core.with_clock(Box::new(move || *clock.lock().unwrap()));
+            if knows {
+                core.on_relay(r#"{"type":"relay","features":["idle"]}"#, &welcome_all);
+            }
+            let done = json!({ "type": "done", "sessionId": "s1" });
+            let notify = |frames: Vec<String>| -> Vec<String> {
+                frames.into_iter().filter(|f| f.contains(r#""type":"notify""#)).collect()
+            };
+            assert!(notify(core.on_event("agent:event", &done)).is_empty(), "the list says whether to");
+            assert!(core.wants_summaries(), "with no phone wanting a card");
+            let told = notify(core.set_summaries(&json!([{ "id": "s1" }])));
+            assert_eq!(told.len(), 1);
+            let told: Value = serde_json::from_str(&told[0]).unwrap();
+            assert_eq!((&told["kind"], &told["tag"]), (&json!("finished"), &json!(activity_tag("s1"))));
+            assert_eq!(told.get("quiet"), knows.then_some(&json!(true)));
+            *time.lock().unwrap() = 60.0;
+            let idle = notify(core.tick_at(0));
+            assert_eq!(idle, if knows { vec![r#"{"type":"notify","kind":"idle"}"#.to_string()] } else { vec![] });
+        }
+    }
+
     /// The phone's Live Activity card (`card.rs`): `card:set` is answered here,
     /// and the agent's events then drive `card` frames for the relay to push.
     #[test]
@@ -1126,13 +1254,12 @@ mod tests {
         let titled = plain(&core.set_summaries(&json!([{ "id": "s1", "title": "List files", "updatedAt": 1 }])));
         assert_eq!(titled[0]["state"]["chats"][0]["short"], "List");
 
-        // A prompt the phone sends makes that chat's next run start a card.
-        let send =
-            json!({ "type": "req", "id": 6, "channel": "chat:send", "args": [{ "sessionId": "s2", "text": "go" }] });
-        assert!(matches!(request(&mut core, "c1", &key, 2, send).as_slice(), [Out::Dispatch { .. }]));
-        let run = json!({ "type": "text", "sessionId": "s2", "delta": "Hi" });
-        let frames = plain(&core.on_event("agent:event", &run));
-        assert_eq!(frames.last().unwrap()["type"], "card-start", "{frames:?}");
+        // Work in another chat starts a card once the list has it.
+        plain(&core.on_event("agent:event", &json!({ "type": "text", "sessionId": "s2", "delta": "Hi" })));
+        assert!(core.wants_summaries());
+        let list = json!([{ "id": "s1", "title": "List files" }, { "id": "s2", "title": "Ship it" }]);
+        let frames = plain(&core.set_summaries(&list));
+        assert!(frames.iter().any(|f| f["type"] == "card-start"), "{frames:?}");
 
         // A revoked phone stops the card.
         core.kick_device("phone-1");
@@ -1248,18 +1375,33 @@ mod tests {
             assert!(core.on_event("tasks:updated", &json!({})).is_empty());
         }
 
-        /// The card of a drafted automation (#5804) is only on its own computer.
+        /// A live draft (#5804): a phone gets a new one, a paired computer none, and nobody a change.
         #[test]
-        fn a_live_result_leaves_without_its_drafted_automation() {
-            let (mut core, key) = core();
-            let (_, session) = welcomed(&mut core, &key, "c1");
-            let event = json!({ "type": "tool_result", "sessionId": "s1",
-                "result": { "toolCallId": "c", "output": "drafted", "automation": { "kind": "change" } } });
-            let out = core.on_event("agent:event", &event);
-            let d: Value = serde_json::from_str(out.last().unwrap()).unwrap();
-            let d: Value = serde_json::from_str(d["data"].as_str().unwrap()).unwrap();
-            let sent = format!("{:?}", e2e::open(&session, d["enc"].as_str().unwrap()).unwrap());
-            assert!(sent.contains("drafted") && !sent.contains("automation"), "{sent}");
+        fn a_live_draft_goes_to_phones_only() {
+            let (mut core, _) = core();
+            let phone = hello_on(&mut core, "c1", "phone-1");
+            let as_computer =
+                |h: &Value| json!({ "type": "welcome", "device": { "id": h["deviceId"], "kind": "computer" } });
+            let computer = core.say_hello("c2", json!({ "type": "hello", "deviceId": "mac-1" }), &as_computer).1;
+            let mut sent = |kind: &str| {
+                let event = json!({ "type": "tool_result", "sessionId": "s1", "result": { "toolCallId": "c", "output": "drafted",
+                    "automation": { "kind": kind, "at": 1, "draft": { "name": "Digest", "steps": [], "triggers": [] } } } });
+                let out = core.on_event("agent:event", &event);
+                let read = |cid: &str, key: &Key| {
+                    let mut frames = out.iter().map(|t| serde_json::from_str::<Value>(t).unwrap());
+                    let frame = frames.rfind(|f| f["cid"] == cid).unwrap();
+                    let d: Value = serde_json::from_str(frame["data"].as_str().unwrap()).unwrap();
+                    format!("{:?}", e2e::open(key, d["enc"].as_str().unwrap()).unwrap())
+                };
+                (read("c1", &phone), read("c2", &computer))
+            };
+            let (to_phone, to_computer) = sent("new");
+            assert!(to_phone.contains("automation") && to_phone.contains("Digest"), "{to_phone}");
+            assert!(to_computer.contains("drafted") && !to_computer.contains("automation"), "{to_computer}");
+            let (to_phone, to_computer) = sent("change");
+            for text in [to_phone, to_computer] {
+                assert!(text.contains("drafted") && !text.contains("automation"), "{text}");
+            }
         }
 
         #[test]

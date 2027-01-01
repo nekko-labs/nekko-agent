@@ -60,6 +60,7 @@ pub const COPIES: &[(&str, &[&str])] = &[
             "fontSans",
             "fontMono",
             "textScale",
+            "density",
             "planDisplay",
             "mascotEnabled",
             "backgroundAnimation",
@@ -85,6 +86,25 @@ static OPS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())
+}
+
+/// Commit a checked write to its original profile, serialized with deletion.
+/// Move the guard into the blocking job so cancellation cannot release it while the write runs.
+pub(crate) async fn commit_if_listed<T: Send + 'static>(
+    profiles: &super::Profiles,
+    profile: &str,
+    commit: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let held = OPS.lock().await;
+    // A caller bound to a profile still reports that id after deletion. Read the real list.
+    if !super::registry_ids(&profiles.registry_store().shared()).iter().any(|id| id == profile) {
+        return Err("That profile is gone.".into());
+    }
+    blocking(move || {
+        let _held = held;
+        commit()
+    })
+    .await?
 }
 
 pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {

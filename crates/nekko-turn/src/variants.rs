@@ -393,6 +393,7 @@ pub fn compaction_usage_record(config: &Value, model: &str, session_id: &str, it
     if let Some(a) = config.get("auth").filter(|v| !v.is_null()) {
         m.insert("auth".into(), a.clone());
     }
+    m.insert("callKind".into(), json!("compaction"));
     Value::Object(m)
 }
 

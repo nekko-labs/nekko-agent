@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AddressInfo } from 'node:net';
 import { buildRelay, type RelayLimits } from './server.js';
-import type { PushPayload, PushSender } from './push.js';
+import { needsYouId, type PushPayload, type PushSender } from './push.js';
 
 const sockets: WebSocket[] = [];
 const apps: { close(): Promise<void> }[] = [];
@@ -73,7 +73,7 @@ describe('relay authoritative attention badges', () => {
     await expect.poll(() => h.alerts.length).toBe(2);
     expect(h.alerts.map((p) => p.payload.badge)).toEqual([2, 2]);
     expect(JSON.stringify(h.alerts)).not.toContain('SECRET');
-    expect(h.alerts[0].payload).toMatchObject({ title: 'Nekko Agent', body: 'Your computer needs your attention.' });
+    expect(h.alerts[0].payload).toMatchObject({ title: 'Nekko Agent', body: 'Your computer has something for you to look at' });
     a.agent.send({ type: 'activity', phase: 'question', tag: tag(2) });
     await expect.poll(() => h.badges.at(-1)?.badge).toBe(3);
     expect(h.rooms.get('a')?.activities.size).toBe(0);
@@ -253,6 +253,119 @@ describe('relay authoritative attention badges', () => {
     await h.connect('a', 'client'); // Unidentified socket does not suppress either registered device.
     agent.send({ type: 'notify', kind: 'needs-you', tag: tag(2) });
     await expect.poll(() => h.alerts.length).toBe(3);
+  });
+
+  it('keeps one notification per computer: it counts who waits, and always opens one that still does', async () => {
+    const h = await harness();
+    const { agent, phone } = await h.pair('a');
+    agent.send({ type: 'attention-snapshot', tags: [] });
+    phone.socket.close();
+    await expect.poll(() => h.rooms.get('a')?.clients.size).toBe(0);
+    for (const n of [1, 2, 3]) agent.send({ type: 'notify', kind: 'needs-you', tag: tag(n) });
+    await expect.poll(() => h.alerts.length).toBe(3);
+    expect(new Set(h.alerts.map((a) => a.payload.collapse))).toEqual(new Set([needsYouId('a')]));
+    expect(h.alerts.map((a) => a.payload.body)).toEqual(['Your computer has something for you to look at', '2 agents are waiting for you', '3 agents are waiting for you']);
+    expect(h.alerts.every((a) => !a.payload.silent)).toBe(true);
+    // The newest is answered: the entry is corrected without a sound and opens the next one.
+    agent.send({ type: 'dismiss', tag: tag(3) });
+    await expect.poll(() => h.alerts.length).toBe(4);
+    expect(h.alerts[3].payload).toMatchObject({ body: '2 agents are waiting for you', tag: tag(2), silent: 'passive', badge: 2 });
+    // Dismissing what is not waiting says nothing; the last answer only takes the entry down.
+    agent.send({ type: 'dismiss', tag: tag(3) });
+    agent.send({ type: 'dismiss', tag: tag(2) });
+    agent.send({ type: 'dismiss', tag: tag(1) });
+    await expect.poll(() => h.dismissals.length).toBe(4);
+    await tick();
+    expect(h.alerts.length).toBe(5);
+    expect(h.alerts[4].payload).toMatchObject({ body: 'Your computer has something for you to look at', tag: tag(1), silent: 'passive' });
+  });
+
+  it('evicts an answered chat after a missed dismiss without evicting an automation', async () => {
+    const h = await harness();
+    const { agent, phone } = await h.pair('a');
+    phone.socket.close();
+    await expect.poll(() => h.rooms.get('a')?.clients.size).toBe(0);
+    agent.send({ type: 'attention-snapshot', tags: [tag(1)] });
+    agent.send({ type: 'notify', kind: 'needs-you', tag: tag(2), automation: true });
+    agent.send({ type: 'notify', kind: 'needs-you', tag: tag(1) });
+    await expect.poll(() => h.alerts.length).toBe(2);
+    expect(h.alerts[1].payload).toMatchObject({ body: '2 agents are waiting for you', badge: 1 });
+
+    // No dismiss for chat 1. The full snapshot is the only way to learn it was answered.
+    agent.send({ type: 'attention-snapshot', tags: [] });
+    await expect.poll(() => h.badges.at(-1)?.badge).toBe(0);
+    await expect.poll(() => h.alerts.length).toBe(3);
+    expect(h.alerts[2].payload).toMatchObject({ body: 'Your computer has something for you to look at', tag: tag(2), silent: 'passive', badge: 0 });
+    agent.send({ type: 'notify', kind: 'needs-you', tag: tag(3) });
+    await expect.poll(() => h.alerts.length).toBe(4);
+    expect(h.alerts[3].payload).toMatchObject({ body: '2 agents are waiting for you', tag: tag(3), badge: 1 });
+
+    // The host normally sends the new snapshot before its matching dismiss.
+    agent.send({ type: 'attention-snapshot', tags: [] });
+    agent.send({ type: 'dismiss', tag: tag(3) });
+    await expect.poll(() => h.alerts.length).toBe(5);
+    expect(h.alerts[4].payload).toMatchObject({ body: 'Your computer has something for you to look at', tag: tag(2), silent: 'passive', badge: 0 });
+    agent.send({ type: 'dismiss', tag: tag(2) });
+    await expect.poll(() => h.dismissals.length).toBe(2);
+    expect(h.alerts).toHaveLength(5);
+  });
+
+  it('reconciles the delivered notification on a fresh computer snapshot without a dismiss', async () => {
+    const h = await harness();
+    const { agent, phone } = await h.pair('a');
+    phone.socket.close();
+    await expect.poll(() => h.rooms.get('a')?.clients.size).toBe(0);
+    agent.send({ type: 'attention-snapshot', tags: [] });
+    for (const n of [1, 2]) agent.send({ type: 'notify', kind: 'needs-you', tag: tag(n) });
+    await expect.poll(() => h.alerts.length).toBe(2);
+    agent.socket.close();
+    await expect.poll(() => h.rooms.get('a')?.agent).toBeNull();
+    const reconnected = await h.connect('a', 'agent');
+    reconnected.send({ type: 'attention-snapshot', tags: [tag(1)] });
+    await expect.poll(() => h.alerts.length).toBe(3);
+    expect(h.alerts[2].payload).toMatchObject({ collapse: needsYouId('a'), tag: tag(1), silent: 'passive', badge: 1 });
+
+    reconnected.send({ type: 'attention-snapshot', tags: [tag(1)] });
+    reconnected.send({ type: 'attention-snapshot', tags: [] });
+    await expect.poll(() => h.dismissals.length).toBe(1);
+    expect(h.dismissals[0]).toMatchObject({ tag: tag(1), badge: 0 });
+    expect(h.alerts).toHaveLength(3);
+  });
+
+  it('still retargets a delivered notification after a phone reconnects and registers again', async () => {
+    const h = await harness();
+    const { agent, phone } = await h.pair('a');
+    phone.socket.close();
+    await expect.poll(() => h.rooms.get('a')?.clients.size).toBe(0);
+    for (const n of [1, 2]) agent.send({ type: 'notify', kind: 'needs-you', tag: tag(n) });
+    await expect.poll(() => h.alerts.length).toBe(2);
+
+    const reconnected = await h.connect('a', 'client');
+    const cid = [...h.rooms.get('a')!.clients.keys()][0];
+    agent.send({ type: 'welcomed', cid, deviceId: device(1) });
+    await expect.poll(() => h.rooms.get('a')?.welcomed.get(cid)).toBe(device(1));
+    reconnected.send({ type: 'register-push', deviceId: device(1), token, platform: 'ios' });
+    await expect.poll(() => h.rooms.get('a')?.pushOwners.get(device(1))).toBe(cid);
+    reconnected.socket.close();
+    await expect.poll(() => h.rooms.get('a')?.clients.size).toBe(0);
+    agent.send({ type: 'dismiss', tag: tag(2) });
+    await expect.poll(() => h.alerts.length).toBe(3);
+    expect(h.alerts[2].payload).toMatchObject({ collapse: needsYouId('a'), tag: tag(1), silent: 'passive' });
+  });
+
+  it('says nothing about the rest to a phone that was never told, or is connected', async () => {
+    const h = await harness();
+    const { agent, phone } = await h.pair('a');
+    agent.send({ type: 'attention-snapshot', tags: [tag(1), tag(2)] });
+    agent.send({ type: 'dismiss', tag: tag(1) });
+    await expect.poll(() => h.dismissals.length).toBe(1);
+    phone.socket.close();
+    await expect.poll(() => h.rooms.get('a')?.clients.size).toBe(0);
+    agent.send({ type: 'attention-snapshot', tags: [tag(2), tag(3)] });
+    agent.send({ type: 'dismiss', tag: tag(3) });
+    await expect.poll(() => h.dismissals.length).toBe(2);
+    await tick();
+    expect(h.alerts).toEqual([]);
   });
 
   it('invalidates a complete set when rate limiting could drop a delta', async () => {

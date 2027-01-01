@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setPluginThemePresets, type AppSettings, type ThemePreset } from '@nekko-agent/shared';
 
 vi.mock('../store.js', () => ({ useStore: Object.assign(() => undefined, { getState: () => ({}) }) }));
-import { switchMode, ThemeGallery, ThemeLine } from './ThemeGallery.js';
+import { switchMode, ThemeGallery, themeName } from './ThemeGallery.js';
 
 const settings = (over: Partial<AppSettings> = {}) => ({ theme: 'light', themePreset: 'x-plum-white', ...over }) as AppSettings;
 const theme = (id: string, mode: 'light' | 'dark', label: string, plugin = 'nekko.ide'): ThemePreset => ({ id: `${plugin}:${id}`, mode, label, accent: '#4d9df8', accent2: '#c792ea', swatch: ['#4d9df8'], paper: mode === 'dark' ? '#1e1f22' : '#ffffff', plugin: { id: plugin, name: 'IDE' } });
@@ -59,14 +59,12 @@ describe('Plugins › Themes (#5470)', () => {
     expect(switchMode(settings(), true).note).toBeUndefined();
   });
 
-  it('Settings names the theme that is on and leads here', () => {
-    expect(renderToStaticMarkup(<ThemeLine settings={settings({ themePreset: 'x-forest-white' })} />)).toContain('Forest, light');
+  it('names the theme that is on', () => {
+    expect(themeName(settings({ themePreset: 'x-forest-white' }))).toBe('Forest, light');
     // Settings from before Nekko's theme had an id of its own.
-    expect(renderToStaticMarkup(<ThemeLine settings={{ theme: 'dark' } as AppSettings} />)).toContain('Nekko, dark');
+    expect(themeName({ theme: 'dark' } as AppSettings)).toBe('Nekko, dark');
     expect(gallery({ theme: 'light' } as AppSettings)).toMatch(/aria-checked="true"[^>]*data-theme-tile="x-plum-white"/);
     setPluginThemePresets([theme('dark', 'dark', 'IDE Dark')]);
-    const html = renderToStaticMarkup(<ThemeLine settings={settings({ theme: 'dark', themePreset: 'nekko.ide:dark' })} />);
-    expect(html).toContain('IDE Dark<');
-    expect(html).toContain('Plugins › Themes');
+    expect(themeName(settings({ theme: 'dark', themePreset: 'nekko.ide:dark' }))).toBe('IDE Dark');
   });
 });

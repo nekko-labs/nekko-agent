@@ -65,6 +65,8 @@ struct RootView: View {
     @State private var panes = PaneHost()
     /// First run: step 1 was passed with Continue (this launch).
     @State private var introDone = false
+    /// Pairing pushed over the unpaired welcome after the Side button could not start Talk.
+    @State private var pairFromSideButton = false
     /// A share link opened before any computer or phone chat: Library over the welcome, full screen.
     @State private var libraryCover = false
     @Environment(\.horizontalSizeClass) private var size
@@ -150,6 +152,7 @@ struct RootView: View {
             .onChange(of: app.backgroundReturn.pending, initial: true) { _, _ in takeNewChat() }
             // The Control Center control: New chat on the active computer, nothing typed.
             .onChange(of: app.newChatRequested, initial: true) { _, _ in takeNewChat() }
+            .onChange(of: app.sideButtonFallbackRequested, initial: true) { _, _ in takeNewChat() }
             .onChange(of: app.openSettings) { _, on in
                 guard on else { return }
                 app.openSettings = false
@@ -195,15 +198,22 @@ struct RootView: View {
             // SK-6 / SK-8: the step-up sheet, and the safety exits' confirmations.
             .stepUpSheet()
             .safetyExitDialogs()
+            .modifier(CrashOffer(covered: covered))
     }
 
     /// A cold launch from the control waits until the computers are loaded.
     private func takeNewChat() {
         guard store.ready else { return }
         let timedReturn = app.backgroundReturn.take()
-        guard app.newChatRequested || timedReturn else { return }
+        let sideButtonFallback = app.sideButtonFallbackRequested
+        guard app.newChatRequested || timedReturn || sideButtonFallback else { return }
         app.newChatRequested = false
-        guard !store.computers.isEmpty || phoneRuns else { app.newChatKind = nil; return }
+        app.sideButtonFallbackRequested = false
+        guard !store.computers.isEmpty || phoneRuns else {
+            app.newChatKind = nil
+            if sideButtonFallback { pairFromSideButton = true }
+            return
+        }
         // At Agents, a timed relaunch uses the same bar as the pencil. Only push
         // over an existing screen, so Back can still return to its draft.
         if !timedReturn || (path.isEmpty && size != .regular && UIDevice.current.userInterfaceIdiom == .phone) {
@@ -248,7 +258,12 @@ struct RootView: View {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background { AppBackdrop() }
         } else if store.computers.isEmpty && !phoneRuns {
             NavigationStack {
-                if app.prefs.onboarded || introDone { WelcomeView() } else { FirstRunIntroView { introDone = true } }
+                Group {
+                    if app.prefs.onboarded || introDone { WelcomeView() } else { FirstRunIntroView { introDone = true } }
+                }
+                .navigationDestination(isPresented: $pairFromSideButton) {
+                    PairView { pairFromSideButton = false }
+                }
             }
         } else if size == .regular {
             // An open folding phone, iPad, large landscape: two panes by posture

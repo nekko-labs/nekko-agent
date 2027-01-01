@@ -29,9 +29,10 @@ Implemented; desktop unit tests, and rest, open, menu, keyboard and short-window
 
 Account replaces the pages Profile, Help out the Nekko Team, Nekko Cloud and Storage. From the top:
 
-1. **Membership card.** Signed out: "Nekko on this computer, free", how long you have used it, and Sign up or sign in. Signed in: the plan, your name, how long you have been a member, chats kept safe and devices; on Enterprise, people and computers; on a trial, the days left. Pro and Enterprise have a colour each.
+1. **Membership card.** Signed out: "Nekko on this computer, free", how long you have used it, and Sign up or sign in. Signed in: the plan, your name, how long you have been a member, chats kept safe and devices; on Enterprise, people and computers; on a trial, the days left. Pro and Enterprise have a colour each. **Edit** opens the profile panel with the display-name editor ready.
 2. **Milestones.** Twelve firsts (first chat, first automation, 50 chats, a month in, first fleet and so on). Worked out from what is on this computer, kept in the browser's storage and never sent. One reached stays reached. No streaks, points or reminders. Hide puts the row away.
-3. **Panels**, [one open at a time](settings-section-nav.md#pages-of-panels-5880), each with its state in words on its closed row:
+3. **Your cat** (2027-01-01, #6338): the twelve cats, picked here. The one you pick hops.
+4. **Pages**, [each opening in place](settings-section-nav.md#pages-with-pages-inside-and-a-live-example-6338) since 2027-01-01 (they were panels). Sync, Fleet and Plan and billing are pictures under the card; the rest are rows, each with its state in words:
 
 | Panel | Holds | Anchor |
 | --- | --- | --- |
@@ -39,12 +40,14 @@ Account replaces the pages Profile, Help out the Nekko Team, Nekko Cloud and Sto
 | Sync | The sync settings, or the invite | `settings-cloud` |
 | Fleet | The fleet's computers and people, or the invite | `settings-fleet` |
 | Server | Nekko Cloud or your own server, and what runs where | `settings-hosting` |
-| Profiles (About you while Profiles is off) | A card for each profile, or the one profile's icon and colour, then About you | `settings-profile` |
+| Your profile (Profiles when enabled) | When signed in, show the editable account display name, sign-in email, device count and Sign out for this device. Follow with profile appearance or profile cards, then About you | `settings-profile` |
 | Storage | [Storage](storage-settings.md), here and in Nekko Cloud | `settings-storage` |
-| Privacy and data (signed in) | Name, email preferences, download, devices, leaving | `settings-data` |
+| Privacy and data (signed in) | Email preferences, download, session management and account closure | `settings-data` |
 | Help out the Nekko team | Usage reports, the GitHub star | `settings-support` |
 
-Signed out, Sync starts open. Old links and the command palette open the panel their target moved to. Search in Settings opens every panel.
+Signed out, Sync's invite also sits under the pictures. Old links and the command palette open the panel their target moved to. Search in Settings opens every panel.
+
+**Sync** opens on a banner: its state, devices, chats and storage, and a cat for each device up to three, awake, waiting or asleep with the state. Under it your devices stand side by side, each joined to Nekko Cloud, with packets running both ways while it syncs.
 
 ## Invites
 

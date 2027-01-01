@@ -23,6 +23,7 @@ This is a capability guide, not a promise that every provider, platform or insta
 | Work with many tools without large intermediate results | [Code mode](/docs/code-mode): scripts call enabled tools in a sandbox | Tool permissions still apply; provider support varies |
 | Review a shared file | The owner turns on **Allow feedback** in Share. Choose **Open review** or **View on the web**. Point, highlight, draw or post a comment. Return to View to interact with the page. | Marks belong to this revision. On hosted links, verify your email to join. Product updates are optional. |
 | Browse a long file group on desktop | Open **Library**, then click **Show more** under the group you want. Each group starts with 12 files. | **Filter Library** searches all files, including ones not yet shown. |
+| See a Library preview from another computer | Turn on **Library** sync on both computers and browse the files on the original computer. | Desktop fetches missing encrypted previews in batches, starting with visible files, and caches them for later visits. A new preview does not resend the original on supported servers. If a file has no preview, desktop can draw one from its synced copy. Unsupported files still show a type icon. |
 | Find a design on iPhone | Open **Library** and tap **Designs** to jump to its cards. | If the computer sent no preview, the phone draws one from the synced file. A card can show an icon while its picture loads. |
 | Check a slow Library sync on iPhone | Open **Library**, then **Open Nekko Cloud sync** if files are still arriving. | If sync fails before any files appear, tap **Try again**. |
 | Open a file another computer's chat made while that computer is off | Open it from the chat, on another computer or your phone. | Needs Nekko Cloud sync with Library on, on both. Files up to 8 MB that a reply links are backed up when the reply ends. |
@@ -73,3 +74,7 @@ The native agent loop detects repeated tool calls or errors, nudges the model to
 - Phone beta support does not establish feature parity, app-store availability or verification on every device, including foldables.
 - General voice-driven computer control is planned, not available. Settings explicitly marked **Coming soon** are not capabilities to recommend as implemented; model selection and routing depend on the active mode and provider.
 - The [current release notes](https://github.com/nekko-labs/nekko-agent/releases) and each guide's availability notes take priority over a broad feature summary.
+
+## Compare an existing workflow
+
+For text tasks, start with the [offline ChatGPT comparison](/docs/private-chatgpt-alternative), the [private business memo checklist](/docs/private-ai-for-business) or the [Claude history migration](/docs/claude-alternative). For project work, compare [Claude Code](/docs/claude-code-alternative), [Cursor](/docs/cursor-alternative) and [GitHub Copilot](/docs/github-copilot-alternative). For Grok, choose the [chat comparison](/docs/grok-alternative) or [local still-image trial](/docs/grok-imagine-alternative).

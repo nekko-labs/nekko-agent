@@ -128,6 +128,20 @@ describe('a plugin theme that sets its shape (#4956)', () => {
     expect(shape()).toEqual([undefined, undefined, undefined, undefined]);
     shared.setPluginThemePresets([]);
   });
+  it('follows the theme\'s density until the person picks one, and theirs wins on any theme', async () => {
+    const shared = await import('@nekko-agent/shared');
+    shared.setPluginThemePresets([shared.themePresetFromPlugin(ide)!]);
+    useStore.setState({ settings: { ...pick, density: 'comfortable' } as any });
+    useStore.getState().applyTheme();
+    expect(attrs.get('data-theme-density')).toBe('comfortable');
+    useStore.setState({ settings: { ...(system as any), density: 'compact' } });
+    useStore.getState().applyTheme();
+    expect(attrs.get('data-theme-density')).toBe('compact');
+    useStore.setState({ settings: system as any });
+    useStore.getState().applyTheme();
+    expect(attrs.get('data-theme-density')).toBeUndefined();
+    shared.setPluginThemePresets([]);
+  });
   it('ignores values outside the fixed lists', async () => {
     const shared = await import('@nekko-agent/shared');
     const p = shared.themePresetFromPlugin({ ...ide, detail: { ...ide.detail, font: 'comic-sans', corners: 'url(x)', density: 'compact' } })!;
