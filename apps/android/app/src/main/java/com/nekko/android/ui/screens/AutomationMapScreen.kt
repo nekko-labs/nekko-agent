@@ -323,6 +323,7 @@ internal fun AutomationMapBody(
                 SwitchRow(s.page) { c.page(it) }
                 FilterRow(s, c, filter, chip, rows = shown == null)
             }
+            if (s.page == FlowPage.FLEET && alloc?.allocation == null) AllocationWarning(alloc?.notice)
             if (shown != null && allocation != null) {
                 AllocationBody(shown, alloc?.notice, computerName, allocation::change, Modifier.weight(1f))
                 return@Column

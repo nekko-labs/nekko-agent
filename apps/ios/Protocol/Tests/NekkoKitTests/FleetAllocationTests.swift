@@ -150,6 +150,18 @@ final class FleetAllocationTests: XCTestCase {
         XCTAssertEqual(m.allocation?.preference, .dedicated, "one that was saved stays")
     }
 
+    func testRefusalSurvivesAllocationDisappearing() async throws {
+        reply = Self.fleet
+        let m = try await makeModel()
+        await m.load()
+        refusal = "Not allowed from a paired phone (change-off): fleet:setAllocation"
+        reply = .null
+        m.change(.preference(.personal))
+        await settle()
+        XCTAssertNil(m.allocation)
+        guard case .refused = m.notice else { return XCTFail("Lost the refusal") }
+    }
+
     func testAnOlderComputerHasNone() async throws {
         let m = try await makeModel()
         connection.replies[Channels.fleetAllocation] = { _ in throw RelayError("Not allowed from a paired phone (channel-denied): fleet:allocation", fromComputer: true) }

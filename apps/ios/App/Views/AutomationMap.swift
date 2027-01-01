@@ -110,6 +110,11 @@ struct AutomationMapView: View {
             .padding(.horizontal, 16).padding(.top, 4)
             .accessibilityIdentifier("map.switch")
             filters
+            if model.page == .fleet, allocation?.allocation == nil, let notice = allocation?.notice {
+                Label(AllocationText.notice(notice), systemImage: "exclamationmark.triangle")
+                    .font(.subheadline).foregroundStyle(palette.danger).padding(.horizontal, 16)
+                    .accessibilityIdentifier("alloc.notice")
+            }
         }
     }
 
