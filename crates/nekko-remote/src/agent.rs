@@ -567,6 +567,11 @@ impl AgentCore {
         if channel == "terminal:event" {
             return self.terminal_event(payload, now);
         }
+        // A wait in a chat another program started: the phone does not list that
+        // chat, so a push or a badge for it would lead nowhere.
+        if channel == "agent:event" && api_run(payload) {
+            return Vec::new();
+        }
         let mut out = Vec::new();
         if channel == RUNNER_ALERT
             && let Some(id) = payload.get("id").and_then(Value::as_str)
@@ -710,6 +715,10 @@ impl AgentCore {
                 return Self::attention_unknown();
             }
             let waits = |key| entry.get(key).is_some_and(Value::is_object);
+            // Not on the phone's list; or only a secret, which the computer asks for itself.
+            if api_run(entry) || (waits("secret") && !waits("approval") && !waits("question")) {
+                continue;
+            }
             if !waits("approval") && !waits("question") {
                 return Self::attention_unknown();
             }
@@ -933,6 +942,12 @@ pub fn hello_protocol(hello: &serde_json::Map<String, Value>) -> u64 {
 /// The phone channel the relay agent answers itself (`PUSH_TEST_CHANNEL`).
 pub const PUSH_TEST_CHANNEL: &str = "push:test";
 
+/// Whether an event or a `chat:pending` entry is a chat's that another program
+/// started through the API server, which no app lists (#5990).
+pub(crate) fn api_run(v: &Value) -> bool {
+    v.get("apiCreated") == Some(&Value::Bool(true))
+}
+
 /// An `error` event that is the user stopping the run, not a failure.
 fn stopped(e: &Value) -> bool {
     e.get("message")
@@ -1080,6 +1095,24 @@ mod tests {
         let gone = vec!["attention-unknown".to_string(), format!("dismiss {tag}")];
         assert_eq!(types(core.on_event("workflows:updated", &done)), gone);
         assert!(core.on_event("workflows:updated", &list("h3", now - 300_000.0)).is_empty(), "asked long ago");
+    }
+
+    #[test]
+    fn a_wait_in_a_chat_another_program_started_never_reaches_a_phone() {
+        let (mut core, _) = core();
+        hello_on(&mut core, "c1", "phone-1");
+        for ty in ["question", "tool_approval_required"] {
+            let mut e = json!({ "type": ty, "sessionId": "s1", "call": { "id": "c" }, "request": { "callId": "c" } });
+            assert!(core.on_event("agent:event", &e).iter().any(|f| f.contains("needs-you")), "{ty}");
+            e["sessionId"] = json!("api");
+            e["apiCreated"] = json!(true);
+            assert!(core.on_event("agent:event", &e).is_empty(), "{ty}");
+        }
+        // Nor does it, or a secret the computer asks for itself, count or hide the count.
+        let pending =
+            json!({ "s1": { "question": {} }, "api": { "apiCreated": true, "question": {} }, "s2": { "secret": {} } });
+        let snapshot: Value = serde_json::from_str(&core.attention_snapshot(&pending)).unwrap();
+        assert_eq!(snapshot, json!({ "type": "attention-snapshot", "tags": [activity_tag("s1")] }));
     }
 
     #[test]

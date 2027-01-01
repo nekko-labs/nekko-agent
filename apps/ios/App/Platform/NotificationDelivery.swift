@@ -40,6 +40,7 @@ struct NativeNotificationInfo: Sendable {
     let dismiss: String?
     let kind: String?
     let unsent: Bool
+    let quiet: Bool
 
     init(_ info: [AnyHashable: Any]) {
         sessionId = info["sessionId"] as? String
@@ -49,5 +50,6 @@ struct NativeNotificationInfo: Sendable {
         dismiss = info["dismiss"] as? String
         kind = info["kind"] as? String
         unsent = info["unsent"] as? Bool ?? false
+        quiet = info[Notifier.quietKey] as? Bool ?? false
     }
 }

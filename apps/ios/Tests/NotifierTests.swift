@@ -148,6 +148,30 @@ final class NotifierTests: XCTestCase {
         XCTAssertEqual(delivery.requests.last?.content.body, "Finished on Studio Mac.", "opening the app starts the count again")
     }
 
+    /// Three waiting chats are one entry, under the id the relay's pushes use; an answer moves it on quietly.
+    func testWaitingChatsShareOneNotificationThatAlwaysOpensOneThatWaits() async throws {
+        let delivery = Delivery()
+        let notifier = Notifier(delivery: delivery)
+        func ask(_ chat: String) throws {
+            let e = try XCTUnwrap(AgentEvent.from(["type": "question", "sessionId": .string(chat),
+                                                   "request": ["callId": .string("q-" + chat), "questions": [["question": "Which?", "options": []]]]]))
+            notifier.post(e, chatTitle: chat, computer: "Mac", hideContent: false, computerId: "mac", needsYouId: "entry")
+        }
+        try ask("a"); try ask("b"); try ask("c")
+        notifier.answered(tag: E2E.activityTag("c"))
+        notifier.answered(tag: E2E.activityTag("unknown"))
+        notifier.answered(tag: E2E.activityTag("a"))
+        notifier.answered(tag: E2E.activityTag("b"))
+        await notifier.finishPosts()
+        let posts = delivery.requests
+        XCTAssertEqual(Set(posts.map(\.identifier)), ["entry"])
+        XCTAssertEqual(posts.map(\.content.title), ["a", "b", "c", "b", "b"])
+        XCTAssertEqual(posts.map(\.content.subtitle), ["", "1 more waiting", "2 more waiting", "1 more waiting", ""])
+        XCTAssertEqual(posts.map { $0.content.sound != nil }, [true, true, true, false, false])
+        XCTAssertEqual(posts.last?.content.userInfo["sessionId"] as? String, "b", "a tap opens one that waits")
+        XCTAssertEqual(notifier.presentation(.init(try XCTUnwrap(posts.last).content.userInfo), remote: false), [.list])
+    }
+
     /// iOS refused a timed request just after install, and the app still said it was shown (#4581).
     func testTheTestNotificationGoesOutAtOnceAndSaysWhenIOSRefusesIt() async throws {
         let delivery = Delivery()

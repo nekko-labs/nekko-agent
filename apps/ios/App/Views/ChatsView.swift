@@ -633,7 +633,7 @@ struct ChatsView: View {
         return onPhone.isEmpty ? computerSummaries : computerSummaries + onPhone
     }
     private var listActivity: [String: Activity] {
-        let theirs = computersInView ? store.activity(on: computerFilter) : [:]
+        let theirs = computersInView ? store.listActivity(on: computerFilter) : [:]
         let onPhone = phoneInView ? phone.activity : [:]
         return onPhone.isEmpty ? theirs : theirs.merging(onPhone) { a, _ in a }
     }

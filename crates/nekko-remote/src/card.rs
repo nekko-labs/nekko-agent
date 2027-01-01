@@ -659,7 +659,10 @@ impl Cards {
                     } else {
                         None
                     },
-                    visible: !has("parentSessionId") && !has("taskId") && !has("trainingRunId"),
+                    visible: !has("parentSessionId")
+                        && !has("taskId")
+                        && !has("trainingRunId")
+                        && !crate::agent::api_run(v),
                     // Archived chats are off the card, as on the phone.
                     id,
                 };
