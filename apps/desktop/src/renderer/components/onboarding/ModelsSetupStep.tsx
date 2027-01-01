@@ -240,9 +240,9 @@ export function readyChosen(c: Chosen): Chosen {
   return { ...c, cloud: [] };
 }
 
-/** Every model on this computer failed and only the cloud is left, which the person did not pick. */
+/** Only connected cloud accounts remain, including after a restart with no saved picks. */
 export function onlyCloudLeft(picked: Chosen, failed: Record<string, string>, startOn: StartOn): boolean {
-  return startOn !== 'cloud' && mixOf(readyChosen(picked)) === 'both' && mixOf(readyChosen(withoutFailed(picked, failed))) === 'cloud';
+  return startOn !== 'cloud' && picked.connected.length > 0 && mixOf(readyChosen(withoutFailed(picked, failed))) === 'cloud';
 }
 
 /** Each pick that could not be set up, named as the Ready list names it, with why. */
@@ -464,6 +464,7 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
           return false;
         }
       }
+      if (startOn !== 'cloud' && !data.status?.install.binPath && usable && (usable.found.length || usable.picks.length) && !usable.servers.length) return false;
       const latest = useModelsSetup.getState();
       if (startOn === 'cloud' && (latest.startOn !== 'cloud' || latest.startOnCloud !== s.startOnCloud)) return false;
       // Never move someone to the cloud because their own model failed: that takes their say.
@@ -471,17 +472,17 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
         // Not saved, chats would still go to the cloud: the error stays on Ready, where Next tries again.
         useStore.setState({ settings: await window.nekko.updateSettings(localOnlyDefault(useStore.getState().settings)) });
         forgetSetup();
-      } else if (usable) await applyStartOn(usable, startOn, useStore.getState().providers, usable.found.length > 0 || usable.picks.some((p) => pendingRef.current[p.name] === undefined));
+      } else if (usable) await applyStartOn(data.status?.install.binPath ? usable : { ...usable, found: [], picks: [] }, startOn, useStore.getState().providers, usable.found.length > 0 || usable.picks.some((p) => pendingRef.current[p.name] === undefined));
       return true;
     };
     return () => { commitRef.current = null; };
-  }, [commitRef, phase, probing, c, failed, usable, startOn, s.startOnCloud]);
+  }, [commitRef, phase, probing, c, failed, usable, startOn, s.startOnCloud, data.status]);
 
   const pending = useMemo(() => {
     const out: Record<string, number> = {};
-    if (usable) for (const p of usable.picks) { const g = downloadFor(p, jobs); if (!(g?.state === 'done' || inLibrary(p, data.models))) out[p.name] = groupPercent(g); }
+    if (usable) for (const p of usable.picks) { const g = downloadFor(p, jobs); if (!data.status?.install.binPath || !(g?.state === 'done' || inLibrary(p, data.models))) out[p.name] = groupPercent(g); }
     return out;
-  }, [usable, jobs, data.models]);
+  }, [usable, jobs, data.models, data.status]);
 
   pendingRef.current = pending;
 

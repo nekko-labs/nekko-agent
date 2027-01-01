@@ -266,6 +266,7 @@ describe('what could not be set up', () => {
     expect(html).toContain('Claude is connected, but not used yet.');
     expect(html).toContain('Start new chats on Claude?');
     expect(html).not.toContain('data-start-on-option="local"');
+    expect(onlyCloudLeft(m.withoutFailed(both, failed), {}, 'local')).toBe(true);
     expect(onlyCloudLeft(both, failed, 'local')).toBe(true);
     expect(onlyCloudLeft(both, failed, 'cloud')).toBe(false);
     expect(onlyCloudLeft(both, {}, 'local')).toBe(false);
@@ -274,6 +275,10 @@ describe('what could not be set up', () => {
     const done = job({ id: `model:${pick.repo}:${pick.quant}`, state: 'done', receivedBytes: 5, totalBytes: 5 });
     const rows = (engineReady: boolean) => m.setupRows({ chosen: local, cloudIds: [], providers: [], jobs: [done], models: [], engineReady, serversSaved: [], failures: { engine: 'No engine for this computer.' } });
     expect(m.failedRows(rows(false))).toEqual({ [`dl:${pick.key}`]: 'No engine for this computer.' });
+    const pending = { chosen: local, cloudIds: [], providers: [], jobs: [done], models: [], engineReady: false, serversSaved: [], failures: {} };
+    expect(m.allDone(m.setupRows(pending))).toBe(false);
+    const cancelled = job({ kind: 'engine', id: 'install', state: 'cancelled' });
+    expect(m.failedRows(m.setupRows({ ...pending, engineJobId: 'install', jobs: [done, cancelled] }))).toHaveProperty('dl:' + pick.key);
     expect(m.allDone(rows(true))).toBe(true);
   });
 });

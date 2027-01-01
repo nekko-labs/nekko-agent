@@ -439,7 +439,7 @@ export function setupRows(i: SetupInputs): SetupRow[] {
   const rows: SetupRow[] = [];
   // A model file with no engine to run it is no more ready than one that never arrived.
   const engineJobs = i.jobs.filter((j) => j.kind === 'engine' && (!i.engineJobId || j.id === i.engineJobId));
-  const failedInstall = i.engineJobId ? engineJobs.find((j) => j.state === 'failed') : undefined;
+  const failedInstall = i.engineJobId ? engineJobs.find((j) => j.state === 'failed' || j.state === 'cancelled') : undefined;
   const engineFailed = i.engineReady ? undefined : i.failures.engine ?? (failedInstall ? stoppedReason(failedInstall.message || 'The engine install stopped.') : undefined);
   const engineJob = groupDownloads(engineJobs).find((g) => isActive(g.state));
   for (const g of groupFound(i.chosen.found)) {
@@ -467,7 +467,7 @@ export function setupRows(i: SetupInputs): SetupRow[] {
     const g = downloadFor(p, i.jobs);
     const installed = inLibrary(p, i.models) && !(g && isActive(g.state));
     const failure = installed ? engineFailed : i.failures[key] ?? (g?.state === 'failed' ? stoppedReason(g.message ?? 'The download stopped.') : undefined) ?? engineFailed;
-    const done = g?.state === 'done' || installed;
+    const done = i.engineReady && (g?.state === 'done' || installed);
     const percent = groupPercent(g);
     rows.push({
       key,
