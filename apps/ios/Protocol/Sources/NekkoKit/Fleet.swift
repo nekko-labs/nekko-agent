@@ -135,11 +135,38 @@ extension ComputersStore {
         }
     }
 
+    /// Finish alerts are for top-level chats. A sub-agent can still ask for an answer itself.
+    public func chatForNotification(_ chatId: String, kind: PushKind, on computerId: String) -> SessionSummary? {
+        if let chat = chats(on: computerId).first(where: { $0.id == chatId }) { return chat }
+        guard kind == .needsYou else { return nil }
+        let children = computerId == activeId ? subagents : peers[computerId]?.subagents ?? [:]
+        return children.values.joined().first { $0.id == chatId }
+    }
+
     /// The sub-agents from the same computer as the parent, oldest first.
     public func subagents(of chatId: String) -> [SessionSummary] {
         guard var owner = computerId(ofChat: chatId) else { return [] }
         if state(of: owner) != .online, let copy = newerCopies()[chatId] { owner = copy.computer }
         return (owner == activeId ? subagents[chatId] : peers[owner]?.subagents[chatId]) ?? []
+    }
+
+    /// The chat a notification's opaque tag stands for, on any computer: one in the list, or a sub-agent under one.
+    public func chat(tag: String) -> String? {
+        let kids = subagents.values.joined() + fleetOrder.flatMap { (peers[$0]?.subagents ?? [:]).values.joined() }
+        return (chats(on: nil) + kids).first { E2E.activityTag($0.id) == tag }?.id
+    }
+
+    /// `activity(on:)` for the list: a chat whose sub-agent waits for an answer waits too,
+    /// since a sub-agent's own row can be folded away.
+    public func listActivity(on computerId: String?) -> [String: Activity] {
+        var all = activity(on: computerId)
+        guard all.values.contains(.needsYou) else { return all }
+        let sources = computerId.map { [$0] } ?? [activeId].compactMap { $0 } + fleetOrder
+        for source in sources {
+            for (parent, kids) in (source == activeId ? subagents : peers[source]?.subagents) ?? [:]
+            where kids.contains(where: { all[$0.id] == .needsYou }) { all[parent] = .needsYou }
+        }
+        return all
     }
 
     /// Which chats run or need you, on one computer or every one (nil).

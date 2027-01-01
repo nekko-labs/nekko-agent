@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { generateKeyPairSync, verify as cryptoVerify, createVerify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { activityPayload, alertPayload, apnsCollapseId, badgePayload, capBytes, cardForLevel, cardPayload, cardPriority, createPushSender, dismissPayload, finishedId, makeApnsJwt, makeFcmAssertion } from './push.js';
+import { activityPayload, alertPayload, apnsCollapseId, badgePayload, capBytes, cardForLevel, cardPayload, cardPriority, createPushSender, dismissPayload, finishedId, makeApnsJwt, makeFcmAssertion, needsYouId } from './push.js';
 
 describe('alert and dismissal payloads', () => {
   it('carry the kind and the opaque chat tag, never content', () => {
@@ -27,6 +27,7 @@ describe('alert and dismissal payloads', () => {
   it('names a room’s finished entry as the iPhone does', () => {
     // The same vector as `E2ETests.testFinishedId`.
     expect(finishedId('Room-1')).toBe('d23305248c71d638358c5cdd55e13c4a');
+    expect(needsYouId('Room-1')).toBe('bf6a961fbc726814cf60ff07926e2b4c');
     expect(finishedId('room-1')).toBe(finishedId('Room-1'));
   });
 

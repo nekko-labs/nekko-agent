@@ -63,10 +63,25 @@ See [native Android](native-android-app.md). The active computer's distinct, vis
 
 Android launchers own presentation: some display a number, others a dot, and users can disable badges. This does not promise a numeric icon count on every launcher.
 
+### One notification per computer, only for chats the phone lists
+
+User report (2027-01-01): many needs-you notifications, a tap that opened nothing, and no chat under Needs you. Each waiting chat had its own notification. Some were for chats started through the API server (the review bots), which the phone does not list (#5990), so neither the tap nor the list could show them.
+
+- A chat another program started never reaches a phone as a wait: no push, badge, card, Monitors row or event. The daemon marks its `chat:pending` entry and its question and approval events `apiCreated`. The program that started it still reads and answers it through the API. Nobody is told when such a run stalls on a question: that is the program's to handle.
+- A sub-agent's approval or question still counts. Its parent chat is under Needs you, and a tap opens the sub-agent.
+- Every chat and automation that waits on a computer shares one notification (`apns-collapse-id` is a hash of the room). A new question updates it with a sound: "3 agents are waiting for you."
+- It always carries the tag of a chat that still waits, so a tap opens something to answer. When that one is answered elsewhere, the relay moves it on without a sound. The last answer takes it down.
+- Full Relay snapshots replace the waiting-chat set and quietly correct or clear an existing push, even if no dismissal arrived. Reconnecting the phone does not forget that a push was sent. Automation waits are tracked separately from the chat snapshot.
+- Opening the app compares the notification with what waits on each computer and removes one that was answered, since iOS may hold back the silent push that says so.
+- The iPhone's own notifications use the same id for chat, sub-agent and automation waits. They show the newest wait and "2 more waiting". Only eligible chat approvals have answer buttons; automation questions still open in the app. Local removals and replacements are ordered so a stale removal cannot take down a newer notification.
+- A chat that waits only for a secret no longer makes the badge unknown.
+
+Installed iPhone apps get the single notification from the relay. Opening a sub-agent, its parent under Needs you and the check on opening need the new app. Real pushes on an iPhone have not been seen yet.
+
 ### A waiting automation (#5806)
 
 - A run that stops for a yes sends the same content-free needs-you `notify` as a chat, with the tag of `run:<run id>`, and a `dismiss` when it stops waiting. It is sent only for a question asked in the last two minutes, so a restart does not repeat old ones.
-- It uses the existing push path. The relay and its payloads are unchanged. On Android it is local and needs the live connection, as every notification there does.
+- It uses the existing push path, marking the Relay control as an automation wait without changing the notification payload. On Android it is local and needs the live connection, as every notification there does.
 - Opening it leads to the question in the app after unlocking. It carries no answer buttons.
 - The badge still counts chats only. A waiting automation is not in the snapshot or the number. An Android launcher may still show its dot for the notification.
 

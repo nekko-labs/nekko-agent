@@ -59,6 +59,7 @@ final class E2ETests: XCTestCase {
         XCTAssertEqual(E2E.runnerTag("offline:o1/d2"), "2427d817a2aa3293201e92116978c72b")
         // The same vector as the relay's push.test.ts.
         XCTAssertEqual(E2E.finishedId(room: "Room-1"), "d23305248c71d638358c5cdd55e13c4a")
+        XCTAssertEqual(E2E.needsYouId(room: "Room-1"), "bf6a961fbc726814cf60ff07926e2b4c")
     }
 
     func testHex() {

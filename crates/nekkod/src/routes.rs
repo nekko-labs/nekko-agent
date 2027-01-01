@@ -1241,6 +1241,13 @@ pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<V
             {
                 rows.retain(|row| row.get("apiCreated") != Some(&Value::Bool(true)));
             }
+            // What waits on a phone matches its list: a chat it cannot show never counts.
+            if channel == "chat:pending"
+                && matches!(caller, Caller::Phone)
+                && let Some(waits) = out.as_object_mut()
+            {
+                waits.retain(|_, w| w.get("apiCreated") != Some(&Value::Bool(true)));
+            }
             Ok(out)
         }
         Some(bound) => {

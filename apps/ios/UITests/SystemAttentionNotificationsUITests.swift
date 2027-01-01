@@ -126,4 +126,33 @@ final class SystemAttentionNotificationsUITests: XCTestCase {
         homeBadge(0, phase: "cleanup-zero")
         app.terminate()
     }
+
+    /// Two chats wait on one computer: one notification, which shows the newest and counts the other.
+    func testWaitingChatsShareOneNotification() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["NEKKO_SYSTEM_ATTENTION_EVIDENCE"] == "1",
+                          "System permissions and Home belong only to disposable evidence simulators")
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestSystemAttentionNotifications", "-splash", "NO"]
+        app.launch()
+        XCTAssertTrue(app.navigationBars["System attention fixture"].waitForExistence(timeout: 10))
+        app.buttons["Grant notification permission"].tap()
+        let allow = springboard.alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 10) { allow.tap() }
+        reading(app, contains: "authorization=authorized")
+        app.buttons["Post foreground approval"].tap()
+        reading(app, contains: "delivered=1")
+        app.buttons["Post approval from Home"].tap()
+        XCUIDevice.shared.press(.home)
+        // The banner of the second one comes three seconds later, then goes.
+        _ = XCTWaiter.wait(for: [XCTestExpectation(description: "second banner gone")], timeout: 12)
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.01))
+            .press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.8)))
+        let note = springboard.staticTexts["A tool needs your approval."].firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 10))
+        capture("two-waiting-chats")
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        reading(app, contains: baseline ? "delivered=2" : "delivered=1")
+        app.terminate()
+    }
 }

@@ -266,6 +266,8 @@ public final class ComputersStore {
     /// An approval or a question was handled somewhere: remove the needs-you
     /// notification for the chat with this tag (`E2E.activityTag`).
     public var onDismiss: ((String) -> Void)?
+    /// A computer just said everything that waits for an answer on it.
+    public var onAttentionRead: ((String) -> Void)?
     public private(set) var lastError: String?
     /// The active computer's connection history (memory only, content-free), for the Connection screen.
     public private(set) var connectionLog = ConnectionLog()
@@ -2102,6 +2104,11 @@ public final class ComputersStore {
     /// What the relay calls this computer's one notification about finished chats.
     public func finishedNotificationId(_ id: String) -> String? {
         secret(id).map { E2E.finishedId(room: $0.room) }
+    }
+
+    /// What the relay calls this computer's one notification about chats that wait for an answer.
+    public func needsYouNotificationId(_ id: String) -> String? {
+        secret(id).map { E2E.needsYouId(room: $0.room) }
     }
 
     func secret(_ id: String) -> ComputerSecret? {
