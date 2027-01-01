@@ -50,6 +50,7 @@ async fn a_change_is_saved_told_to_the_windows_and_answered_as_it_stands() {
     let stale = json!([{ "profile": "p_gone", "preference": "Personal" }]);
     let (status, body) = post(port, "fleet:setAllocation", stale, Some(TOKEN)).await;
     assert_ne!(status, 200, "another profile is active: {body}");
+    assert!(body.to_string().contains("profile-changed"));
     let same = json!([{ "profile": now["profile"], "preference": "Balanced" }]);
     let (status, body) = post(port, "fleet:setAllocation", same, Some(TOKEN)).await;
     assert_eq!(status, 200, "{body}");

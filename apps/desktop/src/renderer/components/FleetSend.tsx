@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { useStore, viewEnabled } from '../store.js';
-import { fleetHosts, useFleet, type Queued } from '../fleet.js';
+import { allocationReady, fleetHosts, useFleet, type Queued } from '../fleet.js';
 import { FleetBusy, dispatch, estimate, here, writable, type Tier } from '../views/fleetRouting.js';
 import { FleetColorIcon } from '../navIcons.js';
 import { HoverTip } from './HoverTip.js';
@@ -12,6 +12,7 @@ export const QUEUE_EVERY_MS = 15_000;
 
 /** Place `prompt` on a computer that can handle it, as a new chat that takes `sessionId`'s place. Throws FleetBusy when none is available. */
 async function place(sessionId: string, prompt: string, effort: Tier): Promise<string> {
+  if (!await allocationReady()) throw new FleetBusy();
   const fleet = useFleet.getState();
   const store = useStore.getState();
   const pool = [{ id: here, name: 'This computer' }, ...store.computers.filter(writable)];

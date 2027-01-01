@@ -41,7 +41,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             // Said by every window and phone: `here` is a part in every profile.
             let meant = change.as_object_mut().and_then(|c| c.shift_remove("profile"));
             if meant.is_some_and(|p| p != profile.as_str()) {
-                return Err("Another profile is active on this computer now. Look again.".into());
+                return Err("Not allowed from a paired phone (profile-changed): fleet:setAllocation".into());
             }
             // What an app kept from before this setting (fleet.ts): where it starts, and nothing once it has started.
             let start = change.as_object_mut().and_then(|c| c.shift_remove("start"));

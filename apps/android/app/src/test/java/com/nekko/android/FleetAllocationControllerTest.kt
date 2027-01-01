@@ -67,6 +67,19 @@ class FleetAllocationControllerTest {
         assertNull(c.state.value.notice)
     }
 
+    @Test fun rapidChangesWaitForThePreviousWrite() = runTest(UnconfinedTestDispatcher()) {
+        val h = Host()
+        val c = opened(h)
+        val answer = h.caller.handler
+        h.caller.handler = { call -> kotlinx.coroutines.delay(100); answer(call) }
+        c.change(Change.Takes("box", When.ALWAYS))
+        c.change(Change.Takes("box", When.OFF))
+        assertEquals(1, h.sent().size)
+        advanceTimeBy(101)
+        assertEquals(2, h.sent().size)
+        assertEquals(json("""{"profile":"p_home","hosts":{"box":{"when":"off"}}}"""), h.sent().last())
+    }
+
     @Test fun `choosing days is one change`() = runTest(UnconfinedTestDispatcher()) {
         val h = Host()
         val c = opened(h)

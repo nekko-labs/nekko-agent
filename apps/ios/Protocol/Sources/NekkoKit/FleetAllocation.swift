@@ -20,6 +20,7 @@ public final class FleetAllocationModel {
     /// What was read is thrown away when a change was made meanwhile: it is from before it.
     @ObservationIgnored private var changes = 0
     @ObservationIgnored private var computer: String?
+    @ObservationIgnored private var writing: Task<Void, Never>?
     @ObservationIgnored private var turning: [String: (number: Int, task: Task<Void, Never>)] = [:]
     /// Turning a time wheel is many choices and one change.
     @ObservationIgnored private let settle: Duration
@@ -65,15 +66,23 @@ public final class FleetAllocationModel {
         show()
         let request = now.request(change)
         guard case .hours(let id, _) = change else {
-            Task { [from = computer] in await send(request, change, number, for: from) }
+            enqueue(request, change, number, for: computer)
             return
         }
         turning[id] = (number, Task { [settle, from = computer] in
             try? await Task.sleep(for: settle)
             guard !Task.isCancelled else { return }
             turning[id] = nil
-            await send(request, change, number, for: from)
+            enqueue(request, change, number, for: from)
         })
+    }
+
+    private func enqueue(_ request: JSONValue, _ change: FleetAllocation.Change, _ number: Int, for from: String?) {
+        writing = Task { [previous = writing] in
+            await previous?.value
+            guard unanswered.contains(where: { $0.number == number }) else { return }
+            await send(request, change, number, for: from)
+        }
     }
 
     private func show() {

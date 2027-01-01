@@ -371,6 +371,7 @@ function makeWebClient(): NekkoApi {
       if (token()) params.set('token', token());
       const q = params.toString() ? `?${params}` : '';
       const socket = new WebSocket(`${proto}://${location.host}/api/events${q}`);
+      if (ws) socket.onopen = () => lagCbs.forEach((cb) => cb());
       ws = socket;
       socket.onmessage = (ev) => {
         try {

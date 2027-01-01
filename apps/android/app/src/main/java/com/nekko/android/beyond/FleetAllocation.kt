@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 
 sealed interface AllocationNotice {
@@ -46,6 +48,7 @@ class FleetAllocationController(
     /** What the computer is known to have. What shows is this with the changes it has not answered yet. */
     private var saved: FleetAllocation? = null
     private val unanswered = LinkedHashMap<Int, Change>()
+    private val writes = Mutex()
     private val turning = HashMap<String, Pair<Int, Job>>()
 
     suspend fun load() {
@@ -87,7 +90,7 @@ class FleetAllocationController(
         _state.value = AllocationState(unanswered.values.fold(saved) { a, c -> a?.applying(c) }, notice)
     }
 
-    private suspend fun send(request: JsonObject, c: Change, number: Int) {
+    private suspend fun send(request: JsonObject, c: Change, number: Int) = writes.withLock {
         try {
             host.caller.call(Channels.FLEET_SET_ALLOCATION, request)
             unanswered.remove(number)
