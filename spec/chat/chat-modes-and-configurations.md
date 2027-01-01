@@ -287,3 +287,5 @@ Photo Send flushes the intact draft before folding and only clears an unchanged 
 The local daemon saves the Photo receipt with the prompt. Reopening clears only the matching parked text and pictures. A host without receipt support rejects the request before generation.
 
 The desktop asks the connected host whether it accepts Photo receipts. Older hosts receive ordinary turns without a receipt. Parked drafts remember the send type independently of the current chat mode.
+
+An unchanged Photo retry already recorded by the host returns a duplicate acknowledgement. The desktop exits generation and reloads the saved reply without waiting for a second completion event.

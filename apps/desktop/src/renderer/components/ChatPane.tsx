@@ -2311,7 +2311,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     // A clip's length stays with the chat: a picture has none.
     const { videoFrames: _length, ...picture } = params;
     try {
-      await window.nekko.generateImageTurn({ sessionId, prompt, ...(clientMessageId ? { clientMessageId } : {}), params: { ...picture, modelId: params.modelId as string }, ...(params !== kept ? { once: true } : {}), ...(images.length ? { images, size } : {}) });
+      const result = await window.nekko.generateImageTurn({ sessionId, prompt, ...(clientMessageId ? { clientMessageId } : {}), params: { ...picture, modelId: params.modelId as string }, ...(params !== kept ? { once: true } : {}), ...(images.length ? { images, size } : {}) });
+      // An accepted retry emits no second event stream. Reload its saved reply.
+      if (result?.duplicate && paneRef.current?.dataset.sessionId === sessionId) endTurn();
       if (fromDraft) clearSentDraft(sentDraft, { ...sentDraft, text: '', images: [] });
     } catch (e) {
       // No successful admission: leave the original draft and any newer edits intact.

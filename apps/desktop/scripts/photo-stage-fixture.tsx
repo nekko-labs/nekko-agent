@@ -75,6 +75,10 @@ const bridge: any = {
     calls.push({ turn: { ...o, images: o.images?.length ?? 0 } }); stopped = false;
     if (!o.once) Object.assign(record, { imageParams: o.params, modelId: o.params.modelId });
     record.messages.push({ id: `u${now + record.messages.length}`, role: 'user', content: o.prompt, createdAt: Date.now(), ...(o.images ? { images: o.images } : {}) });
+    if (scene.duplicate) {
+      record.messages.push({ id: 'saved', role: 'assistant', content: 'Previously saved result', createdAt: Date.now() });
+      return { duplicate: true };
+    }
     const pace = (window as any).photoStage.pace ?? 60;
     say({ type: 'image_status', sessionId: chatId, stage: 'loading', label: 'Loading the image model' });
     await wait(pace * 4);

@@ -1452,7 +1452,7 @@ export interface NekkoApi {
   sendChat(opts: SendOptions): Promise<void>;
   /** One image-generation turn: the prompt and the picture are appended to the chat. */
   photoReceipts?(): Promise<boolean>;
-  generateImageTurn(opts: import('./chat.js').ImageTurnOptions): Promise<void>;
+  generateImageTurn(opts: import('./chat.js').ImageTurnOptions): Promise<void | { duplicate: true }>;
   /** Read a script aloud in a voice chat; the reply arrives as turn events. */
   narrateTurn(opts: import('./chat.js').NarrateTurnOptions): Promise<void>;
   /** Read one part of a narration again (a new version); answers with the updated reply. */

@@ -115,7 +115,7 @@ impl ImageTurns {
         };
         let receipt = nekko_store::client_ids::client_message_id_of(opts.get("clientMessageId"));
         if nekko_store::client_ids::has_client_message_id(session.get("clientMessageIds"), receipt) {
-            return Ok(Value::Null);
+            return Ok(json!({ "duplicate": true }));
         }
         let started = v::start_image_turn(&mut session, opts, nekko_js::now_ms(), random_seed())?;
         if let Some(id) = receipt {
