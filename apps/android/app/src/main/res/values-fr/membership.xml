@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="membership_pro">Pro</string>
+    <string name="membership_free">Free</string>
+    <string name="membership_trial">Trial</string>
+    <string name="membership_enterprise">Enterprise</string>
+    <string name="membership_relay">Nekko Relay · Connexion sans VPN</string>
+    <string name="membership_sync">Synchronisation · Continuez vos chats sur un autre appareil</string>
+    <string name="membership_recommended">Recommandé</string>
+    <string name="membership_auto">Les deux sélectionnées : automatique. Sélectionnez-en une seule pour n’utiliser que cette route.</string>
+    <string name="membership_now">Connecté via %1$s</string>
+    <string name="settings_milestones">Étapes</string>
+    <string name="settings_paired_milestone">✓ Téléphone associé</string>
+    <string name="settings_first_chat">✓ Premier chat</string>
+    <string name="settings_start_chat">Ensuite : lancez votre premier chat</string>
+    <string name="settings_chat_progress">%1$d chats sur 50 sur cet ordinateur</string>
+</resources>
