@@ -1975,6 +1975,18 @@ fn gitlab(id: &str, org: &str) -> RunnerRecord {
     r
 }
 
+#[test]
+fn runner_views_report_configured_provider_without_jobs() {
+    let gh = record("github", Priority::RunnerFirst, 1);
+    let gl = gitlab("gitlab", "studio");
+    let h = harness(vec![gh, gl]);
+    let views = h.sup.views();
+    assert_eq!(views.len(), 2);
+    assert!(views.iter().all(|v| v.slots.is_empty()));
+    assert_eq!(serde_json::to_value(&views[0]).unwrap()["provider"], "github");
+    assert_eq!(serde_json::to_value(&views[1]).unwrap()["provider"], "gitlab");
+}
+
 #[tokio::test(start_paused = true)]
 async fn gitlab_groups_on_one_instance_never_sweep_each_others_live_runners() {
     let mut h = harness(vec![gitlab("a", "g")]);

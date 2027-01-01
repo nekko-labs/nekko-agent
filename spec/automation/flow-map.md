@@ -47,7 +47,7 @@ area: automation
 - **Kitt speaks about the content and never carries it.** What it says stands by the message box, headed **About** and the name of the step or automation it means; pressing that shows it. Opening or tapping something does not make Kitt talk.
 - **Run now**, **Pause**, **Edit**, **Duplicate** and **Delete** are above the details. Edit opens the full editor. Delete asks first.
 - **What starts it says what it listens to**: the repository, events, branches, channel, words or person it is limited to, or that it is not limited, how often it looks, and when it runs next.
-- **History** is under the steps: every run waiting its turn, each with Cancel, then the ten newest others. Pressing one puts that run on the line and beside each step, with what it needs; **Show the latest run** goes back. A notification about a run opens that run. The buttons above always act on the automation as it is now.
+- **History** is under the steps: every run waiting its turn, each with Cancel, then the ten newest others. Pressing one puts that run on the line and beside each step, with every recorded attempt’s output, errors and chat link when available, even for steps since removed. **Show the latest run** goes back. A notification about a run opens that run. The buttons above always act on the automation as it is now.
 - Where it stopped, the details begin with that, with [the same help as elsewhere](automations-made-by-asking.md#when-something-goes-wrong).
 - Tapping a stop also adds it as a tag.
 
@@ -55,7 +55,7 @@ area: automation
 
 **User intent (Philip, 2027-01-01).** "specifically for the nekko-cloud-mac. I don't understand what it does. we should be able to expand specific steps to show more detail like which repo it's listening too, etc."
 
-- This computer's own runner is named for what it is for, **CI jobs for studio/app** (or its organization), not by its label, which said nothing. The label is in the details, as the `runs-on` line a job needs.
+- This computer's own runner is named for what it is for, **CI jobs for studio/app** (or its organization), not by its label, which said nothing. The label is in the details, as GitHub `runs-on` or GitLab `tags` for each enabled guest OS. The configured provider determines the syntax, not the jobs currently running. If an older daemon does not report the provider, the map does not guess the syntax.
 - It has four stops, and each opens: **A job is queued in ...** (the repositories it listens to, the labels it answers, why it takes none right now, what waits), **Start a clean machine** (when it takes jobs, size, how many at once), **Run the job in it** (what runs now, when it gives up, today's count and the last five jobs) and **Delete the machine**.
 - **CI runner settings** opens the CI runners page, where logs, setup and settings stay. **CI runners** at the top of Automations opens it too, under the same rule as before ([Simple and Detailed](../desktop/desktop-simple-and-expert-modes.md)).
 - A runner on another computer still shows only its label and state: its repositories and jobs are not shared. The phone apps do not have these details yet.

@@ -28,8 +28,9 @@ Idle slots, VM names, the Queued/In progress group labels and the Mac's facts (V
 network, today's jobs) stay on the CI runners page.
 
 On the Automations map, the runner is the line **CI jobs for ...**. Open it and press a step to see
-which repositories it listens to, the `runs-on` labels it answers, what waits and runs now, and the
-last jobs.
+which repositories it listens to, the GitHub `runs-on` labels or GitLab `tags` for each enabled
+guest OS, what waits and runs now, and the last jobs. The syntax follows the configured provider
+even when the runner is idle.
 
 Choose **View CI runners**, or **CI runners** at the top of Automations, to open their page, where you
 can also connect GitHub and set up this Mac. With no connected runners the panel
