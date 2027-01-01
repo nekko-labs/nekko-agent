@@ -27,4 +27,7 @@
     <string name="setup_lazytables">Charger les tables à la demande</string>
     <string name="setup_ttlseconds">Garder en mémoire (secondes)</string>
     <string name="setup_thinking">Réflexion</string>
+    <string name="setup_incompatible_edits">Certaines modifications ne s’appliquent pas à ce moteur.</string>
+    <string name="setup_discard_incompatible">Annuler les modifications incompatibles</string>
+    <string name="setup_resolve_draft">Choisissez Aucun ou un modèle de brouillon compatible.</string>
 </resources>

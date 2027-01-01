@@ -38,6 +38,80 @@ pub(crate) fn has_signature(mime: &str, buf: &[u8]) -> bool {
     }
 }
 
+/// The videos the app plays (`videoFile.ts` names the same ones).
+fn video_mime(p: &str) -> Option<&'static str> {
+    match path::extname(p).to_lowercase().as_str() {
+        ".webm" => Some("video/webm"),
+        ".mp4" | ".m4v" => Some("video/mp4"),
+        ".mov" => Some("video/quicktime"),
+        ".ogv" => Some("video/ogg"),
+        _ => None,
+    }
+}
+
+/// Does a video start the way its extension says it should?
+fn has_video_signature(mime: &str, head: &[u8]) -> bool {
+    match mime {
+        "video/webm" => head.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]),
+        "video/ogg" => head.starts_with(b"OggS"),
+        // The first box of an MPEG-4 or QuickTime file: its size, then its kind.
+        _ => {
+            head.get(4..8).is_some_and(|kind| [b"ftyp", b"moov", b"mdat", b"wide", b"free"].iter().any(|k| *k == kind))
+        }
+    }
+}
+
+/// Whether `p` names a video on this computer. By its text alone: even asking about a path on a
+/// network share would contact that computer.
+pub fn names_local_video(p: &str) -> bool {
+    Path::new(p).is_absolute() && !p.starts_with('\\') && !p.starts_with("//") && video_mime(p).is_some()
+}
+
+/// Whether the file at `p` is a video, by its name and its first bytes.
+pub fn is_local_video(p: &str) -> bool {
+    let Some(mime) = video_mime(p).filter(|_| names_local_video(p)) else { return false };
+    let mut head = Vec::new();
+    std::fs::metadata(p).is_ok_and(|m| m.is_file())
+        && std::fs::File::open(p).is_ok_and(|f| f.take(12).read_to_end(&mut head).is_ok())
+        && has_video_signature(mime, &head)
+}
+
+/// How much of a video one read returns.
+const VIDEO_PART: u64 = 4_000_000;
+
+/// A part of a local video from byte `from`, for the player in a chat: a long recording
+/// arrives in steps, never as one message. `size` and `modified` come with every part, so the
+/// caller can tell that the file changed between two. Only a video by name and by content.
+pub fn read_video_part(p: &str, from: u64) -> Result<Value, String> {
+    use std::io::{Seek, SeekFrom};
+    let Some(mime) = video_mime(p).filter(|_| names_local_video(p)) else {
+        return Ok(json!({ "state": "unsupported" }));
+    };
+    let missing = std::fs::metadata(p).map_or(true, |m| !m.is_file());
+    if missing {
+        return Ok(json!({ "state": "missing" }));
+    }
+    let fail = |e: std::io::Error| format!("{}: {}", nodefs::code_name(&e), describe(&e));
+    let mut file = std::fs::File::open(p).map_err(fail)?;
+    let meta = file.metadata().map_err(fail)?;
+    let mut head = Vec::new();
+    (&mut file).take(12).read_to_end(&mut head).map_err(fail)?;
+    if !has_video_signature(mime, &head) {
+        return Ok(json!({ "state": "unsupported" }));
+    }
+    file.seek(SeekFrom::Start(from)).map_err(fail)?;
+    let mut part = Vec::new();
+    file.take(VIDEO_PART).read_to_end(&mut part).map_err(fail)?;
+    let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+    Ok(json!({
+        "state": "ok",
+        "mime": mime,
+        "size": meta.len(),
+        "modified": modified.map_or(0, |d| d.as_millis() as u64),
+        "bytesBase64": base64(&part),
+    }))
+}
+
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 pub(crate) fn base64(bytes: &[u8]) -> String {
@@ -70,6 +144,10 @@ pub fn read_file(p: &str) -> Result<Value, String> {
     let pdf = path::extname(p).eq_ignore_ascii_case(".pdf");
     if (pdf || mime.is_some()) && meta.len() > MAX_INLINE {
         return Ok(empty(true, true));
+    }
+    // A recording can be a gigabyte, and none of it is text: the player reads it in parts.
+    if video_mime(p).is_some() && meta.len() > MAX_READ as u64 {
+        return Ok(empty(false, true));
     }
     let buf = std::fs::read(p).map_err(|e| format!("{}: {}, open '{p}'", nodefs::code_name(&e), describe(&e)))?;
     // PDFs can contain only ASCII. Never expose one as editable text, even if malformed.
@@ -311,6 +389,44 @@ mod tests {
         assert_eq!(image::load_from_memory(&inspect).unwrap().width(), 1_200);
         assert_eq!(std::fs::read(path).unwrap(), source);
         assert_eq!(read_file(path).unwrap()["imageDataUrl"], format!("data:image/png;base64,{}", base64(&source)));
+    }
+
+    #[test]
+    fn a_video_arrives_in_parts() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clip.webm");
+        let p = path.to_str().unwrap();
+        assert_eq!(read_video_part(p, 0).unwrap()["state"], "missing");
+        let mut bytes = vec![0x1a, 0x45, 0xdf, 0xa3];
+        bytes.resize(VIDEO_PART as usize + 10, 7);
+        std::fs::write(&path, &bytes).unwrap();
+        let first = read_video_part(p, 0).unwrap();
+        assert_eq!((&first["state"], &first["mime"]), (&json!("ok"), &json!("video/webm")));
+        assert_eq!(first["size"], bytes.len());
+        assert_eq!(first["bytesBase64"], base64(&bytes[..VIDEO_PART as usize]));
+        let rest = read_video_part(p, VIDEO_PART).unwrap();
+        assert_eq!(rest["bytesBase64"], base64(&bytes[VIDEO_PART as usize..]));
+        assert_eq!(rest["modified"], first["modified"]);
+        assert_eq!(read_video_part(p, 99_000_000).unwrap()["bytesBase64"], "");
+    }
+
+    #[test]
+    fn only_a_real_local_video_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let secret = dir.path().join("secret.webm");
+        std::fs::write(&secret, "API_KEY=1").unwrap();
+        let text = dir.path().join("notes.txt");
+        std::fs::write(&text, [0x1a, 0x45, 0xdf, 0xa3]).unwrap();
+        for p in
+            [secret.to_str().unwrap(), text.to_str().unwrap(), "clip.webm", "//server/clip.webm", r"\\server\clip.webm"]
+        {
+            assert_eq!(read_video_part(p, 0).unwrap(), json!({ "state": "unsupported" }), "{p}");
+            assert!(!is_local_video(p), "{p}");
+        }
+        let clip = dir.path().join("clip.mov");
+        std::fs::write(&clip, b"\0\0\0\x14ftypqt  ").unwrap();
+        assert_eq!(read_video_part(clip.to_str().unwrap(), 0).unwrap()["mime"], "video/quicktime");
+        assert!(is_local_video(clip.to_str().unwrap()));
     }
 
     #[test]

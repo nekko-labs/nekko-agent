@@ -22,6 +22,7 @@ pub const CHANNELS: &[&str] = &[
     "file:read",
     "file:imageThumbnail",
     "file:imageThumbnails",
+    "file:videoPart",
     "file:write",
     "dir:list",
     // Files in a chat's folder, relative to it (IO-33 FA-1, nekko-workspace scoped.rs).
@@ -813,6 +814,17 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
             let _permit = IMAGE_THUMBNAILS.acquire().await.map_err(|e| e.to_string())?;
             let data = ws.scope.dir().to_path_buf();
             blocking(move || files::read_image_thumbnail(&crate::kept_files::or_kept(&data, text(&args, 0)))).await?
+        }
+        // The next part of a recording a reply links, or of its kept copy.
+        "file:videoPart" => {
+            let data = ws.scope.dir().to_path_buf();
+            let from = arg(&args, 1).and_then(Value::as_u64).unwrap_or(0);
+            let path = text(&args, 0);
+            // Before the disk is asked anything: looking for the kept copy of a network path would reach that share.
+            if !files::names_local_video(&path) {
+                return Ok(json!({ "state": "unsupported" }));
+            }
+            blocking(move || files::read_video_part(&crate::kept_files::or_kept(&data, path), from)).await?
         }
         "file:write" => {
             blocking(move || files::write_file(&text(&args, 0), arg(&args, 1).unwrap_or(&Value::Null))).await??;

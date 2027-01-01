@@ -80,25 +80,32 @@ fn a_tensor_type_past_llama_cpps_is_recorded_and_the_newer_known_ones_are_sized(
     assert_eq!(known.unknown_weight_type, None);
     let layout = known.weight_layout.expect("every type here has a size");
     assert_eq!(layout.expert_share, 0.0);
-    // Type 44 is GGML_TYPE_COUNT: llama.cpp refuses it ("invalid ggml type"). The first such type is kept,
-    // and no weight shares are claimed for a table we cannot size.
-    let foreign = read("foreign.gguf", &[("a.weight", 0), ("b.weight", 143), ("c.weight", 44)]);
-    assert_eq!(foreign.unknown_weight_type, Some(143));
+    // At b13710 llama.cpp's own enum is sparse: type 143 (PTQ1_0) is sized and the rest of 44 to 142 is empty,
+    // which llama.cpp refuses (block size 0), as it does a type at or past GGML_TYPE_COUNT (144). The first
+    // such type is kept, and no weight shares are claimed for a table we cannot size.
+    let foreign = read("foreign.gguf", &[("a.weight", 0), ("b.weight", 142), ("c.weight", 44)]);
+    assert_eq!(foreign.unknown_weight_type, Some(142));
     assert!(foreign.weight_layout.is_none());
     assert_eq!(read("edge.gguf", &[("a.weight", 44)]).unknown_weight_type, Some(44));
+    assert_eq!(read("count.gguf", &[("a.weight", 144)]).unknown_weight_type, Some(144));
     // The highest wins, whatever the order: a fork's type is not hidden by a near one before it.
-    assert_eq!(read("mixed.gguf", &[("a.weight", 44), ("b.weight", 143)]).unknown_weight_type, Some(143));
+    assert_eq!(read("mixed.gguf", &[("a.weight", 44), ("b.weight", 142)]).unknown_weight_type, Some(142));
     assert_eq!(read("last.gguf", &[("a.weight", 43)]).unknown_weight_type, None);
+    // PTQ1_0 is llama.cpp's own now: sized, not unknown, but only from the build that took it in.
+    let ptq = read("ptq.gguf", &[("a.weight", 0), ("b.weight", 143)]);
+    assert_eq!((ptq.unknown_weight_type, ptq.min_engine_build), (None, Some(13302)));
+    assert!(ptq.weight_layout.is_some());
+    assert_eq!(known.min_engine_build, None);
     // Neither is in the value the daemon sends when absent.
     assert!(known.to_value().get("unknownWeightType").is_none());
-    assert_eq!(foreign.to_value()["unknownWeightType"], 143);
+    assert_eq!(foreign.to_value()["unknownWeightType"], 142);
     // A table that cannot be read to its end still says what it showed before it ended.
-    let mut cut = gguf_bytes(&[Kv::Str("general.architecture", "qwen35")], &[("a.weight", 143), ("b.weight", 0)]);
+    let mut cut = gguf_bytes(&[Kv::Str("general.architecture", "qwen35")], &[("a.weight", 142), ("b.weight", 0)]);
     cut.truncate(cut.len() - 6);
     let p = dir.join("cut.gguf");
     write(&p, cut);
     let meta = gguf::read_metadata(&p.to_string_lossy()).unwrap();
-    assert_eq!(meta.unknown_weight_type, Some(143));
+    assert_eq!(meta.unknown_weight_type, Some(142));
     assert!(meta.weight_layout.is_none());
     std::fs::remove_dir_all(dir).ok();
 }
@@ -132,7 +139,7 @@ fn an_mtp_head_is_read_from_nextn_predict_layers() {
     std::fs::remove_dir_all(dir).ok();
 }
 
-/// An LM Studio folder holding PrismML's 1-bit build (tensor type 143, hadamard keys), a build with
+/// An LM Studio folder holding PrismML's ternary build (PTQ1_0, tensor type 143, hadamard keys), a build with
 /// known tensor types and hadamard keys, and an ordinary quant.
 fn prism_folder(name: &str) -> (PathBuf, LibraryConfig) {
     let dir = scratch(name);
@@ -172,9 +179,11 @@ fn listing_puts_the_header_facts_on_rows() {
     let (dir, cfg) = prism_folder("rows");
     let rows = library::list(&cfg).unwrap();
 
-    // Tensor type 143 is past llama.cpp's own. No "type 143" quant: the file name's is used.
+    // Tensor type 143 is llama.cpp's own since b13302: no unknown type, but that build is the least that reads it.
+    // No "type 143" quant: the file name's is used.
     let bonsai = row_ending(&rows, "PTQ1_0.gguf");
-    assert_eq!((&bonsai["unknownWeightType"], &bonsai["minEngineBuild"]), (&json!(143), &json!(11556)));
+    assert!(bonsai.get("unknownWeightType").is_none());
+    assert_eq!(bonsai["minEngineBuild"], 13302);
     assert_eq!(bonsai["quantization"], "PTQ1_0");
     // The index's bookkeeping does not reach the row.
     assert!(bonsai.get("headerChecks").is_none());
@@ -211,14 +220,15 @@ fn rows_indexed_before_the_header_checks_get_them_once() {
 
     let rows = library::list(&cfg).unwrap();
     let bonsai = row_ending(&rows, "PTQ1_0.gguf");
-    assert_eq!((&bonsai["unknownWeightType"], &bonsai["minEngineBuild"]), (&json!(143), &json!(11556)));
+    assert!(bonsai.get("unknownWeightType").is_none());
+    assert_eq!(bonsai["minEngineBuild"], 13302);
     assert_eq!(bonsai["quantization"], "PTQ1_0");
     // The hadamard file's weight layout was already known, so nothing else would have re-read it: it is found too.
     let q2 = row_ending(&rows, "Q2_0.gguf");
     assert_eq!(q2["minEngineBuild"], 11556);
     assert!(q2.get("unknownWeightType").is_none());
     let on_disk: Value = serde_json::from_str(&std::fs::read_to_string(&index).unwrap()).unwrap();
-    assert!(on_disk["models"].as_object().unwrap().values().all(|m| m["headerChecks"] == 4), "{on_disk}");
+    assert!(on_disk["models"].as_object().unwrap().values().all(|m| m["headerChecks"] == 5), "{on_disk}");
 
     // Marked, so the next listing does not open the files again: a file that changed behind the index's back is
     // not noticed, and the index is not rewritten.
@@ -264,9 +274,9 @@ fn a_listing_carries_the_engines_verdict_and_drops_the_fit_it_makes_moot() {
     let shown = list(&managed);
     let bonsai = row_ending(&shown, "PTQ1_0.gguf");
     assert_eq!(bonsai["loadCheck"]["level"], "blocked");
-    assert!(bonsai["loadCheck"]["reason"].as_str().unwrap().contains("tensor type 143"));
+    assert_eq!(bonsai["loadCheck"]["cause"], "engineAge");
+    assert!(bonsai["loadCheck"]["reason"].as_str().unwrap().contains("b13302"));
     assert!(bonsai.get("gpuFit").is_none() && bonsai.get("gpuFitIdle").is_none());
-    // The verdict names only the weight format, so the row says on its own that the engine is also too old.
     assert_eq!(bonsai["engineMeetsMinBuild"], false);
     let q2 = row_ending(&shown, "Q2_0.gguf");
     assert_eq!(q2["loadCheck"]["level"], "blocked");
@@ -277,9 +287,11 @@ fn a_listing_carries_the_engines_verdict_and_drops_the_fit_it_makes_moot() {
     assert!(qwen.get("loadCheck").is_none() && qwen.get("gpuFit").is_some());
     assert!(qwen.get("engineMeetsMinBuild").is_none());
 
-    // The pinned engine meets it, and the row says so.
-    let current = list(&EngineInUse { source: Source::Managed, version: Some("b12436".into()), backend: None });
+    // The pinned engine meets it, and the row says so; the one before PTQ1_0 went upstream does not.
+    let current = list(&EngineInUse { source: Source::Managed, version: Some("b13710".into()), backend: None });
     assert_eq!(row_ending(&current, "PTQ1_0.gguf")["engineMeetsMinBuild"], true);
+    let before = list(&EngineInUse { source: Source::Managed, version: Some("b12436".into()), backend: None });
+    assert_eq!(row_ending(&before, "PTQ1_0.gguf")["engineMeetsMinBuild"], false);
 
     // The same files under the user's own engine of unknown version: a warning each, and the fit stays.
     let shown = list(&EngineInUse { source: Source::External, version: None, backend: None });

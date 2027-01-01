@@ -1,10 +1,15 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { fadeLeaf, useLiveTextBatches } from './LiveTextFade.js';
 type Batches = ReturnType<typeof useLiveTextBatches>;
 import { verificationPairs, type EvidencePair } from '../verificationEvidence.js';
 import { VerificationEvidence } from './VerificationEvidence.js';
 import { LocalImageCard } from './LocalImageCard.js';
 import { localImagePath } from '../localImages.js';
+import { localVideoPath } from '../videoFile.js';
+import { videoEmbed } from '../videoEmbeds.js';
+import { VideoCard } from './VideoCard.js';
+import { VideoEmbedPlayer } from './VideoEmbed.js';
 import { computerIdOf } from '@nekko-agent/shared';
 import { RemoteOutput } from './RemoteOutput.js';
 import { useAwayChat } from '../chatPlace.js';
@@ -27,7 +32,7 @@ import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { IssueLinkChip, isIssueUrl, isPrUrl, PrLinkChip } from './PrLinkChip.js';
 import { useStore } from '../store.js';
 import { BranchIcon, CheckIcon, CompassIcon, CopyIcon, ListIcon, QuestionIcon, TerminalIcon } from '../icons.js';
-import { GfGlobeIcon } from '../gentleface-icons.js';
+import { GfGlobeIcon, GfPlayCircleIcon } from '../gentleface-icons.js';
 import { commandToRun, isShellLang, loginService } from '../suggestedCommands.js';
 import { ChatCodeRun, HypergateLoginButton, InlineChatTerminal, RunCommandButton, useInlineTerminals } from './ChatCodeRun.js';
 import { endsOnUnlabelledQuestion, topicLine, type Topic } from '../replyTopics.js';
@@ -867,6 +872,8 @@ function ImageRef({ alt, src, basePath }: { alt: string; src: string; basePath?:
   const sessionId = React.useContext(MarkdownSession);
   const sandbox = React.useContext(MarkdownSandbox);
   const away = useAwayChat(sessionId);
+  const video = localVideoPath(src, basePath);
+  if (video) return <span className="my-2 block"><VideoCard path={video} title={label} sessionId={sessionId} away={away} /></span>;
   if (sessionId && away && localImagePath(src, basePath)) {
     return sandbox ? <span>{label}</span> : <RemoteOutput key={sessionId + ':' + src} sessionId={sessionId} path={src} card={{ path: src, title: label, filename: src.split('/').pop() || label }} />;
   }
@@ -924,9 +931,16 @@ export function linkContextActions(href: string): Array<{ label: string; run: ()
   return actions;
 }
 
+/** Draws `node` under the paragraph or list item `el` is in, so a player never splits its sentence. */
+function afterBlock(el: HTMLElement | null, node: React.ReactNode): React.ReactNode {
+  const block = el?.closest('p, li, blockquote, td');
+  return block ? createPortal(node, block) : node;
+}
+
 function Link({ href, doc, children }: { href: string; doc?: boolean; children: React.ReactNode }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [preview, setPreview] = useState(false);
+  const chip = React.useRef<HTMLSpanElement>(null);
   const safe = safeHref(href);
   if (!safe) return <span className="wrap-break-word text-ink-soft" title={href}>{children}</span>;
   const web = /^https?:\/\//i.test(safe);
@@ -951,19 +965,22 @@ function Link({ href, doc, children }: { href: string; doc?: boolean; children: 
   const host = new URL(safe).host;
   const displayHost = host.replace(/^www\./, '');
   const showHost = children !== href && children !== host && children !== displayHost;
-  const previewLabel = `${preview ? 'Close' : 'Show'} live preview of ${safe}`;
+  const video = videoEmbed(safe);
+  const previewLabel = video ? (preview ? tx('Close video') : tx('Play here. This contacts {service}.', { service: video.service }))
+    : `${preview ? 'Close' : 'Show'} live preview of ${safe}`;
   return (
     <>
-      <span className="md-link-card" onContextMenu={openMenu}>
+      <span ref={chip} className="md-link-card" onContextMenu={openMenu}>
         <a href={safe} target="_blank" rel="noreferrer" title={safe} className="cursor-pointer" dir="auto">
           <span className="min-w-0 truncate">{children}</span>
           {showHost && <bdi className="md-link-card-host">{displayHost}</bdi>}
         </a>
         <button type="button" aria-expanded={preview} aria-label={previewLabel} title={previewLabel} onClick={() => setPreview(!preview)}>
-          <GfGlobeIcon className="h-4 w-4" />
+          {video ? <GfPlayCircleIcon className="h-4 w-4" /> : <GfGlobeIcon className="h-4 w-4" />}
         </button>
       </span>
-      {preview && <span className="my-2 block overflow-hidden rounded-lg border border-line" style={{ background: 'var(--surface-2)' }}>
+      {preview && video && afterBlock(chip.current, <VideoEmbedPlayer embed={video} href={safe} title={typeof children === 'string' && children !== href ? children : tx('{service} video', { service: video.service })} onClose={() => setPreview(false)} />)}
+      {preview && !video && <span className="my-2 block overflow-hidden rounded-lg border border-line" style={{ background: 'var(--surface-2)' }}>
         <span className="flex items-center justify-between gap-2 border-b border-line px-2 py-1 text-xs text-ink-soft">
           <span className="min-w-0 truncate">Live site · {host}</span>
           <button type="button" className="shrink-0 underline hover:text-ink" onClick={() => useStore.getState().openBrowserPane(safe)}>Open in browser pane</button>

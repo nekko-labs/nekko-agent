@@ -15,7 +15,7 @@ Bring your chat history from another assistant into Nekko Agent from the data ex
 - **The text of documents attached in Claude**, on the message they came with, closed under the file name: click it to read. A chat you continue gives it to the model too.
 - **Claude's saved memory**, only the entries you tick. Each one shows its text under **Read it** before you pick it. Grok's and ChatGPT's exports don't include saved memory.
 
-Left out and counted on the receipt: uploads and other attachments, tool steps and reasoning, system messages, and other branches.
+Left out and counted on the receipt: uploads and other attachments, tool steps and reasoning, system messages, and other branches. Grok's inline citation markers are removed from replies; the sources they point to are not brought over.
 
 ## What can I do with an imported chat?
 
