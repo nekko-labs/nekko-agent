@@ -85,6 +85,13 @@ private struct DraftSelectionFixture: View {
                         c.fill(CGRect(x: 0, y: 0, width: 600, height: 900))
                     }
                     store.drafts.set(DraftStore.newChat, Draft(images: ["data:image/jpeg;base64," + photo.base64EncodedString()], providerId: "personal", modelId: "claude-opus-5-6"))
+                    // `-uiTestLimits 72`: the account's session is that much spent, for the limit line over a tall draft.
+                    if let spent = UserDefaults.standard.object(forKey: "uiTestLimits").flatMap({ Double("\($0)") }) {
+                        store.seedModelsForUITest(providers: [["id": "personal", "kind": "anthropic", "label": "Claude API", "enabled": true]],
+                                                  models: ["personal": [["id": "claude-opus-5-6", "name": "Claude Opus 5.6"]]],
+                                                  limits: ["personal": ["windows": [["id": "session", "label": "Current session", "usedPercent": .double(spent),
+                                                                                     "resetAt": .int(Int64(Date().timeIntervalSince1970 * 1000) + 5_160_000), "status": "allowed"]]]])
+                    }
                     return
                 }
                 store.seedParityFixture()

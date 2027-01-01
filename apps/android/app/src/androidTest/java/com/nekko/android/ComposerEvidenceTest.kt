@@ -505,7 +505,8 @@ class ComposerEvidenceTest {
         val name = androidx.compose.runtime.mutableStateOf<String?>(null)
         reusableFixture { NewChatScreen(repo, onBack = {}, onPair = {}, onCreated = { created = it }, greetingFirstName = name.value) }
         val message = compose.onNode(hasSetTextAction())
-        compose.onNode(hasText("What should we work on?")).assertExists()
+        // On a holiday his wish takes the first question's place.
+        compose.onNode(hasText(compose.activity.getString(Holiday.on()?.greeting ?: R.string.newchat_q_work_on))).assertExists()
         shot("reusable-new-chat-generic")
 
         compose.onNode(hasContentDescription("Add")).performClick()

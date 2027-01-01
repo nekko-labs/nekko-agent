@@ -1,4 +1,6 @@
 import React from 'react';
+import { HOLIDAY_GREETINGS, holidayOn } from '../holidays.js';
+import { tx } from '../texts.js';
 import { GreetingNekko } from './GreetingNekko.js';
 
 export const GREETING_QUESTIONS = [
@@ -52,9 +54,11 @@ const pick = (sessionId: string, phrases: readonly string[]) => {
   return phrases[hash % phrases.length];
 };
 
-/** Derive copy from saved chat identity, never elapsed time or render count. */
+/** Derive copy from saved chat identity, never elapsed time or render count. A chat made on a holiday wishes you that. */
 export function greetingForChat(sessionId: string, createdAt?: number, kind: 'agent' | 'photo' = 'agent'): string {
   if (kind === 'photo') return pick(sessionId, PHOTO_GREETINGS);
+  const holiday = createdAt === undefined ? undefined : holidayOn(new Date(createdAt));
+  if (holiday) return tx(HOLIDAY_GREETINGS[holiday]);
   const hour = createdAt === undefined ? -1 : new Date(createdAt).getHours();
   const phrases: readonly string[] = hour >= 4 && hour < 10
     ? [...GREETING_QUESTIONS, 'Morning, early bird.', 'Good morning. What’s first?']

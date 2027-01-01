@@ -261,21 +261,25 @@ struct NewChatView: View {
     private func anchoredBody(_ morph: ComposerMorph) -> some View {
         ZStack(alignment: .bottom) {
             ChatGlow(agentTurn: false, listening: dictation.recording, box: glowBox).follows(morph) { $0 }.ignoresSafeArea()
-            // Offline and limit notes fill the empty space at the top, so the composer never jumps.
-            VStack(spacing: 14) {
-                notes
-                limitLine.padding(.horizontal, 12)
-                Spacer(minLength: 0)
+            NotesOverComposer {
+                // Offline and limit notes fill the empty space at the top, so the composer never jumps. With a tall
+                // draft the limit line goes first (the model chip still shows it), then the notes scroll.
+                ViewThatFits(in: .vertical) {
+                    VStack(spacing: 14) {
+                        notes
+                        limitLine.padding(.horizontal, 12)
+                    }
+                    ScrollView { VStack(spacing: 14) { notes } }.scrollBounceBehavior(.basedOnSize)
+                }
+                .frame(maxWidth: 600).padding(.horizontal, 16).padding(.top, 8)
+                .follows(morph) { ($0 - 0.6) * 2.5 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                composer
+                    // Grows with the panel: 4 pt as the slim bar on Agents, 12 pt open, so it never touches the keyboard's bar.
+                    .padding(.horizontal, 16).modifier(MorphFoot(morph: morph))
+                    .frame(maxWidth: 600 + 32)
             }
-            .frame(maxWidth: 600).padding(.horizontal, 16).padding(.top, 8)
-            .follows(morph) { ($0 - 0.6) * 2.5 }
-            .frame(maxHeight: .infinity, alignment: .top)
-            composer
-                // Grows with the panel: 4 pt as the slim bar on Agents, 12 pt open, so it never touches the keyboard's bar.
-                .padding(.horizontal, 16).modifier(MorphFoot(morph: morph))
-                .frame(maxWidth: 600 + 32)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                .clearsKeyboardBar()
+            .clearsKeyboardBar()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .coordinateSpace(name: Self.addMenuSpace)
@@ -1525,7 +1529,7 @@ struct NewChatView: View {
 }
 
 /// The desktop's rotating clean-start question beside the peeking Nekko (CleanStartGreeting.tsx).
-/// Local copy only; it holds still while there's a draft, or with Reduce Motion.
+/// On a holiday his wish for the day comes first. Local copy only; it holds still while there's a draft, or with Reduce Motion.
 struct NewChatGreeting: View {
     var paused = false
     var name: String?
@@ -1534,6 +1538,7 @@ struct NewChatGreeting: View {
     @Environment(\.palette) private var palette
     @Environment(\.reduceMotion) private var reduceMotion
     @State private var index = 0
+    @State private var holiday = Holiday.today
 
     static let questions: [LocalizedStringResource] = [
         "What should we work on?", "What would you like to make?", "What can we figure out together?",
@@ -1543,6 +1548,8 @@ struct NewChatGreeting: View {
     ]
 
     private var question: LocalizedStringResource {
+        // In place of the first question, so the turn is the same length every day.
+        if index == 0, let holiday { return holiday.greeting }
         guard let name else { return Self.questions[index] }
         switch index {
         case 0: return "What’s next, \(name)?"
