@@ -182,6 +182,14 @@ describe('setting up', () => {
     const rows = m.setupRows(inputs({ jobs: [failed], models, failures: { [`dl:${pick.key}`]: 'No space' } }));
     expect(rows[1].status.kind).toBe('done');
   });
+  it('keeps a saved server pending until the connection test succeeds', () => {
+    const config = prov('ollama');
+    const server = { id: 'box', baseUrl: 'http://localhost:11434', label: 'Box', config };
+    const input = inputs({ chosen: { ...c, servers: [server] }, providers: [config] });
+    const status = (serversSaved: string[]) => m.setupRows({ ...input, serversSaved }).find(r => r.key === 'server:box')?.status.kind;
+    expect(status([])).toBe('working');
+    expect(status(['box'])).toBe('done');
+  });
   it('waits on the engine, and says why a download failed', () => {
     const rows = m.setupRows(inputs({ engineReady: false, failures: { [`dl:${pick.key}`]: 'No space left' } }));
     expect(rows[0].status).toEqual({ kind: 'working', label: 'Connecting…' });

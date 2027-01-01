@@ -319,7 +319,7 @@ let engineRequested = false;
  * rows wait for the person. Safe to run again: what was already asked for is
  * skipped, so going Back and picking more starts only the new picks.
  */
-async function startSetup(c: Chosen, engineReady: boolean, installId: string | undefined, models: Parameters<typeof inLibrary>[1], providers: ProviderConfig[], fail: (k: string, m: string) => void) {
+async function startSetup(c: Chosen, engineReady: boolean, installId: string | undefined, models: Parameters<typeof inLibrary>[1], providers: ProviderConfig[], fail: (k: string, m: string) => void, connected: (id: string) => void) {
   // A new attempt starts clean: an old refusal would outlive the download that then worked.
   const attempt = (k: string) => useModelsSetup.setState((s) => { const { [k]: _old, ...failures } = s.failures; return { failures }; });
   const needsEngine = c.found.length > 0 || c.picks.length > 0;
@@ -363,6 +363,7 @@ async function startSetup(c: Chosen, engineReady: boolean, installId: string | u
       if (!existing) await window.nekko.saveProvider(v.config);
       const probe = await window.nekko.testProvider(existing?.id ?? v.config.id);
       if (!probe.ok) throw new Error(probe.message || 'Connection failed.');
+      connected(v.id);
     } catch (e) { fail(`server:${v.id}`, (e as Error).message); }
   }
   await useStore.getState().refreshProviders();
@@ -392,11 +393,17 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
   useReportBusy(useStillLoading(!c), onBusy);
 
   // Start when what was picked is known, and again when Back changed it (only the new picks start).
+  const [verified, setVerified] = useState<string[]>([]);
   const picked = c ? [...c.picks.map((p) => p.key), ...c.found.map((f) => f.id), ...c.servers.map((v) => v.id)].join('|') : null;
   useEffect(() => {
     if (picked === null || !c || !data.status) return;
+    let live = true;
+    setVerified([]);
     s.markStarted();
-    void startSetup(c, !!data.status.install.binPath, data.status.install.recommended?.id, data.models, providers, s.fail).then(() => data.refresh());
+    void startSetup(c, !!data.status.install.binPath, data.status.install.recommended?.id, data.models, providers,
+      (key, reason) => { if (live) s.fail(key, reason); },
+      (id) => { if (live) setVerified((ids) => [...ids, id]); }).then(() => data.refresh());
+    return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [picked, data.status !== null]);
 
@@ -408,12 +415,13 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
   }, []);
 
   const rows = useMemo(
-    () => (c ? setupRows({ chosen: c, cloudIds: cloudIds.current ?? s.cloud, providers, jobs, models: data.models, engineReady: !!data.status?.install.binPath, engineJobId: s.engineJobId, serversSaved: c.servers.filter((v) => providers.some((p) => p.kind === v.config.kind && p.baseUrl === v.config.baseUrl)).map((v) => v.id), failures: s.failures }) : []),
-    [c, s.cloud, s.failures, s.engineJobId, providers, jobs, data.models, data.status],
+    () => (c ? setupRows({ chosen: c, cloudIds: cloudIds.current ?? s.cloud, providers, jobs, models: data.models, engineReady: !!data.status?.install.binPath, engineJobId: s.engineJobId, serversSaved: verified, failures: s.failures }) : []),
+    [c, verified, s.cloud, s.failures, s.engineJobId, providers, jobs, data.models, data.status],
   );
 
   const failed = useMemo(() => failedRows(rows), [rows]);
   const usable = useMemo(() => c && withoutFailed(c, failed), [c, failed]);
+  const probing = rows.some((r) => r.key.startsWith('server:') && r.status.kind === 'working');
   const finished = !!c && s.started && rows.length > 0 && allDone(rows);
   useEffect(() => {
     if (phase !== 'setting-up' || !c) return;
@@ -426,6 +434,7 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
   const pendingRef = useRef<Record<string, number>>({});
   useEffect(() => {
     commitRef.current = async () => {
+      if (probing) return false;
       if (phase === 'setting-up') { setPhase('ready'); return false; }
       // The account may have changed since the screen was drawn: ask about the new one.
       if (startOn === 'cloud') {
@@ -445,7 +454,10 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
             }
           }
           useStore.setState({ providers: listed });
-        } catch { return false; }
+        } catch {
+          useStore.getState().pushToast?.('error', 'Could not verify the cloud account. Try again or choose Local.');
+          return false;
+        }
       }
       // Never move someone to the cloud because their own model failed: that takes their say.
       if (c && onlyCloudLeft(c, failed, startOn)) {
@@ -456,7 +468,7 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
       return true;
     };
     return () => { commitRef.current = null; };
-  }, [commitRef, phase, c, failed, usable, startOn, s.startOnCloud]);
+  }, [commitRef, phase, probing, c, failed, usable, startOn, s.startOnCloud]);
 
   const pending = useMemo(() => {
     const out: Record<string, number> = {};
@@ -469,6 +481,6 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
   const renderCloud = useCallback((o: CloudOption) => <AddProvider fixedKind={o.id} bare onDone={() => void refreshProviders()} />, [refreshProviders]);
 
   if (!c) return <p className="text-sm text-ink-faint" role="status">One moment…</p>;
-  if (phase === 'ready') return <ModelsReady c={c} pending={pending} failed={failed} startOn={startOn} account={account} onStartOn={(v) => s.setStartOn(v, accountKey(account))} />;
+  if (phase === 'ready' && !probing) return <ModelsReady c={c} pending={pending} failed={failed} startOn={startOn} account={account} onStartOn={(v) => s.setStartOn(v, accountKey(account))} />;
   return <ModelsSettingUp line={setupLine(c)} rows={rows} onKeepGoing={() => setPhase('ready')} renderCloud={renderCloud} />;
 }

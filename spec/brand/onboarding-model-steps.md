@@ -28,3 +28,5 @@ Build 2 of the v8 onboarding ([design](https://github.com/nekko-labs/nekko-brain
 Ready names the cloud account from the same provider record it checks before saving consent. An installed model takes precedence over an older failed download once the engine can use it.
 
 Setup checks the current Claude login before applying a cloud opt-in. An unavailable or mismatched identity keeps Ready open. A discovered server must pass its connection test, not merely be saved.
+
+Saved servers remain pending until their connection checks finish. Ready cannot select a server based on its saved configuration alone.
