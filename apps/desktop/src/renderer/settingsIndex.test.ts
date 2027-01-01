@@ -7,6 +7,10 @@ const { matchSettings, matchSettingsPages, SETTINGS_INDEX } = await import('./se
 const ids = (q: string) => matchSettings(q).map((e) => e.id);
 
 describe('command palette settings search', () => {
+  it.each(['Your profile', 'Profiles', 'About you', 'Display name', 'Sign out'])('finds the profile panel for %s', (query) => {
+    expect(matchSettingsPages(query).map((page) => page.group)).toContain('profile');
+  });
+
   it('matches partial words in labels and keywords, every word required', () => {
     expect(ids('notif')).toContain('desktop-notifications');
     expect(ids('crash')).toEqual(['telemetry']);

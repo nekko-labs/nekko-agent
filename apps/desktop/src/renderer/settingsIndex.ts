@@ -107,7 +107,7 @@ export const SETTINGS_PAGES: Array<{ group: string; label: string; keywords: str
   { group: 'usage', label: msg('Usage and limits'), keywords: 'spending budget electricity savings admin billing' },
   { group: 'account', label: 'Account', keywords: 'membership plan sign in milestones achievements member since' },
   { group: 'plan', label: 'Plan and billing', keywords: 'subscription pro enterprise trial invoices payment card upgrade cancel' },
-  { group: 'profile', label: 'Profiles and about you', keywords: 'about you display name email devices sign out what you do role work profile account me' },
+  { group: 'profile', label: 'Your profile', keywords: 'profiles and about you display name email devices sign out what you do role work profile account me' },
   { group: 'support', label: 'Help out the Nekko team', keywords: 'support star starred github improve usage crash reports telemetry privacy' },
   { group: 'cloud', label: 'Sync', keywords: 'nekko cloud sync chats library devices recovery key approve computer' },
   { group: 'fleet', label: 'Fleet', keywords: 'fleet management organization team members invite share computers' },
