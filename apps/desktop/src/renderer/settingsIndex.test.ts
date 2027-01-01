@@ -34,17 +34,19 @@ describe('command palette settings search', () => {
   });
 
   it('keeps the look under Customize, how the app behaves under General and the default chat mode under Safety', () => {
-    const look = ['sidebar-plugins', 'background-animation', 'agent-activity-animation', 'mascot', 'text-size'];
+    const look = ['sidebar-plugins', 'background-animation', 'agent-activity-animation', 'mascot', 'text-size', 'density'];
     for (const id of look) expect(SETTINGS_INDEX.find((entry) => entry.id === id)?.group).toBe('customize');
     expect(SETTINGS_INDEX.filter((entry) => entry.group === 'general').map((entry) => entry.id).sort()).toEqual(
-      ['auto-archive', 'chat-pane-action', 'close-behavior', 'confirm-deletions', 'desktop-notifications', 'language', 'low-memory', 'tips'],
+      ['auto-archive', 'chat-pane-action', 'close-behavior', 'confirm-deletions', 'language', 'low-memory', 'tips'],
     );
     expect(SETTINGS_INDEX.find((entry) => entry.id === 'warn-before-yolo')?.group).toBe('safety');
     expect(matchSettingsPages('chat modes').map((page) => page.group)).toEqual(['safety']);
     expect(matchSettingsPages('close window').map((page) => page.group)).toEqual(['general']);
     expect(SETTINGS_INDEX.find(entry => entry.id === 'telemetry')?.group).toBe('support');
     expect(matchSettingsPages('github star').map(page => page.group)).toEqual(['support']);
-    expect(matchSettingsPages('notifications').map((page) => page.group)).toEqual(['general']);
+    expect(SETTINGS_INDEX.filter((entry) => entry.group === 'notifications').map((entry) => entry.id)).toEqual(['desktop-notifications', 'notify-when-needed']);
+    expect(matchSettingsPages('notifications').map((page) => page.group)).toEqual(['notifications']);
+    expect(matchSettingsPages('density').map((page) => page.group)).toEqual(['customize']);
     expect(matchSettingsPages('remote access').map((page) => page.group)).toEqual(['phone']);
   });
 

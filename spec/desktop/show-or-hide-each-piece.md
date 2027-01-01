@@ -33,14 +33,14 @@ Why this and not the modes: [decision 0144](https://github.com/nekko-labs/nekko-
 - **Phones.** Both phone apps keep their own *Message box* section in What shows (`SimpleMode.swift`, `SimpleMode.kt`: model, effort, Always ask, context, run settings), which are the phones' own Simple and Expert items. Not changed here; tracked as a gaps row in [phone/ios-and-android-stay-in-step.md](../phone/ios-and-android-stay-in-step.md) and [#5493](https://github.com/nekko-labs/nekko-agent/issues/5493).
 - **Tests.** Shared catalogue (fixed ignores saved choices, not listed on desktop), What shows (no Message box group, no ringed message box pieces), onboarding levels, the engine-kept choices and the footer's internet switch.
 
-## Settings > Look and layout > In a chat > What shows
+## Settings > Look and layout > What shows in a chat
 
 `WhatShowsSettings.tsx`, also inside Customize > Experience. After Working steps here, before it in Customize.
 
 - **A sample chat** on the left (sticky while the switches scroll; stacked above them under 760px of section width): a header (title, checkout chip, Agent Monitor, Changes with lines, Files, Logs), the hardware strip, a request, a group of working steps with a reasoning line, the reply, reply stats, a PR card and the message box as it always is (not switchable, so its controls are plain, not ringed). It is a chat with changes, a PR, a local model and agents at work, so every piece has something to show.
 - **The switches** on the right, grouped as the sample reads (Header, Conversation), then *Elsewhere in the app* in two columns below. Each row is the piece's name, one line of what it is, and a `Toggle`.
 - **Pointing at a switch** (hover or focus) washes its row and rings its piece in the sample with the focus ring; a hidden piece comes back as a dashed outline where it would sit. **Clicking a piece** in the sample scrolls to its switch, focuses it and rings both.
-- **Turning a switch** changes the sample at once: a piece turned off leaves it, one turned on fades in (200ms, none under reduced motion).
+- **Turning a switch** changes the sample at once: a piece turned off leaves it, one turned on fades in (200ms, none under reduced motion). Since 2027-01-01 (#6338) the piece opens or closes its space too, so the chat around it moves instead of jumping.
 - The heading says how many are on (*10 of 25 on*); **Reset to defaults** puts every piece back.
 - The command palette offers **Choose what shows**, and **Show …** for each hidden piece, which turns it back on.
 

@@ -15,7 +15,7 @@ import { UpdateProvider } from '../components/UpdateBanner.js';
 
 describe('Settings Customize section', () => {
   it('replaces the separate presentation groups with team support before General and phone pairing', () => {
-    expect(SETTINGS_GROUPS.map(group => group.id)).toEqual(['account', 'usage', 'general', 'customize', 'agents', 'git', 'connectors', 'safety', 'phone', 'system', 'developer']);
+    expect(SETTINGS_GROUPS.map(group => group.id)).toEqual(['account', 'usage', 'general', 'notifications', 'customize', 'agents', 'git', 'connectors', 'safety', 'phone', 'system', 'developer']);
     // The id stays customize so links into it keep working; the rail says Look and layout.
     expect(SETTINGS_GROUPS.find(group => group.id === 'customize')?.label).toBe('Look and layout');
   });
@@ -41,8 +41,8 @@ describe('Settings Customize section', () => {
       expect(profile).toContain(label);
       expect(customize).not.toContain(label);
     }
-    // What used to be pages of their own are panels of Account, in this order, under their old anchors.
-    const panels = [...profile.matchAll(/<section id="settings-([a-z]+)" class="settings-fold"/g)].map((m) => m[1]);
+    // What used to be pages of their own are pages inside Account, in this order, under their old anchors.
+    const panels = [...profile.matchAll(/<section id="settings-[a-z]+" data-settings-panel="([a-z]+)"/g)].map((m) => m[1]);
     expect(panels).toEqual(['cloud', 'fleet', 'hosting', 'profile', 'storage', 'support']);
     for (const id of ['settings-style', 'settings-animations', 'what-shows', 'settings-sidebar']) {
       expect(customize).toContain(`id="${id}"`);
@@ -53,7 +53,8 @@ describe('Settings Customize section', () => {
     expect(agents).toContain('System prompt');
     expect(customize).not.toContain('System prompt');
     expect(agents).toContain('id="customization"');
-    expect(general).toContain('Desktop notifications');
+    expect(general).not.toContain('Desktop notifications');
+    expect(groups.find(group => group.startsWith('<div id="settings-notifications"'))).toContain('Desktop notifications');
     for (const id of ['account', 'phone', 'safety', 'connectors', 'system']) {
       expect(groups.some(group => group.startsWith(`<div id="settings-${id}"`))).toBe(true);
       expect(customize).not.toContain(`data-settings-group="${id}"`);
@@ -68,9 +69,10 @@ describe('Settings Customize section', () => {
     const places = ['server', 'connections', 'computers', 'worktrees', 'style', 'animations', 'accessibility', 'sidebar', 'appearance',
       'mcp-servers', 'what-shows', 'security-card', 'usage-reports', 'import-chats', 'fusion-routing', 'customization', 'notifications', 'desktop-behavior', 'automations', 'hooks', 'git-management', 'orchestration'];
     expect(places.filter((id) => !ids.includes(`settings-${id}`) && !ids.includes(id))).toEqual([]);
-    // Every page but Account starts with one open panel, so none opens on a wall of closed rows.
+    // Every page of panels starts with one open, so none opens on a wall of closed rows.
+    // Look and layout lists its pages instead (decision 0210), and Notifications has no panels.
     // Usage and limits is one flat page of controls with no closed panels, and it renders only while open.
-    for (const page of html.split(/(?=<div id="settings-[^"]+" data-settings-group=)/).slice(2).filter(page => !page.startsWith('<div id="settings-usage"'))) {
+    for (const page of html.split(/(?=<div id="settings-[^"]+" data-settings-group=)/).slice(2).filter(page => !/^<div id="settings-(usage|notifications|customize)"/.test(page))) {
       expect([...page.matchAll(/data-settings-panel="[^"]+"><h3><button type="button" aria-expanded="(true|false)"/g)].map((m) => m[1]).indexOf('true')).toBe(0);
     }
   });

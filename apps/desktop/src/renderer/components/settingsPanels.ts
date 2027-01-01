@@ -9,11 +9,36 @@ export const useSettingsPanels = create<Record<string, string | null>>(() => ({}
 /** Open a panel, which closes the one its page had open. */
 export const openSettingsPanel = (id: string, page = settingsPageOf(id)): void => useSettingsPanels.setState({ [page]: id });
 
+/** Pages whose panels are pages of their own (decision 0210): the page lists them, and one opens in its place. */
+const HUB_PAGES = new Set(['account', 'customize']);
+export const isHubPage = (page: string): boolean => HUB_PAGES.has(page);
+
+/** Where each hub page was scrolled to when you left it, for the way back. */
+const hubScroll = new Map<string, number>();
+
+/** Back from a nested page: the list where you left it, with the row or tile you pressed focused. */
+export function leaveSettingsPanel(page: string): void {
+  const id = useSettingsPanels.getState()[page];
+  flushSync(() => useSettingsPanels.setState({ [page]: null }));
+  const group = document.getElementById(`settings-${page}`);
+  const scroller = group?.closest<HTMLElement>('.settings-content');
+  if (scroller) scroller.scrollTop = hubScroll.get(page) ?? 0;
+  const openers = [...(group?.querySelectorAll<HTMLElement>(`[data-settings-open="${id}"]`) ?? [])];
+  openers.find((o) => o.getClientRects().length)?.focus({ preventScroll: true });
+}
+
 /** From inside Settings: open a panel and bring it into view, with the focus the closed one may have held. */
-export function goToSettingsPanel(id: string): void {
-  openSettingsPanel(id);
+export function goToSettingsPanel(id: string, page = settingsPageOf(id)): void {
+  const scroller = document.getElementById(`settings-${page}`)?.closest<HTMLElement>('.settings-content');
+  if (isHubPage(page) && scroller && !useSettingsPanels.getState()[page]) hubScroll.set(page, scroller.scrollTop);
+  openSettingsPanel(id, page);
   requestAnimationFrame(() => {
     const panel = document.getElementById(`settings-${id}`);
+    if (panel?.hasAttribute('data-nested')) {
+      if (scroller) scroller.scrollTop = 0;
+      panel.querySelector('button')?.focus({ preventScroll: true });
+      return;
+    }
     panel?.querySelector('button')?.focus({ preventScroll: true });
     panel?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   });
@@ -58,7 +83,8 @@ export type AccountPanel = (typeof ACCOUNT_PANELS)[number];
 const PANEL_PAGES: Record<string, string> = {
   ...Object.fromEntries(ACCOUNT_PANELS.map((id) => [id, 'account'])),
   server: 'connectors', connections: 'safety', computers: 'phone',
+  fonts: 'customize',
 };
 export const isPanelPage = (id: string): boolean => Object.hasOwn(PANEL_PAGES, id);
 /** The page that answers to `id`. Tools was split; its MCP servers and terminal are on Connectors and tools. */
-export const settingsPageOf = (id: string): string => (isPanelPage(id) ? PANEL_PAGES[id] : id === 'tools' ? 'connectors' : id);
+export const settingsPageOf = (id: string): string => (isPanelPage(id) ? PANEL_PAGES[id] : id === 'tools' ? 'connectors' : id === 'notify' ? 'notifications' : id);

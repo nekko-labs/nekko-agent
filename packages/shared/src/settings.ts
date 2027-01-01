@@ -435,6 +435,8 @@ export interface AppSettings {
    * There is no "never": the app does not override an OS request for less motion.
    */
   reduceMotion?: 'system' | 'always';
+  /** How close together lists and chats sit. Unset follows the theme, which is comfortable unless a plugin theme says compact. */
+  density?: 'comfortable' | 'compact';
   /** Desktop close button defaults to keeping work alive in the tray. */
   desktopCloseBehavior?: 'tray' | 'shutdown';
   trayCloseHintSeen?: boolean;
@@ -570,6 +572,8 @@ export interface AppSettings {
    * stops for an answer or an approval (default on; `false` switches off).
    */
   desktopNotifications?: boolean;
+  /** Only what needs the person: no notification for a reply or a run that finished. Needs `desktopNotifications`. */
+  notifyWhenNeeded?: boolean;
   /**
    * OS notifications for urgent billing notices (a payment that failed, retries
    * that ran out, a trial ending tomorrow with no payment method). Default on;
