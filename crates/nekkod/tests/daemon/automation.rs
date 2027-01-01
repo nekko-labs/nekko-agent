@@ -594,6 +594,7 @@ fn git_at(dir: &std::path::Path, args: &[&str]) -> String {
 /// `<plugin>:<name>` id, its arguments and plugin root filled in, its bundled
 /// references readable, on a checkout of the PR that is removed after, and on
 /// an untrusted PR without the package manager its `allowed-tools` lists.
+#[cfg(unix)] // the stand-in `ssh` is a shell script
 #[tokio::test(flavor = "multi_thread")]
 async fn a_plugin_skill_reviews_a_pr_in_its_own_checkout() {
     let base = std::env::temp_dir().join(format!("nekkod-plugin-skill-{}", std::process::id()));
@@ -635,6 +636,18 @@ async fn a_plugin_skill_reviews_a_pr_in_its_own_checkout() {
     git_at(&remote, &["checkout", "-q", "main"]);
     git_at(&base, &["clone", "-q", &remote.to_string_lossy(), "user"]);
     let user = base.join("user");
+    // The clone's origin is GitHub. The `ssh` first on PATH says it leads there, and serves the remote beside it.
+    git_at(&user, &["remote", "set-url", "origin", "git@github.com:o/r.git"]);
+    let bin = base.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let ssh = bin.join("ssh");
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = -G ]; then printf 'user git\\nhostname github.com\\nport 22\\n'; else exec git upload-pack '{}'; fi\n",
+        remote.to_string_lossy()
+    );
+    std::fs::write(&ssh, script).unwrap();
+    std::fs::set_permissions(&ssh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.to_string_lossy(), std::env::var("PATH").unwrap());
 
     let rules = root.join("skills/nyaa/references/rules.md").to_string_lossy().into_owned();
     let model = scripted_model(vec![
@@ -647,7 +660,7 @@ async fn a_plugin_skill_reviews_a_pr_in_its_own_checkout() {
     .await;
     scripted_p1(&data, &model, json!({ "workspaces": [{ "id": "w1", "path": user }] }));
     let h = home.to_string_lossy().into_owned();
-    let d = start_with_env(&data, json!({}), &[("HOME", Some(&h)), ("USERPROFILE", Some(&h))]);
+    let d = start_with_env(&data, json!({}), &[("HOME", Some(&h)), ("USERPROFILE", Some(&h)), ("PATH", Some(&path))]);
 
     let (_, defs) = post(d.port, "workflow:skillDefs", json!([]), Some(TOKEN)).await;
     let cr = defs.as_array().unwrap().iter().find(|s| s["id"] == "nyaa:cr").cloned().expect("nyaa:cr is listed");
