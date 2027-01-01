@@ -236,7 +236,7 @@ export const MessageBubble = memo(function MessageBubble({
             })}
           </div>
         ) : null}
-        {isUser && message.attachments?.length ? <AttachedTexts attachments={message.attachments} /> : null}
+        {message.attachments?.length ? <AttachedTexts attachments={message.attachments} /> : null}
         {!isUser && message.reasoning && (
           <ReasoningBlock text={message.reasoning} live={false} duration={message.reasoningSeconds ?? null} />
         )}
