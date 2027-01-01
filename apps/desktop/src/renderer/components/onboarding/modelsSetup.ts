@@ -415,8 +415,8 @@ export function downloadFor(pick: Pick<LocalPick, 'repo' | 'quant'> & { key?: st
 const base = (p: string) => p.split(/[\\/]/).pop()?.toLowerCase() ?? '';
 /** The model's weights are already in the library. */
 export function inLibrary(pick: Pick<LocalPick, 'files'>, models: Pick<LocalModel, 'path'>[]): boolean {
-  const weights = base(pick.files[0] ?? '');
-  return !!weights && models.some((m) => base(m.path) === weights);
+  const files = new Set(models.map((model) => base(model.path)));
+  return pick.files.length > 0 && pick.files.every((file) => !!base(file) && files.has(base(file)));
 }
 
 export interface SetupInputs {

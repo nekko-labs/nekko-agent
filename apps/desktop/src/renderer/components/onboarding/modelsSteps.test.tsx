@@ -323,3 +323,10 @@ describe('one model picked for several jobs', () => {
 it('does not pass an email-less API login off as a Claude plan', () => {
   expect(m.cloudConnected('claude-code', [{ ...prov('claude-code'), account: { signedIn: true } }])).toBe(false);
 });
+
+it('does not hide a failed second shard behind the first library entry', () => {
+  const split = { files: ['model-00001-of-00002.gguf', 'model-00002-of-00002.gguf'] };
+  const models = split.files.map(path => ({ path }));
+  expect(m.inLibrary(split, models.slice(0, 1))).toBe(false);
+  expect(m.inLibrary(split, models)).toBe(true);
+});
