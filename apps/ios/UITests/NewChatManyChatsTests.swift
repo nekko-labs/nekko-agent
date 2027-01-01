@@ -73,6 +73,27 @@ final class NewChatManyChatsTests: XCTestCase {
         XCTAssertFalse(bar.exists)
     }
 
+    func testTallDraftKeepsUsageCreditWarningVisibleBeforeSend() {
+        continueAfterFailure = false
+        let app = launch(chats: "0", extra: ["-uiTestScrollableNewChatNotes", "-uiTestFableOnCredits"])
+        let bar = app.buttons["agents.compose"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 15))
+        bar.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        let notes = app.scrollViews["newChat.notesScroll"]
+        XCTAssertTrue(notes.waitForExistence(timeout: 5), "The tall draft must exercise the compact notes fallback")
+
+        let send = app.buttons["newChat.start"]
+        XCTAssertTrue(send.isHittable && send.isEnabled)
+        attach(app, "tall-draft-usage-credit-warning")
+        let warning = app.staticTexts["composer.planNotice"]
+        XCTAssertTrue(warning.exists && warning.isHittable, "The billing notice must be visible without scrolling")
+        XCTAssertEqual(warning.label, "On the Pro plan, Fable uses your usage credits for every message.")
+        XCTAssertGreaterThanOrEqual(warning.frame.minY, send.frame.maxY - 1)
+        XCTAssertLessThanOrEqual(warning.frame.maxY, keyboard.frame.minY)
+    }
+
     /// The rows dissolve before the slim bar, and scrolled to the end the last one rests clear of the fade.
     func testRowsFadeBeforeTheSlimBar() {
         let app = launch(chats: "8", extra: ["-theme", "nekko-plum"])

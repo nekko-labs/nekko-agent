@@ -263,8 +263,8 @@ struct NewChatView: View {
         ZStack(alignment: .bottom) {
             ChatGlow(agentTurn: false, listening: dictation.recording, box: glowBox).follows(morph) { $0 }.ignoresSafeArea()
             NotesOverComposer {
-                // Offline and limit notes fill the empty space at the top, so the composer never jumps. With a tall
-                // draft the limit line goes first (the model chip still shows it), then the notes scroll.
+                // With a tall draft the quota line gives way to the scrolling notes; the model chip still shows
+                // usage. The credit notice stays on the composer shelf, outside this height-limited area.
                 ViewThatFits(in: .vertical) {
                     VStack(spacing: 14) {
                         notes
@@ -549,9 +549,16 @@ struct NewChatView: View {
                 startButton
             }
             .follows(morph, tappable: true) { ($0 - 0.45) * 2.5 }
-            options
-                .follows(morph, tappable: true) { ($0 - 0.6) * 2.8 }
-                .environment(\.inComposerDrawer, true)
+            VStack(alignment: .leading, spacing: 8) {
+                if !onPhone && !imageChat && !videoChat && !voiceChat,
+                   let notice = ComputerPlanNotice.read(store: store, providerId: model?.0, modelId: model?.1),
+                   notice.kind == "on-credits" {
+                    ComputerPlanNotice(notice: notice).padding(.top, 8)
+                }
+                options
+            }
+            .follows(morph, tappable: true) { ($0 - 0.6) * 2.8 }
+            .environment(\.inComposerDrawer, true)
         }
         // Nekko and his greeting come up from behind the panel's top edge, which clips them.
         .overlay(alignment: .top) {
@@ -917,7 +924,7 @@ struct NewChatView: View {
         } else if onPhone, let provider = phoneModel?.0 {
             PhoneLimitLine(providerId: provider) { pickingPhoneModel = true }
         } else if !onPhone, let provider = model?.0 {
-            ComputerLimitLine(providerId: provider, modelId: model?.1) { showModels = true }
+            ComputerLimitLine(providerId: provider, modelId: model?.1, showsCreditNotice: !anchored) { showModels = true }
         }
     }
 

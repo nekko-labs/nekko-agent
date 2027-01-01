@@ -86,9 +86,15 @@ private struct DraftSelectionFixture: View {
                         c.fill(CGRect(x: 0, y: 0, width: 600, height: 900))
                     }
                     let text = scrollableNotes ? (1...12).map { "Draft line \($0)" }.joined(separator: "\n") : ""
-                    store.drafts.set(DraftStore.newChat, Draft(text: text, images: ["data:image/jpeg;base64," + photo.base64EncodedString()], providerId: "personal", modelId: "claude-opus-5-6"))
-                    // `-uiTestLimits 72`: the account's session is that much spent, for the limit line over a tall draft.
-                    if let spent = UserDefaults.standard.object(forKey: "uiTestLimits").flatMap({ Double("\($0)") }) {
+                    let onCredits = ProcessInfo.processInfo.arguments.contains("-uiTestFableOnCredits")
+                    let modelId = onCredits ? "claude-fable-5-1" : "claude-opus-5-6"
+                    store.drafts.set(DraftStore.newChat, Draft(text: text, images: ["data:image/jpeg;base64," + photo.base64EncodedString()], providerId: "personal", modelId: modelId))
+                    if onCredits {
+                        store.seedModelsForUITest(providers: [["id": "personal", "kind": "claude-code", "label": "Claude subscription", "enabled": true,
+                                                               "account": ["signedIn": true, "plan": "pro"]]],
+                                                  models: ["personal": [["id": .string(modelId), "name": "Claude Fable 5.1"]]])
+                    } else if let spent = UserDefaults.standard.object(forKey: "uiTestLimits").flatMap({ Double("\($0)") }) {
+                        // `-uiTestLimits 72`: the account's session is that much spent, for the limit line over a tall draft.
                         store.seedModelsForUITest(providers: [["id": "personal", "kind": "anthropic", "label": "Claude API", "enabled": true]],
                                                   models: ["personal": [["id": "claude-opus-5-6", "name": "Claude Opus 5.6"]]],
                                                   limits: ["personal": ["windows": [["id": "session", "label": "Current session", "usedPercent": .double(spent),

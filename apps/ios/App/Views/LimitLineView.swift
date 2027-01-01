@@ -87,28 +87,42 @@ struct ComputerLimitLine: View {
     let providerId: String?
     /// The chat's model, for scoped windows and the plan note.
     var modelId: String?
+    /// The anchored New chat pins credit notices in its shelf instead.
+    var showsCreditNotice = true
     var switchModel: (() -> Void)?
     @Environment(ComputersStore.self) private var store
-    @Environment(\.palette) private var palette
 
     private var limits: ProviderLimits? { providerId.flatMap { store.limits[$0] } }
-
-    private var planNotice: ClaudePlanNotice? {
-        guard let providerId, let modelId, modelId != autoModelId,
-              let provider = store.providers.first(where: { $0.id == providerId }), provider.isClaudeLogin else { return nil }
-        return ClaudePlan.notice(modelId: modelId, plan: provider.account?.plan, limits: limits, now: Int64(Date().timeIntervalSince1970 * 1000))
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             if let line = LimitLine.tightest(limits, modelId: modelId) { LimitLineView(line: line, switchModel: switchModel).transition(.opacity) }
-            if let notice = planNotice {
-                Text(notice.text).font(.caption).foregroundStyle(notice.kind == "near-limit" ? palette.warning : palette.inkSoft)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("composer.planNotice")
+            if let notice = ComputerPlanNotice.read(store: store, providerId: providerId, modelId: modelId),
+               showsCreditNotice || notice.kind != "on-credits" {
+                ComputerPlanNotice(notice: notice)
             }
         }
         .animation(.easeOut(duration: 0.16), value: limits == nil)
         .watchingProvider(providerId)
+    }
+}
+
+/// The same billing words in the limit line and in the anchored New chat shelf.
+struct ComputerPlanNotice: View {
+    let notice: ClaudePlanNotice
+    @Environment(\.palette) private var palette
+
+    @MainActor
+    static func read(store: ComputersStore, providerId: String?, modelId: String?) -> ClaudePlanNotice? {
+        guard let providerId, let modelId, modelId != autoModelId,
+              let provider = store.providers.first(where: { $0.id == providerId }), provider.isClaudeLogin else { return nil }
+        return ClaudePlan.notice(modelId: modelId, plan: provider.account?.plan, limits: store.limits[providerId],
+                                 now: Int64(Date().timeIntervalSince1970 * 1000))
+    }
+
+    var body: some View {
+        Text(notice.text).font(.caption).foregroundStyle(notice.kind == "near-limit" ? palette.warning : palette.inkSoft)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("composer.planNotice")
     }
 }
