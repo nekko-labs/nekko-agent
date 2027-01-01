@@ -169,6 +169,15 @@ computer. You can always say no.
 A step that sends email needs a yes earlier in the same run. One yes is good for one sending, and a
 sending that failed is not tried again by itself.
 
+## Answer a program's chat
+
+Other programs can start chats here through the API server, for example a bot that reviews or fixes
+pull requests. Agents leaves those chats out. When one needs an answer, an approval or a secret, it
+is at the top of **Automations** under **Waiting for your answer**, in Map and in List. Answer it
+there and the chat carries on. The program that started the chat can still answer it instead.
+
+Clicking the desktop notification for one opens that page. Phones do not show these yet.
+
 ## When a run stops
 
 | What it says | What it means | What to do |
