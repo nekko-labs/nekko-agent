@@ -417,7 +417,7 @@ export function ModelsSetupStep({ commitRef, onBusy, savingPage = false }: {
     setVerified([]);
     s.markStarted();
     void startSetup(c, !!data.status?.install.binPath, data.status?.install.recommended?.id, data.models, providers,
-      (key, reason) => { if (live || key.startsWith('dl:')) s.fail(key, reason); },
+      (key, reason) => { if (live || key === 'engine' || key.startsWith('dl:')) s.fail(key, reason); },
       (id) => { if (live) setVerified((ids) => [...ids, id]); }, () => pass === setupPass).then(() => { if (live) void data.refresh(); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -481,7 +481,10 @@ export function ModelsSetupStep({ commitRef, onBusy, savingPage = false }: {
       setSaving(true);
       try {
         if (available && startOn !== 'cloud' && !localCount(available) && (available.connected.length || (c && localCount(c)))) {
-          useStore.setState({ settings: await window.nekko.updateSettings(localOnlyDefault(useStore.getState().settings)) });
+          const settings = await window.nekko.updateSettings({
+            ...localOnlyDefault(useStore.getState().settings), defaultProviderId: '', defaultModelId: '',
+          });
+          useStore.setState({ settings, activeProviderId: null, activeModelId: null });
           forgetSetup();
         } else if (available) {
           await applyStartOn(available, startOn, useStore.getState().providers, available.found.length > 0 || available.picks.some((p) => pendingRef.current[p.name] === undefined));
@@ -494,6 +497,9 @@ export function ModelsSetupStep({ commitRef, onBusy, savingPage = false }: {
 
   const pending = useMemo(() => {
     const out: Record<string, number> = {};
+    if (usable && !data.status?.install.binPath) {
+      for (const g of groupFound(usable.found)) out[g.app + ' models'] = 0;
+    }
     if (usable) for (const p of usable.picks) { const g = downloadFor(p, jobs); if (!data.status?.install.binPath || !(g?.state === 'done' || inLibrary(p, data.models))) out[p.name] = groupPercent(g); }
     return out;
   }, [usable, jobs, data.models, data.status]);

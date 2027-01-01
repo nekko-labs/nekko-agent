@@ -60,7 +60,7 @@ it.each([['left alone', false], ['ticked', true]])('asks before a failed local m
     await act(async () => { expect(await commitRef.current?.()).toBe(true); });
     expect(updateSettings.mock.calls).toEqual(tick
       ? [[{ defaultProviderId: 'c1', defaultSavedModeId: 'cloud', defaultSessionOptions: { autoModel: true, autoProviderSwitch: false, offline: false, cloudOnly: true } }]]
-      : [[{ defaultSavedModeId: 'local' }]]);
+      : [[{ defaultSavedModeId: 'local', defaultProviderId: '', defaultModelId: '' }]]);
   } finally {
     act(() => root.unmount());
     useModelsSetup.getState().reset();
@@ -108,7 +108,7 @@ it('stays on Ready when Local only could not be saved, and asks again for anothe
     await act(async () => root.render(<ModelsSetupStep commitRef={commitRef} />));
     await act(async () => { await commitRef.current?.(); });
     await act(async () => { await expect(commitRef.current?.()).rejects.toThrow('The disk is full.'); });
-    expect(updateSettings).toHaveBeenCalledWith({ defaultSavedModeId: 'local' });
+    expect(updateSettings).toHaveBeenCalledWith({ defaultSavedModeId: 'local', defaultProviderId: '', defaultModelId: '' });
     expect(host.querySelector('[data-models-step="ready"]')).not.toBeNull();
     // The cloud, chosen and not saved, is the same.
     await act(async () => host.querySelector<HTMLButtonElement>('[data-start-on-option="cloud"]')!.click());

@@ -46,3 +46,5 @@ Accepted downloads continue after Next until superseded by another setup pass. F
 Ready saves Local only and clears inherited remote routing during a pending local install. Disabled accounts do not count as connected. Cancelled model downloads are stopped.
 
 Consent belongs to the selected connection, including its non-secret token-store reference. Replacing the reference requires fresh consent. Disabled Ollama Cloud providers are excluded.
+
+Local fallback clears both the previous provider and model. Found models wait for the engine. A pending installation refusal remains visible after Back and return.
