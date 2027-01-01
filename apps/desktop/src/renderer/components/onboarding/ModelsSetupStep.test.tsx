@@ -36,8 +36,8 @@ it.each([['left alone', false], ['ticked', true]])('asks before a failed local m
     expect(cloud).not.toBeNull();
     if (tick) await act(async () => cloud!.click());
     if (tick) {
-      // Another account of the same service took its place: the yes does not carry over.
-      const [mine] = useStore.getState().providers.splice(0, 1, { id: 'c2', kind: 'claude-code' } as never);
+      // Someone else signed in under the same provider: the yes does not carry over.
+      const [mine] = useStore.getState().providers.splice(0, 1, { id: 'c1', kind: 'claude-code', account: { signedIn: true, email: 'b@example.com', orgId: 'o2' } } as never);
       await act(async () => { expect(await commitRef.current?.()).toBe(false); });
       expect(updateSettings).not.toHaveBeenCalled();
       useStore.getState().providers.splice(0, 1, mine);

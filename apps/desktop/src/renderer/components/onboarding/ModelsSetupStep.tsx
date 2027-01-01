@@ -167,7 +167,7 @@ export function ModelsReady({ c: picked, pending, failed = {}, startOn, account,
   // Which account: two can share a service.
   const accounts = useMemo(() => (account ? [account] : []), [account]);
   const identity = useAccountIdentities(accounts)[account?.id ?? ''];
-  const who = identity?.email ?? identity?.name;
+  const who = [identity?.email, (identity?.organization || !identity?.email) && identity?.name].filter(Boolean).join(' · ') || undefined;
   const c = readyChosen(withoutFailed(picked, failed));
   const names = readyNames(c);
   const stopped = failedNames(picked, failed);
@@ -177,11 +177,12 @@ export function ModelsReady({ c: picked, pending, failed = {}, startOn, account,
   const allWaiting = any && waiting.length === names.length;
   // Stays up once ticked, so the choice can be seen and taken back.
   const askCloud = onlyCloudLeft(picked, failed, 'local');
+  const unused = askCloud && startOn !== 'cloud';
   return (
     <div className="w-full" data-models-step="ready">
-      <h1 className="text-center text-2xl font-semibold tracking-tight">{any && !allWaiting ? <>I&rsquo;m ready to run!</> : 'Almost there'}</h1>
+      <h1 className="text-center text-2xl font-semibold tracking-tight">{any && !allWaiting && !unused ? <>I&rsquo;m ready to run!</> : 'Almost there'}</h1>
       <p className="mx-auto mt-2 max-w-md text-center text-sm leading-relaxed text-ink-soft" data-models-lead>
-        {allWaiting ? `${joinNames(waiting)} ${waiting.length > 1 ? 'are' : 'is'} still downloading. Carry on; you can chat as soon as ${waiting.length > 1 ? 'one' : 'it'} is here.` : readySub(c)}
+        {allWaiting ? `${joinNames(waiting)} ${waiting.length > 1 ? 'are' : 'is'} still downloading. Carry on; you can chat as soon as ${waiting.length > 1 ? 'one' : 'it'} is here.` : unused ? `${firstCloudName(c)} is connected, but not used yet.` : readySub(c)}
       </p>
       {stopped.length > 0 && (
         <p className="mx-auto mt-2 max-w-md text-center text-sm" style={{ color: 'var(--danger-text)' }} data-setup-failed>
@@ -256,8 +257,8 @@ export function failedNames(c: Chosen, failed: Record<string, string>): Array<{ 
 /** The cloud account new chats would use: the first connected kind's first account. */
 const cloudAccount = (c: Chosen | null, providers: ProviderConfig[]) => (c?.connected[0] ? providers.find(cloudOption(c.connected[0]).matches) : undefined);
 
-/** One account, also when another signs in under the same provider. */
-const accountKey = (p: ProviderConfig | undefined) => p && [p.id, p.accountId, p.claudeCode?.account].join('|');
+/** One login in one organization: another can sign in under the same provider, and under the same email. */
+const accountKey = (p: ProviderConfig | undefined) => p && [p.id, p.accountId, p.claudeCode?.account, p.account?.email, p.account?.orgId].join('|');
 
 // ----- the step -----
 
@@ -426,6 +427,7 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
     commitRef.current = async () => {
       if (phase === 'setting-up') { setPhase('ready'); return false; }
       // The account may have changed since the screen was drawn: ask about the new one.
+      if (startOn === 'cloud') await useStore.getState().refreshProviders().catch(() => undefined);
       if (startOn === 'cloud' && accountKey(cloudAccount(c, useStore.getState().providers)) !== s.startOnCloud) return false;
       // Never move someone to the cloud because their own model failed: that takes their say.
       if (c && onlyCloudLeft(c, failed, startOn)) {

@@ -248,8 +248,8 @@ describe('what could not be set up', () => {
   });
   it('still promises what did work, and asks before new chats move to the cloud', () => {
     const html = ready(both);
-    expect(html).toContain('ready to run');
-    expect(html).toContain('Running on Claude');
+    expect(html).toContain('Almost there');
+    expect(html).toContain('Claude is connected, but not used yet.');
     expect(html).toContain('Start new chats on Claude?');
     expect(html).not.toContain('data-start-on-option="local"');
     expect(onlyCloudLeft(both, failed, 'local')).toBe(true);
