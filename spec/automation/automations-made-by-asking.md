@@ -19,7 +19,7 @@ area: automation
 - User intent (Philip, 2027-01-01): "Turn on new automations experience everywhere as the default now and remove the switch and old code".
 - There is no switch. In any chat the agent can draft an automation ([Drafting in a chat](#drafting-in-a-chat-5804)), and Fleet and Automations are [the flow map](flow-map.md) on the desktop, in the Local Web UI and on the phones. A saved `experimental.newAutomations` is ignored.
 - Gone with it: Fleet's dotted map with its panel, totals and Customize, Allocation as a form, and the phones' Automations list.
-- **Kept:** Automations' **Map | List** list (history, categories, CI runners, System automations), the step editor, the gallery and the first-task wizard. Nothing replaces them yet; taking them away is what is left of #5829.
+- **Kept:** Automations' **Map | List** list (history, the run a notification opens, categories, CI runners, System automations), the step editor, the gallery and the first-task wizard. Nothing replaces them yet; taking them away is what is left of #5829.
 - The settings a computer shows its phones still say `experimental.newAutomations: true`, always. Phone apps already installed show the map by it, and newer ones read it as "this computer can draft and change automations": without it they show the map with *Update Nekko Agent on <computer> to change automations from this phone.*
 
 ## One list `[implemented 2026-12-29, #5803; engine, daemon and renderer tests, hidden captures]`

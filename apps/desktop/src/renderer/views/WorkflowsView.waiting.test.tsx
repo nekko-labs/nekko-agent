@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { openWorkflowRun } from '../notifications';
 import { useStore } from '../store';
 import { WorkflowsView } from './WorkflowsView';
 
@@ -68,6 +69,14 @@ describe('runs waiting their turn (#5946)', () => {
     await act(async () => push({ workflows: [workflow], runs: runs.map((r) => (r.id === 'wait-9' ? { ...r, status: 'cancelled', endedAt: 1_001, message: 'Cancelled.' } : r)) }));
     expect(cancels()).toHaveLength(11);
     expect(host.querySelector('[data-runs-waiting]')?.textContent).toContain('11 waiting');
+  });
+
+  it('opens the run a notification is about, from the map too', async () => {
+    await act(async () => [...host.querySelectorAll<HTMLElement>('[role=tab]')].find((b) => b.textContent === 'Map')!.click());
+    expect(host.querySelector('[data-run-id]')).toBeNull();
+    await act(async () => openWorkflowRun({ workflowId: 'w', runId: 'old-3' }));
+    expect(host.querySelector('[data-run-id="old-3"]')?.className).toContain(' bg-(--surface)');
+    expect(useStore.getState().workflowFocus).toBeNull();
   });
 
   it('shows neither when nothing waits', async () => {

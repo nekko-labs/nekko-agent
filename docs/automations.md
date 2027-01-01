@@ -27,7 +27,7 @@ Choose **Start with this one** to edit the example's setup request, or **Make my
 
 ## Choose where Fleet's work goes from your phone
 
-On the computer, turn on **Fleet** and **New automations** in **Settings > Developer > Experimental**. Then open **Automations** on the phone and choose **Allocation**. It shows the sizes of task, the computers that take each size and the model each one uses. Tap a computer to change its model, its size of task or when it takes work.
+On the computer, turn on **Fleet** in **Settings > Developer > Experimental**. Then open **Automations** on the phone and choose **Allocation**. It shows the sizes of task, the computers that take each size and the model each one uses. Tap a computer to change its model, its size of task or when it takes work.
 
 Every window and phone of that computer shares one set of choices. To change them, the phone needs the **Change** permission: on the computer, open **Settings > Remote access** and choose the phone. Without it you can still look.
 
