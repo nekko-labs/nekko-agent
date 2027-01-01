@@ -113,6 +113,7 @@ function Plan({ billing, status, since, ending, busy, setBusy, onReload }: Share
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState('');
   const pay = useRef<HTMLDivElement>(null);
+  const [saves, setSaves] = useState(0);
   const appNotices = useBillingNotices();
   const notices = (pretend ? billing.notices ?? [] : appNotices);
   const told = (kind: string): BillingNotice | undefined => notices.find((n) => n.kind === kind);
@@ -176,7 +177,7 @@ function Plan({ billing, status, since, ending, busy, setBusy, onReload }: Share
       <PlanHave status={status} />
       {has && (
         <section className="mt-(--q-section)" data-testid="billing-pay">
-          <HowYouPay billing={billing} ending={ending} busy={busy} setBusy={setBusy} onReload={onReload} />
+          <HowYouPay billing={billing} saves={saves} ending={ending} busy={busy} setBusy={setBusy} onReload={onReload} />
           <div ref={pay} className="@container">
             <div className={paymentMethod ? 'pay-row' : 'mt-(--q-inline)'}>
               {paymentMethod && <PayCard method={paymentMethod} dealt={card.changed} />}
@@ -184,7 +185,7 @@ function Plan({ billing, status, since, ending, busy, setBusy, onReload }: Share
                 <SettingRow title={tx('Card')} data-testid="billing-payment-method"
                   detail={paymentMethod ? tx('{method}, expires {date}', { method: describeMethod(paymentMethod), date: `${paymentMethod.expMonth}/${paymentMethod.expYear}` }) : tx('None yet')}
                   control={<button type="button" className="btn" disabled={!!busy} aria-expanded={billing.mode === 'simulated' ? choosing : undefined} onClick={() => { if (billing.mode !== 'simulated') void card.save(null); else setChoosing((c) => !c); }} data-testid="billing-change-card">{choosing ? tx('Close') : paymentMethod ? tx('Change') : tx('Add a card')}</button>} />
-                <BillingDetailsRow billing={billing} busy={busy} setBusy={setBusy} onReload={onReload} />
+                <BillingDetailsRow billing={billing} busy={busy} setBusy={setBusy} onReload={onReload} onSent={() => setSaves((n) => n + 1)} />
               </div>
             </div>
             {trialing && !paymentMethod && !ending && <p className="mt-(--q-inline) text-xs text-ink-faint">{tx('With a card, the trial becomes a paid plan when it ends and renews until you cancel, on this page.')}</p>}
@@ -249,13 +250,13 @@ function useCard({ billing, setBusy, onReload, onSaved }: { billing: BillingAcco
 }
 
 /** The price, and monthly or yearly. Picking the other one rolls its price in and says what it would mean; nothing changes until you confirm. */
-function HowYouPay({ billing, ending, busy, setBusy, onReload }: Shared & { ending: boolean }) {
+function HowYouPay({ billing, saves, ending, busy, setBusy, onReload }: Shared & { /** How many times billing details were sent from here. */ saves: number; ending: boolean }) {
   const { request } = useBillingApi();
   const interval = billing.interval ?? 'month';
   const [want, setWant] = useState<Interval | null>(null);
-  const [quote, setQuote] = useState<{ for: BillingAccount; preview: ChangePreview } | null>(null);
-  // A quote is for the account as it was read: once that is read again (new billing details can change the tax), the switch needs a new quote before it can be confirmed.
-  const preview = quote?.for === billing ? quote.preview : null;
+  const [quote, setQuote] = useState<{ for: BillingAccount; saves: number; preview: ChangePreview } | null>(null);
+  // New billing details can change the tax. Once any are sent, or the account is read again, the switch needs a new quote before it can be confirmed.
+  const preview = quote?.for === billing && quote.saves === saves ? quote.preview : null;
   const [waiver, setWaiver] = useState(false);
   const [error, setError] = useState('');
   const asked = useRef(0);
@@ -270,12 +271,12 @@ function HowYouPay({ billing, ending, busy, setBusy, onReload }: Shared & { endi
     setWant(next);
     try {
       const p = await request<ChangePreview>('POST', '/v1/billing/change/preview', { interval: next });
-      if (mine === asked.current) setQuote({ for: billing, preview: p });
+      if (mine === asked.current) setQuote({ for: billing, saves, preview: p });
     } catch (e) { if (mine === asked.current) setError(cloudError(e)); }
   };
   const askAgain = useRef(pick);
   askAgain.current = pick;
-  useEffect(() => { if (want) void askAgain.current(want); }, [billing]); // eslint-disable-line react-hooks/exhaustive-deps -- picking asks for itself
+  useEffect(() => { if (want) void askAgain.current(want); }, [billing, saves]); // eslint-disable-line react-hooks/exhaustive-deps -- picking asks for itself
   const apply = async () => {
     if (!want || !preview) return;
     setBusy('change');
@@ -451,7 +452,7 @@ function WithdrawButton({ billing, onReload }: {
 
 // ----- Billing details (name, address, tax ID) -----
 
-function BillingDetailsRow({ billing, busy, setBusy, onReload }: Shared) {
+function BillingDetailsRow({ billing, busy, setBusy, onReload, onSent }: Shared & { /** Sent, whether or not the answer came back. */ onSent: () => void }) {
   const { request } = useBillingApi();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<BillingDetails>({});
@@ -464,7 +465,7 @@ function BillingDetailsRow({ billing, busy, setBusy, onReload }: Shared) {
     setSaveError('');
     try {
       // The answer is about the tax ID check, not the account: read that again.
-      await request('PUT', '/v1/billing/details', draft);
+      try { await request('PUT', '/v1/billing/details', draft); } finally { onSent(); }
       await onReload();
       setEditing(false);
     } catch (e) { setSaveError(cloudError(e)); } finally { setBusy(''); }

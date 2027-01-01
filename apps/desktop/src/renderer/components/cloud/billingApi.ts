@@ -22,8 +22,8 @@ export interface BillingAccount {
   paymentMethod: PaymentMethodSummary | null; billingDetails: BillingDetails | null;
   upcomingInvoice: UpcomingInvoicePreview | null;
   earlyCardBonusAvailable: boolean; earlyCardBonusDays: number;
-  /** False once the account has had its trial. Older services don't say. */
-  trialAvailable?: boolean;
+  /** False once the account has had its trial. Null until the email is verified; older services don't say. */
+  trialAvailable?: boolean | null;
   trialDays?: number; trialDaysWithMethod?: number; wallets?: string[];
   prices: { monthly: number; yearly: number; currency: string };
   display: { monthly: DisplayPrice; yearly: DisplayPrice } | null;

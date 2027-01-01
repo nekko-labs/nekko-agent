@@ -68,7 +68,7 @@ One page for every state: Free, trial, active, payment failed, ending and ended.
 - **Cancel** and **Keep my plan** are on the page, and so is withdrawal where the law gives it.
 - The next charge and what a switch costs are the service's own totals, tax included, worked out as the invoice is. The price beside them is the plan's.
 - Every price comes from the service. None is written in the app.
-- **Ended**: the service gives one trial to an account and cannot restart an ended plan yet, so the page offers nothing it cannot do. `trialAvailable` on `GET /v1/billing/account` tells an ended account from a new one after the notice expires.
+- **Ended**: the service gives one trial to an account and cannot restart an ended plan yet, so the page offers nothing it cannot do. `trialAvailable` on `GET /v1/billing/account` tells an ended account from a new one after the notice expires. It is null until the email is verified, so nobody can learn whether an address that is not theirs had a trial.
 
 **Pretend billing.** Settings > Developer > **Open a state** has a Billing entry for each state. It opens this page with a pretend account that lives in the window's memory: every button works, the amounts are made up, and nothing is sent, charged or kept. **Restore** ends it. A pretend plan never unlocks anything.
 

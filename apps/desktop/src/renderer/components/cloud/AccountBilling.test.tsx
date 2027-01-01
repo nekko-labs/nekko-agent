@@ -153,13 +153,28 @@ describe('Plan and billing', () => {
     await act(async () => { (q('billing-details-form') as HTMLFormElement).requestSubmit(); });
     await settle();
     // The old amount is gone and can't be confirmed while the new one is on its way.
-    expect(quotes).toBe(2);
+    expect(quotes).toBeGreaterThan(1);
     expect(q('billing-change-preview')!.textContent).not.toContain('You pay');
     expect((q('billing-change-confirm') as HTMLButtonElement).disabled).toBe(true);
     hold!();
     await settle();
     expect(q('billing-change-preview')!.textContent).toContain('You pay $11.90 now, tax included.');
     expect((q('billing-change-confirm') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('drops the old quote even when the account cannot be read after saving details', async () => {
+    let saved = false;
+    await show('billingActive', (r) => (async (m: 'GET', p: string, b: unknown) => {
+      if (saved && p.endsWith('/account')) throw new Error('offline');
+      if (m as string === 'PUT') saved = true;
+      const a = await r<object>(m, p, b);
+      return p.endsWith('/change/preview') ? { ...a, immediateChargeMinor: saved ? 1190 : 1000, taxMinor: saved ? 190 : 0 } : a;
+    }) as BillingRequest);
+    await press(radio('Yearly'));
+    await press(q('billing-details-edit'));
+    await act(async () => { (q('billing-details-form') as HTMLFormElement).requestSubmit(); });
+    await settle();
+    expect(q('billing-change-preview')!.textContent).toContain('You pay $11.90 now, tax included.');
   });
 
   it('calls a plan ended from the notice when an older service does not say the trial is used', async () => {

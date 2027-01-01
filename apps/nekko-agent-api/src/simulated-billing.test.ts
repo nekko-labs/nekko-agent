@@ -624,6 +624,15 @@ describe("plan change", () => {
     expect((await call(before.token, "POST", "/v1/billing/trial", { ageConfirmed: true, buyerCountry: "US" })).json().error).toBe("trial-already-used");
   });
 
+  it("does not tell an unverified sign-in whether its address ever had a trial", async () => {
+    const had = await withActiveSubscription();
+    // The account is gone; the address's trial is still remembered.
+    await db.query("delete from sim_subscriptions where user_id = $1", [had.id]);
+    await db.query("update users set email_verified = false, plan = 'free' where id = $1", [had.id]);
+    const never = await user("never@example.com", { verified: false });
+    for (const u of [had, never]) expect((await call(u.token, "GET", "/v1/billing/account")).json().trialAvailable).toBeNull();
+  });
+
   it("changes interval and returns effective date", async () => {
     const u = await withActiveSubscription();
     const r = await call(u.token, "POST", "/v1/billing/change", { interval: "year" });

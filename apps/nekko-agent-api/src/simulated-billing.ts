@@ -741,10 +741,16 @@ export class SimulatedBillingProvider implements BillingProvider {
       // What the account should be told right now. A subscription that ended after its retries ran out
       // has no live row, so it is read separately.
       let endedForPayment: { canceledAt: string } | null = null;
-      let trialAvailable = false;
+      // Trial history belongs to the address, and outlives its account. Only someone who has shown the
+      // address is theirs is told; starting a trial asks the same.
+      let trialAvailable: boolean | null = false;
       if (!sub) {
-        const { rows: used } = await db.query("select 1 from trial_email_hashes where email_hash = $1", [emailHash(caller.email)]);
-        trialAvailable = !used.length && caller.plan === "free";
+        const { rows: me } = await db.query<{ email: string; email_verified: boolean }>("select email, email_verified from users where id = $1", [caller.userId]);
+        if (!me[0]?.email_verified) trialAvailable = null;
+        else {
+          const { rows: used } = await db.query("select 1 from trial_email_hashes where email_hash = $1", [emailHash(me[0].email)]);
+          trialAvailable = !used.length && caller.plan === "free";
+        }
         const { rows: ended } = await db.query<{ canceled_at: string }>(
           `select canceled_at from sim_subscriptions where user_id = $1 and canceled_at is not null and retry_count >= 3
            order by canceled_at desc limit 1`, [caller.userId]);
