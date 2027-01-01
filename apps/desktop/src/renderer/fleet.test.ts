@@ -21,7 +21,7 @@ it('unlocks Fleet with Pro, Team, staff or a server of your own', () => {
 });
 
 it('reads saved state, keeping the first page\'s preference', () => {
-  expect(readSaved('p', store({}))).toEqual({ preference: 'Balanced', hosts: {}, placements: [], queue: [], forms: {}, setupSeen: false });
+  expect(readSaved('p', store({}))).toEqual({ preference: 'Balanced', hosts: {}, placements: [], queue: [], forms: {}, setupSeen: false, moved: false });
   expect(readSaved('p', store({ 'fleet-routing:p': 'Personal' })).preference).toBe('Personal');
   expect(readSaved('p', store({ 'fleet:p': '{"preference":"Dedicated","hosts":{"x":{"model":"m","tier":"Quick","dedicated":false}}}' })).hosts.x.model).toBe('m');
   expect(readSaved('p', store({ 'fleet:p': 'not json' })).preference).toBe('Balanced');
@@ -86,6 +86,21 @@ describe('the setting every window and phone shares (#6197)', () => {
     useFleet.getState().follow({ preference: 'Personal', hosts: { x: { model: 'm', tier: 'Heavy', dedicated: true, paused: true } } });
     expect(useFleet.getState().hosts.x.paused).toBe(true);
     expect(readSaved('p').preference).toBe('Personal');
+    expect(sent).toHaveLength(1);
+  });
+  it('keeps what was chosen here when a phone wrote the setting first (#6256)', () => {
+    const mine = { model: 'm', tier: 'Heavy' as const, dedicated: true };
+    useFleet.setState({ preference: 'Personal', hosts: { x: mine, y: mine, z: mine } });
+    const phone = { preference: 'Dedicated' as const, hosts: { y: { model: 'q', tier: 'Standard' as const, dedicated: false }, z: { model: '', tier: 'Quick' as const, dedicated: false, paused: true } } };
+    useFleet.getState().follow(phone);
+    expect(sent).toEqual([{ hosts: { x: { ...mine, paused: false }, y: { tier: 'Heavy', dedicated: true, paused: false }, z: { model: 'm' } } }]);
+    expect(useFleet.getState().hosts.x, 'nothing is lost while the engine takes it').toEqual(mine);
+    const whole = { preference: 'Dedicated' as const, hosts: { x: { ...mine, paused: false }, y: { model: 'q', tier: 'Heavy' as const, dedicated: true, paused: false }, z: { model: 'm', tier: 'Quick' as const, dedicated: false, paused: true } } };
+    useFleet.getState().follow(whole);
+    expect(useFleet.getState()).toMatchObject(whole);
+    expect(readSaved('p').moved).toBe(true);
+    useFleet.getState().follow({ preference: 'Balanced', hosts: {} });
+    expect(useFleet.getState().hosts, 'moved once: from then on the setting is followed').toEqual({});
     expect(sent).toHaveLength(1);
   });
   it('goes back to what is saved when a change is refused', async () => {

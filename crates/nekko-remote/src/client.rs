@@ -134,6 +134,18 @@ struct Shared {
     e2e: Mutex<Option<Key>>,
 }
 
+/// A request someone waits for, forgotten when they stop.
+struct Waiter<'a> {
+    shared: &'a Shared,
+    id: u64,
+}
+
+impl Drop for Waiter<'_> {
+    fn drop(&mut self) {
+        lock(&self.shared.pending).remove(&self.id);
+    }
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -197,13 +209,12 @@ impl Client {
         }
         let (tx, rx) = oneshot::channel();
         lock(&self.shared.pending).insert(id, tx);
+        // Forgotten however this ends, a caller that stopped waiting included.
+        let _waiter = Waiter { shared: &self.shared, id };
         if !self.shared.send_request(frame) {
-            lock(&self.shared.pending).remove(&id);
             return Err(lost("Could not reach that computer."));
         }
-        let out = tokio::time::timeout(limit, rx).await;
-        lock(&self.shared.pending).remove(&id);
-        match out {
+        match tokio::time::timeout(limit, rx).await {
             Ok(Ok(result)) => result,
             Ok(Err(_)) => Err(lost("Connection lost.")),
             Err(_) => Err(lost(&format!("{channel}: timed out"))),

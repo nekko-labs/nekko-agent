@@ -9,6 +9,7 @@ final class FleetAllocationTests: XCTestCase {
     var connection: FakeConnection!
     var reply: JSONValue = .null
     var refusal: String?
+    var ids = 0
 
     static let fleet: JSONValue = [
         "preference": "Balanced",
@@ -32,7 +33,7 @@ final class FleetAllocationTests: XCTestCase {
                 self.connection = c
                 return c
             },
-            deviceName: { "Test iPhone" }, deriveKey: { _, _ in Data(repeating: 7, count: 32) }, newId: { "id" }, now: { 1_000 }, summariesDebounce: 0.01, stayConnected: true)
+            deviceName: { "Test iPhone" }, deriveKey: { _, _ in Data(repeating: 7, count: 32) }, newId: { self.ids += 1; return "id\(self.ids)" }, now: { 1_000 }, summariesDebounce: 0.01, stayConnected: true)
         s.load()
         _ = try await s.pair(PairingLink(relayUrl: "wss://relay.example", room: "aaaa", key: "00112233445566778899aabbccddeeff", hostKey: testHostKey, pair: nil))
         connection.online()
@@ -90,6 +91,21 @@ final class FleetAllocationTests: XCTestCase {
         let sent = connection.callsTo(Channels.fleetSetAllocation)
         XCTAssertEqual(sent.count, 1)
         XCTAssertEqual(sent.first?.first?["hosts"]?["box"]?["hours"]?.str("from"), "03:00")
+    }
+
+    func testHoursStillBeingTurnedNeverReachAnotherComputer() async throws {
+        reply = Self.fleet
+        let m = try await makeModel()
+        await m.load()
+        let first = try XCTUnwrap(connection)
+        m.change(.hours("here", .init(days: [1], from: 60, to: 0)))
+        m.change(.preference(.personal))
+        _ = try await keep?.pair(PairingLink(relayUrl: "wss://relay.example", room: "bbbb", key: "ffeeddccbbaa99887766554433221100", hostKey: otherTestHostKey, pair: nil))
+        connection.online()
+        m.change(.when("here", .always))
+        await settle()
+        XCTAssertFalse(first === connection)
+        XCTAssertTrue(connection.callsTo(Channels.fleetSetAllocation).isEmpty)
     }
 
     func testARefusedChangeSaysSoAndShowsWhatIsSaved() async throws {

@@ -39,7 +39,8 @@ function cases() {
     });
     const preference = pick<Preference>(['Balanced', 'Dedicated', 'Personal']);
     const rows: FleetRow[] = computers.map((c) => ({ id: c.id, name: c.id, online: c.online, kind: 'pc', host: (c.host ?? undefined) as HostPart | undefined, live: liveOf(c.online, (c.host ?? undefined) as HostPart | undefined, activityOf(c.activity), now) }));
-    const loaded = Object.fromEntries(computers.map((c) => [c.id, c.loaded ?? undefined]));
+    // A window is still asking when it has no answer; the daemon has asked, and no answer means no work goes there.
+    const loaded = Object.fromEntries(computers.map((c) => [c.id, c.loaded ?? []]));
     const { sizes } = layoutAllocation(rows, preference, here, {}, loaded);
     return {
       at, preference, computers,

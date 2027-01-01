@@ -27,7 +27,11 @@ public final class FleetAllocationModel {
     public var activeName: String { store.active?.name ?? "your computer" }
 
     public func load() async {
-        if computer != store.activeId { computer = store.activeId; allocation = nil; notice = nil }
+        if computer != store.activeId {
+            computer = store.activeId; allocation = nil; notice = nil
+            turning.values.forEach { $0.cancel() }
+            turning = [:]
+        }
         guard store.conn == .online, sending == 0, turning.isEmpty else { return }
         let (at, from) = (changes, store.activeId)
         do {
@@ -42,32 +46,35 @@ public final class FleetAllocationModel {
 
     public func change(_ change: FleetAllocation.Change) {
         guard let now = allocation else { return }
-        guard store.conn == .online else { notice = .offline; return }
+        // The one it was read from: `here` is another computer once another is chosen.
+        guard computer == store.activeId, store.conn == .online else { notice = .offline; return }
         notice = nil
         changes += 1
         allocation = now.applying(change)
         guard case .hours(let id, _) = change else {
             // Hours still being turned would come back over a later choice of when it takes work.
             if case .when(let id, _) = change { turning.removeValue(forKey: id)?.cancel() }
-            Task { await send(change) }
+            Task { [from = computer] in await send(change, for: from) }
             return
         }
         turning[id]?.cancel()
-        turning[id] = Task { [settle] in
+        turning[id] = Task { [settle, from = computer] in
             try? await Task.sleep(for: settle)
             guard !Task.isCancelled else { return }
             turning[id] = nil
-            await send(change)
+            await send(change, for: from)
         }
     }
 
-    private func send(_ change: FleetAllocation.Change) async {
+    private func send(_ change: FleetAllocation.Change, for from: String?) async {
+        // Another computer was chosen before it was sent: its `here` is not the one this was for.
+        guard from == store.activeId else { return await load() }
         sending += 1
         do {
             _ = try await store.remote().call(Channels.fleetSetAllocation, [change.json])
         } catch {
             let refusal = PhoneRefusal((error as? RelayError)?.message ?? "")
-            notice = refusal?.message(computer: activeName).map(Notice.refused) ?? .notSaved
+            if from == store.activeId { notice = refusal?.message(computer: activeName).map(Notice.refused) ?? .notSaved }
         }
         sending -= 1
         await load()

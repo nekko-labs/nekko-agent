@@ -220,6 +220,11 @@ private struct NativeAppContent: View {
             .task {
                 guard !NativeFixtureRoute.isolated else { return }
                 #if DEBUG
+                // Exercise the Side button action without the regional hardware gesture.
+                if ProcessInfo.processInfo.arguments.contains("-uiTestSideButtonTalk") {
+                    await app.talkInNewChat()
+                    return
+                }
                 // These fixtures skip the transports but keep the rest of the lifecycle, as on main.
                 if ["-uiTestVoiceLists", "-uiTestVoiceConversation", "-uiTestPhoneParity", "-uiTestChatSearch", "-uiTestPhoneComposer", "-uiTestPhotoPreviews"]
                     .contains(where: ProcessInfo.processInfo.arguments.contains) { return }

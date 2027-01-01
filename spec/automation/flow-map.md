@@ -24,7 +24,7 @@ area: automation
 - **Fleet** is the broad map: scheduled automations, ones that start on an event, CI runners, the built-in ones, and chats at work, one line each. It is Fleet's **Map** tab.
 - **Automations** is the same map without chats, with more said about each: its steps, named, from left to right on one line that ends at its apps, its last result, and what starts it next. With more than six steps the last place counts the rest. In this direction every person stands on one side. **Map | List** switches to the list, which keeps history, categories and built-in ones.
 - **Something that runs has dots travelling along its lines.** With reduced motion, or out of sight, nothing travels.
-- With many people, the ones where nothing needs a look are folded to a name, their computers and a count. On desktop and the Local Web UI, tapping a fold opens that person’s matching automations, even when there are too many matches to unfold automatically.
+- With many people, the ones where nothing needs a look are folded to a name, their computers and a count. On desktop and the Local Web UI, tapping a fold opens that person’s matching automations, even when there are too many matches to unfold automatically. In the Top to bottom Automations map, the view starts at the top of those rows at a readable zoom; pan down to see the rest.
 
 ## Direction
 
@@ -78,7 +78,7 @@ Fleet's **Allocation** tab is drawn the same way: **sizes of task** (Quick, Ever
 - Beside the map: **Who goes first** (Balanced, Favor dedicated, Favor personal). Tapping a computer puts its **Model**, **Largest task** and **Takes work** there instead. Tapping a size or a model lights what belongs to it.
 - In one column it is a list: the sizes in words, each computer opening in place, then who goes first.
 - It is the same stage (`MapStage`) and panel (`MapDetails`) as the flow map, for any later map as well.
-- **One Allocation for every window and phone** (#6197). The choices are kept by the computer running Fleet, in its profile's settings (`fleetAllocation`), not by one window. A change in one shows in the others. What an app kept before moves there once.
+- **One Allocation for every window and phone** (#6197). The choices are kept by the computer running Fleet, in its profile's settings (`fleetAllocation`), not by one window. A change in one shows in the others. What an app kept before moves there once. When a phone wrote the setting first, its choices stay and everything it did not choose still comes from the app.
 - **On the phones** it is the first filter on **Fleet**, there only while the connected computer has Fleet on. It takes the place of the rows: where the next task of each size goes, in words, then each computer, opening in place to its **Model**, **Largest task** and **Takes work**, then **Who goes first**. The message box is not shown there. It is read every 15 seconds while it is looked at.
 - The computer works out where the next task goes; a phone only shows it (`fleet:allocation`). A change (`fleet:setAllocation`) holds only what was changed, shows at once and is sent once, never later. When the computer does not take it, the phone says why and shows what is saved. It needs the phone's Change switch, is in the activity log, and asks for no proof: it moves work between a person's own computers and gives nothing new to anyone. A phone is told computers' names and models, and no address, key or chat.
 
