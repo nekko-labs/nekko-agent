@@ -830,6 +830,9 @@ impl Table {
         t.add(
             crate::library::CHANNELS,
             handler!(|ctx, channel, args| {
+                if channel == "engine:modelSetup" {
+                    return ctx.library.model_setup(&args, ctx.server.status().await).await;
+                }
                 // A loaded model's file is open in its server, and Windows will not
                 // delete an open file (os error 32), so it is unloaded first.
                 if channel == "engine:deleteModel" {

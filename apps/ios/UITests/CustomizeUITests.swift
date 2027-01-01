@@ -117,5 +117,17 @@ final class CustomizeUITests: XCTestCase {
         attach(app, "customize-largest")
         app.swipeUp(velocity: .slow)
         attach(app, "customize-largest-tone")
+        // The tab names stay whole: one line each, and the row scrolls to the last one.
+        let tabs = ["Experience", "Connectors", "Skills"].map { app.buttons["customize.\($0)"] }
+        for tab in tabs { XCTAssertLessThan(tab.frame.height, 90, "\(tab.label) is on one line") }
+        // By its frame: asking an off-screen button whether it is hittable fails the test.
+        let row = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 0, dy: tabs[0].frame.midY))
+        for _ in 0..<5 where tabs[2].frame.maxX > app.frame.maxX {
+            row.withOffset(CGVector(dx: 340, dy: 0)).press(forDuration: 0.05, thenDragTo: row.withOffset(CGVector(dx: 60, dy: 0)))
+        }
+        XCTAssertLessThanOrEqual(tabs[2].frame.maxX, app.frame.maxX, "Skills can be scrolled to")
+        attach(app, "customize-largest-tabs-scrolled")
+        tabs[2].tap()
+        waitSelected(tabs[2], "Skills opens")
     }
 }

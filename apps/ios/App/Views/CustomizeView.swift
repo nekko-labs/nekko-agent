@@ -11,18 +11,10 @@ struct CustomizeView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                ForEach(["Experience", "Connectors", "Skills"], id: \.self) { name in
-                    Button { tab = name } label: {
-                        Text(name).font(.subheadline.weight(.medium))
-                            .foregroundStyle(tab == name ? palette.ink : palette.inkSoft)
-                            .padding(.horizontal, 14).frame(minHeight: 44)
-                            .background(tab == name ? palette.surface2 : .clear, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(tab == name ? .isSelected : [])
-                    .accessibilityIdentifier("customize.\(name)")
-                }
+            // At the largest text sizes the names don't fit side by side: the row scrolls, no name breaks.
+            ViewThatFits(in: .horizontal) {
+                tabs
+                ScrollView(.horizontal) { tabs }.scrollIndicators(.hidden)
             }
             .padding(.vertical, 12)
             switch tab {
@@ -34,6 +26,23 @@ struct CustomizeView: View {
         .appBackground()
         .navigationTitle("Customize")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var tabs: some View {
+        HStack(spacing: 8) {
+            ForEach(["Experience", "Connectors", "Skills"], id: \.self) { name in
+                Button { tab = name } label: {
+                    Text(name).font(.subheadline.weight(.medium)).lineLimit(1).fixedSize()
+                        .foregroundStyle(tab == name ? palette.ink : palette.inkSoft)
+                        .padding(.horizontal, 14).frame(minHeight: 44)
+                        .background(tab == name ? palette.surface2 : .clear, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(tab == name ? .isSelected : [])
+                .accessibilityIdentifier("customize.\(name)")
+            }
+        }
+        .padding(.horizontal, 12)
     }
 
     private var experience: some View {

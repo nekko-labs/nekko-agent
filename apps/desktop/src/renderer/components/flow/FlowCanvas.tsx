@@ -74,6 +74,11 @@ export function FlowCanvas(props: FlowViewProps & { camera: Camera | null; onCam
 
   return (
     <MapStage camera={camera} onCamera={onCamera} fit={fit} onOut={onOut} tools={tools}>
+        {layout.panels.map((p) => (
+          <div key={p.id} className="flow-node flow-panel" style={{ ...at(p.x, p.y), width: p.w, height: p.h }} data-dim={dim(litIn((i) => i.computer === p.id))} data-flow-panel={p.id} aria-hidden="true">
+            {p.rules.map((y, n) => <i key={n} style={{ ...at(p.rowX, y), width: p.rowW }} />)}
+          </div>
+        ))}
         <Wires wires={layout.wires} hover={scoped ? null : hover} />
         {layout.people.map((p) => {
           const who = people.get(p.id);

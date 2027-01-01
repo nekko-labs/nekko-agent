@@ -58,10 +58,29 @@ describe('useParkedAnimations', () => {
     expect(running.pause).toHaveBeenCalledTimes(1);
     expect(heldByDecorClock.pause).not.toHaveBeenCalled();
     render(true);
+    // Playing forces the pending styles, so it waits for the frame as well.
+    expect(running.play).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(100); });
     expect(running.play).toHaveBeenCalledTimes(1);
     expect(running.playState).toBe('running');
     // Only what the hook paused is played: the decor clock keeps its own.
     expect(heldByDecorClock.play).not.toHaveBeenCalled();
+  });
+
+  it('still plays what it held when the pane is parked again before the play ran', () => {
+    const running = fakeAnimation('running');
+    animations = [running];
+    render(true);
+    render(false);
+    act(() => { vi.advanceTimersByTime(100); });
+    render(true);
+    render(false);
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(running.play).not.toHaveBeenCalled();
+    expect(running.pause).toHaveBeenCalledTimes(1);
+    render(true);
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(running.play).toHaveBeenCalledTimes(1);
   });
 
   it('does nothing when the pane is shown again before the pause ran', () => {

@@ -5056,6 +5056,7 @@
   "The design is stopped.": "Se ha detenido el diseño.",
   "Add this computer to {name}?": "¿Añadir este ordenador a {name}?",
   "Add this computer to your organizations?": "¿Añadir este ordenador a tus organizaciones?",
+  "This computer is added, but its details haven’t reached the organization yet. Nekko Agent keeps trying.": "Este ordenador está añadido, pero sus datos aún no han llegado a la organización. Nekko Agent sigue intentándolo.",
   "Members will see its name, whether it’s online and the local models it can run.": "Los miembros verán su nombre, si está en línea y los modelos locales que puede ejecutar.",
   "Your chats and files stay private, and nobody else can open or use it. With Remote access on, your own other computers can open chats here.": "Tus chats y archivos siguen siendo privados, y nadie más puede abrirlo ni usarlo. Con el acceso remoto activado, tus otros ordenadores pueden abrir chats aquí.",
   "You’re asked once on each computer. Change it any time in Settings › Account › Fleet.": "Se te pregunta una vez en cada ordenador. Cámbialo cuando quieras en Ajustes › Cuenta › Flota.",
@@ -5067,5 +5068,12 @@
   "Quantization": "Cuantización",
   "Parallel slots": "Ranuras paralelas",
   "File path": "Ruta del archivo",
-  "Model ID": "ID del modelo"
+  "Model ID": "ID del modelo",
+  "The chat changed. Review it before continuing.": "El chat ha cambiado. Revísalo antes de continuar.",
+  "Continue with up to 32,000 bytes of prior history, including message fields. Some history may be left out. The saved conversation stays intact.": "Continúa con hasta 32.000 bytes del historial previo, incluidos los campos de los mensajes. Puede que se omita parte del historial. La conversación guardada no cambia.",
+  "Lightweight continue": "Continuar con menos historial",
+  "Summarize older messages, then continue in this chat. Summarizing makes separate model requests, may incur charges, and can affect later replies.": "Resume los mensajes más antiguos y luego continúa en este chat. El resumen requiere solicitudes independientes al modelo, puede generar cargos y puede afectar a las respuestas posteriores.",
+  "Compact & Continue": "Compactar y continuar",
+  "Compacting before continuing…": "Compactando antes de continuar…",
+  "Checking the chat before continuing…": "Comprobando el chat antes de continuar…"
 }

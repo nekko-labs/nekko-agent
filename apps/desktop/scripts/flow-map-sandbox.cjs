@@ -15,6 +15,7 @@ useProfile(app, out);
 const SHOW = {
   fleet: `void flow.show('fleet')`, workflows: `void flow.show('workflows')`, 'fleet big': `void flow.show('fleet', { big: true })`,
   'fleet off': `void flow.show('fleet', { off: true })`, 'workflows off': `void flow.show('workflows', { off: true })`,
+  'workflows few': `void flow.show('workflows', { few: true })`,
 };
 const report = { captures: [], checks: [], errors: [] };
 app.whenReady().then(async () => {
@@ -48,7 +49,7 @@ app.whenReady().then(async () => {
     await win.loadFile(path.join(out, 'index.html'));
     for (let i = 0; i < 100 && !(await run('!!window.flow')); i++) await sleep(100);
     await run(theme === 'light' ? `document.documentElement.dataset.theme='light'` : `document.documentElement.dataset.theme='dark'`);
-    await run(SHOW[page + (opts.big ? ' big' : opts.off ? ' off' : '')]);
+    await run(SHOW[page + (opts.big ? ' big' : opts.off ? ' off' : opts.few ? ' few' : '')]);
     await sleep(700);
     // Fleet's introduction opens on the first visit.
     if (await run(`!!document.querySelector('.fleet-guide')`)) await press('[data-fleet-setup-open]', 500);
@@ -80,6 +81,9 @@ app.whenReady().then(async () => {
       await load(width, theme, 'workflows');
       await check(`Automations fits ${at}`, fits);
       await shot(`automations-1-all-${at}`);
+      await load(width, theme, 'workflows', { few: true });
+      await shot(`automations-8-few-${at}`);
+      await load(width, theme, 'workflows');
       await press('[data-flow-item="here/prs"]');
       if (wide) {
         await check(`its steps stand beside each other ${at}`, `new Set([...document.querySelectorAll('[data-flow-stop]')].map((e) => Math.round(e.getBoundingClientRect().top))).size === 1`);

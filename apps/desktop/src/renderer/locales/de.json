@@ -5056,6 +5056,7 @@
   "The design is stopped.": "Das Design wurde angehalten.",
   "Add this computer to {name}?": "Diesen Computer zu {name} hinzufügen?",
   "Add this computer to your organizations?": "Diesen Computer zu deinen Organisationen hinzufügen?",
+  "This computer is added, but its details haven’t reached the organization yet. Nekko Agent keeps trying.": "Dieser Computer ist hinzugefügt, aber seine Angaben haben die Organisation noch nicht erreicht. Nekko Agent versucht es weiter.",
   "Members will see its name, whether it’s online and the local models it can run.": "Mitglieder sehen seinen Namen, ob er online ist und welche lokalen Modelle er ausführen kann.",
   "Your chats and files stay private, and nobody else can open or use it. With Remote access on, your own other computers can open chats here.": "Deine Chats und Dateien bleiben privat, und niemand sonst kann ihn öffnen oder nutzen. Bei aktivem Fernzugriff können deine eigenen anderen Computer hier Chats öffnen.",
   "You’re asked once on each computer. Change it any time in Settings › Account › Fleet.": "Du wirst auf jedem Computer einmal gefragt. Ändern kannst du es jederzeit unter Einstellungen › Konto › Flotte.",
@@ -5067,5 +5068,12 @@
   "Quantization": "Quantisierung",
   "Parallel slots": "Parallele Slots",
   "File path": "Dateipfad",
-  "Model ID": "Modell-ID"
+  "Model ID": "Modell-ID",
+  "The chat changed. Review it before continuing.": "Der Chat hat sich geändert. Prüfe ihn, bevor du fortfährst.",
+  "Continue with up to 32,000 bytes of prior history, including message fields. Some history may be left out. The saved conversation stays intact.": "Setzt den Chat mit bis zu 32.000 Byte aus dem bisherigen Verlauf fort, einschließlich der Nachrichtenfelder. Teile des Verlaufs können fehlen. Der gespeicherte Chat bleibt unverändert.",
+  "Lightweight continue": "Mit weniger Verlauf fortsetzen",
+  "Summarize older messages, then continue in this chat. Summarizing makes separate model requests, may incur charges, and can affect later replies.": "Fasst ältere Nachrichten zusammen und setzt dann diesen Chat fort. Für die Zusammenfassung werden separate Anfragen an das Modell gesendet. Das kann Kosten verursachen und spätere Antworten beeinflussen.",
+  "Compact & Continue": "Komprimieren und fortsetzen",
+  "Compacting before continuing…": "Wird vor dem Fortsetzen komprimiert…",
+  "Checking the chat before continuing…": "Chat wird vor dem Fortsetzen geprüft…"
 }

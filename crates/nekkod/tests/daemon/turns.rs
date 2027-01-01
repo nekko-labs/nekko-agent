@@ -1766,6 +1766,77 @@ async fn stop_during_admission_cancels_setup_and_refuses_duplicate_send() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn resume_usage_keeps_one_local_line_per_reported_call() {
+    let mut session = compaction_chat("s_resume_usage");
+    session["messages"][0]["content"] = json!("private transcript marker");
+    let rig = turn_rig("resume-usage", session);
+    let model = scripted_model(vec![say_text("private reply marker"), say_text("second reply")]).await;
+    write_settings(&rig, scripted_settings(&rig, &model)).await;
+
+    for (turn, lightweight) in [("resume_usage", false), ("light_resume_usage", true)] {
+        let mut spec = turn_spec(
+            &rig,
+            &model,
+            turn,
+            "s_resume_usage",
+            json!({
+                "resume": true, "lightweightRecovery": lightweight,
+            }),
+        );
+        spec["opts"].as_object_mut().unwrap().remove("text");
+        let (status, response) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{response}");
+        let (_, end) = turn_record(&rig, turn, "s_resume_usage").await;
+        assert_eq!(end["stop"], "complete", "{end}");
+    }
+    assert_eq!(model.requests.lock().unwrap().len(), 2);
+    let usage = std::fs::read_to_string(rig.data.join("usage.jsonl")).unwrap();
+    let rows: Vec<Value> = usage.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(rows.len(), 2, "{usage}");
+    for row in &rows {
+        assert_eq!(row["callKind"], "resume");
+        assert_eq!(row["sessionId"], "s_resume_usage");
+        assert_eq!(row["inputTokens"], 10);
+        assert_eq!(row["outputTokens"], 3);
+    }
+    assert!(rows[0].get("lightweightRecovery").is_none());
+    assert_eq!(rows[1]["lightweightRecovery"], true);
+    assert!(!usage.contains("private"), "{usage}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lightweight_recovery_leaves_oversized_image_available_for_normal_continue() {
+    let id = "s_light_image";
+    let mut session = compaction_chat(id);
+    let photo = format!("data:image/png;base64,{}", "A".repeat(32_000));
+    session["messages"] = json!([
+        { "id": "u1", "role": "user", "content": "", "images": [photo], "createdAt": 1 },
+        { "id": "a1", "role": "assistant", "content": "Partial reply", "createdAt": 2 },
+    ]);
+    let rig = turn_rig("light-image", session);
+    let model = scripted_model(vec![say_text("finished normally")]).await;
+    write_settings(&rig, scripted_settings(&rig, &model)).await;
+    let send = async |turn: &str, lightweight| {
+        let mut spec = turn_spec(&rig, &model, turn, id, json!({"resume": true, "lightweightRecovery": lightweight}));
+        spec["opts"].as_object_mut().unwrap().remove("text");
+        spec["facts"]["imageInput"] = json!(true);
+        let (status, response) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{response}");
+        turn_record(&rig, turn, id).await
+    };
+    let _ = send("light_image", true).await;
+    assert!(model.requests.lock().unwrap().is_empty());
+    let saved = saved_session(&rig, id);
+    assert!(saved["turnFailure"]["message"].as_str().unwrap().contains("Choose Continue"));
+    assert_eq!(saved["messages"].as_array().unwrap().len(), 2);
+    let (_, end) = send("normal_image", false).await;
+    assert_eq!(end["stop"], "complete", "{end}");
+    let requests = model.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0]["messages"].to_string().contains(&photo));
+}
+
 /// A chat with three turns on the scripted provider, for compaction.
 fn compaction_chat(id: &str) -> Value {
     let long = |s: &str| format!("{s} {}", "background detail ".repeat(30));
@@ -1809,13 +1880,19 @@ async fn wait_progress(rig: &TurnRig, session_id: &str, state: &str) -> Vec<Valu
 #[tokio::test(flavor = "multi_thread")]
 async fn the_daemon_compacts_a_chat_and_owns_its_state() {
     let rig = turn_rig("compact", compaction_chat("s_compact"));
-    let model = scripted_model(vec![sse(&[json!({
-        "choices": [{ "delta": { "content": "  Summary of decisions and next steps.  " }, "finish_reason": "stop" }],
-        "usage": { "prompt_tokens": 200, "completion_tokens": 20 }
-    })])])
+    let model = scripted_model(vec![sse(&[
+        json!({ "usage": { "prompt_tokens": 200, "completion_tokens": 0 } }),
+        json!({
+            "choices": [{ "delta": { "content": "  Summary of decisions and next steps.  " }, "finish_reason": "stop" }],
+            "usage": { "prompt_tokens": 200, "completion_tokens": 20 }
+        }),
+    ])])
     .await;
     // A second provider for the new-chat case, so settings are written once.
-    let model2 = scripted_model(vec![say_text("A fresh summary.")]).await;
+    let model2 = scripted_model(vec![sse(&[json!({
+        "choices": [{ "delta": { "content": "A fresh summary." }, "finish_reason": "stop" }],
+    })])])
+    .await;
     let mut settings = scripted_settings(&rig, &model);
     settings["providers"].as_array_mut().unwrap().push(json!({
         "id": "p2", "kind": "openai-compat", "label": "Second", "enabled": true,
@@ -1859,6 +1936,9 @@ async fn the_daemon_compacts_a_chat_and_owns_its_state() {
     let line: Value = serde_json::from_str(usage.lines().next().unwrap()).unwrap();
     assert_eq!((line["providerId"].clone(), line["inputTokens"].clone()), (json!("p1"), json!(200)));
     assert_eq!(line["sessionId"], "s_compact");
+    assert_eq!(line["callKind"], "compaction");
+    assert_eq!(line["outputTokens"], 20);
+    assert_eq!(usage.lines().count(), 1, "{usage}");
 
     // Nothing new since that summary: refused, the history kept.
     let (status, again) = post(rig.d.port, "chat:compact", json!(["s_compact"]), Some(TOKEN)).await;
@@ -1888,6 +1968,8 @@ async fn the_daemon_compacts_a_chat_and_owns_its_state() {
     let progress = wait_progress(&rig, "s_fresh", "done").await;
     assert_eq!(progress.last().unwrap()["newSessionId"], json!(new_id));
     assert_eq!(progress.last().unwrap()["target"], "new");
+    assert_eq!(model2.requests.lock().unwrap().len(), 1);
+    assert_eq!(std::fs::read_to_string(rig.data.join("usage.jsonl")).unwrap(), usage, "no fabricated usage");
 
     // Refusals, with the host's words.
     std::fs::write(
@@ -1897,6 +1979,40 @@ async fn the_daemon_compacts_a_chat_and_owns_its_state() {
     .unwrap();
     let (_, refused) = post(rig.d.port, "chat:compact", json!(["s_secret"]), Some(TOKEN)).await;
     assert_eq!(refused["error"], "Incognito conversations cannot be compacted.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn compaction_usage_includes_every_chunk_and_merge_without_content() {
+    let mut session = compaction_chat("s_compact_merge");
+    // gpt-5 has a known window that uses the 60,000-character chunk cap.
+    session["modelId"] = json!("gpt-5");
+    session["messages"][0]["content"] = json!("private transcript ".repeat(3500));
+    let rig = turn_rig("compact-merge-usage", session);
+    let model = scripted_model(vec![
+        say_text("private first digest"),
+        say_text("private second digest"),
+        say_text("private merged digest"),
+    ])
+    .await;
+    write_settings(&rig, scripted_settings(&rig, &model)).await;
+
+    let (status, landed) = post(rig.d.port, "chat:compact", json!(["s_compact_merge"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{landed}");
+    let requests = model.requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    let merge_prompt = requests[2]["messages"].to_string();
+    assert!(merge_prompt.contains("private first digest") && merge_prompt.contains("private second digest"));
+
+    let usage = std::fs::read_to_string(rig.data.join("usage.jsonl")).unwrap();
+    let rows: Vec<Value> = usage.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(rows.len(), 3, "{usage}");
+    for row in rows {
+        assert_eq!(row["sessionId"], "s_compact_merge");
+        assert_eq!(row["callKind"], "compaction");
+        assert_eq!(row["inputTokens"], 10);
+        assert_eq!(row["outputTokens"], 3);
+    }
+    assert!(!usage.contains("private"), "{usage}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

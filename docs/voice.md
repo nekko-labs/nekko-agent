@@ -125,7 +125,11 @@ On Android, the notification’s **Talk to Nekko** opens a foreground voice shee
 
 ### Ask Siri to start work
 
-On iPhone, say **"Hey Siri, ask Nekko Agent"**. Siri asks **What should your computer do?** Say it, and a new chat starts on the computer you use in the app, with the model you last picked. The app stays closed: the Lock Screen card shows how it goes. Your iPhone has to be unlocked, or Siri asks you to unlock it. If your computer can't be reached, Siri says so.
+On iPhone, start Siri and say **"Nekko"**. "Hey Nekko", "Yo Nekko", "Ask Nekko" and "Talk to Nekko" work too. Siri asks **What should your computer do?** Say it, and a new chat starts on the computer you use in the app, with the model you last picked. The app stays closed: the Lock Screen card shows how it goes. Your iPhone has to be unlocked, or Siri asks you to unlock it. If your computer can't be reached, Siri says so.
+
+Say what you want after Siri asks, not in the same breath: Apple doesn't let an app take a whole sentence like "Nekko, fix the login bug".
+
+To hear how many chats need you, say **"Check Nekko"**.
 
 **Ask my computer** is also in the Shortcuts app and Spotlight, so you can put it on the Action button.
 
