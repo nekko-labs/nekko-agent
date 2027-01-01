@@ -78,8 +78,11 @@ const bridge: any = {
 };
 Object.assign(window, { nekko: new Proxy(bridge, { get(t, k: string) { if (k in t) return t[k]; if (k.startsWith('on')) return () => () => {}; return () => Promise.resolve(null); } }) });
 for (const k of ['image', 'video']) localStorage.setItem(`nekko.media-intro.${k}.v1`, 'seen');
+import { restoreHostDraft } from '../src/renderer/hostDraft.js';
 import { stageWrite } from '../src/renderer/components/agent-console/photoStage.js';
-(window as any).photoStage = { record, calls, pictures, delayedPreset: () => stageWrite(record.id, async () => {
+(window as any).photoStage = { record, calls, pictures, overflow: () => restoreHostDraft(record.id, {
+  text: 'Recovered photo edit', images: [...pictures, ...pictures.slice(0, 2)], paths: [], videos: [],
+}), delayedPreset: () => stageWrite(record.id, async () => {
   await wait(700);
   record.imageParams = { ...record.imageParams, steps: 27 };
 }) };

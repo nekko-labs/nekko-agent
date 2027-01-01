@@ -2741,14 +2741,27 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
    */
   const putBackRefused = async (sent: ChatMessage, kept: ComposerContents, skills: SkillDef[], origin: typeof draftSync.current, beforePhoto?: ReadonlySet<string>) => {
     const fresh = await loadSession(sessionId).catch(() => null);
-    if (!fresh || origin?.finished || origin?.paused) return;
-    const here = paneRef.current?.dataset.sessionId === sessionId;
-    const parked = loadDraft(sessionId);
-    const current = liveDraft(sessionId) ?? (here ? latestDraft.current : parked && { text: parked.text, images: parked.images, videos: parked.videos, paths: parked.paths });
-    const back = refusedDraft(fresh.messages, sent, kept, current, beforePhoto, !!fresh.activeRun);
-    if (!back) return;
-    if (skills.length && !(useStore.getState().activeSkillsBySession[sessionId]?.length)) useStore.getState().setActiveSkills(sessionId, skills);
-    restoreHostDraft(sessionId, back);
+    if ((!fresh || fresh.savedCopy) && beforePhoto && !origin?.paused && !origin?.finished) {
+      // Keep the send in this closure until the daemon can confirm whether it accepted it.
+      retryUntilAnswered(async () => {
+        if (origin?.paused || origin?.finished) return;
+        const recovered = await loadSession(sessionId);
+        if (!recovered || recovered.savedCopy) throw new Error('Waiting for the live chat');
+        reconcile(recovered);
+      });
+      return;
+    }
+    if (fresh) reconcile(fresh);
+    function reconcile(fresh: Session) {
+      if (origin?.finished || origin?.paused) return;
+      const here = paneRef.current?.dataset.sessionId === sessionId;
+      const parked = loadDraft(sessionId);
+      const current = liveDraft(sessionId) ?? (here ? latestDraft.current : parked && { text: parked.text, images: parked.images, videos: parked.videos, paths: parked.paths });
+      const back = refusedDraft(fresh.messages, sent, kept, current, beforePhoto, !!fresh.activeRun);
+      if (!back) return;
+      if (skills.length && !(useStore.getState().activeSkillsBySession[sessionId]?.length)) useStore.getState().setActiveSkills(sessionId, skills);
+      restoreHostDraft(sessionId, back);
+    }
   };
   // A voice send sends the draft as dictated so far; voiceComposer restores it if a gate refuses.
   voiceSend.current = (text, admitted) => {
@@ -3998,13 +4011,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   };
   /** Back to the stage: the picture moves from the reply (or the canvas) to the frame it is edited or animated in. */
   const pictureToStage = (src: string, flight: ReturnType<typeof captureFlight>) => {
-    void readPhoto(src).then((photo) => {
+    return readPhoto(src).then((photo) => {
       // First, so the edit takes its shape and a clip starts from it.
       setPendingImages((current) => current.length >= MAX_EDIT_PHOTOS && !current.includes(photo)
         ? current : [photo, ...current.filter((p) => p !== photo)]);
       playFlight(flight, () => paneRef.current?.querySelector('[data-stage-frame] .stage-photo') ?? null);
       composerRef.current?.focus();
-    }).catch((e: Error) => useStore.getState().pushToast('error', e.message));
+      return true;
+    }).catch((e: Error) => { useStore.getState().pushToast('error', e.message); return false; });
   };
   const versions = useMemo(() => (imageMode ? pictureVersions(session?.messages ?? []) : []), [imageMode, session?.messages]);
   const versionById = useMemo(() => new Map(versions.map((v) => [v.id, v])), [versions]);
@@ -4021,10 +4035,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       if (!photoFits(v.src)) return;
       // Copied first: the canvas goes with Photo mode.
       const flight = captureFlight(from);
-      choosePanelMode(sessionId, 'video', session ?? undefined).then((s) => {
+      pictureToStage(v.src, flight).then(async (attached) => {
+        if (!attached) return;
+        const s = await choosePanelMode(sessionId, 'video', session ?? undefined);
         if (!s) throw new Error('This chat could not change mode.');
         setSession(s);
-        pictureToStage(v.src, flight);
       }).catch((e: Error) => useStore.getState().pushToast('error', e.message));
     },
     onAgain: (v) => { void sendImage(v.prompt, false, undefined, v).catch((e) => turnFailed(e)); },
@@ -4067,7 +4082,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       if (!now || !shape) return;
       const imageParams = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...now.imageParams, ...shape };
       setSession((prev) => (prev ? { ...prev, imageParams } : prev));
-      return window.nekko.setSessionOptions(sessionId, { imageParams });
+      if (await window.nekko.setSessionOptions(sessionId, { imageParams })) clipShapeFrom(sessionId, clipPhoto, size, true);
     }).catch(() => {});
     return () => { live = false; };
   }, [clipPhoto, sessionId]);

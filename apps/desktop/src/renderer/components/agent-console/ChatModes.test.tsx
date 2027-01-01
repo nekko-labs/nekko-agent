@@ -56,13 +56,15 @@ describe('the Configurations panel', () => {
     ]);
     window.innerHeight = 480;
     Object.assign(window.nekko, {
+      getSession: async () => ({ imageParams: { modelId: 'mine', width: 1024 } }),
       engineModels: async () => ['clip', 'other', 'mine'].map(id => ({ id, modality: 'image' })),
       engineImageCompanions: async (id: string) => ({ ready: true, capabilities: [id === 'clip' ? 'video' : 'create'] }),
     });
     await choosePanelMode('s', 'image', { chatType: 'video', imageParams: { modelId: 'mine', width: 1024 } } as Session);
     expect(calls.at(-1)).toEqual({ chatType: 'image', configurationsOpen: false });
+    Object.assign(window.nekko, { getSession: async () => ({ imageParams: { modelId: 'clip', width: 576, videoFrames: 81 } }) });
     await choosePanelMode('s', 'image', { chatType: 'video', imageParams: { modelId: 'clip', width: 1024 } } as Session);
-    expect(calls.at(-1)).toMatchObject({ chatType: 'image', imageParams: { modelId: 'other', width: 1024 } });
+    expect(calls.at(-1)).toMatchObject({ chatType: 'image', imageParams: { modelId: 'other', width: 576, videoFrames: 81 } });
     await Promise.all([
       choosePanelMode('s', 'image', { chatType: 'video', imageParams: { modelId: 'clip' } } as Session),
       choosePanelMode('s', 'multimodal'),

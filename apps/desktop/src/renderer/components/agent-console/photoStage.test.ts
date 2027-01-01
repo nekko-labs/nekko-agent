@@ -5,6 +5,7 @@ import { PHOTO_SHAPES, awaitStage, stageWrite, clipShapeFrom, againSize, detailO
 it('keeps a manually chosen shape when another chat uses a photo', () => {
   const size = { width: 800, height: 600 };
   expect(clipShapeFrom('one', 'a', size)).not.toBeNull();
+  expect(clipShapeFrom('one', 'a', size, true)).not.toBeNull();
   expect(clipShapeFrom('two', 'b', size)).not.toBeNull();
   expect(clipShapeFrom('one', 'a', size)).toBeNull();
 });

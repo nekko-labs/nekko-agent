@@ -241,6 +241,7 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
     return (queued ? write() : stageWrite(session.id, write)).then((s) => {
       if (!s) throw new Error('This chat could not be saved.');
       if (mine === saves.current) show(s);
+      return true;
     }).catch((e: Error) => { if (mine === saves.current) show(before); pushToast('error', e.message); });
   };
 
@@ -321,7 +322,7 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
       if (!live) return;
       setOwn({ src: photo, ...size });
       const shape = kind === 'video' ? clipShapeFrom(session.id, photo, size) : null;
-      if (shape) await save(shape, true);
+      if (shape && await save(shape, true)) clipShapeFrom(session.id, photo, size, true);
     };
     void (kind === 'video' ? stageWrite(session.id, measure) : measure()).catch(() => {});
     return () => { live = false; };

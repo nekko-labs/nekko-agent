@@ -279,3 +279,5 @@ Length edits merge only their changed fields into the saved chat when their turn
 Photo Send waits for pending stage writes and reads the committed settings. Hosts predating once reject the key before starting a turn. No client rollback is performed.
 
 When recovery combines more than four photos, Send preserves the draft and tells the person how many to remove. Adding more does not discard any of the recovered photos.
+
+A failed admission read retries against the live session while the window remains open. Animate decodes the picture before changing mode. Shape selection is remembered only after a successful write. Photo switches read committed settings.

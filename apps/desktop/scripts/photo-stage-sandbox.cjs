@@ -83,6 +83,13 @@ app.whenReady().then(async () => {
       // Turning the offer down keeps the photo, as it says.
       await open({ edit: false }); await paste(0); await sleep(900); await press('Not now'); await sleep(200);
       await check('Not now keeps the photo', `!document.querySelector('[data-stage-no-edit]') && !!document.querySelector('.stage-photo img')`);
+      await open({}, 1400, 860); await run('photoStage.overflow()'); await sleep(900);
+      await click('[data-composer-action="send"]'); await sleep(500);
+      await check('five photos stay editable', 'document.querySelectorAll(".stage-thumb").length === 5 && !photoStage.calls.some(c => c.turn)');
+      await shot('five-recovered');
+      await click('.stage-remove'); await sleep(500); await shot('four-recovered');
+      await click('[data-composer-action="send"]'); await sleep(900);
+      await check('removing one allows retry', 'photoStage.calls.some(c => c.turn?.images === 4)');
       await open({}); await type('Use the saved configuration'); await run('void photoStage.delayedPreset()');
       await click('[data-composer-action="send"]'); await sleep(200);
       await check('Photo waits for the configuration', ' !photoStage.calls.some(c => c.turn)');

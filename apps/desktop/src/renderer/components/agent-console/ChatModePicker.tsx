@@ -40,16 +40,18 @@ export function choosePanelMode(sessionId: string, type: ChatType, session?: Ses
   const start = defaultStartPatch(useStore.getState().settings, type, session ?? {});
   if (type === 'image' && session?.chatType === 'video') {
     return stageWrite(sessionId, async () => {
+      const saved = await window.nekko.getSession(sessionId);
+      if (!saved) throw new Error('This chat could not be saved.');
       const { models, statuses } = await readPictureModels();
       const stills = models.filter(({ id }) => {
         const can = statuses[id]?.capabilities;
         return can && (!can.includes('video') || can.includes('create') || can.includes('edit'));
       });
-      const choice = stills.find(m => m.id === session.imageParams?.modelId) ?? stills.find(m => statuses[m.id]?.ready) ?? stills[0];
-      if (choice && session.imageParams && choice.id !== session.imageParams.modelId) {
-        start.imageParams = { ...session.imageParams, ...statuses[choice.id]?.defaults, modelId: choice.id };
-      } else if (!choice && session.imageParams) {
-        start.imageParams = { ...session.imageParams, modelId: undefined };
+      const choice = stills.find(m => m.id === saved.imageParams?.modelId) ?? stills.find(m => statuses[m.id]?.ready) ?? stills[0];
+      if (choice && saved.imageParams && choice.id !== saved.imageParams.modelId) {
+        start.imageParams = { ...statuses[choice.id]?.defaults, ...saved.imageParams, modelId: choice.id };
+      } else if (!choice && saved.imageParams) {
+        start.imageParams = { ...saved.imageParams, modelId: undefined };
       }
       return window.nekko.setSessionOptions(sessionId, { chatType: type, ...start, configurationsOpen: !choice || window.innerHeight >= CONFIGURATIONS_MIN_WINDOW_HEIGHT });
     });
