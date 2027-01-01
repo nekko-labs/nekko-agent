@@ -1538,10 +1538,72 @@ async fn a_gguf_loads_on_flyx_only_when_it_is_chosen_and_flyx_reads_the_architec
     assert_eq!(args[0], "serve");
     assert!(args.contains(&json!("--ctx")) && args.contains(&json!("16384")), "{spec}");
     assert!(!args.contains(&json!("--drafter")), "no drafter unless one is asked for: {spec}");
+    assert!(!args.contains(&json!("--no-spec")), "Auto keeps flyx speculation enabled: {spec}");
     // Chosen, but a GGUF flyx does not read: it loads on llama.cpp.
     assert_eq!(server.load("llama", json!({})).await["ok"], true);
     let spec = last_spawn(&fake);
     assert!(spec["bin"].as_str().unwrap().ends_with("llama-server.exe"), "{spec}");
+}
+
+#[tokio::test]
+async fn gguf_launch_args_honor_only_the_selected_runtime_controls() {
+    let (fake, server) = flyx_rig("flyx-spec-off", true);
+    let r = server
+        .load(
+            "qwen",
+            json!({
+                "engine":"flyx", "runOption":"qwen3.8-27b/flyx/dspine", "speculative":false,
+                "contextTokens":8192, "parallelSlots":4, "gpuLayers":7
+            }),
+        )
+        .await;
+    assert_eq!(r["ok"], true, "{r}");
+    let spec = last_spawn(&fake);
+    assert_eq!(bin_of(&spec), "flyx.exe");
+    assert_eq!(
+        spec["args"],
+        json!([
+            "serve",
+            "<root>/qwen.gguf",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "{port}",
+            "--ctx",
+            "8192",
+            "--sessions",
+            "1",
+            "--name",
+            "qwen",
+            "--no-browser",
+            "--no-spec"
+        ])
+    );
+
+    let (fake, server) = bloomery_rig("bloomery-setup-args", true);
+    let r =
+        server.load("qwen", json!({"contextTokens":8192,"parallelSlots":4,"gpuLayers":7,"speculative":false})).await;
+    assert_eq!(r["ok"], true, "{r}");
+    let spec = last_spawn(&fake);
+    assert_eq!(bin_of(&spec), "bloomery-serve.exe");
+    assert_eq!(
+        spec["args"],
+        json!(["-m", "<root>/qwen.gguf", "--host", "127.0.0.1", "--port", "{port}", "--ctx-size", "8192"])
+    );
+
+    let r = server
+        .load(
+            "qwen",
+            json!({"engine":"llama","contextTokens":8192,"parallelSlots":2,"gpuLayers":0,"speculative":false}),
+        )
+        .await;
+    assert_eq!(r["ok"], true, "{r}");
+    let spec = last_spawn(&fake);
+    assert_eq!(bin_of(&spec), "llama-server.exe");
+    let args = spec["args"].as_array().unwrap();
+    assert!(args.windows(2).any(|pair| pair == ["--parallel", "2"]), "{spec}");
+    assert!(args.windows(2).any(|pair| pair == ["--n-gpu-layers", "0"]), "{spec}");
+    assert!(!args.iter().any(|arg| arg.as_str().unwrap().starts_with("--spec")), "{spec}");
 }
 
 #[tokio::test]
