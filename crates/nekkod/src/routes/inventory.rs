@@ -70,6 +70,8 @@ pub const PERSON: &[&str] = &[
     "dialog:pickFolder",
     "dialog:saveFile",
     "feedback:send",
+    "fleet:allocation",
+    "fleet:setAllocation",
     "fleet:setSharing",
     "integrations:detect",
     "integrations:install",

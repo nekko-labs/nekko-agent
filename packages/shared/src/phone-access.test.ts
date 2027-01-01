@@ -41,7 +41,7 @@ const SETTINGS = {
   phoneChanges: true,
   accent: '#6d5efc',
   accent2: '#22d3ee',
-  experimental: { fleet: true, newAutomations: true, voice: true },
+  experimental: { fleet: true, voice: true },
   themePreset: 'nebula',
   defaultProviderId: 'p1',
   defaultModelId: 'm1',

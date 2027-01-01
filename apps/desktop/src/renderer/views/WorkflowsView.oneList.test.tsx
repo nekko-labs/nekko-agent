@@ -21,6 +21,7 @@ const draw = async (node: React.ReactElement) => {
   root = createRoot(host);
   await act(async () => { root.render(node); });
   await act(async () => {});
+  await act(async () => [...host.querySelectorAll<HTMLElement>('[role=tab]')].find((b) => b.textContent === 'List')?.click());
 };
 
 beforeEach(() => {

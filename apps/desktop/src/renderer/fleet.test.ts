@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CloudStatus } from '@nekko-agent/shared';
 import { CLOUD_RELAY_URL } from '@nekko-agent/shared';
+import { useStore } from './store.js';
 import { fleetGate, fleetHosts, readSaved, useFleet } from './fleet.js';
 
 const cloud = (plan: string, staff = false) => ({ signedIn: true, account: { email: 'a@b.c', plan, canSync: true, staff } }) as unknown as CloudStatus;
@@ -58,4 +59,55 @@ it('keeps a queue first in, first out, one prompt per chat, across restarts', ()
   expect(f.dequeue(a.id)).toBeNull();
   expect(f.dequeue(useFleet.getState().queue[0].id)?.text).toBe('two');
   expect(readSaved('p', store({ 'fleet:p': '{"queue":[{"id":"x"},{"id":"q","sessionId":"s","text":"t","effort":"Quick","at":1}]}' })).queue).toHaveLength(1);
+});
+
+describe('the setting every window and phone shares (#6197)', () => {
+  const sent: unknown[] = [];
+  let refuse = false;
+  beforeEach(() => {
+    sent.length = 0; refuse = false;
+    vi.stubGlobal('nekko', { fleetSetAllocation: (c: unknown) => { sent.push(JSON.parse(JSON.stringify(c))); return refuse ? Promise.reject(new Error('no')) : Promise.resolve({}); } });
+    useFleet.getState().load('p');
+  });
+  afterEach(() => { vi.unstubAllGlobals(); useStore.setState({ settings: null }); });
+
+  it('sends only what changed, and says when hours are taken away', () => {
+    useStore.setState({ settings: { fleetAllocation: { preference: 'Balanced', hosts: {} } } as never });
+    useFleet.getState().setHost('x', { tier: 'Heavy' });
+    useFleet.getState().setHost('x', { dedicated: false, hours: undefined });
+    useFleet.getState().setPreference('Dedicated');
+    expect(sent).toEqual([{ profile: 'p', hosts: { x: { tier: 'Heavy' } } }, { profile: 'p', hosts: { x: { dedicated: false, hours: null } } }, { profile: 'p', preference: 'Dedicated' }]);
+  });
+  it('gives the engine what was kept here once, and follows it from then on', () => {
+    useFleet.getState().follow(undefined);
+    expect(sent).toEqual([]);
+    useFleet.setState({ hosts: { x: { model: 'm', tier: 'Quick', dedicated: true } } });
+    useFleet.getState().follow(undefined);
+    expect(sent).toEqual([{ profile: 'p', start: { preference: 'Balanced', hosts: { x: { model: 'm', tier: 'Quick', dedicated: true } } } }]);
+    useFleet.getState().follow({ preference: 'Personal', hosts: { x: { model: 'm', tier: 'Heavy', dedicated: true, paused: true } } });
+    expect(useFleet.getState().hosts.x.paused).toBe(true);
+    expect(readSaved('p').preference).toBe('Personal');
+    expect(sent).toHaveLength(1);
+  });
+  it('gives the whole of it first, so no phone writes over what was not moved yet', () => {
+    useStore.setState({ settings: {} as never });
+    useFleet.setState({ hosts: { x: { model: 'm', tier: 'Quick', dedicated: true } } });
+    useFleet.getState().setPreference('Dedicated');
+    expect(sent).toEqual([{ profile: 'p', start: { preference: 'Dedicated', hosts: { x: { model: 'm', tier: 'Quick', dedicated: true } } }, preference: 'Dedicated' }]);
+  });
+  it('leaves a prompt another window queued where it is', () => {
+    const mine = JSON.parse(localStorage.getItem('fleet:p') ?? '{}');
+    localStorage.setItem('fleet:p', JSON.stringify({ ...mine, queue: [{ id: 'q9', sessionId: 's9', text: 'from another window', effort: 'Quick', at: 1 }] }));
+    useFleet.getState().follow({ preference: 'Personal', hosts: {} });
+    expect(readSaved('p')).toMatchObject({ preference: 'Personal', queue: [{ id: 'q9' }] });
+  });
+  it('goes back to what is saved when a change is refused', async () => {
+    const saved = { preference: 'Balanced' as const, hosts: { x: { model: 'm', tier: 'Quick' as const, dedicated: false } } };
+    useStore.setState({ settings: { fleetAllocation: saved } as never });
+    useFleet.getState().follow(saved);
+    refuse = true;
+    useFleet.getState().setHost('x', { tier: 'Heavy' });
+    await Promise.resolve(); await Promise.resolve();
+    expect(useFleet.getState().hosts.x.tier).toBe('Quick');
+  });
 });

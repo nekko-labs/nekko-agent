@@ -527,8 +527,10 @@
   "files:read",
   "files:search",
   "files:write",
+  "fleet:allocation",
   "fleet:openSetup",
   "fleet:runners",
+  "fleet:setAllocation",
   "git:branches",
   "git:commit",
   "git:commitMessage",
@@ -732,6 +734,7 @@
   "gpu:stats",
   "system:stats",
   "activity:state",
+  "fleet:allocation",
   "git:branches",
   "git:compare",
   "git:diff",
@@ -823,7 +826,8 @@
   "tool:approve",
   "voice:transcribe",
   "workflow:run",
-  "fleet:openSetup"
+  "fleet:openSetup",
+  "fleet:setAllocation"
  ],
  "safetyExits": [
   "app:quit",
@@ -900,7 +904,6 @@
   "favoriteModels",
   "installForFiles",
   "experimental.fleet",
-  "experimental.newAutomations",
   "orchestration.strategy",
   "effort",
   "phoneChanges",
@@ -1179,6 +1182,41 @@
   "strain",
   "userActive"
  ],
+ "fleetAllocation": {
+  "computerView": [
+   "form",
+   "hours",
+   "id",
+   "live",
+   "loaded",
+   "model",
+   "name",
+   "tier",
+   "when"
+  ],
+  "hoursView": [
+   "days",
+   "from",
+   "to"
+  ],
+  "sizeView": [
+   "can",
+   "first",
+   "size",
+   "state"
+  ],
+  "changeKeys": [
+   "hosts",
+   "preference",
+   "profile"
+  ],
+  "partKeys": [
+   "hours",
+   "model",
+   "tier",
+   "when"
+  ]
+ },
  "privacyPreview": {
   "draftChars": 20000,
   "findingView": [

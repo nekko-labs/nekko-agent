@@ -92,6 +92,9 @@ public enum Channels {
     public static let fleetRunners = "fleet:runners"
     /// Shows Fleet setup on the computer's screen (#5794); answers with what it showed. Carries nothing.
     public static let fleetOpenSetup = "fleet:openSetup"
+    /// Fleet's Allocation (#6197): read, and one change to it. Agent class: logged, no proof.
+    public static let fleetAllocation = "fleet:allocation"
+    public static let fleetSetAllocation = "fleet:setAllocation"
     public static let serviceUpdateState = "service:updateState"
     public static let serviceRestart = "service:restart"
     public static let serviceUpdateCheck = "service:updateCheck"
@@ -205,7 +208,7 @@ public enum Channels {
         settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPage, sessionPhoto, attachmentUpload,
         sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, voiceWords, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
-        chatEditQueued, sessionFork, sessionTruncate, tasksList, taskRunNow, workflowsList, workflowRun, automationsWaiting, automationsFile, workflowAnswer, prSessionList, fleetRunners, fleetOpenSetup,
+        chatEditQueued, sessionFork, sessionTruncate, tasksList, taskRunNow, workflowsList, workflowRun, automationsWaiting, automationsFile, workflowAnswer, prSessionList, fleetRunners, fleetOpenSetup, fleetAllocation, fleetSetAllocation,
         notebookGet, notebookUpdate,
         usageSummary, limitsGet, sessionWatches, sessionCancelWatch, machineSummary, monitorSummary, securityChallenge, appQuit, deviceSignOut, remoteStop,
         providersSealKey, providersSaveSealed, providersSetEnabled,
@@ -888,7 +891,7 @@ public struct PcSettings: Equatable, Sendable {
     public var connectors: [String]? = nil
     /// The computer shows Fleet (`experimental.fleet`); read only here.
     public var fleet = false
-    /// The computer shows the new Automations map (`experimental.newAutomations`); read only here.
+    /// The computer's agent can draft and change automations. Every current version says so (`experimental.newAutomations`, from when it was a switch).
     public var newAutomations = false
     /// The name of the tone its agents reply in (`Default`, `Friendly`, ...); nil from a computer that
     /// can't take one from a phone yet. The instructions it lives in are never sent.

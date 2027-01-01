@@ -1026,6 +1026,7 @@ impl Table {
         register_routes!(t, notebook);
         register_routes!(t, plugins);
         register_routes!(t, activity);
+        register_routes!(t, fleet_allocation);
         register_routes!(t, fleet_setup);
         register_routes!(t, processes);
         t.add(crate::servers::CHANNELS, handler!(|ctx, channel, args| crate::servers::route(channel, &args).await));
@@ -1212,6 +1213,9 @@ pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<V
     if matches!(caller, Caller::ApiToken { .. }) && crate::security::action_of(channel).is_some() {
         let (security, ch) = (ctx.security.clone(), channel.to_string());
         tokio::task::spawn_blocking(move || security.refuse_unattended(&ch)).await.map_err(|e| e.to_string())??;
+    }
+    if matches!(caller, Caller::Phone) && channel == "fleet:setAllocation" {
+        crate::fleet_allocation::admit_phone(ctx).await?;
     }
     let bound = callers::admit(ctx, caller, channel, &mut args)?;
     if channel == "session:create" {

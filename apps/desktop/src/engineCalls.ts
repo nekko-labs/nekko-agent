@@ -155,6 +155,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     machineSpeedEstimates: (query) => call(IpcChannels.machineSpeedEstimates, query),
 
     fleetActivity: () => call(IpcChannels.activityState),
+    fleetSetAllocation: (change) => call(IpcChannels.fleetSetAllocation, change),
     getSystemStats: () => call(IpcChannels.systemStats),
     serversList: () => call(IpcChannels.serversList),
     simulatorsState: () => call(IpcChannels.simulatorsState),

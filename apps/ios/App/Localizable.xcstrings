@@ -8081,86 +8081,6 @@
         }
       }
     },
-    "Waiting for your yes": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wartet auf dein Ja"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Espera tu sí"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Attend votre oui"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "あなたの「はい」を待っています"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esperando o seu sim"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "等待你同意"
-          }
-        }
-      }
-    },
-    "Waiting for your yes. Answer it on %@.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wartet auf dein Ja. Antworte auf %@."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Espera tu sí. Responde en %@."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Attend votre oui. Répondez sur %@."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "あなたの「はい」を待っています。%@で回答してください。"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esperando o seu sim. Responda no %@."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "等待你同意。请在 %@ 上回答。"
-          }
-        }
-      }
-    },
     "Add someone, and choose what they can do.": {
       "localizations": {
         "de": {
@@ -17542,46 +17462,6 @@
         }
       }
     },
-    "%@ started": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ gestartet"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ iniciado"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ démarré"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ を開始しました"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ iniciado"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ 已开始"
-          }
-        }
-      }
-    },
     "%@ tokens in use": {
       "localizations": {
         "de": {
@@ -22971,6 +22851,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "自动化"
+          }
+        }
+      }
+    },
+    "Update Nekko Agent on %@ to change automations from this phone.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktualisiere Nekko Agent auf %@, um Automatisierungen von diesem Gerät aus zu ändern."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualiza Nekko Agent en %@ para cambiar las automatizaciones desde este teléfono."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mettez à jour Nekko Agent sur %@ pour modifier les automatisations depuis ce téléphone."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このスマートフォンからオートメーションを変更するには、%@ の Nekko Agent をアップデートしてください。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualize o Nekko Agent em %@ para alterar as automações neste telefone."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请更新 %@ 上的 Nekko Agent，以便在这部手机上更改自动化。"
           }
         }
       }
@@ -29961,46 +29881,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法读取日志"
-          }
-        }
-      }
-    },
-    "Couldn’t run it": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Konnte nicht ausgeführt werden"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo ejecutar"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Exécution impossible"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "実行できませんでした"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível executar"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法运行"
           }
         }
       }
@@ -39381,46 +39261,6 @@
         }
       }
     },
-    "No automations yet. Set them up on %@, and run them from here.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Noch keine Automatisierungen. Richte sie auf %@ ein und führe sie von hier aus."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aún no hay automatizaciones. Configúralas en %@ y ejecútalas desde aquí."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucune automatisation pour l’instant. Configurez-les sur %@ et lancez-les d’ici."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "オートメーションはまだありません。%@ で設定すると、ここから実行できます。"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nenhuma automação ainda. Configure em %@ e execute daqui."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "还没有自动化。请在 %@ 上设置，然后在这里运行。"
-          }
-        }
-      }
-    },
     "No changes": {
       "localizations": {
         "de": {
@@ -48195,46 +48035,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "规则"
-          }
-        }
-      }
-    },
-    "Run %@ now": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ jetzt ausführen"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ejecutar %@ ahora"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lancer %@ maintenant"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ を今すぐ実行"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Executar %@ agora"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "立即运行 %@"
           }
         }
       }
@@ -88339,482 +88139,2098 @@
         }
       }
     },
+<<<<<<< HEAD
     "Happy New Year! What’s first?": {
+=======
+    "Allocation": {
+>>>>>>> origin/main
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Frohes neues Jahr! Was zuerst?"
+=======
+            "value": "Zuteilung"
+>>>>>>> origin/main
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "¡Feliz Año! ¿Qué va primero?"
+=======
+            "value": "Asignación"
+>>>>>>> origin/main
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Bonne année ! Par où commencer ?"
+=======
+            "value": "Répartition"
+>>>>>>> origin/main
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "明けましておめでとう！"
+=======
+            "value": "割り当て"
+>>>>>>> origin/main
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Feliz Ano Novo! E agora?"
+=======
+            "value": "Alocação"
+>>>>>>> origin/main
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "新年快乐！先做什么？"
+=======
+            "value": "分配"
+>>>>>>> origin/main
           }
         }
       }
     },
+<<<<<<< HEAD
     "Happy Lunar New Year!": {
+=======
+    "Where the next task goes": {
+>>>>>>> origin/main
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Frohes Mondneujahr!"
+=======
+            "value": "Wohin die nächste Aufgabe geht"
+>>>>>>> origin/main
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "¡Feliz Año Nuevo Lunar!"
+=======
+            "value": "Adónde va la próxima tarea"
+>>>>>>> origin/main
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Bonne année lunaire !"
+=======
+            "value": "Où va la prochaine tâche"
+>>>>>>> origin/main
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "旧正月おめでとう！"
+=======
+            "value": "次のタスクの行き先"
+>>>>>>> origin/main
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Feliz Ano Novo Lunar!"
+=======
+            "value": "Para onde vai a próxima tarefa"
+>>>>>>> origin/main
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "春节快乐！"
+=======
+            "value": "下一个任务交给谁"
+>>>>>>> origin/main
           }
         }
       }
     },
+<<<<<<< HEAD
     "Eid Mubarak!": {
+=======
+    "Quick tasks": {
+>>>>>>> origin/main
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Eid Mubarak!"
+=======
+            "value": "Schnelle Aufgaben"
+>>>>>>> origin/main
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "¡Eid Mubarak!"
+=======
+            "value": "Tareas rápidas"
+>>>>>>> origin/main
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Aïd Moubarak !"
+=======
+            "value": "Tâches rapides"
+>>>>>>> origin/main
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "イード・ムバラク！"
+=======
+            "value": "軽いタスク"
+>>>>>>> origin/main
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Eid Mubarak!"
+=======
+            "value": "Tarefas rápidas"
+>>>>>>> origin/main
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "开斋节快乐！"
+=======
+            "value": "快速任务"
+>>>>>>> origin/main
           }
         }
       }
     },
+<<<<<<< HEAD
     "Happy Diwali! Shine on.": {
+=======
+    "Everyday tasks": {
+>>>>>>> origin/main
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Frohes Diwali! Lass es leuchten."
+=======
+            "value": "Alltägliche Aufgaben"
+>>>>>>> origin/main
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "¡Feliz Diwali! A brillar."
+=======
+            "value": "Tareas habituales"
+>>>>>>> origin/main
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Joyeux Diwali ! Que ça brille."
+=======
+            "value": "Tâches courantes"
+>>>>>>> origin/main
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "ハッピー・ディワリ！"
+=======
+            "value": "普段のタスク"
+>>>>>>> origin/main
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Feliz Diwali! Brilhe muito."
+=======
+            "value": "Tarefas do dia a dia"
+>>>>>>> origin/main
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "排灯节快乐！"
+=======
+            "value": "日常任务"
+>>>>>>> origin/main
           }
         }
       }
     },
+<<<<<<< HEAD
     "Happy Hanukkah!": {
+=======
+    "Heavy tasks": {
+>>>>>>> origin/main
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Frohes Chanukka!"
+=======
+            "value": "Schwere Aufgaben"
+>>>>>>> origin/main
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "¡Feliz Janucá!"
+=======
+            "value": "Tareas pesadas"
+>>>>>>> origin/main
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Joyeux Hanoucca !"
+=======
+            "value": "Tâches lourdes"
+>>>>>>> origin/main
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "ハッピー・ハヌカ！"
+=======
+            "value": "重いタスク"
+>>>>>>> origin/main
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Feliz Chanucá!"
+=======
+            "value": "Tarefas pesadas"
+>>>>>>> origin/main
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "光明节快乐！"
+=======
+            "value": "繁重任务"
+>>>>>>> origin/main
           }
         }
       }
     },
+<<<<<<< HEAD
     "Happy Valentine’s Day!": {
+=======
+    "No computer takes these": {
+>>>>>>> origin/main
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Alles Liebe zum Valentinstag!"
+=======
+            "value": "Kein Computer übernimmt diese"
+>>>>>>> origin/main
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "¡Feliz Día de San Valentín!"
+=======
+            "value": "Ningún equipo las acepta"
+>>>>>>> origin/main
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Joyeuse Saint-Valentin !"
+=======
+            "value": "Aucun ordinateur ne les prend"
+>>>>>>> origin/main
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "ハッピーバレンタイン！"
+=======
+            "value": "引き受けるコンピューターがありません"
+>>>>>>> origin/main
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Feliz Dia de São Valentim!"
+=======
+            "value": "Nenhum computador as aceita"
+>>>>>>> origin/main
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "情人节快乐！"
+=======
+            "value": "没有电脑接收这些任务"
+>>>>>>> origin/main
           }
         }
       }
     },
+<<<<<<< HEAD
     "It’s Cat Day! My favorite.": {
+=======
+    "Waits for a computer to be free": {
+>>>>>>> origin/main
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Heute ist Katzentag! Miau."
+=======
+            "value": "Wartet, bis ein Computer frei ist"
+>>>>>>> origin/main
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "¡Es el Día del Gato! Miau."
+=======
+            "value": "Espera a que un equipo esté libre"
+>>>>>>> origin/main
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "C’est la journée du chat !"
+=======
+            "value": "Attend qu'un ordinateur soit libre"
+>>>>>>> origin/main
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "今日は猫の日！にゃん。"
+=======
+            "value": "コンピューターが空くのを待ちます"
+>>>>>>> origin/main
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "É o Dia do Gato! Miau."
+=======
+            "value": "Espera um computador ficar livre"
+>>>>>>> origin/main
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "今天是猫咪日！喵。"
+=======
+            "value": "等待有电脑空闲"
+>>>>>>> origin/main
           }
         }
       }
     },
+<<<<<<< HEAD
     "Happy Easter! Hatch an idea?": {
+=======
+    "To any of %lld computers": {
+>>>>>>> origin/main
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Frohe Ostern! Was brüten wir aus?"
+=======
+            "value": "An einen von %lld Computern"
+>>>>>>> origin/main
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "¡Felices Pascuas!"
+=======
+            "value": "A cualquiera de %lld equipos"
+>>>>>>> origin/main
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Joyeuses Pâques !"
+=======
+            "value": "Vers l'un des %lld ordinateurs"
+>>>>>>> origin/main
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "ハッピーイースター！"
+=======
+            "value": "%lld 台のコンピューターのいずれかへ"
+>>>>>>> origin/main
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Feliz Páscoa!"
+=======
+            "value": "Para qualquer um de %lld computadores"
+>>>>>>> origin/main
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "复活节快乐！"
+=======
+            "value": "发往 %lld 台电脑中的任意一台"
+>>>>>>> origin/main
           }
         }
       }
     },
+<<<<<<< HEAD
     "Boo! Happy Halloween!": {
+=======
+    "Next to %@": {
+>>>>>>> origin/main
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Buh! Happy Halloween!"
+=======
+            "value": "Die nächste geht an %@"
+>>>>>>> origin/main
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "¡Bu! ¡Feliz Halloween!"
+=======
+            "value": "La próxima, a %@"
+>>>>>>> origin/main
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Bouh ! Joyeux Halloween !"
+=======
+            "value": "La prochaine va à %@"
+>>>>>>> origin/main
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "ばあ！ハッピーハロウィン！"
+=======
+            "value": "次は %@ へ"
+>>>>>>> origin/main
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Bu! Feliz Halloween!"
+=======
+            "value": "A próxima vai para %@"
+>>>>>>> origin/main
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "嘘！万圣节快乐！"
+=======
+            "value": "下一个发往 %@"
+>>>>>>> origin/main
           }
         }
       }
     },
+<<<<<<< HEAD
     "Happy Thanksgiving!": {
+=======
+    "Quick tasks, with %@": {
+>>>>>>> origin/main
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Frohes Thanksgiving!"
+=======
+            "value": "Kleine Aufgaben, mit %@"
+>>>>>>> origin/main
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "¡Feliz Acción de Gracias!"
+=======
+            "value": "Tareas rápidas, con %@"
+>>>>>>> origin/main
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Joyeux Thanksgiving !"
+=======
+            "value": "Tâches rapides, avec %@"
+>>>>>>> origin/main
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "ハッピーサンクスギビング！"
+=======
+            "value": "軽い作業（%@）"
+>>>>>>> origin/main
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Feliz Ação de Graças!"
+=======
+            "value": "Tarefas rápidas, com %@"
+>>>>>>> origin/main
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "感恩节快乐！"
+=======
+            "value": "轻量任务，使用 %@"
+>>>>>>> origin/main
           }
         }
       }
     },
+<<<<<<< HEAD
     "Merry Christmas!": {
+=======
+    "Everyday tasks, with %@": {
+>>>>>>> origin/main
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Frohe Weihnachten!"
+=======
+            "value": "Alltägliche Aufgaben, mit %@"
+>>>>>>> origin/main
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "¡Feliz Navidad!"
+=======
+            "value": "Tareas normales, con %@"
+>>>>>>> origin/main
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Joyeux Noël !"
+=======
+            "value": "Tâches courantes, avec %@"
+>>>>>>> origin/main
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "メリークリスマス！"
+=======
+            "value": "ふつうの作業（%@）"
+>>>>>>> origin/main
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Feliz Natal!"
+=======
+            "value": "Tarefas do dia a dia, com %@"
+>>>>>>> origin/main
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "圣诞快乐！"
+=======
+            "value": "日常任务，使用 %@"
+>>>>>>> origin/main
           }
         }
       }
     },
+<<<<<<< HEAD
     "One more idea this year?": {
+=======
+    "Heavy tasks, with %@": {
+>>>>>>> origin/main
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Noch eine Idee dieses Jahr?"
+=======
+            "value": "Große Aufgaben, mit %@"
+>>>>>>> origin/main
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "¿Una idea más este año?"
+=======
+            "value": "Tareas pesadas, con %@"
+>>>>>>> origin/main
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Encore une idée cette année ?"
+=======
+            "value": "Tâches lourdes, avec %@"
+>>>>>>> origin/main
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "今年最後のアイデアは？"
+=======
+            "value": "重い作業（%@）"
+>>>>>>> origin/main
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "Mais uma ideia este ano?"
+=======
+            "value": "Tarefas pesadas, com %@"
+>>>>>>> origin/main
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
+<<<<<<< HEAD
             "value": "今年再来一个点子？"
+=======
+            "value": "繁重任务，使用 %@"
+          }
+        }
+      }
+    },
+    "Free now": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerade frei"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libre ahora"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libre maintenant"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空いています"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Livre agora"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在空闲"
+          }
+        }
+      }
+    },
+    "In use": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Verwendung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En uso"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilisé"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用中"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em uso"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用中"
+          }
+        }
+      }
+    },
+    "Busy": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausgelastet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ocupado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Occupé"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビジー"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ocupado"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "繁忙"
+          }
+        }
+      }
+    },
+    "Outside its hours": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Außerhalb seiner Zeiten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fuera de su horario"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En dehors de ses heures"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "稼働時間外"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fora do horário"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不在工作时段"
+          }
+        }
+      }
+    },
+    "Not set up": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht eingerichtet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin configurar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non configuré"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未設定"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não configurado"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未设置"
+          }
+        }
+      }
+    },
+    "No model is loaded on it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf ihm ist kein Modell geladen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No tiene ningún modelo cargado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun modèle n’y est chargé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "読み込まれているモデルがありません。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum modelo está carregado nele."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它没有加载任何模型。"
+          }
+        }
+      }
+    },
+    "%@ (not loaded)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (nicht geladen)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (sin cargar)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (non chargé)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（未読み込み）"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (não carregado)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（未加载）"
+          }
+        }
+      }
+    },
+    "Largest task": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Größte Aufgabe"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarea más grande"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tâche la plus lourde"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任せる作業の上限"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maior tarefa"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最大任务"
+          }
+        }
+      }
+    },
+    "Quick": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klein"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rápidas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rapides"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "軽い"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rápidas"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻量"
+          }
+        }
+      }
+    },
+    "Everyday": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alltag"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normales"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Courantes"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ふつう"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Do dia a dia"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日常"
+          }
+        }
+      }
+    },
+    "Heavy": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Groß"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pesadas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lourdes"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重い"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pesadas"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "繁重"
+          }
+        }
+      }
+    },
+    "Takes work": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nimmt Arbeit an"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acepta trabajo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accepte du travail"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作業を引き受ける"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aceita trabalho"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接受工作"
+          }
+        }
+      }
+    },
+    "Always on": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Immer an"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siempre activo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toujours actif"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常に稼働"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sempre ligado"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "始终开启"
+          }
+        }
+      }
+    },
+    "When free": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn frei"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando esté libre"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quand il est libre"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空いているとき"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando livre"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空闲时"
+          }
+        }
+      }
+    },
+    "Set hours": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feste Zeiten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con horario"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Heures fixes"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "時間を指定"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Com horário"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指定时段"
+          }
+        }
+      }
+    },
+    "Choose a model for it first.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle zuerst ein Modell dafür."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Primero elige un modelo para él."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez d’abord un modèle pour lui."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先にモデルを選んでください。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha primeiro um modelo para ele."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先为它选择模型。"
+          }
+        }
+      }
+    },
+    "Starts": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beginn"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empieza"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Début"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開始"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Início"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开始"
+          }
+        }
+      }
+    },
+    "Ends": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ende"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Termina"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fin"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終了"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fim"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "结束"
+          }
+        }
+      }
+    },
+    "Choose at least one day.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle mindestens einen Tag."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige al menos un día."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez au moins un jour."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "少なくとも1日選んでください。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha pelo menos um dia."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请至少选择一天。"
+          }
+        }
+      }
+    },
+    "Overnight.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Über Nacht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durante la noche."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pendant la nuit."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "夜間にまたがります。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durante a noite."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跨夜。"
+          }
+        }
+      }
+    },
+    "When someone uses it, it takes no new Fleet work.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn jemand ihn benutzt, nimmt er keine neue Fleet-Arbeit an."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando alguien lo usa, no acepta trabajo nuevo de Fleet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quand quelqu’un l’utilise, il ne prend pas de nouveau travail de Fleet."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "誰かが使っている間は、Fleet の新しい作業を引き受けません。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando alguém o usa, ele não aceita novo trabalho do Fleet."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有人使用时，它不接受新的 Fleet 工作。"
+          }
+        }
+      }
+    },
+    "Who goes first": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wer zuerst drankommt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quién va primero"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qui passe en premier"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "優先するコンピューター"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quem vai primeiro"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "谁优先"
+          }
+        }
+      }
+    },
+    "Balanced": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausgewogen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Equilibrado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Équilibré"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バランス型"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Equilibrado"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "均衡"
+          }
+        }
+      }
+    },
+    "Matches the size of the task and keeps big computers for big work. Recommended.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richtet sich nach der Größe der Aufgabe und hält große Computer für große Arbeit frei. Empfohlen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajusta el tamaño de la tarea y reserva los ordenadores grandes para el trabajo grande. Recomendado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suit la taille de la tâche et garde les gros ordinateurs pour les gros travaux. Recommandé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タスクの大きさに合わせ、大きなコンピュータは大きな作業に残します。おすすめです。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segue o tamanho da tarefa e guarda os computadores grandes para o trabalho grande. Recomendado."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按任务大小分配，把大电脑留给大任务。推荐。"
+          }
+        }
+      }
+    },
+    "Favor dedicated": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dedizierte bevorzugen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preferir dedicados"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privilégier les dédiés"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "専用機を優先"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preferir dedicados"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "优先专用电脑"
+          }
+        }
+      }
+    },
+    "Uses always-on computers first": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nutzt zuerst Computer, die immer an sind"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa primero los que están siempre encendidos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilise d’abord les ordinateurs toujours allumés"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常時オンのコンピュータを先に使います"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa primeiro os que ficam sempre ligados"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先用一直开着的电脑"
+          }
+        }
+      }
+    },
+    "Favor personal": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Persönliche bevorzugen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preferir personales"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privilégier les personnels"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "個人用を優先"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preferir pessoais"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "优先个人电脑"
+          }
+        }
+      }
+    },
+    "Uses idle personal computers first": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nutzt zuerst freie persönliche Computer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa primero los personales que están libres"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilise d’abord les ordinateurs personnels inactifs"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空いている個人用コンピュータを先に使います"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa primeiro os pessoais que estão livres"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先用空闲的个人电脑"
+          }
+        }
+      }
+    },
+    "Favoring one group can queue work on it while the others sit idle.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird eine Gruppe bevorzugt, kann sich dort Arbeit stauen, während die anderen nichts tun."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preferir un grupo puede acumular trabajo en él mientras los demás no hacen nada."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privilégier un groupe peut y empiler le travail pendant que les autres ne font rien."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一方を優先すると、そこに作業がたまり、ほかが空いたままになることがあります。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preferir um grupo pode acumular trabalho nele enquanto os outros ficam parados."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只偏向一组，工作可能在那里排队，而其他电脑闲着。"
+          }
+        }
+      }
+    },
+    "Use Balanced": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausgewogen verwenden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar Equilibrado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser Équilibré"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バランスを使う"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar Equilibrado"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用均衡"
+          }
+        }
+      }
+    },
+    "Connect to a computer to see its Fleet.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinde dich mit einem Computer, um sein Fleet zu sehen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conéctate a un ordenador para ver su Fleet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connectez-vous à un ordinateur pour voir son Fleet."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンピュータに接続すると、その Fleet が表示されます。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conecte-se a um computador para ver o Fleet dele."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接到一台电脑以查看它的 Fleet。"
+          }
+        }
+      }
+    },
+    "Reconnect to change it. Nothing is sent later.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinde dich wieder, um es zu ändern. Nichts wird später gesendet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a conectarte para cambiarlo. Nada se envía más tarde."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnectez-vous pour le modifier. Rien n’est envoyé plus tard."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "変更するには再接続してください。あとから送られることはありません。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconecte-se para mudar. Nada é enviado depois."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新连接后才能更改。不会稍后再发送。"
+>>>>>>> origin/main
           }
         }
       }

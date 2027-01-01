@@ -616,10 +616,11 @@ On the iPhone a row is two lines at most, with no preview of the conversation an
 > - **On Android** the queue's Edit and Remove, the fork (touch and hold a message, then **Edit in a
 >   new chat** or **Fork from here**), saved prompts in `/` and under **+**, and **Search chats** at
 >   the top of the chat list work the same way, and **Settings → Automations** and **Settings → Usage
->   and limits** show the same lists and Run now.
-> - **Automations:** **Computers and settings → Automations** lists the computer's tasks and
->   workflows with how each last went, and **Run now**. You set them up on the computer.
->   One that waits for your yes is at the top. Open it to see all of what it asks about, then
+>   and limits** show the same things.
+> - **Automations:** **Computers and settings → Automations** shows every computer, its
+>   automations and the apps they use on one map. Tap one to see its steps, how it last went and
+>   **Run now**. Ask in the message box to change it or make a new one, then press **Keep** or
+>   **Turn on**. One that waits for your yes is at the top. Open it to see all of what it asks about, then
 >   answer. The first time, your computer asks you to allow automation changes from that phone.
 > - **Pull requests:** a chip shows the chat's pull request and its checks. **Commit these changes**,
 >   **Open a PR** and **Fix the failing checks** send a prompt to the chat, so the agent does the git

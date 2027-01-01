@@ -51,7 +51,6 @@ private final class AutomationOfficeSecrets: SecureStore, @unchecked Sendable {
 private final class AutomationOfficeConnection: RemoteConnection, ProofCaller, @unchecked Sendable {
     let config: RelayConfig
     private let lock = NSLock()
-    private var taskReads = 0
     private var onStatus: (@Sendable (RelayStatus) -> Void)?
     private var onWelcome: (@Sendable (WelcomedDevice) -> Void)?
     init(config: RelayConfig) { self.config = config }
@@ -105,6 +104,8 @@ private final class AutomationOfficeConnection: RemoteConnection, ProofCaller, @
 
     func call(_ channel: String, _ args: [JSONValue], timeout: TimeInterval?) async throws -> JSONValue {
         switch channel {
+        case Channels.settingsGet:
+            return ["experimental": ["newAutomations": .bool(!has("-uiTestAutomationWaitingOldComputer"))], "automationsPaused": .bool(has("-uiTestAutomationOfficePaused"))]
         case Channels.automationsWaiting:
             if has("-uiTestAutomationWaitingOldComputer") {
                 throw RelayError("Not allowed from a paired phone (channel-denied): \(channel)", fromComputer: true)
@@ -116,13 +117,11 @@ private final class AutomationOfficeConnection: RemoteConnection, ProofCaller, @
                    "content": "Invoice 2026-12\nMori Design\nDesign work, December   ¥330,000\nDue January 31"]
                 : ["path": "hours.csv", "name": "hours.csv", "size": 40, "kind": "text", "content": "day,hours\n2026-12-01,7\n2026-12-02,8\n"]
         case Channels.tasksList:
-            let read = lock.withLock { taskReads += 1; return taskReads }
             let args = ProcessInfo.processInfo.arguments
-            if args.contains("-uiTestAutomationOfficeError"), read > 1 {
-                try await Task.sleep(nanoseconds: 5_000_000_000)
+            if args.contains("-uiTestAutomationOfficeError") {
                 throw RelayError("Fixture could not load automations", fromComputer: true)
             }
-            if args.contains("-uiTestAutomationOfficePopulated") || args.contains("-uiTestAutomationOfficeError") {
+            if args.contains("-uiTestAutomationOfficePopulated") {
                 return [["id": "t1", "title": "Nightly tests", "kind": "recurring", "intervalMs": 86400000, "status": "active"]]
             }
             return []
