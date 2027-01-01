@@ -3,6 +3,7 @@ import { defaultStartPatch, type ChatType, type Session } from '@nekko-agent/sha
 import { useStore } from '../../store.js';
 import { ChatIcon, PhotoIcon, VideoIcon, WaveformIcon } from '../../icons.js';
 import { CONFIGURATIONS_MIN_WINDOW_HEIGHT, panelModeOf } from './ConfigurationsPanel.js';
+import { readPictureModels, stageWrite } from './photoStage.js';
 import './photoStage.css';
 
 /**
@@ -37,9 +38,21 @@ export function chatModeOf(session: Pick<Session, 'chatType'> | null | undefined
 export function choosePanelMode(sessionId: string, type: ChatType, session?: Session): Promise<Session | null> {
   // A chat with no settings of its own for the mode starts with the mode's starred configuration.
   const start = defaultStartPatch(useStore.getState().settings, type, session ?? {});
-  // Photo and Video share imageParams. A deliberate switch must not carry a clip-only model into Photo.
-  if (type === 'image' && session?.chatType === 'video' && session.imageParams) {
-    start.imageParams = { ...session.imageParams, modelId: '' };
+  if (type === 'image' && session?.chatType === 'video') {
+    return stageWrite(sessionId, async () => {
+      const { models, statuses } = await readPictureModels();
+      const stills = models.filter(({ id }) => {
+        const can = statuses[id]?.capabilities;
+        return can && (!can.includes('video') || can.includes('create') || can.includes('edit'));
+      });
+      const choice = stills.find(m => m.id === session.imageParams?.modelId) ?? stills.find(m => statuses[m.id]?.ready) ?? stills[0];
+      if (choice && session.imageParams && choice.id !== session.imageParams.modelId) {
+        start.imageParams = { ...session.imageParams, ...statuses[choice.id]?.defaults, modelId: choice.id };
+      } else if (!choice && models.length && session.imageParams) {
+        throw new Error('Choose a model that makes still pictures before switching to Photo.');
+      }
+      return window.nekko.setSessionOptions(sessionId, { chatType: type, ...start, configurationsOpen: !choice || window.innerHeight >= CONFIGURATIONS_MIN_WINDOW_HEIGHT });
+    });
   }
   return window.nekko.setSessionOptions(sessionId, { chatType: type, ...start, ...(panelModeOf(type) ? { configurationsOpen: window.innerHeight >= CONFIGURATIONS_MIN_WINDOW_HEIGHT } : {}) });
 }

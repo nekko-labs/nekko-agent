@@ -22,7 +22,7 @@ import { formatBytes } from '../runtimes/verdict.js';
 import { ensureRecommendedOffload } from './imageOffload.js';
 import { pickerPlacement } from './pickerPlacement.js';
 import { MAX_EDIT_PHOTOS, photoSize } from './photoEdit.js';
-import { DETAILS, PHOTO_SHAPES, detailOf, clipShapeFrom, editChoice, readPictureModels, stepsFor } from './photoStage.js';
+import { DETAILS, PHOTO_SHAPES, detailOf, clipShapeFrom, editChoice, readPictureModels, stageWrite, stepsFor } from './photoStage.js';
 import './photoStart.css';
 import './photoStage.css';
 
@@ -230,7 +230,7 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
     const show = (s: Session) => { latest.current = s; onChange(s); };
     // Shown at once, so the slider and the frame follow the hand; the saved chat follows, unless a newer change is on its way.
     show({ ...before, imageParams });
-    return window.nekko.setSessionOptions(session.id, { imageParams }).then((s) => {
+    return stageWrite(session.id, () => window.nekko.setSessionOptions(session.id, { imageParams })).then((s) => {
       if (!s) throw new Error('This chat could not be saved.');
       if (mine === saves.current) show(s);
     }).catch((e: Error) => { if (mine === saves.current) show(before); pushToast('error', e.message); });

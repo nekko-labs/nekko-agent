@@ -169,3 +169,13 @@ export function playFlight(flight: Flight | null, find: () => Element | null): v
   };
   requestAnimationFrame(look);
 }
+
+// Serialize full settings snapshots for each chat, including across stage remounts.
+const pending = new Map<string, Promise<void>>();
+export function stageWrite<T>(id: string, write: () => Promise<T>): Promise<T> {
+  const result = (pending.get(id) ?? Promise.resolve()).then(write);
+  const tail = result.then(() => {}, () => {});
+  pending.set(id, tail);
+  void tail.then(() => { if (pending.get(id) === tail) pending.delete(id); });
+  return result;
+}

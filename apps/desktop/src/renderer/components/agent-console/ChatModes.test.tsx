@@ -54,8 +54,15 @@ describe('the Configurations panel', () => {
       { chatType: 'video', configurationsOpen: true },
       { chatType: 'multimodal' },
     ]);
+    window.innerHeight = 480;
+    Object.assign(window.nekko, {
+      engineModels: async () => ['clip', 'other', 'mine'].map(id => ({ id, modality: 'image' })),
+      engineImageCompanions: async (id: string) => ({ ready: true, capabilities: [id === 'clip' ? 'video' : 'create'] }),
+    });
+    await choosePanelMode('s', 'image', { chatType: 'video', imageParams: { modelId: 'mine', width: 1024 } } as Session);
+    expect(calls.at(-1)).toEqual({ chatType: 'image', configurationsOpen: false });
     await choosePanelMode('s', 'image', { chatType: 'video', imageParams: { modelId: 'clip', width: 1024 } } as Session);
-    expect(calls.at(-1)).toMatchObject({ chatType: 'image', imageParams: { modelId: '', width: 1024 } });
+    expect(calls.at(-1)).toMatchObject({ chatType: 'image', imageParams: { modelId: 'other', width: 1024 } });
     delete (globalThis as { window?: unknown }).window;
   });
   it('says the folded summary as persona and task, or model and shape', () => {
