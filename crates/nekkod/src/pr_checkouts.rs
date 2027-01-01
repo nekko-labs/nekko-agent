@@ -246,10 +246,19 @@ fn verified_ssh(cwd: &str, remote: SshRemote<'_>) -> Option<VerifiedOrigin> {
 /// can hold a token and arguments show in the process list. None when a
 /// `url.<base>.insteadOf` setting would send it somewhere else.
 fn pin_url(cwd: &str, url: &str, mut env: Vec<(String, String)>) -> Option<Vec<(String, String)>> {
+    let mut config = vec![("url", url.to_string())];
+    // A proxy set for `origin` alone goes along.
+    for key in ["proxy", "proxyAuthMethod"] {
+        if let Ok(v) = git(cwd, &["config", "--get", &format!("remote.origin.{key}")]) {
+            config.push((key, v));
+        }
+    }
     let at: usize = std::env::var("GIT_CONFIG_COUNT").ok().and_then(|n| n.trim().parse().ok()).unwrap_or(0);
-    env.push((format!("GIT_CONFIG_KEY_{at}"), format!("remote.{CHECKED}.url")));
-    env.push((format!("GIT_CONFIG_VALUE_{at}"), url.into()));
-    env.push(("GIT_CONFIG_COUNT".into(), (at + 1).to_string()));
+    env.push(("GIT_CONFIG_COUNT".into(), (at + config.len()).to_string()));
+    for (i, (key, value)) in config.into_iter().enumerate() {
+        env.push((format!("GIT_CONFIG_KEY_{}", at + i), format!("remote.{CHECKED}.{key}")));
+        env.push((format!("GIT_CONFIG_VALUE_{}", at + i), value));
+    }
     let args = ["ls-remote", "--get-url", CHECKED];
     let (code, out, _) = run_with_env("git", &args, cwd, None, Duration::from_secs(10), &env).ok()?;
     (code == 0 && String::from_utf8_lossy(&out).trim() == url).then_some(env)
@@ -457,15 +466,20 @@ mod tests {
     fn the_fetch_uses_the_url_that_was_checked() {
         let (base, user, _) = repos("pinned");
         let folder = user.to_string_lossy();
-        let mut url = String::new();
+        sh(&user, &["config", "remote.origin.proxy", "http://proxy.example:8080"]);
+        let (mut url, mut proxy) = (String::new(), String::new());
         let _ = make_with_fetch(&base.join("data"), &folder, "o/r", "7", "run-7", |root, _, env| {
             sh(&user, &["remote", "set-url", "origin", "https://github.com/o/other.git"]);
             let args = ["ls-remote", "--get-url", CHECKED];
             let (_, out, _) = run_with_env("git", &args, root, None, FETCH_TIMEOUT, env).unwrap();
             url = String::from_utf8(out).unwrap();
+            let args = ["config", "--get", &format!("remote.{CHECKED}.proxy")];
+            let (_, out, _) = run_with_env("git", &args, root, None, FETCH_TIMEOUT, env).unwrap();
+            proxy = String::from_utf8(out).unwrap();
             Err("stop here".into())
         });
         assert_eq!(url.trim(), "https://github.com/O/r.git");
+        assert_eq!(proxy.trim(), "http://proxy.example:8080");
 
         // A second rewrite would send the checked URL somewhere else.
         sh(&user, &["remote", "set-url", "origin", "gh:o/r"]);
