@@ -197,13 +197,21 @@ describe('due dates and write-back', () => {
 });
 
 describe('follow-up review', () => {
+  const review = SKILLS.find((k) => k.id === 'unfinished')!.template.slice(0, 2000);
+
+  it('leaves out a review\u2019s own choices, not picked work that stopped', () => {
+    const choices = chat('review', { firstUserText: review, replyFollowUps: [{ kind: 'suggestion', text: 'Finish the PR' }] });
+    expect(unfinishedWork([choices], new Set(), [], NOW)).toEqual([]);
+    expect(unfinishedWork([{ ...choices, stalled: true }], new Set(), [], NOW)).toMatchObject([{ sessionId: 'review', stopped: true, suggestions: [] }]);
+  });
+
   it('keeps explicit work beyond a week without interpreting a link or skipped step as outstanding', () => {
     const step = { id: 'pr', status: 'pending' as const, title: 'Open PR', kind: 'ship' as const, createdAt: 1, updatedAt: 2 };
     const plan = chat('plan', { agentPlan: [step], updatedAt: NOW - 12 * 86400000 });
     const offer = chat('offer', { replyFollowUps: [{ kind: 'suggestion', text: 'Optional check' }] });
     const rows = unfinishedWork([plan, offer, chat('done', { agentPlan: [{ ...step, status: 'skipped' }], prUrls: ['https://example.com/pr/1'] }),
       { ...offer, id: 'archived', archivedAt: NOW }, { ...plan, id: 'watch', activeWatchCount: 1 }, { ...offer, id: 'child', parentSessionId: 'plan' },
-      { ...offer, id: 'review', firstUserText: SKILLS.find((k) => k.id === 'unfinished')!.template.slice(0, 2000) }], new Set(), [], NOW);
+      { ...offer, id: 'review', firstUserText: review }], new Set(), [], NOW);
     expect(rows.map((r) => [r.sessionId, r.steps, r.suggestions])).toEqual([['offer', [], ['Optional check']], ['plan', ['Open PR'], []]]);
   });
 });

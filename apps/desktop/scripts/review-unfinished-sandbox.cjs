@@ -63,6 +63,7 @@ app.whenReady().then(async () => {
       await click('[data-review-unfinished]');
       report.checks.attached = await until(`Object.values(window.layoutFixture.store.getState().activeSkillsBySession).some(l => l.some(s => s.id === 'unfinished'))`);
       await wait(1200);
+      await run(`(() => { const f = window.layoutFixture; f.reviewSkill = Object.values(f.store.getState().activeSkillsBySession).flat().find(s => s.id === 'unfinished'); return true; })()`);
       report.checks.notSentYet = await run('!window.layoutFixture.lastSend');
       await capture('attached');
       const id = await run(`Object.entries(window.layoutFixture.store.getState().activeSkillsBySession).find(([, l]) => l.some(s => s.id === 'unfinished'))[0]`);
@@ -81,6 +82,12 @@ app.whenReady().then(async () => {
       await click('[data-reply-choices-send]');
       await until('!!window.layoutFixture.lastSend', 30);
       report.checks.picks = await run('window.layoutFixture.lastSend?.text ?? null');
+      // In a busy chat the command is refused, not queued with its excerpts, and stays attached.
+      await run(`(() => { const f = window.layoutFixture; f.lastSend = null; f.bridge.runningSessions = async () => [${js(id)}]; f.bridge.queuePrompt = async (_id, prompt) => { f.lastQueue = prompt; return null; }; const st = f.store.getState(); st.setActiveSkills(${js(id)}, [f.reviewSkill]); return true; })()`);
+      await wait(600);
+      report.checks.busyButtons = await run(`(() => { const all = [...document.querySelectorAll('button')].filter(b => /^(Send$|Add to queue)/.test(b.getAttribute('aria-label') || b.title || '') && !b.disabled); all.at(-1)?.click(); return all.map(b => b.getAttribute('aria-label') || b.title); })()`);
+      await wait(1200);
+      report.checks.busy = await run(`({ queued: window.layoutFixture.lastQueue ?? null, sent: !!window.layoutFixture.lastSend, attached: !!window.layoutFixture.store.getState().activeSkillsBySession[${js(id)}]?.length, toasts: window.layoutFixture.store.getState().toasts.map(t => t.message ?? t.text) })`);
     }
   } catch (e) { report.errors.push(String(e && e.stack || e)); }
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
