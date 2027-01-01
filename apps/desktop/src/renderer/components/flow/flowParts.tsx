@@ -7,7 +7,7 @@ import { tx } from '../../texts.js';
 import { AutomationProposalCard, AutomationProposals, type AutomationProposalsValue } from '../AutomationProposalCard.js';
 import { PausedItself, RunProblem, SetupNeeded } from '../AutomationRunNotes.js';
 import { RunApproval } from '../RunApproval.js';
-import { openChat, runWorkflowNow, runItem, setItemOn, stopItem } from './flowActions.js';
+import { deleteItem, duplicateItem, openChat, removeBuiltIn, runWorkflowNow, runItem, setItemOn, stopItem } from './flowActions.js';
 import { ago, ROLES, STATES, type FlowItem, type FlowKind, type FlowState, type Stop } from './flowModel.js';
 import { LANE } from './flowLayout.js';
 import { answeredDraft, undoKept, useFlowScope, type FlowDraft, type Saying } from './flowScope.js';
@@ -22,7 +22,7 @@ export function KindIcon({ kind }: { kind: FlowKind }) { const I = KIND_ICON[kin
 /** A stop's own picture: the app's logo where it is one, else what kind of step it is. */
 export function StopGlyph({ stop, size = 16 }: { stop: Stop; size?: number }) {
   if (stop.app) return <span className="flow-logo" aria-hidden="true"><ConnectorIcon kind={stop.app} size={size} /></span>;
-  const I = stop.role === 'start' ? (stop.key === 't:hand' ? GfPlayCircleIcon : ClockIcon) : stop.role === 'agent' ? SparkleIcon : stop.role === 'ask' ? HandIcon : stop.role === 'command' ? GfTerminalIcon : stop.role === 'automation' ? RepeatIcon : PlugIcon;
+  const I = stop.role === 'start' ? (stop.key === 't:hand' ? GfPlayCircleIcon : ClockIcon) : stop.role === 'agent' ? SparkleIcon : stop.role === 'ask' ? HandIcon : stop.role === 'command' ? GfTerminalIcon : stop.role === 'automation' ? RepeatIcon : stop.role === 'machine' ? ComputerIcon : stop.role === 'removed' ? ClockIcon : PlugIcon;
   return <I className="flow-glyph" />;
 }
 
@@ -60,8 +60,13 @@ export function StopWords({ stop }: { stop: Stop }) {
   );
 }
 
+/** One thing a step says about itself, named. */
+export function Fact({ label, children, mono }: { label: string; children: React.ReactNode; mono?: boolean }) {
+  return <div className="flow-fact"><dt>{label}</dt><dd dir="auto" className={mono ? 'font-mono' : undefined}>{children}</dd></div>;
+}
+
 /** Run, turn on and edit, under the open automation's last stop. */
-export function ItemActions({ item, onEdit, onRunners }: { item: FlowItem; onEdit: (item: FlowItem) => void; onRunners: () => void }) {
+export function ItemActions({ item, onEdit, onRunners, itemKey }: { item: FlowItem; onEdit: (item: FlowItem) => void; onRunners: () => void; itemKey: (id: string) => string }) {
   if (item.key === 'draft') return null;
   if (item.remote) return <p className="flow-remote">{tx('What each step does is kept on that computer.')}</p>;
   if (item.runner) return <button type="button" className="btn btn-quiet" onClick={onRunners}>{tx('CI runner settings')}</button>;
@@ -74,6 +79,11 @@ export function ItemActions({ item, onEdit, onRunners }: { item: FlowItem; onEdi
     </button>
     {item.workflow && <button type="button" className="btn btn-quiet" onClick={() => onEdit(item)}>{tx('Edit')}</button>}
     {item.sessionId && <button type="button" className="btn btn-quiet" onClick={() => openChat(item.sessionId!)}>{tx('Open chat')}</button>}
+    {item.workflow && <>
+      <button type="button" className="btn btn-quiet" onClick={() => void duplicateItem(item.workflow!, itemKey)}>{tx('Duplicate')}</button>
+      <button type="button" className="btn btn-quiet" data-flow-delete onClick={() => void deleteItem(item.workflow!)}>{tx('Delete')}</button>
+    </>}
+    {item.task?.system && <button type="button" className="btn btn-quiet" onClick={() => void removeBuiltIn(item.task!)}>{tx('Remove')}</button>}
   </>;
 }
 

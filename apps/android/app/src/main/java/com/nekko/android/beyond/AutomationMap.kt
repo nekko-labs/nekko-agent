@@ -49,6 +49,7 @@ interface AutomationListCache {
 
 /** What the controller needs from the app: the connected computer, the others, signed changes and chats. */
 interface MapHost {
+    val linkEpoch: Long get() = 0L
     val activeId: String?
     fun online(): Boolean
     val caller: Caller

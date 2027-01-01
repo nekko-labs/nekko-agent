@@ -6,7 +6,24 @@
 use serde_json::Value;
 use std::sync::LazyLock;
 
-pub use nekko_connectors::{render_template, template_context};
+pub use nekko_connectors::render_template;
+
+pub fn template_context(event: Option<&Value>, outputs: &[(String, String)], run: Option<&Value>) -> Value {
+    let mut ctx = nekko_connectors::template_context(event, outputs, run);
+    if let Some(e) = event.filter(|e| e["kind"] == "connector")
+        && let Some(trigger) = ctx["trigger"].as_object_mut()
+    {
+        match crate::workflow_rules::connector_repo(e) {
+            Ok(Some(repo)) => {
+                trigger.insert("repo".into(), Value::String(repo.into()));
+            }
+            _ => {
+                trigger.remove("repo");
+            }
+        }
+    }
+    ctx
+}
 
 static CATALOG: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("catalog.json")).unwrap_or(Value::Null));

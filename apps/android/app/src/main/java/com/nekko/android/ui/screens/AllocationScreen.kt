@@ -89,15 +89,7 @@ internal fun AllocationBody(a: FleetAllocation, notice: AllocationNotice?, compu
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         // Above what scrolls: a change low on the screen that was not taken must not go unseen.
-        if (notice != null) Text(
-            when (notice) {
-                AllocationNotice.Offline -> stringResource(R.string.alloc_offline_change)
-                AllocationNotice.NotSaved -> stringResource(R.string.alloc_not_saved)
-                is AllocationNotice.Refused -> notice.why
-            },
-            color = p.danger, style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("alloc.notice"),
-        )
+        AllocationWarning(notice)
         Column(
             Modifier.widthIn(max = 640.dp).weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp).testTag("alloc.screen"),
             verticalArrangement = Arrangement.spacedBy(24.dp),
@@ -354,4 +346,18 @@ private fun liveRes(l: Live) = when (l) {
     Live.PAUSED -> R.string.alloc_paused
     Live.OFFLINE -> R.string.alloc_offline
     Live.UNKNOWN -> R.string.alloc_unknown
+}
+
+@Composable
+internal fun AllocationWarning(notice: AllocationNotice?) {
+    val p = Nekko.palette
+    if (notice != null) Text(
+        when (notice) {
+            AllocationNotice.Offline -> stringResource(R.string.alloc_offline_change)
+            AllocationNotice.NotSaved -> stringResource(R.string.alloc_not_saved)
+            is AllocationNotice.Refused -> notice.why
+        },
+        color = p.danger, style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("alloc.notice"),
+    )
 }

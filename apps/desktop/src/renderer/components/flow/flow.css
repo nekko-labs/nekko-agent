@@ -3,6 +3,10 @@
 .flow-automations { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 20px 20px 0; }
 @media (max-width: 767px) { .flow-automations { padding: 12px 16px 0; } }
 .flow-automations-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; margin-bottom: 8px; }
+/* Questions above the map scroll by themselves, so the map keeps its room. */
+.flow-automations-asks { flex: none; max-width: 800px; max-height: 50%; overflow-y: auto; margin-inline: -20px; padding: 0 20px 24px; }
+.flow-automations-tools { display: flex; flex-wrap: wrap; gap: 4px; margin-inline-start: auto; }
+.flow-runners { flex: 1; width: 100%; max-width: 64rem; min-height: 0; margin-inline: auto; padding-bottom: 64px; overflow-y: auto; }
 .flow-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 40px; }
 .flow-filters > div:first-child { display: flex; flex: 1; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .flow-filters .quiet-tab { display: inline-flex; align-items: center; gap: 6px; }
@@ -116,13 +120,13 @@
 [data-role='agent'] :is(em, .flow-stop-mark) { color: var(--success-text); }
 [data-role='app'] :is(em, .flow-stop-mark) { color: var(--info-text); }
 [data-role='ask'] :is(em, .flow-stop-mark) { color: var(--attention-text); }
-[data-role='command'] :is(em, .flow-stop-mark), [data-role='automation'] :is(em, .flow-stop-mark) { color: var(--ink-soft); }
+[data-role='command'] :is(em, .flow-stop-mark), [data-role='automation'] :is(em, .flow-stop-mark), [data-role='machine'] :is(em, .flow-stop-mark) { color: var(--ink-soft); }
 .flow-did { color: var(--ink); }
 [data-did='failed'] :is(.flow-did, .flow-stop-mark) { color: var(--danger-text); }
 [data-did='asks'] .flow-did { color: var(--attention-text); }
 [data-change='new'] b, [data-change='changed'] b, .flow-change { color: var(--accent); }
 [data-change='removed'] b { color: var(--ink-faint); text-decoration: line-through; }
-.flow-actions { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.flow-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; white-space: nowrap; }
 .flow-remote { font-size: var(--text-xs); color: var(--ink-faint); }
 
 .flow-say { display: flex; align-items: flex-start; gap: 10px; animation: flow-rise var(--dur-slow) var(--ease-out); }
@@ -161,6 +165,14 @@
 .flow-ran[data-ran='failure'] { color: var(--danger-text); }
 .flow-ran[data-ran='running'] { color: var(--success-text); }
 .flow-step-text { max-width: 76ch; margin-top: 8px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.flow-runs { margin-top: 20px; font-size: var(--text-sm); }
+.flow-runs h4 { font-size: var(--text-xs); font-weight: 500; line-height: 20px; color: var(--ink-faint); }
+.flow-runs li { display: flex; align-items: center; gap: 8px; }
+.flow-run { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; min-height: 32px; margin-inline: -8px; padding: 4px 8px; border-radius: 8px; text-align: start; }
+.flow-run > span[dir] { min-width: 0; overflow-wrap: anywhere; }
+.flow-run > small { font-size: var(--text-xs); color: var(--ink-faint); }
+.flow-run:hover { background: var(--q-wash); }
+.flow-run[aria-pressed='true'] { background: var(--accent-soft); }
 @container (min-width: 620px) { .flow-full { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .flow-full > header { grid-column: 1 / -1; } .flow-does, .flow-last { padding-inline-start: 34px; } }
 @container (min-width: 980px) { .flow-full { grid-template-columns: 230px minmax(0, 1.2fr) minmax(0, 1fr); } .flow-full > header { grid-column: auto; } .flow-does, .flow-last { padding-inline-start: 0; } }
 .flow-inline { position: relative; z-index: 2; scroll-margin: 8px 0; margin: 0 -8px 20px 33px; padding-right: 8px; background: var(--paper); }
@@ -168,7 +180,8 @@
 .flow-inline .flow-full > header { display: none; }
 .flow-inline [data-proposal-yes] { scroll-margin-bottom: 20px; }
 .flow-narrow .flow-line > li { scroll-margin-top: 8px; }
-:is(.flow-does, .flow-last) > .btn-quiet { margin-inline-start: -12px; }
+.flow-attempt + .flow-attempt { margin-block-start: var(--q-group); }
+:is(.flow-does, .flow-last, .flow-attempt) > .btn-quiet { margin-inline-start: -12px; }
 .flow-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 /* The draft sits on the page itself, not on a surface of its own inside it. */
 :is(.flow-details, .flow-inline) [data-need] { flex-wrap: wrap; row-gap: 8px; }

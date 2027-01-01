@@ -7,7 +7,7 @@ import {
   capBytes,
   cardForLevel,
   finishedBody,
-  finishedId,
+  finishedId, needsYouBody, needsYouId,
   cardPriority,
   createPushSender,
   type ActivityPush,
@@ -152,6 +152,8 @@ interface Room {
   pushTokens: Map<string, PushRegistration>;
   /** Relay-observed waiting chats, independent of Live Activity subscriptions. */
   attention: Set<string>;
+  /** Every chat or automation that waits for an answer, oldest first: what the one needs-you notification counts. */
+  asked: Map<string, 'chat' | 'automation'>;
   /** Only a complete snapshot on the current agent connection establishes authority. */
   attentionKnown: boolean;
   pushOwners: Map<string, string>;
@@ -198,6 +200,8 @@ interface PushRegistration {
   badgeRooms?: string[];
   /** What ended since this phone last connected: its one notification's counts. */
   ended?: Tally;
+  /** The last needs-you notification sent to this target, kept across phone reconnects. */
+  needs?: { tag?: string; count: number };
 }
 
 /** Counts a chat's end once, as it last ended. An end without a tag (older agents) can only count as one chat. */
@@ -308,7 +312,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
     let r = rooms.get(code);
     if (!r) {
       if (rooms.size >= limits.maxRooms) return null;
-      r = { agent: null, clients: new Map(), keyHash: null, pushTokens: new Map(), attention: new Set(), attentionKnown: false, pushOwners: new Map(), gated: false, welcomed: new Map(), activities: new Map(), cards: new Map() };
+      r = { agent: null, clients: new Map(), keyHash: null, pushTokens: new Map(), attention: new Set(), asked: new Map(), attentionKnown: false, pushOwners: new Map(), gated: false, welcomed: new Map(), activities: new Map(), cards: new Map() };
       rooms.set(code, r);
     }
     return r;
@@ -413,6 +417,22 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
     });
   };
   /**
+   * A room's one needs-you notification, naming the newest chat that still waits so a tap
+   * opens something that needs an answer. `quiet` only corrects one that is already there.
+   */
+  const sendNeedsYou = (code: string, r: Room, t: PushRegistration, tag: string | undefined, quiet = false) => {
+    const payload: PushPayload = {
+      title: 'Nekko Agent', body: needsYouBody(r.asked.size), kind: 'needs-you', collapse: needsYouId(code),
+      ...(tag ? { tag } : {}), ...(quiet ? { silent: 'passive' as const } : {}),
+    };
+    t.needs = { tag, count: r.asked.size };
+    if (t.platform !== 'ios') return void pushSender.send(t.token, t.platform, payload, t.app);
+    sendIos(t, () => {
+      const badge = badgeCount(t);
+      return pushSender.send(t.token, t.platform, { ...payload, ...(badge !== undefined ? { badge } : {}) }, t.app);
+    });
+  };
+  /**
    * Apple says the phone's card is no longer up: finishes go to its one
    * notification again, starting with the ones only the card was told. No new
    * card is started until the phone registers again, since the user may have
@@ -449,6 +469,29 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
   const deviceOnline = (r: Room, deviceId: string) =>
     [...r.welcomed].some(([cid, id]) => id === deviceId && r.clients.has(cid)) ||
     (!r.gated && r.clients.has(r.pushOwners.get(deviceId) ?? ''));
+
+  const reconcileNeedsYou = (code: string, r: Room, dismissedTag?: string) => {
+    const next = [...r.asked.keys()].at(-1);
+    const told = new Set<string>();
+    for (const [deviceId, t] of r.pushTokens) {
+      const previous = t.needs;
+      if (!previous) continue;
+      if (!next) {
+        delete t.needs;
+        const tag = previous.tag;
+        // Explicit dismissals already asked iOS to remove this tag.
+        if (tag && tag !== dismissedTag && t.platform === 'ios' && wantsAttention(t) && !told.has(targetKey(t))) {
+          told.add(targetKey(t));
+          sendIos(t, () => pushSender.sendDismiss?.(t.token, tag, t.app, badgeCount(t)));
+        }
+        continue;
+      }
+      if (previous.count === r.asked.size && previous.tag && r.asked.has(previous.tag)) continue;
+      if (!wantsAttention(t) || deviceOnline(r, deviceId) || told.has(targetKey(t))) continue;
+      told.add(targetKey(t));
+      sendNeedsYou(code, r, t, next, true);
+    }
+  };
 
   /** A Nekko Cloud Relay ticket good for `scope` (and for agents, this room); else null. */
   const ticketFor = (access: unknown, scope: Ticket['scope'], code?: string): Ticket | null => {
@@ -643,6 +686,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
         }
         r.attentionKnown = false;
         r.attention.clear();
+        r.asked.clear();
         // `idle`: finishes marked `quiet` stay silent here, and one `idle` announces them all.
         safeSend(socket, { type: 'relay', features: ['idle'] });
         for (const [cid, c] of r.clients) {
@@ -706,8 +750,14 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
                 return;
               }
               r.attention = new Set(ctrl.tags);
+              // Replace the chat portion, retaining automation waits and the order of surviving tags.
+              for (const [tag, source] of r.asked) {
+                if (source === 'chat' && !r.attention.has(tag)) r.asked.delete(tag);
+              }
+              for (const tag of r.attention) r.asked.set(tag, 'chat');
               r.attentionKnown = true;
               updateBadges(r);
+              reconcileNeedsYou(code, r);
               return;
             }
             case 'attention-unknown': {
@@ -729,13 +779,19 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
               const tag = typeof ctrl.tag === 'string' && TAG.test(ctrl.tag) ? ctrl.tag : undefined;
               // A runner alert's tag names the alert, not a chat: no attention to change.
               if (kind !== 'test' && kind !== 'runner') {
-                if (tag) setAttention(r, tag, kind === 'needs-you');
-                else r.attentionKnown = false;
+                const automation = kind === 'needs-you' && ctrl.automation === true;
+                if (!tag) r.attentionKnown = false;
+                else {
+                  if (!automation) setAttention(r, tag, kind === 'needs-you');
+                  const wasAsked = r.asked.delete(tag);
+                  if (kind === 'needs-you' && (wasAsked || r.asked.size < MAX_ATTENTION)) {
+                    r.asked.set(tag, automation ? 'automation' : 'chat');
+                  }
+                }
               }
               // Never forward agent-supplied text into an ordinary notification.
-              const body = kind === 'needs-you' ? 'Your computer needs your attention.'
-                : kind === 'runner' ? 'A Mac in your organization needs a look.'
-                : kind === 'test' ? 'Test notification: your computer can reach this phone.' : '';
+              const body = kind === 'runner' ? 'A Mac in your organization needs a look'
+                : kind === 'test' ? 'Test notification: your computer can reach this phone' : '';
               const title = kind === 'runner' ? 'CI runner alert' : 'Nekko Agent';
               const payload = { title, body, kind, ...(tag ? { tag } : {}) };
               if (kind === 'test') {
@@ -760,6 +816,10 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
                   const card = r.cards.get(deviceId);
                   if (silent === 'passive' && card?.token) card.skipped = true;
                   else sendEnded(code, t, kind, finishedBody(ended), silent);
+                } else if (kind === 'needs-you') {
+                  if (sent.has(targetKey(t))) continue;
+                  sent.add(targetKey(t));
+                  sendNeedsYou(code, r, t, tag);
                 } else if (t.platform === 'ios') {
                   if (sent.has(targetKey(t))) continue;
                   sent.add(targetKey(t));
@@ -774,6 +834,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
             case 'dismiss': {
               if (typeof ctrl.tag !== 'string' || !TAG.test(ctrl.tag)) return;
               setAttention(r, ctrl.tag, false);
+              r.asked.delete(ctrl.tag);
               for (const c of r.clients.values()) safeSend(c, { type: 'dismiss', tag: ctrl.tag });
               const seen = new Set<string>();
               for (const t of r.pushTokens.values()) {
@@ -781,6 +842,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
                 seen.add(targetKey(t));
                 sendIos(t, () => pushSender.sendDismiss?.(t.token, ctrl.tag, t.app, badgeCount(t)));
               }
+              reconcileNeedsYou(code, r, ctrl.tag);
               return;
             }
             case 'push-remove': {
@@ -912,6 +974,9 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
                 ...(badgeRooms ? { badgeRooms } : {}),
               });
               const current = r.pushTokens.get(deviceId)!;
+              if (previous?.needs && previous.platform === current.platform && targetKey(previous) === targetKey(current)) {
+                current.needs = previous.needs;
+              }
               if (current.platform === 'ios') sendCurrentBadge(current);
               if (previous?.platform === 'ios' && targetKey(previous) !== targetKey(current)) sendCurrentBadge(previous);
               // No badge (not even zero) until snapshots and the full membership agree.

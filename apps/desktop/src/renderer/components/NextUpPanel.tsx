@@ -20,7 +20,7 @@ import { decideApproval } from './agent-console/approval-decision.js';
 import { GfCloseIcon, GfRefreshIcon } from '../gentleface-icons.js';
 import {
   MAX_TODO_DEPTH, NEXT_UP_SECTION_LABEL, NEXT_UP_TAB_LABEL, NEXT_UP_TABS, NOTEBOOK_KEY, WRITABLE_SOURCES, briefFacts, canMoveTodo, composeBrief, dayInput, descendants, dueWords, indentTodo, momentInput,
-  reviewDraft, type ReviewChat, moveNote, moveTodo, needsYou, newId, outdentTodo, readNotebook, reminderWords, repeatWords, shiftTodo, sortAssigned, sortTodos, sourceLabel, todoRows, unfinishedWork, waited, when, writeNotebook,
+  type ReviewChat, moveNote, moveTodo, needsYou, newId, outdentTodo, readNotebook, reminderWords, repeatWords, shiftTodo, sortAssigned, sortTodos, sourceLabel, todoRows, unfinishedWork, waited, when, writeNotebook,
   type AssignedItem, type BriefPart, type BriefTarget, type DropWhere, type NeedsItem, type NextUpPrefs, type NextUpSection, type NextUpTab, type Notebook, type Todo, type TodoEvery, type TodoRow,
 } from '../nextUp.js';
 import './nextUpPanel.css';
@@ -41,6 +41,8 @@ export interface NextUpPanelProps {
   onOpenChat: (id: string) => void;
   /** Start a chat on a ticket: a new agent with the ticket in its message box, nothing sent yet. */
   onHandToAgent: (prompt: string) => void;
+  /** Start a chat that reviews the unfinished chats (`/unfinished`), nothing sent yet. */
+  onReviewUnfinished: () => void;
 }
 
 const DEFAULT_WIDTH = 320, MIN_WIDTH = 260, MAX_WIDTH = 560;
@@ -291,9 +293,9 @@ export function NextUpPanel(props: NextUpPanelProps) {
         <div ref={bodyRef} className="next-up__body" role="tabpanel" aria-label={NEXT_UP_TAB_LABEL[prefs.tab]} key={prefs.tab}>
           {prefs.tab === 'brief' && <BriefTab brief={brief} written={model.written} now={now} unfinished={unfinished} suggestions={suggestions}
             refresh={refresh} busy={reading || assigned.busy || model.busy}
-            status={reading ? 'Refreshing…' : model.busy ? 'Writing brief…' : assigned.errors.length ? 'Some tickets could not load.' : model.failed ? 'Model unavailable. Showing local brief.' : refreshStatus} needs={needs} onGo={go} onOpenChat={props.onOpenChat} />}
+            status={reading ? 'Refreshing…' : model.busy ? 'Writing brief…' : assigned.errors.length ? 'Some tickets could not load.' : model.failed ? 'Model unavailable. Showing local brief.' : refreshStatus} needs={needs} onGo={go} onOpenChat={props.onOpenChat} onReview={props.onReviewUnfinished} />}
           {prefs.tab === 'next' && <NextTab needs={needs} unfinished={unfinished} suggestions={suggestions} assigned={assigned} sources={sources} writeBack={prefs.writeBack} notebook={notebook} setNotebook={setNotebook} now={now} focus={focus}
-            onOpenChat={props.onOpenChat} onHandToAgent={props.onHandToAgent} onOpenSources={() => setMenu(true)} />}
+            onOpenChat={props.onOpenChat} onHandToAgent={props.onHandToAgent} onReview={props.onReviewUnfinished} onOpenSources={() => setMenu(true)} />}
           {prefs.tab === 'did' && <WhatIDidTab onOpenChat={props.onOpenChat} />}
           {prefs.tab === 'todos' && <TodosTab notebook={notebook} setNotebook={setNotebook} apps={todoApps} loaded={todoItems} now={now} onOpenSources={() => setMenu(true)} />}
           {prefs.tab === 'notes' && <NotesTab notebook={notebook} setNotebook={setNotebook} now={now} apps={noteApps} loaded={noteItems} onOpenSources={() => setMenu(true)} />}
@@ -332,8 +334,8 @@ function useModelBrief(on: boolean, facts: string, revision: number) {
   return { written: current?.text, busy: on && !!facts && !current, failed: current?.text === '' };
 }
 
-type ReviewGroups = { unfinished: ReviewChat[]; suggestions: ReviewChat[] };
-function BriefTab({ brief, written, now, needs, unfinished, suggestions, onGo, onOpenChat, refresh, busy, status }: ReviewGroups & {
+type ReviewGroups = { unfinished: ReviewChat[]; suggestions: ReviewChat[]; onReview: () => void };
+function BriefTab({ brief, written, now, needs, unfinished, suggestions, onReview, onGo, onOpenChat, refresh, busy, status }: ReviewGroups & {
   brief: ReturnType<typeof composeBrief>; written?: string; now: number; needs: NeedsItem[];
   onGo: (to: BriefTarget) => void; onOpenChat: (id: string) => void; refresh: () => void; busy: boolean; status: string;
 }) {
@@ -367,7 +369,7 @@ function BriefTab({ brief, written, now, needs, unfinished, suggestions, onGo, o
           </div>)}
     </React.Fragment>)}
     {written && <p className="next-up__brief-note" data-model-brief>Written by your model from the lists in Next up.</p>}
-    <ReviewSections unfinished={unfinished} suggestions={suggestions} now={now} onOpenChat={onOpenChat} onGo={onGo} />
+    <ReviewSection unfinished={unfinished} suggestions={suggestions} onReview={onReview} quiet={needs.length > 0} now={now} onOpenChat={onOpenChat} onGo={onGo} />
   </div>;
 }
 
@@ -428,47 +430,45 @@ function QuickAnswerRow({ item, onOpenChat }: { item: NeedsItem; onOpenChat: (id
   </div>;
 }
 
-/** The brief previews both groups. The list keeps every chat and every extracted step. */
-function ReviewSections({ unfinished, suggestions, now, onOpenChat, onGo }: ReviewGroups & {
-  now: number; onOpenChat: (id: string) => void; onGo?: (to: BriefTarget) => void;
+/**
+ * Unfinished chats as one thing to hand over, not a wall of rows: an agent
+ * checks them and answers with a list to pick from. The chats themselves stay
+ * a click away, on the Next up tab.
+ */
+function ReviewSection({ unfinished, suggestions, onReview, now, focus, quiet, onOpenChat, onGo }: ReviewGroups & {
+  /** Something above already has the primary button. */
+  quiet?: boolean;
+  now: number; focus?: BriefTarget | null; onOpenChat: (id: string) => void; onGo?: (to: BriefTarget) => void;
 }) {
-  return <>{(['unfinished', 'suggestions'] as const).map((section) => {
-    const chats = section === 'unfinished' ? unfinished : suggestions;
-    if (!chats.length) return null;
-    const limit = onGo ? (section === 'unfinished' ? 3 : 2) : chats.length;
-    return <Section key={section} section={section} count={chats.length} actions={onGo && chats.length > limit &&
-      <button type="button" className="next-up__text-button" onClick={() => onGo({ section })}>View all {chats.length}</button>}>
-      {chats.slice(0, limit).map((chat) => <ReviewRow key={chat.sessionId} chat={chat} now={now} onOpenChat={onOpenChat} onGo={onGo} />)}
-    </Section>;
-  })}</>;
+  // Reached from the brief (its count, or Show chats): open on the chats.
+  const [open, setOpen] = useState(focus?.section === 'unfinished');
+  const chats = [...unfinished, ...suggestions];
+  if (!chats.length) return null;
+  return <Section section="unfinished" count={chats.length}>
+    <p className="next-up__empty">An agent can check what is really left and give you one list to pick from.</p>
+    <div className="next-up__review-actions">
+      <button type="button" className={quiet ? 'next-up__text-button' : 'btn btn-primary text-xs'} data-review-unfinished title="Opens a new agent with /unfinished. Nothing is sent until you press Send."
+        onClick={() => { track('next_up_list', 'handed_off', 'unfinished'); onReview(); }}>Review with an agent</button>
+      <button type="button" className="next-up__text-button" data-show-unfinished aria-expanded={onGo ? undefined : open}
+        onClick={() => onGo ? onGo({ section: 'unfinished' }) : setOpen((v) => !v)}>{open ? 'Hide chats' : 'Show chats'}</button>
+    </div>
+    {open && <div className="next-up__review">{chats.map((chat) => <ReviewRow key={chat.sessionId} chat={chat} now={now} focused={focus?.id === chat.sessionId} onOpenChat={onOpenChat} />)}</div>}
+  </Section>;
 }
 
-function ReviewRow({ chat, now, onOpenChat, onGo }: {
-  chat: ReviewChat; now: number; onOpenChat: (id: string) => void; onGo?: (to: BriefTarget) => void;
-}) {
+function ReviewRow({ chat, now, focused, onOpenChat }: { chat: ReviewChat; now: number; focused: boolean; onOpenChat: (id: string) => void }) {
   const { sessionId, title, steps, suggestions, stopped } = chat;
   const [saving, setSaving] = useState(false);
-  const draft = reviewDraft(chat);
-  const open = () => onOpenChat(sessionId);
   const done = async () => {
     setSaving(true);
     try { await useStore.getState().archiveChat(sessionId, true); }
     finally { setSaving(false); }
   };
-  const lines = [...steps, ...suggestions.map((text) => steps.length || stopped ? `Optional: ${text}` : text)];
-  if (!lines.length) lines.push(stopped && chat.why.includes('error') ? 'Check what failed before retrying.' : 'Pick up where the reply was cut off.');
-  return <Item id={sessionId} title={title} onClick={open} leading={stopped || steps.length
+  return <Item id={sessionId} focused={focused} title={title} onClick={() => onOpenChat(sessionId)} leading={stopped || steps.length
     ? <StatusIcon status={stopped ? 'error' : 'review'} /> : <CompassIcon className="h-3.5 w-3.5" />}
-    detail={`${chat.why} ${when(chat.at, now)}`} below={<div className="next-up__review">
-      {(onGo ? lines.slice(0, 1) : lines).map((line, i) => <p key={i}>{line}</p>)}
-      {onGo && lines.length > 1 && <button type="button" className="next-up__link" onClick={() => onGo({ section: stopped || steps.length ? 'unfinished' : 'suggestions', id: sessionId })}>{lines.length - 1} more</button>}
-      <div className="next-up__review-actions">
-        <button type="button" className="next-up__text-button" title={`Draft in this chat without sending: ${draft}`}
-          onClick={() => { open(); useStore.getState().seedComposer(sessionId, draft, []); }}>{stopped ? 'Draft recovery' : 'Draft follow-up'}</button>
-        <button type="button" className="next-up__text-button" data-done disabled={saving} title="Complete and archive this chat. Restore it from Show archived."
-          aria-label={`Mark ${title} done and archive chat`} onClick={() => void done()}>{saving ? 'Saving…' : 'Mark done'}</button>
-      </div>
-    </div>} />;
+    detail={<span title={`${chat.why}, ${when(chat.at, now)}`}>{stopped ? chat.why : steps[0] ?? suggestions[0]}</span>}
+    actions={<button type="button" className="next-up__text-button" data-done disabled={saving} title="Complete and archive this chat. Restore it from Show archived."
+      aria-label={`Mark ${title} done and archive chat`} onClick={() => void done()}>{saving ? 'Saving…' : 'Mark done'}</button>} />;
 }
 
 function NextTab(props: ReviewGroups & {
@@ -485,7 +485,7 @@ function NextTab(props: ReviewGroups & {
         : needs.map((n) => <Item key={n.sessionId} id={n.sessionId} focused={focused(n.sessionId)} leading={<StatusIcon status="input" />} title={n.title} detail={n.ask}
           meta={waited(now - n.since)} onClick={() => props.onOpenChat(n.sessionId)} below={n.quick && <QuickAnswerRow key={n.quick.callId} item={n} onOpenChat={props.onOpenChat} />} />)}
     </Section>
-    <ReviewSections unfinished={unfinished} suggestions={props.suggestions} now={now} onOpenChat={props.onOpenChat} />
+    <ReviewSection unfinished={unfinished} suggestions={props.suggestions} onReview={props.onReview} now={now} focus={focus} onOpenChat={props.onOpenChat} />
     <Section section="assigned" count={assigned.items.length} actions={sources.length > 0 && <HoverTip label="Refresh tickets" side="bottom">
       <button type="button" className="next-up__icon-button" aria-label="Refresh tickets" disabled={assigned.busy} onClick={() => void assigned.refresh()}><GfRefreshIcon className="h-3.5 w-3.5" /></button>
     </HoverTip>}>

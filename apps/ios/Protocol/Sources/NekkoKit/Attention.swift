@@ -129,6 +129,12 @@ extension ComputersStore {
         return total
     }
 
+    /// The tags of everything that waits on a computer, its automations too. Nil while it can't say.
+    public func waitingTags(on id: String) async -> Set<String>? {
+        guard let raw = try? await caller(id).call(Channels.automationsWaiting), let state = attention[id], state.known else { return nil }
+        return Set(state.pending.map(E2E.activityTag) + WaitingAutomation.list(raw).map { E2E.activityTag("run:" + $0.runId) })
+    }
+
     func beginAttention(_ id: String) -> UUID {
         var state = attention[id] ?? AttentionState()
         let ticket = state.beginSnapshot()
@@ -140,6 +146,7 @@ extension ComputersStore {
         let dismissed = attention[id]?.replace(raw, ticket: ticket) ?? []
         projectAttention(id)
         for tag in dismissed.sorted() { onDismiss?(tag) }
+        if attention[id]?.known == true { onAttentionRead?(id) }
     }
 
     func receiveAttention(_ event: AgentEvent, on id: String) {

@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
+import { activeProfile } from '../profiles.js';
 import { useStore, viewEnabled } from '../store.js';
-import { fleetHosts, useFleet, type Queued } from '../fleet.js';
+import { allocationReady, allocationRevision, removePlaced, fleetHosts, useFleet, type Queued } from '../fleet.js';
 import { FleetBusy, dispatch, estimate, here, writable, type Tier } from '../views/fleetRouting.js';
 import { FleetColorIcon } from '../navIcons.js';
 import { HoverTip } from './HoverTip.js';
@@ -12,10 +13,15 @@ export const QUEUE_EVERY_MS = 15_000;
 
 /** Place `prompt` on a computer that can handle it, as a new chat that takes `sessionId`'s place. Throws FleetBusy when none is available. */
 async function place(sessionId: string, prompt: string, effort: Tier): Promise<string> {
+  const profile = useFleet.getState().profile;
+  if (!await allocationReady(true) || useFleet.getState().profile !== profile) throw new FleetBusy();
+  const revision = allocationRevision();
   const fleet = useFleet.getState();
   const store = useStore.getState();
   const pool = [{ id: here, name: 'This computer' }, ...store.computers.filter(writable)];
-  const r = await dispatch(window.nekko, fleetHosts(fleet.hosts, pool), prompt, effort, fleet.preference);
+  const r = await dispatch(window.nekko, fleetHosts(fleet.hosts, pool), prompt, effort, fleet.preference,
+    () => useFleet.getState().profile === profile && allocationRevision() === revision, activeProfile(store.settings).id);
+  if (useFleet.getState().profile !== profile) return r.host.name;
   fleet.choose(sessionId, false);
   fleet.placed({ sessionId: r.sessionId, hostId: r.host.id, hostName: r.host.name, effort: r.effort, reason: r.reason, title: prompt.slice(0, 80), at: Date.now() });
   await store.refreshSessions().catch(() => {});
@@ -49,6 +55,7 @@ export async function sendThroughFleet({ sessionId, text, attachments, clear }: 
     if (useStore.getState().view === 'command') useStore.getState().focusChatOnWall(useFleet.getState().placements[0]?.sessionId ?? sessionId, { keepLayout: true });
     return true;
   } catch (e) {
+    if (useFleet.getState().profile !== fleet.profile) return false;
     if (e instanceof FleetBusy) {
       fleet.enqueue({ sessionId, text: prompt, effort });
       fleet.refuse(sessionId, null);
@@ -69,7 +76,9 @@ export async function drainQueue(): Promise<void> {
   if (running) return;
   running = true;
   try {
-    for (const item of [...useFleet.getState().queue]) {
+    const { profile, queue } = useFleet.getState();
+    for (const item of queue) {
+      if (useFleet.getState().profile !== profile) break;
       if (!useFleet.getState().queue.some((q) => q.id === item.id)) continue; // cancelled meanwhile
       try {
         const host = await placeQueued(item);
@@ -77,7 +86,7 @@ export async function drainQueue(): Promise<void> {
       } catch (e) {
         if (e instanceof FleetBusy) continue;
         // Delivery is uncertain: never resend. Say where to look and drop it from the queue.
-        useFleet.getState().dequeue(item.id);
+        removePlaced(profile, item.id);
         useStore.getState().pushToast('error', e instanceof Error ? e.message : String(e));
       }
     }
@@ -88,8 +97,9 @@ async function placeQueued(item: Queued): Promise<string | null> {
   sending.add(item.sessionId);
   try {
     // Take it off the queue only once it is placed, so a cancel during the check wins.
+    const profile = useFleet.getState().profile;
     const host = await place(item.sessionId, item.text, item.effort);
-    useFleet.getState().dequeue(item.id);
+    removePlaced(profile, item.id);
     return host;
   } finally { sending.delete(item.sessionId); }
 }

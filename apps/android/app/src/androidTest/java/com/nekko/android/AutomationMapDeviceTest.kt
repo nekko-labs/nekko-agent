@@ -504,6 +504,17 @@ class AutomationMapDeviceTest {
         compose.onNodeWithTag("alloc.screen").assertDoesNotExist()
     }
 
+    @Test fun refusalStaysWhenFleetIsTurnedOff() {
+        fleetRefused = true
+        openAllocation()
+        compose.onNodeWithTag("alloc.computer.here").performScrollTo().performClick()
+        withFleet = false
+        compose.onNodeWithTag("alloc.largest.Heavy").performScrollTo().performClick()
+        awaitTag("map.pane")
+        shots("alloc-off")
+        compose.onNodeWithTag("alloc.notice").assertIsDisplayed()
+    }
+
     @Test fun aRefusedAllocationSaysWhyAndBackLeavesIt() {
         fleetRefused = true
         openAllocation()

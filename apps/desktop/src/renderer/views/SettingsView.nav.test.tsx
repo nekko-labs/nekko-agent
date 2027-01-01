@@ -24,11 +24,13 @@ describe('Settings section nav', () => {
       expect(settingsPageOf(id)).toBe('account');
     }
     expect(settingsPageOf('general')).toBe('general');
+    // Notifications was a panel of General.
+    expect(settingsPageOf('notify')).toBe('notifications');
   });
 
   it('files the rest under Nekko Agent, then Privacy and devices', () => {
     const under = (label: string) => SETTINGS_GROUPS.filter((g) => groupSection(g) === label).map((g) => g.label);
-    expect(under('Nekko Agent')).toEqual(['General', 'Look and layout', 'Agents', 'Git', 'Connectors and tools']);
+    expect(under('Nekko Agent')).toEqual(['General', 'Notifications', 'Look and layout', 'Agents', 'Git', 'Connectors and tools']);
     expect(under('Privacy and devices')).toEqual(['Safety', 'Phone and computers', 'System', 'Developer']);
     // Each label's groups sit together, so the rail draws each label once.
     const sections = SETTINGS_GROUPS.map(groupSection).filter(Boolean);
@@ -51,7 +53,7 @@ describe('Settings section nav', () => {
   });
 
   it('while searching, picks the last group once scrolled to the bottom, even if it is short', () => {
-    expect(activeGroup(scroller([-950, -800, -500, -200, 80], true))).toBe('agents');
+    expect(activeGroup(scroller([-950, -800, -500, -200, 80], true))).toBe('customize');
   });
 });
 

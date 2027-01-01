@@ -193,9 +193,9 @@
     <string name="chat_unload_failed">No se pudo descargar.</string>
     <string name="chat_notice_deny">Denegar</string>
     <string name="chat_notice_runner_title">Aviso de runner de CI</string>
-    <string name="chat_notice_runner_text">Un Mac de tu organización necesita que lo revises.</string>
+    <string name="chat_notice_runner_text">Un Mac de tu organización necesita que lo revises</string>
     <string name="chat_notice_test_title">Prueba de Nekko Agent</string>
-    <string name="chat_notice_test_text">Las notificaciones de %1$s se verán así.</string>
+    <string name="chat_notice_test_text">Las notificaciones de %1$s se verán así</string>
     <string name="chat_notice_staying_connected">Manteniendo la conexión</string>
     <string name="chat_notice_reply_ready">Respuesta lista</string>
     <string name="chat_notice_reply_failed">La respuesta falló</string>
@@ -205,7 +205,7 @@
     <string name="chat_notice_ended_both">%1$d chats terminados, %2$d con error</string>
     <string name="chat_notice_question_waiting">Pregunta pendiente</string>
     <string name="chat_notice_approval_needed">Se necesita aprobación</string>
-    <string name="chat_notice_open_to_see">Abre Nekko para verlo.</string>
+    <string name="chat_notice_open_to_see">Abre Nekko para verlo</string>
     <string name="chat_notice_a_chat_on">Un chat en %1$s</string>
     <string name="chat_notice_finishing_up">Terminando</string>
     <string name="chat_notice_running_one">1 chat en ejecución en %1$s</string>

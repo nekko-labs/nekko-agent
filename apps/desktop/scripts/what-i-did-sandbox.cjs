@@ -78,7 +78,7 @@ app.whenReady().then(async () => {
       await load({ view: 'automations' });
       await sleep(400);
       await save('automations');
-      report.checks.systemRows = await run('document.querySelectorAll("[data-system-automation]").length');
+      report.checks.systemRows = await run('document.querySelectorAll("[data-flow-item]").length');
     }
   } catch (error) { report.errors.push(error.stack || String(error)); }
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));

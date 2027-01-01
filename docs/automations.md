@@ -1,18 +1,28 @@
 # Automations
 
 An automation is a scheduled task that runs on its own: on a schedule, when something happens in a
-connected app, or when you start it. They live in the **Automations** tab, under **Scheduled tasks**. This page covers the
+connected app, or when you start it. They live in the **Automations** tab, drawn as one map. This page covers the
 ready-made ones, how you hear about their runs, and how to stop them all at once. For building
-your own step by step, see the Automations tab's **How scheduled tasks work** strip; for running a repo's
+your own step by step, see [Scheduled tasks](workflows.md); for running a repo's
 CI on your machine, see [Local CI runner](git-runner.md).
+
+Open an automation to see its steps. Press a step to see that one alone, in full: a start says which
+repository, events, branches or channel it listens to, and when it runs next; a step says what it
+does and how its last run went. **Run now**, **Pause**, **Edit**, **Duplicate** and **Delete** are above
+the steps. What Nekko Agent set up for you is under **Built in**.
+
+Choose a run in **History** to see each recorded attempt, including its output, errors, and any
+chat transcript. Steps that have since been removed are still available in that run.
+
+A **CI jobs for ...** line is this Mac's [CI runner](ci-runners.md). Its steps say which repositories it
+listens to, the GitHub `runs-on` labels or GitLab tags it answers, and what happens to each job.
 
 On the **Top to bottom** Automations map, open a folded person to see their first matching
 automations at a readable zoom. Pan down to see more.
 
 ## Automations made in a chat
 
-What you set up from a chat's **⚡ Automate** menu to run once or on a repeat is in the same list,
-under **From chats**. Each run answers in the chat it was made in; **Chat** on its row opens it. Edit
+What you set up from a chat's **⚡ Automate** menu to run once or on a repeat is on the same map. Each run answers in the chat it was made in; **Open chat** opens it. Edit
 one like any other: the **Schedule** trigger takes a time to run once, an interval or a cron
 expression. A background agent (keep working until something is done) stays on the Agents wall.
 
@@ -33,7 +43,7 @@ Every window and phone of that computer shares one set of choices. To change the
 
 ## Turn on a ready-made automation
 
-**Automations → New scheduled task** opens on a gallery. If this is your first task, the guide includes a 42-second overview video and a readable transcript: choose an idea, review access, try a manual run, inspect the result, then add a schedule when ready. Watching the video never creates or runs a task. An empty Automations tab shows the same cards.
+**Automations → New automation** opens on a gallery. Or say what you want done, and when, in the message box on the map.
 
 | Automation | When it runs | What it needs |
 |---|---|---|
@@ -79,7 +89,8 @@ Runs a skill on every new pull request in a repo and keeps its verdict in one co
   else the built-in `review`; any skill a step can run is offered. It gets the PR number as its
   arguments and runs with only the tools its `allowed-tools` lists.
 - **Where it runs.** On a checkout of the PR's head made for the run and removed after it; your
-  own checkout is never touched. A draft PR waits until it is marked ready.
+  own checkout is never touched. A project folder that is not a clone of the PR's repo fails the
+  run. A draft PR waits until it is marked ready.
 - **Untrusted PRs.** A PR from a fork, or from someone who cannot push to the repo, never runs its
   code: package managers, builds, linters and scripts are off, and the comment says
   *lint/audit skipped: untrusted PR*.
@@ -129,21 +140,20 @@ chat and see the same text.
 
 ## How a run went
 
-Expand a scheduled task to see its runs. The selected run shows how long it took and when it started,
-then either:
+Open an automation to see its last run beside each step. **History**, under the steps, lists the runs
+waiting their turn, each with **Cancel**, and the last ten others with their status, duration, what
+started them, and the step a failed run stopped at. Press one to see it on the steps, and **Show the
+latest run** to go back. It shows either:
 
 - **What stopped it**, in one message: what happened, whether the later steps ran, and one thing
   to do. The exact error is under **Technical details**, or
-- **Result**: the last agent step's answer, which for a digest is the digest itself.
-
-The history on the right lists the last ten runs with their status, duration, what started
-them, and the step a failed run stopped at.
+- what each step made: for a digest, the last agent step's text is the digest itself.
 
 ## Finish setup
 
 A step can use something that is not connected yet: an app such as Slack, a sign-in Hypergate
-holds, or a model. The automation then says **Needs Gmail** (or whatever it is) and offers
-**Finish setup**, with a button for each thing to connect. Nothing has failed, so no run is
+holds, or a model. The automation then says **Needs Gmail** (or whatever it is). Open it for
+a button for each thing to connect. Nothing has failed, so no run is
 recorded and no notification is sent. Its schedule starts by itself after you connect them.
 
 ## Ask me before it goes on
@@ -168,6 +178,17 @@ computer. You can always say no.
 
 A step that sends email needs a yes earlier in the same run. One yes is good for one sending, and a
 sending that failed is not tried again by itself.
+
+## Answer a program's chat
+
+Other programs can start chats here through the API server, for example a bot that reviews or fixes
+pull requests. Agents leaves those chats out. When one needs an answer, an approval or a secret, it
+is above the **Automations** map under **Waiting for your answer**. Clicking its desktop
+notification opens the map, even from **CI runners**. Answer it there and the chat carries on.
+If you choose to add a folder or repository, it is added to the waiting chat before your
+answer is sent. The program that started the chat can still answer instead.
+
+Clicking the desktop notification opens **Scheduled tasks**, even if Automations is already on another section. Phones do not show these yet.
 
 ## When a run stops
 
@@ -224,7 +245,7 @@ Phone notifications for failed runs are not available yet.
 
 ## Pause all automations
 
-The **Pause all automations** switch in the Automations header is the kill switch:
+**Pause all automations** at the top of Automations is the kill switch, and **Resume** takes its place:
 
 - schedules, pull request and push events, Slack messages, connector polls and webhooks start no
   runs, and the ones made from a chat's **⚡ Automate** menu wait;

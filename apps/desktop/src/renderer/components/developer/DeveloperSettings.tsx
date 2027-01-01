@@ -8,6 +8,8 @@ import { CompassIcon, RocketIcon, SparkleIcon, SlidersIcon, WandIcon } from '../
 import { Toggle } from '../primitives/Toggle.js';
 import { StatusDot } from '../primitives/Badge.js';
 import { resetPatch } from '../onboarding/onboardingReplay.js';
+import { isBillingState } from '../cloud/fakeBilling.js';
+import { openSettingsPage } from '../../settingsPage.js';
 import { changedFlagCount, DEV_STATES, flagChanged, flagsResetPatch, REPLAY_STEPS } from './developerPage.js';
 import { FIRST_VISITS, setAllSeen, type FirstVisit } from './firstVisits.js';
 
@@ -22,7 +24,8 @@ function openState(state: DevState) {
   const { setDevState, newChat, openModelsSection, pushToast } = useStore.getState();
   setDevState(state);
 
-  if (state === 'firstChat') {
+  if (isBillingState(state)) openSettingsPage('plan');
+  else if (state === 'firstChat') {
     // No chat to show: end the state rather than leave the pill claiming one.
     void newChat().catch((e: Error) => {
       // Unless another state was opened meanwhile.
@@ -175,7 +178,7 @@ export function DeveloperSettings({ settings }: { settings: AppSettings }) {
               <button key={s.id} type="button" className="btn btn-ghost py-1 text-xs" aria-pressed={devState === s.id} onClick={() => openState(s.id)}>{s.label}</button>
             ))}
           </div>
-          <p className="text-xs text-ink-faint">First local model shows the guided screen whatever is installed. Downloads started from it are real.</p>
+          <p className="text-xs text-ink-faint">First local model shows the guided screen whatever is installed. Downloads started from it are real. The billing states open Plan and billing with a pretend account and made-up prices: every button works, and nothing is charged or sent.</p>
         </SettingsSection>
       </SettingsPanel>
 

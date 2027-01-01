@@ -2,7 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { openWorkflowRun } from '../notifications';
+import { AUTOMATIONS_LINK } from '../../notificationPolicy';
+import { DeepLinkListener } from '../components/DeepLink';
+import { openWorkflowRun, startDesktopNotifications } from '../notifications';
+import { useFlowScope } from '../components/flow/flowScope';
 import { useStore } from '../store';
 import { WorkflowsView } from './WorkflowsView';
 
@@ -13,6 +16,9 @@ const workflow = { id: 'w', name: 'Review pull requests', enabled: true, categor
 const cancelWorkflowRun = vi.fn(async () => {});
 let push: (next: unknown) => void = () => {};
 let runs: ReturnType<typeof run>[];
+let deepLink: (url: string) => void;
+let agentEvent: (event: unknown) => void;
+const initial = useStore.getState();
 let root: Root;
 let host: HTMLElement;
 
@@ -30,6 +36,11 @@ beforeEach(async () => {
     listWorkflows: async () => ({ workflows: [workflow], runs }),
     onWorkflowsUpdated: (cb: typeof push) => { push = cb; return () => {}; },
     cancelWorkflowRun,
+    onDeepLink: (cb: typeof deepLink) => { deepLink = cb; return () => {}; },
+    onAgentEvent: (cb: typeof agentEvent) => { agentEvent = cb; return () => {}; },
+    pendingInput: async () => ({ bot: { sessionId: 'bot', apiCreated: true, approval: {
+      call: { id: 'c', name: 'bash', input: {} }, reason: 'Awaiting permission', severity: 'low', requestedAt: 1,
+    } } }),
   }, {
     get(t: Record<string, unknown>, k: string) {
       if (k in t) return t[k];
@@ -38,25 +49,24 @@ beforeEach(async () => {
       return async () => null;
     },
   }) as never;
-  useStore.setState({ settings: { providers: [], workspaces: [], mcpServers: [] }, workflowFocus: null } as never);
+  useStore.setState({ view: 'workflows', settings: { providers: [], workspaces: [], mcpServers: [] }, workflowFocus: null } as never);
+  useFlowScope.getState().fit();
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
-  await act(async () => { root.render(<WorkflowsView />); });
+  await act(async () => { root.render(<><WorkflowsView /><DeepLinkListener /></>); });
   await act(async () => {});
-  await act(async () => [...host.querySelectorAll<HTMLElement>('[role=tab]')].find((b) => b.textContent === 'List')!.click());
-  await act(async () => host.querySelector<HTMLElement>('[data-workflow-row="w"] button[aria-expanded]')!.click());
+  await act(async () => host.querySelector<HTMLElement>('[data-flow-item="here/w"]')!.click());
 });
-afterEach(() => { act(() => root.unmount()); host.remove(); vi.clearAllMocks(); });
+afterEach(() => { act(() => root.unmount()); host.remove(); useStore.setState(initial, true); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 
 const cancels = () => [...host.querySelectorAll<HTMLButtonElement>('[data-cancel-waiting]')];
 
 describe('runs waiting their turn (#5946)', () => {
-  it('lists every waiting run with Cancel, above the ten newest others, and counts them on the row', () => {
+  it('lists every waiting run with Cancel, above the ten newest others', () => {
     expect(cancels()).toHaveLength(12);
     expect([...host.querySelectorAll('[data-run-id]')].map((b) => b.getAttribute('data-run-id'))).toEqual(
       [...runs.slice(0, 12), ...runs.slice(12, 22)].map((r) => r.id),
     );
-    expect(host.querySelector('[data-runs-waiting]')?.textContent).toContain('12 waiting');
   });
 
   it('cancels that run alone, keeps the focus on its row, and drops the button once it is over', async () => {
@@ -68,20 +78,50 @@ describe('runs waiting their turn (#5946)', () => {
 
     await act(async () => push({ workflows: [workflow], runs: runs.map((r) => (r.id === 'wait-9' ? { ...r, status: 'cancelled', endedAt: 1_001, message: 'Cancelled.' } : r)) }));
     expect(cancels()).toHaveLength(11);
-    expect(host.querySelector('[data-runs-waiting]')?.textContent).toContain('11 waiting');
   });
 
-  it('opens the run a notification is about, from the map too', async () => {
-    await act(async () => [...host.querySelectorAll<HTMLElement>('[role=tab]')].find((b) => b.textContent === 'Map')!.click());
-    expect(host.querySelector('[data-run-id]')).toBeNull();
-    await act(async () => openWorkflowRun({ workflowId: 'w', runId: 'old-3' }));
-    expect(host.querySelector('[data-run-id="old-3"]')?.className).toContain(' bg-(--surface)');
+  it('opens the run a notification is about, also an old one, and goes back to the latest', async () => {
+    await act(async () => openWorkflowRun({ workflowId: 'w', runId: 'old-11' }));
+    expect(host.querySelector('[data-run-id="old-11"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(host.querySelector('[data-flow-run="old-11"]')?.textContent).toContain('PR old-11');
     expect(useStore.getState().workflowFocus).toBeNull();
+    // Its buttons still act on the run in progress, not on the old one.
+    await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Stop')!.click());
+    expect(cancelWorkflowRun.mock.calls).toEqual([['live']]);
+    await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Show the latest run')!.click());
+    expect(host.querySelector('[data-flow-run]')).toBeNull();
+  });
+
+  it.each(['native link', 'browser notification'] as const)('reveals the prompts from CI runners via %s', async (clickPath) => {
+    await act(async () => useStore.setState({ ciRunnersFocus: true }));
+    expect(host.querySelector('[data-runners-back]')).not.toBeNull();
+    expect(host.querySelector('[data-program-questions]')).toBeNull();
+
+    if (clickPath === 'native link') {
+      await act(async () => deepLink(AUTOMATIONS_LINK));
+    } else {
+      let notice: TestNotification | undefined;
+      class TestNotification {
+        static permission = 'granted';
+        onclick?: () => void;
+        constructor() { notice = this; }
+        close() {}
+      }
+      vi.stubGlobal('Notification', TestNotification);
+      vi.spyOn(window, 'focus').mockImplementation(() => {});
+      const stop = startDesktopNotifications();
+      try {
+        agentEvent({ type: 'tool_approval_required', sessionId: 'bot', apiCreated: true, call: { id: 'c', name: 'bash', input: {} }, reason: 'Awaiting permission', severity: 'low' });
+        await act(async () => notice!.onclick!());
+      } finally { stop(); }
+    }
+    expect(host.querySelector('[data-runners-back]')).toBeNull();
+    expect(host.querySelector('[data-program-question=bot]')?.textContent).toContain('Awaiting permission');
+    expect(useStore.getState().programQuestionsFocus).toBe(false);
   });
 
   it('shows neither when nothing waits', async () => {
     await act(async () => push({ workflows: [workflow], runs: runs.filter((r) => r.status !== 'queued') }));
     expect(cancels()).toHaveLength(0);
-    expect(host.querySelector('[data-runs-waiting]')).toBeNull();
   });
 });

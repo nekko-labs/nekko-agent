@@ -28,6 +28,40 @@ pub fn loop_note(reason: &str) -> String {
     )
 }
 
+/// An unrelated trip must not spend another operation's recovery opportunity.
+#[derive(Default)]
+pub(crate) struct Recovery(Vec<String>);
+impl Recovery {
+    pub(crate) fn allow(&mut self, reason: &str) -> bool {
+        if self.0.len() >= 3 || self.0.iter().any(|seen| seen == reason) {
+            return false;
+        }
+        self.0.push(reason.to_owned());
+        true
+    }
+}
+
+#[test]
+fn replay_duplicate_plan_then_shell_error() {
+    let mut budget = Recovery::default();
+    let mut d = LoopDetector::default();
+    let mut trips = vec![];
+    for (name, count, error) in
+        [("update_plan", 3, false), ("read_file", 1, false), ("run_code", 2, true), ("run_code", 2, true)]
+    {
+        for _ in 0..count {
+            let call = serde_json::json!({"name":name,"input":{}});
+            let result =
+                serde_json::json!({"isError":error,"output":if error {"Error: unexpected EOF"} else {"saved"}});
+            if let Some(reason) = d.push(&call, &result).or_else(|| d.failure_strategy().map(|s| s.0)) {
+                trips.push(budget.allow(&reason));
+                d.reset();
+            }
+        }
+    }
+    assert_eq!(trips, [true, true, false]);
+}
+
 /// `createLoopDetector`.
 #[derive(Default)]
 pub struct LoopDetector {
@@ -89,7 +123,14 @@ impl LoopDetector {
             return None;
         }
         let reason = format!("{} returned the same error on consecutive calls", self.streak_tool);
-        let next = if self.last_failure.as_ref().is_some_and(|(_, syntax)| *syntax) {
+        let text = self.last_failure.as_ref().map_or("", |(s, _)| s.as_str());
+        let next = if text.contains("Buffer is not defined") {
+            "QuickJS has no Node Buffer. Request raw text instead of base64."
+        } else if text.contains("unexpected EOF") || text.contains("--jq") {
+            "Avoid inline expressions. Fetch raw JSON and filter it in JavaScript."
+        } else if text.contains("truncated") {
+            "Read the saved result in sections instead of parsing a partial response."
+        } else if self.last_failure.as_ref().is_some_and(|(_, syntax)| *syntax) {
             "Look up the exact tool signature with `search_tools`, then start with one minimal call in a plain JavaScript async body: no Markdown fences, TypeScript types or imports."
         } else {
             "Check the tool's documented inputs against the error, then test one smaller step or use a different enabled tool if it is allowed for the task."

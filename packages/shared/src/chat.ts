@@ -1414,6 +1414,10 @@ export type AgentEvent =
  */
 export interface PendingInput {
   sessionId: string;
+  /** Another program started this chat (the API server), so no chat list has it: the Automations page asks instead. */
+  apiCreated?: boolean;
+  /** That chat's name, for the app's window and the Local Web UI. */
+  title?: string;
   /** A tool call waiting on approve/deny. */
   approval?: {
     call: ToolCall;

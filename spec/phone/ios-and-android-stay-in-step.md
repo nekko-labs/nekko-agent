@@ -38,6 +38,8 @@ Philip asked (2026-11-02) that the two phone apps do the same things, for what e
 
 | Gap | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
+| One needs-you notification per computer, and a waiting sub-agent shown on its parent and opened by its tap ([spec](mobile-attention-notifications.md)) | Built 2027-01-01 ([#6330](https://github.com/nekko-labs/nekko-agent/issues/6330)), simulator only | One notification per waiting chat; a sub-agent's wait is not told | [#6331](https://github.com/nekko-labs/nekko-agent/issues/6331) |
+| What chats another program started ask, on the Automations page ([spec](../automation/questions-from-programs-chats.md)) | Not built; desktop and Local Web UI only | Not built | [#6334](https://github.com/nekko-labs/nekko-agent/issues/6334) |
 | A swipe down on the message box puts the keyboard away, and it stays away when New chat springs back ([spec](phone-composer-panel-and-create-menu.md)) | Built 2026-12-30 ([#6130](https://github.com/nekko-labs/nekko-agent/issues/6130)), simulator only | Not checked | [#6131](https://github.com/nekko-labs/nekko-agent/issues/6131) |
 | The chat runs behind the message box and fades into it, no clip line ([spec](phone-composer-panel-and-create-menu.md#the-composer-floats-over-the-chat)) | Built 2026-12-26 ([#5921](https://github.com/nekko-labs/nekko-agent/issues/5921)), simulator evidence | The transcript list ends at a straight edge above the box | [#5924](https://github.com/nekko-labs/nekko-agent/issues/5924) |
 

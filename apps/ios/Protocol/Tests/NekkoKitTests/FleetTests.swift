@@ -122,6 +122,29 @@ final class FleetTests: XCTestCase {
         XCTAssertEqual(sent.str("modelId"), "m")
     }
 
+    func testAttentionNotificationsFindSubagentsOnlyOnTheEventComputer() async throws {
+        let s = makeStore()
+        s.load()
+        let owner = try await s.pair(link("aaaa"))
+        let remote = try XCTUnwrap(connections.last)
+        remote.replies[Channels.sessionsSummaries] = { _ in [
+            ["id": "parent", "title": "Parent"],
+            ["id": "kid", "title": "Sub-agent", "parentSessionId": "parent"],
+        ] }
+        remote.online()
+        await settle()
+        XCTAssertEqual(s.chatForNotification("kid", kind: .needsYou, on: owner)?.title, "Sub-agent")
+
+        let other = try await s.pair(link("bbbb"))
+        try XCTUnwrap(connections.last).online()
+        await settle()
+        XCTAssertEqual(s.chatForNotification("kid", kind: .needsYou, on: owner)?.title, "Sub-agent")
+        XCTAssertNil(s.chatForNotification("kid", kind: .needsYou, on: other))
+        XCTAssertNil(s.chatForNotification("kid", kind: .finished, on: owner))
+        XCTAssertNil(s.chatForNotification("kid", kind: .failed, on: owner))
+        XCTAssertEqual(s.chatForNotification("parent", kind: .finished, on: owner)?.title, "Parent")
+    }
+
     /// The phone last read A mid-run; A finished, synced, and went offline. B's copy is newer, so the
     /// combined list shows the run ended instead of A's stale Building, while the row still opens on A.
     func testNewerCopyReplacesAnOfflineOriginalsStaleState() async throws {

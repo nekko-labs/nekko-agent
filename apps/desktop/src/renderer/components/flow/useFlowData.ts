@@ -8,9 +8,9 @@ import { here, writable } from '../../views/fleetRouting.js';
 import { useVisibleInterval } from '../../visibleInterval.js';
 import { kindOf, type ArtState, type Kind } from '../fleet/fleetArt.js';
 import { useAnswers } from '../fleet/fleetRows.js';
-import { useAutomationTasks } from '../SystemAutomations.js';
+import { useAutomationTasks } from '../automationTasks.js';
 import { pendingRead, readWorkflows, readRunners } from './flowReads.js';
-import { appOf, itemsOf, YOU, type FlowComputer, type FlowItem, type FlowPerson, type FlowState } from './flowModel.js';
+import { appOf, itemsOf, runnerLine, YOU, type FlowComputer, type FlowItem, type FlowPerson, type FlowState } from './flowModel.js';
 
 /** An organization's computer that is not one of this account's own: someone else's, seen through Fleet. */
 type Shared = Pick<FleetComputerView, 'deviceId' | 'name' | 'os' | 'online' | 'you' | 'runners' | 'ownerEmail'>;
@@ -27,9 +27,6 @@ const runnerItem = (at: { computer: string; person: string }, r: { id: string; l
     stops: [{ key: 't:job', role: 'start', name: tx('When a job is queued'), app }, { key: 's:run', role: 'command', name: tx('Runs the job in a clean machine') }],
   };
 };
-
-/** Only GitHub can be connected from the app; a GitLab runner, set up elsewhere, shows by its jobs. */
-const codeHost = (v: RunnerView) => (v.slots.some((s) => s.job?.url?.includes('gitlab')) ? 'gitlab' : 'github');
 
 /** "ren" for ren@example.com, unless two people here share it. */
 function peopleOf(emails: string[]): FlowPerson[] {
@@ -102,7 +99,10 @@ export function useFlowData(looks?: Record<string, Looks>, snapshot?: WorkflowsS
       const at = { computer: p.id, person: YOU, remote: p.id !== here };
       const found = at.remote ? itemsOf(at, lists[p.id]?.flows, [], lists[p.id]?.tasks) : itemsOf(at, mine?.workflows, mine?.runs ?? [], tasks);
       items.push(...found);
-      if (!at.remote) items.push(...runners.map((v) => runnerItem({ computer: here, person: YOU }, { id: v.config.id, label: v.config.label, state: v.state, busy: v.slots.filter((s) => s.state === 'running' || s.state === 'draining').length, app: codeHost(v), remote: false })));
+      if (!at.remote) items.push(...runners.map((v) => {
+        const app = v.provider;
+        return { ...runnerItem({ computer: here, person: YOU }, { id: v.config.id, label: v.config.label, state: v.state, busy: v.slots.filter((s) => s.state === 'running' || s.state === 'draining').length, app, remote: false }), ...runnerLine(v, appOf(app)), next: undefined, ci: v };
+      }));
       // A chat an automation is running in is that automation, not another agent.
       const theirChats = new Set(found.filter((i) => i.state === 'running').flatMap((i) => [i.sessionId, i.run?.steps.filter((s) => s.sessionId).at(-1)?.sessionId]));
       for (const s of sessions) {

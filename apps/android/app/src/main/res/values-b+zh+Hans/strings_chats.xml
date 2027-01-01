@@ -35,7 +35,7 @@
     <string name="chats_notify_preview_desc">预览：一条带“拒绝”的批准请求，以及一条已完成的回复。</string>
     <string name="chats_notify_needs_approval">需要你批准</string>
     <string name="chats_notify_reply_ready">回复已就绪</string>
-    <string name="chats_notify_preview_text">%1$s · 打开 Nekko 查看。</string>
+    <string name="chats_notify_preview_text">%1$s · 打开 Nekko 查看</string>
     <string name="chats_notify_footer">通知只说明发生了什么，绝不显示聊天内容。你可以在设置中更改。</string>
     <string name="chats_notify_now">Nekko Agent · 现在</string>
     <string name="chats_deny">拒绝</string>

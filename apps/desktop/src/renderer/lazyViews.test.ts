@@ -27,6 +27,17 @@ describe('code splitting of the non-default views', () => {
     expect(app).toMatch(/from '\.\/lazyViews\.js'/);
   });
 
+  it('hands a page its props, preloaded or not', async () => {
+    const Page = ({ word }: { word: string }) => createElement('p', null, word);
+    const View = splitView(async () => ({ default: Page }));
+    const host = mount(createElement(Suspense, { fallback: 'loading' }, createElement(View, { word: 'lazy' })));
+    await act(async () => {});
+    expect(host.textContent).toBe('lazy');
+    act(() => root!.unmount());
+    await View.preload();
+    expect(mount(createElement(Suspense, { fallback: 'loading' }, createElement(View, { word: 'ready' }))).textContent).toBe('ready');
+  });
+
   it('renders an idle-loaded page directly on the first visit', async () => {
     const Page = () => createElement('p', null, 'page');
     const load = vi.fn(async () => ({ default: Page }));

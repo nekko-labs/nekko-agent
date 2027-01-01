@@ -21,6 +21,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     nonisolated static let denyAction = "nekko.deny"
     /// `userInfo` key on the note that says an answer did not reach the computer.
     nonisolated static let unsentKey = "unsent"
+    /// `userInfo` key on a needs-you notification that only moved on to the next chat: no banner.
+    nonisolated static let quietKey = "quiet"
 
     var onApprove: ((_ sessionId: String, _ callId: String, _ allow: Bool) async -> Void)?
     /// "Always allow this tool": opens the chat, whose card saves the tool and allows the call.
@@ -60,29 +62,44 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     private var postWrite: Task<Bool, Never>?
     func finishPosts() async { _ = await postWrite?.value }
 
+    @discardableResult
+    private func enqueuePost(_ operation: @escaping @MainActor () async -> Bool) -> Task<Bool, Never> {
+        let previous = postWrite
+        let write = Task {
+            _ = await previous?.value
+            return await operation()
+        }
+        postWrite = write
+        return write
+    }
+
     /// The task's value is whether iOS took the notification.
     @discardableResult
     private func submit(_ content: UNMutableNotificationContent, identifier: String) -> Task<Bool, Never> {
-        let previous = postWrite
-        let write: Task<Bool, Never> = Task {
-            _ = await previous?.value
-            let permission = await delivery.permission()
+        enqueuePost {
+            let permission = await self.delivery.permission()
             let kind = (content.userInfo["kind"] as? String).flatMap(PushKind.init(rawValue:))
-            guard permission.allowed, kind.map({ wants($0) }) ?? true else { return false }
+            guard permission.allowed, kind.map({ self.wants($0) }) ?? true else { return false }
             if !permission.sound { content.sound = nil }
             // Local notifications never carry a captured badge. One serial writer owns local counts.
             content.badge = nil
             do {
                 // Never a timed trigger: iOS can refuse one just after the app is installed (#4581).
-                try await delivery.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+                try await self.delivery.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
                 return true
             } catch {
                 Log.push.error("Notification refused: \(error.localizedDescription, privacy: .public)")
                 return false
             }
         }
-        postWrite = write
-        return write
+    }
+
+    /// Keep the lookup and removal together: an identifier can be reused by the next post.
+    private func enqueueRemoval(where matches: @escaping (UNNotificationRequest) -> Bool) {
+        enqueuePost {
+            await self.delivery.removeDelivered(where: matches)
+            return true
+        }
     }
 
     private var lastPosted: [String: Date] = [:]
@@ -115,8 +132,55 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     /// Chats that ended since the app was last open, by computer.
     private var ended: [String: EndedChats] = [:]
 
-    /// `finishedId`: the relay's name for this computer's one notification about finished chats.
-    func post(_ e: AgentEvent, chatTitle: String, computer: String, hideContent: Bool, computerId: String = "", finishedId: String? = nil) {
+    /// Chats and automations awaiting an answer, by computer, oldest first.
+    private var waiting: [String: [(tag: String, content: UNMutableNotificationContent)]] = [:]
+    private var waitingIds: [String: String] = [:]
+
+    private func recordWaiting(_ content: UNMutableNotificationContent, tag: String, computerId: String, needsYouId: String?) {
+        waiting[computerId, default: []].removeAll { $0.tag == tag }
+        waiting[computerId, default: []].append((tag, content))
+        if let needsYouId { waitingIds[computerId] = needsYouId }
+    }
+
+    private func showWaiting(_ computerId: String, quiet: Bool) {
+        guard let all = waiting[computerId], let newest = all.last,
+              let content = newest.content.mutableCopy() as? UNMutableNotificationContent else { return }
+        let id = waitingIds[computerId] ?? "nekko.needs-you.\(computerId)"
+        content.threadIdentifier = id
+        if all.count > 1 { content.subtitle = String(localized: "\(all.count - 1) more waiting") }
+        if quiet {
+            content.sound = nil
+            content.interruptionLevel = .passive
+            content.userInfo[Self.quietKey] = true
+        }
+        submit(content, identifier: id)
+    }
+
+    /// The approval or question for this chat was handled (here, on the computer or on another
+    /// device). Its notification goes, or moves on to a chat that still waits, without a sound.
+    func answered(tag: String) {
+        for (computerId, all) in waiting where all.contains(where: { $0.tag == tag }) {
+            waiting[computerId] = all.filter { $0.tag != tag }
+            showWaiting(computerId, quiet: true)
+        }
+        enqueueRemoval {
+            $0.content.userInfo["tag"] as? String == tag && $0.content.userInfo["kind"] as? String == PushKind.needsYou.rawValue
+        }
+    }
+
+    /// This computer said what waits (`tags`): its notification about anything else is out of date.
+    /// A dismissal is a silent push, which iOS may hold back or drop.
+    func keepWaiting(_ computerId: String, id: String?, tags: Set<String>) {
+        for entry in waiting[computerId] ?? [] where !tags.contains(entry.tag) { answered(tag: entry.tag) }
+        guard let id else { return }
+        enqueueRemoval {
+            $0.identifier == id && !(($0.content.userInfo["tag"] as? String).map(tags.contains) ?? false)
+        }
+    }
+
+    /// `finishedId` and `needsYouId`: the relay's names for this computer's notifications about finished and waiting chats.
+    func post(_ e: AgentEvent, chatTitle: String, computer: String, hideContent: Bool, computerId: String = "", finishedId: String? = nil,
+              needsYouId: String? = nil) {
         guard let kind = PushKind.of(e) else { return }
         let content = UNMutableNotificationContent()
         content.threadIdentifier = e.sessionId
@@ -124,21 +188,21 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         content.title = hideContent ? computer : chatTitle
         switch e {
         case .approvalRequired(_, let a):
-            content.body = hideContent ? "A tool needs your approval." : "Approve? \(Transcript.toolLabel(a.call))"
+            content.body = hideContent ? "A tool needs your approval" : "Approve? \(Transcript.toolLabel(a.call))"
             content.categoryIdentifier = ChatModel.offersAlwaysAllow(a.call) ? Self.mcpApprovalCategory : Self.approvalCategory
             content.userInfo["callId"] = a.call.id
             content.interruptionLevel = .timeSensitive
             content.sound = .default
         case .question(_, let q):
-            content.body = hideContent ? "Your computer has a question." : (q.questions.first?.question ?? "A question for you.")
+            content.body = hideContent ? "Your computer has a question" : (q.questions.first?.question ?? "A question for you")
             content.interruptionLevel = .timeSensitive
             content.sound = .default
         case .done:
-            content.body = "Finished on \(computer)."
+            content.body = "Finished on \(computer)"
             content.interruptionLevel = .passive
         case .error(_, let message):
             if ["stopped", "aborted"].contains(message.lowercased()) { return }
-            content.body = hideContent ? "Stopped with an error." : message
+            content.body = hideContent ? "Stopped with an error" : message
         default:
             return
         }
@@ -147,7 +211,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         if let last = lastPosted[key], Date().timeIntervalSince(last) < 5 { return }
         lastPosted[key] = Date()
         guard kind == .finished || kind == .failed else {
-            submit(content, identifier: "\(computerId).\(e.sessionId).\(UUID().uuidString)")
+            guard wants(kind) else { return }
+            recordWaiting(content, tag: E2E.activityTag(e.sessionId), computerId: computerId, needsYouId: needsYouId)
+            showWaiting(computerId, quiet: false)
             return
         }
         // One entry per computer, replaced each time and by the relay's pushes. It names a
@@ -192,7 +258,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let content = UNMutableNotificationContent()
         content.threadIdentifier = "nekko.runners"
         content.title = hideContent || title.isEmpty ? String(localized: "CI runner alert") : title
-        content.body = hideContent || body.isEmpty ? String(localized: "A Mac in your organization needs a look.") : body
+        content.body = hideContent || body.isEmpty ? String(localized: "A Mac in your organization needs a look") : body
         content.sound = .default
         content.userInfo = ["kind": PushKind.runner.rawValue, "tag": tag, "computerId": computerId]
         submit(content, identifier: "nekko.runner.\(tag)")
@@ -203,28 +269,31 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// Automations that wait for a yes, while connected out of sight (#5806). It names neither the automation nor
     /// what it asks, and has no buttons: a yes is only given in the app, below the whole question.
-    func postWaiting(_ runs: [WaitingAutomation], computerId: String, now: Date = Date()) {
+    func postWaiting(_ runs: [WaitingAutomation], computerId: String, needsYouId: String? = nil, now: Date = Date()) {
+        guard wants(.needsYou) else { return }
+        var added = false
         for run in runs where !toldQuestions.contains(run.hash) {
             toldQuestions.insert(run.hash)
             // One from before the app was connected was told by the computer's push.
             guard now.timeIntervalSince1970 * 1000 - Double(run.askedAt) < 120_000 else { continue }
             let tag = E2E.activityTag("run:" + run.runId)
             let content = UNMutableNotificationContent()
-            content.threadIdentifier = "nekko.automations"
             content.title = String(localized: "An automation needs your yes")
-            content.body = String(localized: "Open Nekko Agent to see what it asks.")
+            content.body = String(localized: "Open Nekko Agent to see what it asks")
             content.sound = .default
             content.interruptionLevel = .timeSensitive
             content.userInfo = ["kind": PushKind.needsYou.rawValue, "tag": tag, "computerId": computerId]
-            submit(content, identifier: "nekko.automation.\(tag)")
+            recordWaiting(content, tag: tag, computerId: computerId, needsYouId: needsYouId)
+            added = true
         }
+        if added { showWaiting(computerId, quiet: false) }
     }
 
     /// *Send a test notification* when the relay can't push: shown by the app. False when iOS refused it.
     func postTest(computer: String) async -> Bool {
         let content = UNMutableNotificationContent()
         content.title = "Nekko Agent"
-        content.body = "Test notification: \(computer) reached this iPhone."
+        content.body = "Test notification: \(computer) reached this iPhone"
         content.sound = .default
         content.userInfo = ["kind": PushKind.test.rawValue]
         return await submit(content, identifier: "nekko.test.\(UUID().uuidString)").value
@@ -237,7 +306,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let content = UNMutableNotificationContent()
         content.threadIdentifier = sessionId
         content.title = allow ? "Allow not sent" : "Deny not sent"
-        content.body = "\(why) Open the chat to answer again."
+        content.body = "\(why) Open the chat to answer again"
         content.sound = .default
         content.interruptionLevel = .timeSensitive
         content.userInfo = ["sessionId": sessionId, Self.unsentKey: true]
@@ -260,6 +329,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func clear(sessionId: String) {
+        answered(tag: E2E.activityTag(sessionId))
         Task {
             let center = UNUserNotificationCenter.current()
             let ids = await center.deliveredNotifications().filter { $0.request.content.threadIdentifier == sessionId }.map(\.request.identifier)
@@ -280,6 +350,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         guard kind.map({ wants($0) }) ?? true else { return [] }
         // There is no opened-chat tracker. Attention must still reach someone
         // viewing an unrelated chat. Finished replies remain quiet in foreground.
+        if info.quiet { return [.list] }
         let shown = kind == .needsYou || kind == .test || info.unsent
         return shown ? [.banner, .list, .sound] : []
     }

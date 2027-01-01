@@ -46,14 +46,13 @@ export function WorktreeOutputs({ onClose, onBusy, onChanged }: { onClose: () =>
 
   const ended = !!(result || error);
   return (
-    <section data-worktree-outputs aria-label="Clean build output" className="mx-3 mb-(--q-inline) grid gap-(--q-inline) px-4 py-(--q-inline)">
-      <h3 className="text-sm font-semibold">Clean build output</h3>
+    <section data-worktree-outputs aria-label="Clean build output" className="grid gap-(--q-inline)">
       {error ? <p role="alert" className="text-xs text-warning-text">{error}</p>
         : result ? <p role="status" className="text-sm">{result}</p>
           : !preview ? <p role="status" className="text-xs text-ink-soft">Checking for rebuildable output…</p>
             : <>
               <p className="text-xs text-ink-soft">Rust can rebuild these caches. Your checkout stays.</p>
-              {preview.offered.length ? <fieldset className="grid max-h-[220px] gap-(--q-inline) overflow-auto" disabled={busy}>
+              {preview.offered.length ? <fieldset className="grid max-h-[min(56vh,560px)] gap-(--q-inline) overflow-auto" disabled={busy}>
                 <legend className="sr-only">Choose a checkout</legend>
                 {preview.offered.map((item) => <label key={item.token} className="quiet-row grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2 px-2 py-1 text-sm">
                   <input type="radio" name="clean-build-output" className="mt-1 accent-(--accent)" checked={picked === item} onChange={() => setPicked(item)} />

@@ -1,5 +1,5 @@
 import { IpcChannels, IpcEvents, safetyExitNotice, type AgentEvent, type AppSettings, type RemoteAutomationsChange, type RemoteSafetyExit, type WorkflowsSnapshot } from '@nekko-agent/shared';
-import { decideNotification, FLEET_SETUP_LINK, decideReminderNotice, decideRunNotice, runNoticeKey, fleetSetupNotice, phoneAutomationsNotice, type Notice } from '../notificationPolicy.js';
+import { decideNotification, noticeWanted, FLEET_SETUP_LINK, decideReminderNotice, decideRunNotice, runNoticeKey, fleetSetupNotice, phoneAutomationsNotice, type Notice } from '../notificationPolicy.js';
 import type { EngineEndpoint } from './engine-process.js';
 
 export { createNativeNotificationPoster } from './nativeNotifications.js';
@@ -41,7 +41,7 @@ export function startMainNotifications(
       if (disposed) return;
       // Focus alone is insufficient: another chat or a non-chat view may be showing.
       const notice = decideNotification(event, { enabled: true, ...context(), titleOf: () => title });
-      if (!notice) return;
+      if (!notice || !noticeWanted(notice.kind, settings)) return;
       const now = Date.now();
       for (const [key, time] of recent) if (time <= now - 5000) recent.delete(key);
       const key = `${notice.sessionId}:${notice.kind}`;
@@ -66,7 +66,7 @@ export function startMainNotifications(
         const wf = workflows.find((w) => w.id === run.workflowId);
         if (!wf) continue;
         const notice = decideRunNotice(run, wf, { enabled: true, workflowsVisible: !windowHidden && visibleView === 'workflows' });
-        if (notice) post(notice);
+        if (notice && noticeWanted(notice.kind, settings)) post(notice);
       }
     } catch { /* Settings unavailable: do not bypass an opt-out. */ }
     // Keep the memory to runs still in the history.

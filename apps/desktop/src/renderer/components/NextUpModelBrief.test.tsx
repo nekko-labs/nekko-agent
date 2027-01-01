@@ -40,7 +40,7 @@ afterEach(() => { act(() => root?.unmount()); host.remove(); vi.useRealTimers();
 
 async function render(modelBrief: boolean) {
   await act(async () => {
-    root!.render(<NextUpPanel prefs={{ ...DEFAULT_NEXT_UP, show: true, modelBrief }} setPrefs={vi.fn()} pending={pending} sessions={[chat]} running={new Set()} onOpenChat={vi.fn()} onHandToAgent={vi.fn()} />);
+    root!.render(<NextUpPanel prefs={{ ...DEFAULT_NEXT_UP, show: true, modelBrief }} setPrefs={vi.fn()} pending={pending} sessions={[chat]} running={new Set()} onOpenChat={vi.fn()} onHandToAgent={vi.fn()} onReviewUnfinished={() => {}} />);
   });
 }
 
@@ -59,7 +59,7 @@ describe('A model-written brief', () => {
   it('falls back to the composed brief if a model call fails', async () => {
     nekko.writeBrief.mockRejectedValueOnce(new Error('unavailable'));
     await act(async () => root!.render(<NextUpPanel prefs={{ ...DEFAULT_NEXT_UP, show: true, modelBrief: true }} setPrefs={vi.fn()} pending={pending}
-      sessions={[{ ...chat, title: 'Retry prices' }]} running={new Set()} onOpenChat={vi.fn()} onHandToAgent={vi.fn()} />));
+      sessions={[{ ...chat, title: 'Retry prices' }]} running={new Set()} onOpenChat={vi.fn()} onHandToAgent={vi.fn()} onReviewUnfinished={() => {}} />));
     await act(async () => { vi.advanceTimersByTime(900); });
     expect(host.textContent).toContain('Model unavailable');
     expect(host.textContent).toContain('Retry prices has been waiting');
@@ -75,32 +75,41 @@ describe('A model-written brief', () => {
 });
 
 describe('reviewing agent work', () => {
-  it('keeps suggestions local, drafts without sending, refreshes unchanged facts and respects completion', async () => {
+  it('offers one review, keeps suggestions out of the brief, refreshes unchanged facts and respects completion', async () => {
     const { useStore } = await import('../store.js');
     const archiveChat = vi.fn(async () => {});
-    const onOpenChat = vi.fn(), seedComposer = vi.fn(), onRefresh = vi.fn(async () => {});
-    useStore.setState({ archiveChat, seedComposer });
+    const onOpenChat = vi.fn(), onReview = vi.fn(), setPrefs = vi.fn(), onRefresh = vi.fn(async () => {});
+    useStore.setState({ archiveChat });
     const offer: SessionSummary = { ...chat, id: 'offer', title: 'Tablet layout', replyFollowUps: [{ kind: 'suggestion', text: 'Check landscape' }] };
-    const show = async (archivedAt?: number) => {
-      await act(async () => root!.render(<NextUpPanel prefs={{ ...DEFAULT_NEXT_UP, show: true, modelBrief: true }} setPrefs={vi.fn()} pending={pending}
-        sessions={[{ ...chat, title: 'Check pricing' }, { ...offer, archivedAt }]} running={new Set()} onOpenChat={onOpenChat} onRefresh={onRefresh} onHandToAgent={vi.fn()} />));
+    const show = async (archivedAt?: number, tab: 'brief' | 'next' = 'brief') => {
+      await act(async () => root!.render(<NextUpPanel prefs={{ ...DEFAULT_NEXT_UP, show: true, modelBrief: true, tab }} setPrefs={setPrefs} pending={pending}
+        sessions={[{ ...chat, title: 'Check pricing' }, { ...offer, archivedAt }]} running={new Set()} onOpenChat={onOpenChat} onRefresh={onRefresh} onHandToAgent={vi.fn()} onReviewUnfinished={onReview} />));
       await act(async () => { vi.advanceTimersByTime(900); });
     };
     const click = async (selector: string) => act(async () => { host.querySelector<HTMLButtonElement>(selector)!.click(); });
     await show();
-    expect(host.textContent).toContain('Optional next steps');
-    expect(host.textContent).toContain('Check landscape');
+    // One offer, not a row per chat.
+    expect(host.textContent).toContain('Review with an agent');
+    expect(host.textContent).not.toContain('Check landscape');
     expect(nekko.writeBrief.mock.calls.flat().join(' ')).not.toMatch(/Tablet|landscape/);
-    await click('.next-up__review-actions button');
-    expect(onOpenChat).toHaveBeenCalledWith('offer');
-    expect(seedComposer).toHaveBeenCalledWith('offer', expect.stringContaining('suggested next steps'), []);
+    await click('[data-review-unfinished]');
+    expect(onReview).toHaveBeenCalledOnce();
     await click('[aria-label="Refresh brief"]');
     await act(async () => { vi.advanceTimersByTime(900); });
     expect(onRefresh).toHaveBeenCalledOnce();
     expect(nekko.writeBrief).toHaveBeenCalledTimes(2);
+    // The brief leads to the list, which opens there.
+    await click('[data-show-unfinished]');
+    await show(undefined, 'next');
+    expect(host.textContent).toContain('Check landscape');
+    await click('[data-show-unfinished]');
+    expect(host.textContent).not.toContain('Check landscape');
+    await click('[data-show-unfinished]');
+    await click('[data-next-up-item="offer"] .next-up__item-main');
+    expect(onOpenChat).toHaveBeenCalledWith('offer');
     await click('[data-done]');
     expect(archiveChat).toHaveBeenCalledWith('offer', true);
-    await show(now);
-    expect(host.textContent).not.toContain('Check landscape');
+    await show(now, 'next');
+    expect(host.querySelector('[data-next-up-section="unfinished"]')).toBeNull();
   });
 });
