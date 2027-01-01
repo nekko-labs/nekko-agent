@@ -137,9 +137,14 @@ pub(super) async fn recover(ctx: &Ctx, id: &str, action: &str, value: &Value) ->
     if action == "apps" || action == "confirm" {
         let token = value.as_str().unwrap_or_default().to_owned();
         let close = action == "confirm";
-        return tokio::task::spawn_blocking(move || if close { confirm(failure, &token) } else { review(failure) })
-            .await
-            .map_err(|e| e.to_string())?;
+        let turn = ctx.server.model.lock_pressure(id, failure).await?;
+        return tokio::task::spawn_blocking(move || {
+            // A disconnected caller must not release the lock while the worker still acts.
+            let _turn = turn;
+            if close { confirm(failure, &token) } else { review(failure) }
+        })
+        .await
+        .map_err(|e| e.to_string())?;
     }
     let model = ctx.library.find(id).await?.ok_or("The model is no longer installed.")?;
     let current = params["contextTokens"]
@@ -152,7 +157,7 @@ pub(super) async fn recover(ctx: &Ctx, id: &str, action: &str, value: &Value) ->
             .filter(|n| (MIN..=1048576).contains(n) && *n < current && n % STEP == 0)
             .ok_or("Choose a smaller context.")?;
         params["contextTokens"] = json!(tokens);
-        return Ok(ctx.server.load(id, params).await);
+        return ctx.server.model.retry_pressure(id, failure, params).await;
     }
     if action != "inspect" {
         return Err("Unknown recovery action.".into());

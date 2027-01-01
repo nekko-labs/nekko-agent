@@ -413,13 +413,10 @@ impl Server {
         m.insert("flyxInstall".into(), flyx);
         m.insert("bloomeryInstall".into(), bloomery);
         m.insert("engines".into(), engines);
-        for k in ["running", "startedAt", "resident", "loading", "log", "port"] {
+        for k in ["running", "startedAt", "resident", "loading", "log", "port", "pressureModel"] {
             if let Some(v) = state.get(k) {
                 m.insert(k.into(), v.clone());
             }
-        }
-        if let Some((id, _, _)) = self.model.recent_pressure() {
-            m.insert("pressureModel".into(), json!(id));
         }
         m.insert("settings".into(), Value::Object(settings));
         m.insert("memory".into(), launch::engine_memory(gpu.as_ref(), total));

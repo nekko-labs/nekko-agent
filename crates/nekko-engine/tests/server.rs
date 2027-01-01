@@ -301,6 +301,10 @@ impl Env for Fake {
         });
         Box::pin(async move { g })
     }
+    fn ram_headroom(&self) -> BoxFuture<Option<f64>> {
+        let bytes = self.case["ramHeadroomBytes"].as_f64();
+        Box::pin(async move { bytes })
+    }
     fn flags(&self, _: String) -> BoxFuture<Arc<HashSet<String>>> {
         let f = self.flags.clone();
         Box::pin(async move { f })
@@ -762,6 +766,63 @@ fn engine_rig_with_flags(name: &str, engine: Value, models: Value, flags: &[&str
 
 fn spawned(fake: &Fake) -> usize {
     fake.calls.lock().unwrap().iter().filter(|c| c.get("spawn").is_some()).count()
+}
+
+fn low_memory_rig(name: &str) -> (Arc<Fake>, Arc<ModelServer>) {
+    let (mut fake, server) =
+        engine_rig(name, json!({ "source": "managed" }), json!([{ "id": "m", "path": "<root>/m.gguf" }]));
+    drop(server);
+    Arc::get_mut(&mut fake).unwrap().case["ramHeadroomBytes"] = json!((1 << 30) - 1);
+    let server = ModelServer::new(fake.clone(), fake.clone(), false);
+    (fake, server)
+}
+
+#[tokio::test]
+async fn hard_memory_floor_exposes_the_failed_model_in_status() {
+    let (fake, server) = low_memory_rig("hard-memory-floor");
+    let result = server.load("m", json!({ "contextTokens": 4096 })).await;
+    assert_eq!(result["ok"], false, "{result}");
+    assert!(result["message"].as_str().unwrap().contains("less than 1 GiB"), "{result}");
+    assert_eq!(spawned(&fake), 0);
+    assert_eq!(server.status()["pressureModel"], "m");
+}
+
+#[tokio::test]
+async fn pressure_action_holds_off_load_invalidation_and_refuses_a_stale_failure() {
+    let (_, server) = low_memory_rig("pressure-action");
+    server.load("m", json!({})).await;
+    let (_, failure, _) = server.recent_pressure().unwrap();
+    let turn = server.lock_pressure("m", failure).await.unwrap();
+    let mut newer = std::pin::pin!(server.load("missing", json!({})));
+    tokio::select! {
+        biased;
+        _ = &mut newer => panic!("a newer load ran while a recovery action held the lock"),
+        _ = std::future::ready(()) => {}
+    }
+    assert_eq!(server.status()["pressureModel"], "m");
+    drop(turn);
+    newer.await;
+    assert!(server.status().get("pressureModel").is_none());
+    assert!(server.lock_pressure("m", failure).await.is_err());
+    assert!(server.retry_pressure("m", failure, json!({ "contextTokens": 2048 })).await.is_err());
+}
+
+#[tokio::test]
+async fn only_one_retry_can_use_a_pressure_failure() {
+    let (_, server) = low_memory_rig("pressure-retry");
+    assert_eq!(server.start().await["ok"], true);
+    server.load("m", json!({ "contextTokens": 4096 })).await;
+    let (_, failure, _) = server.recent_pressure().unwrap();
+    let (first, second) = tokio::join!(
+        server.retry_pressure("m", failure, json!({ "contextTokens": 2048 })),
+        server.retry_pressure("m", failure, json!({ "contextTokens": 1024 })),
+    );
+    let result = first.unwrap();
+    assert_eq!(result["ok"], false, "{result}");
+    assert!(second.is_err());
+    let (_, renewed, params) = server.recent_pressure().unwrap();
+    assert_ne!(renewed, failure);
+    assert_eq!(params["contextTokens"], 2048);
 }
 
 #[tokio::test(flavor = "multi_thread")]
