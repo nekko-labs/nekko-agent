@@ -196,9 +196,11 @@ const RENDER_CLOSE: &str = "</grok:render>";
 
 /// Match the exported citation type and its sole argument, not similar-looking render markup.
 fn is_inline_citation(block: &str) -> bool {
-    let Some((mut attrs, body)) = block.split_once('>') else { return false };
+    let Some((attrs, body)) = block.split_once('>') else { return false };
+    // Trim once so each attribute does not rescan the same trailing whitespace.
+    let mut attrs = attrs.trim_end();
     let mut inline = false;
-    while !attrs.trim().is_empty() {
+    while !attrs.is_empty() {
         if !attrs.starts_with(char::is_whitespace) {
             return false;
         }
@@ -678,6 +680,16 @@ mod tests {
 
         assert_eq!(roles_and_text(&out.chats[0])[0], ("user".into(), prompt));
         assert_eq!(out.counts, Counts::default());
+    }
+
+    #[test]
+    fn citation_with_many_attributes_and_trailing_whitespace_is_removed() {
+        let attrs = r#" card_id="c1""#.repeat(4_096);
+        let padding = " \t\n\u{2003}".repeat(4_096);
+        let reply = format!(
+            "Source <grok:render type=\"render_inline_citation\"{attrs}{padding}><argument name=\"citation_id\">1</argument></grok:render>."
+        );
+        assert_eq!(strip_citations(&reply), "Source.");
     }
 
     #[test]
