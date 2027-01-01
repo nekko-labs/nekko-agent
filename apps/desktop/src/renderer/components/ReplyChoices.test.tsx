@@ -69,7 +69,7 @@ describe('a reply\'s choices block (#5403)', () => {
     expect(host.textContent).toContain('2 of 3');
     type(q<HTMLInputElement>('[data-reply-choices-note-field]')!, 'after the release');
     click(q('[data-reply-choices-send]'));
-    expect(send).toHaveBeenCalledWith('Do these:\n1. Remove the unused `legacyAuth` flag\n2. Rename `fetchAll` to `listAll`\n\nNote: after the release');
+    expect(send).toHaveBeenCalledWith('Do these:\n1. Remove the unused `legacyAuth` flag\n2. Rename `fetchAll` to `listAll`\n\nNote: after the release', { action: 'mixed', detail: 'chars_1_20' });
     // Locked at once, before the message is in the transcript.
     expect(q('[data-reply-choices="sent"]')).not.toBeNull();
     expect(boxes()).toHaveLength(0);

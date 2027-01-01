@@ -111,6 +111,30 @@ After rollout, verify the property values rather than assuming them:
 Every query below starts at `<ENGINE_ROLLOUT_UTC>`. Replace that placeholder
 with the boundary found above. Keep the upper clock-skew guard.
 
+### Prompt sources
+
+For the reply split, count `feature_used` with `feature = prompt_reply`, broken down by `action`. Divide each count by all three actions in that scope. `suggested` is unchanged use; add `mixed` for any suggestion use. Break each action down by `detail` for the range of custom text. Keep first messages (`prompt_first`) and question cards (`prompt_question`) separate. For example, 6 custom, 3 suggested and 1 mixed reply means 30% unchanged and 40% with any suggestion, even if there were 10 first messages.
+
+```sql
+SELECT properties.feature AS scope,
+       properties.action AS source,
+       properties.detail AS custom_characters,
+       count() AS submissions
+FROM events
+WHERE event = 'feature_used'
+  AND properties.feature IN ('prompt_first', 'prompt_reply', 'prompt_question')
+  AND properties.action IN ('custom', 'suggested', 'mixed')
+  AND timestamp >= toDateTime('<ENGINE_ROLLOUT_UTC>')
+  AND timestamp <= now() + INTERVAL 1 DAY
+  AND coalesce(properties.internal, false) = false
+GROUP BY scope, source, custom_characters
+ORDER BY scope, source, custom_characters
+```
+
+- Use a window starting with the first build containing #6307. Count accepted desktop and Local Web UI chat submissions, including successful queue additions (not their later execution), not people, turns, clicks or impressions. Not every reply had suggestions available. Do not infer historical counts or a suggestion click-through rate.
+- A starter or inline suggestion must be explicitly accepted. Editing one can yield `mixed` with `chars_0` for a deletion. The composer estimates retained Unicode characters from each edit's unchanged prefix and suffix, not keystrokes. Clearing or fully replacing the text resets attribution. Repeated text can be ambiguous. Restored drafts have no saved attribution. Pasted, dictated or reused text without a tracked suggestion counts as custom.
+- A follow-up button counts as suggested even when delegated. Reply checklists and question cards count the user's notes, not generated labels or action results. One question submission may cover several answers. Excludes incognito, skips, attachment-only sends, secret fields, image and narration modes, automated sends, native phone and CLI. Do not sum bucket labels as exact lengths.
+
 ### Daily active chats and average per active install
 
 This query aggregates per install first. As a result, `sum(chats_for_install)`

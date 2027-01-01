@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { choiceSource, type PromptSource } from '../promptSource.js';
 import { CheckIcon } from '../icons.js';
 import { composeChoiceAnswer, nextUserMessage, parseChoiceAnswer, type ChoiceAnswer, type ReplyChoices as Choices } from '../replyChoices.js';
 
@@ -11,7 +12,7 @@ interface MessageLike { id: string; role: string; content: string }
 export interface ReplyChoicesChatValue {
   messages: readonly MessageLike[];
   /** Absent in a read-only chat: the block shows, but nothing can be sent. */
-  send?: (text: string) => void;
+  send?: (text: string, source?: PromptSource) => void;
   /** A watch's wake-up is not the person's answer. */
   isWake?: (content: string) => boolean;
 }
@@ -61,11 +62,12 @@ export function ReplyChoicesCard({ choices, inline }: { choices: Choices; inline
   }
 
   const count = ticked.filter(Boolean).length;
-  const text = composeChoiceAnswer(choices.items.filter((_, i) => ticked[i]).map((i) => i.text), note);
+  const labels = choices.items.filter((_, i) => ticked[i]).map((i) => i.text);
+  const text = composeChoiceAnswer(labels, note);
   const submit = () => {
     if (!text) return;
     setSent({ picked: ticked.flatMap((on, i) => (on ? [i] : [])), note: note.trim() || undefined });
-    send(text);
+    send(text, choiceSource([{ labels, note }]));
   };
   return (
     <div className="my-2 flex flex-col gap-1" data-reply-choices="open" role="group" aria-label={choices.title ?? 'Choices'}>

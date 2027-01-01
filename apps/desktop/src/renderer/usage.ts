@@ -5,6 +5,8 @@
  * Nothing is sent while reports are off (`capture` checks, and the engine
  * again).
  */
+import type { PromptSource } from './promptSource.js';
+import { useStore } from './store.js';
 import { capture } from './telemetry.js';
 
 /** The features that report their use, and that "Like this feature?" rates. */
@@ -31,6 +33,22 @@ export type FeatureAction =
 /** Record a use of `feature`. `detail` is a fixed word too: a tab, a period, a side. */
 export function track(feature: Feature, action: FeatureAction, detail?: string): void {
   capture('feature_used', detail ? { feature, action, detail } : { feature, action });
+}
+
+/** Snapshot consent at submission and check it again on acceptance. No replay
+ * across an off/on cycle, or when both turn-start and send completion arrive. */
+export function promptReport(feature: 'prompt_first' | 'prompt_reply' | 'prompt_question', source?: PromptSource) {
+  const consent = useStore.getState().settings?.telemetry;
+  if (!source || !consent?.enabled) return undefined;
+  const { action, detail } = source;
+  let reported = false;
+  return () => {
+    if (reported) return;
+    reported = true;
+    if (useStore.getState().settings?.telemetry?.installId === consent.installId) {
+      capture('feature_used', { feature, action, detail });
+    }
+  };
 }
 
 /** Where a "Like this feature?" sits, as reports and Nekko Cloud's `feedback.source` name it. */
