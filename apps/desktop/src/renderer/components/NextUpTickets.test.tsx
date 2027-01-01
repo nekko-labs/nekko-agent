@@ -39,7 +39,7 @@ afterEach(() => { act(() => root?.unmount()); host.remove(); });
 
 async function render(prefs: Partial<NextUpPrefs>) {
   await act(async () => {
-    root!.render(<NextUpPanel prefs={{ ...DEFAULT_NEXT_UP, show: true, tab: 'next', ...prefs }} setPrefs={vi.fn()} pending={{}} sessions={[]} running={new Set()} onOpenChat={vi.fn()} onHandToAgent={vi.fn()} />);
+    root!.render(<NextUpPanel prefs={{ ...DEFAULT_NEXT_UP, show: true, tab: 'next', ...prefs }} setPrefs={vi.fn()} pending={{}} sessions={[]} running={new Set()} onOpenChat={vi.fn()} onHandToAgent={vi.fn()} onReviewUnfinished={() => {}} />);
   });
   await act(async () => { await Promise.resolve(); });
 }

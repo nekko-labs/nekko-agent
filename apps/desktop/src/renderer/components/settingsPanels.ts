@@ -41,7 +41,7 @@ export function goToSettingsPanel(id: string, page = settingsPageOf(id)): void {
   }
   openSettingsPanel(id, page);
   requestAnimationFrame(() => {
-    // Left again before this frame: the focus is already where going back put it.
+    // Back was pressed first: the focus is already where it belongs.
     if (useSettingsPanels.getState()[page] !== id) return;
     const panel = document.getElementById(`settings-${id}`);
     if (panel?.hasAttribute('data-nested')) {

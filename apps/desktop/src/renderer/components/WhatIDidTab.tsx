@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useStore } from '../store.js';
 import { QuietTabs } from './primitives/Quiet.js';
 import { Markdown } from './Markdown.js';
-import { isWriting, systemState, useAutomationTasks } from './SystemAutomations.js';
+import { isWriting, systemState, useAutomationTasks } from './automationTasks.js';
 import { track } from '../usage.js';
 import { WHAT_I_DID_PERIODS, findWhatIDid, latestSummary, summaryFileName, whatIDidTask, type WhatIDidPeriod } from '../whatIDid.js';
 
