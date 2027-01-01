@@ -462,6 +462,7 @@ fn subscription_chat_counts<'a>(
 
 /// A running turn, as the routes that reach into it see it.
 struct Shared {
+    local_frame: Option<String>,
     turn_photo: Option<String>,
     admitted: bool,
     session_id: String,
@@ -1517,7 +1518,7 @@ impl Turns {
             let folders =
                 crate::media_tools::Folders { roots: &roots, open: self.bridge_open(&entry.session_id).await };
             let turn = self.active_by_session(&entry.session_id);
-            let photo = turn.as_ref().and_then(|t| t.turn_photo.as_deref());
+            let photo = turn.as_ref().and_then(|t| t.local_frame.as_deref().or(t.turn_photo.as_deref()));
             // A Video chat's own model and shape drive a clip the call left open.
             let input = crate::media_tools::chat_clip_input(&session, &server.ready_video_models().await, &input);
             let frame = match crate::media_tools::bridge_frame(&session, photo, &input, &folders, &kept) {
@@ -1712,11 +1713,13 @@ impl Turns {
     fn launch_turn(
         self: &Arc<Self>,
         hub: Hub,
-        spec: Value,
+        mut spec: Value,
         wake: bool,
         admitted: bool,
     ) -> Result<(String, Ended), String> {
         let turn_id = str_at(&spec, "turnId").ok_or("chat:turn needs a turnId")?.to_string();
+        // Remove the tool-only payload before any provider or follow-up can see it.
+        let local_frame = spec.get_mut("opts").and_then(|opts| crate::media_tools::take_local_frame(opts, wake));
         let opts = spec.get("opts").cloned().ok_or("chat:turn needs the send options")?;
         let session_id = str_at(&opts, "sessionId").ok_or("chat:turn needs a sessionId")?.to_string();
         if !nekko_store::valid_id(&session_id) {
@@ -1736,6 +1739,7 @@ impl Turns {
         let claude_code = provider_kind == "claude-code";
         let (tx, rx) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared {
+            local_frame,
             turn_photo: crate::media_tools::turn_photo(&opts, wake),
             decline_reasons: Mutex::default(),
             admitted,
@@ -5686,13 +5690,18 @@ impl TurnTools {
             }
             let session = lock(&self.session).clone();
             let tc = ToolCall { id: id.to_string(), name: name.to_string(), input: input.clone() };
-            let frame =
-                match crate::media_tools::native_frame(&tc, &input, &session, self.shared.turn_photo.as_deref(), ctx)
-                    .await
-                {
-                    Ok(f) => f,
-                    Err(e) => return Ok(error(id, e)),
-                };
+            let frame = match crate::media_tools::native_frame(
+                &tc,
+                &input,
+                &session,
+                self.shared.local_frame.as_deref().or(self.shared.turn_photo.as_deref()),
+                ctx,
+            )
+            .await
+            {
+                Ok(f) => f,
+                Err(e) => return Ok(error(id, e)),
+            };
             // A project copy is approved now, while this turn can still ask.
             let project = match input.get("path").and_then(Value::as_str).filter(|p| !p.trim().is_empty()) {
                 Some(p) if !p.to_lowercase().ends_with(".webp") => {

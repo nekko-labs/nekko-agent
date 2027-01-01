@@ -128,6 +128,9 @@ app.whenReady().then(async () => {
       await open({ oldClip: true, pictures: 2, open: false }, 1400, 860);
       await press('Again'); await until('photoStage.calls.some(c => c.turn)', 'repeat old clip');
       await check('old clip uses portrait preset despite landscape source', 'photoStage.calls.some(c => c.turn?.images === 1 && c.turn.size?.width === 576 && c.turn.size?.height === 1024)');
+      await open({ type: 'video' }); await paste(0); await sleep(800); await type('Pan slowly');
+      await click('[data-composer-action="send"]'); await until('photoStage.calls.some(c => c.chat)', 'clip request');
+      await check('clip frame stays outside provider attachments', 'photoStage.calls.some(c => c.chat?.localClipFrame && !c.chat.images && c.chat.providerId === "fixture")');
       await open({ duplicate: true }); await type('Retry saved turn'); await click('[data-composer-action="send"]');
       await until('photoStage.calls.some(c => c.turn?.clientMessageId)', 'retry sent'); await sleep(500);
       await check('duplicate reloads the saved reply and exits generation without an event', `document.body.innerText.includes("Previously saved result") && !document.querySelector('[data-composer-action="stop"]')`);

@@ -56,6 +56,8 @@ const bridge: any = {
   engineImageCompanions: async (id: string) => (can[id] ? { label: id, ready: true, files: [], missingBytes: 0, capabilities: can[id][0], defaults: { steps: can[id][1], cfgScale: can[id][2] } } : null),
   onAgentEvent: (f: any) => { hear.add(f); return () => hear.delete(f); },
   stopChat: async () => { stopped = true; },
+  localClipFrame: async () => true,
+  sendChat: async (opts: any) => { calls.push({ chat: opts }); },
   photoFields: async () => !scene.legacy,
   photoReceipts: async () => !scene.legacy,
   generateImageTurn: async (o: any) => {

@@ -1649,6 +1649,8 @@ export function queueItemPayload(item: QueuedPrompt): QueuePayload {
 }
 
 export interface SendOptions {
+  /** Local clip tool only. Never part of the provider transcript. */
+  localClipFrame?: string;
   sessionId: string;
   providerId: string;
   modelId: string;

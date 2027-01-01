@@ -1633,7 +1633,7 @@ impl SessionStore {
                 let params = params.as_object_mut().ok_or("Invalid picture settings")?;
                 for (key, value) in fields {
                     match key.as_str() {
-                        "videoFrames" if value.is_null() => {
+                        "videoFrames" | "modelId" if value.is_null() => {
                             params.shift_remove(key);
                             continue;
                         }

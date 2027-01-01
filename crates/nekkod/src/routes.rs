@@ -767,6 +767,7 @@ impl Table {
             crate::compaction::CHANNELS,
             handler!(|ctx, channel, args| ctx.compactions.clone().route(ctx, channel, &args).await),
         );
+        t.add(&["chat:localClipFrame"], handler!(|ctx, channel, args| Ok(Value::Bool(true))));
         t.add(&["chat:photoFields"], handler!(|ctx, channel, args| Ok(Value::Bool(true))));
         t.add(&["chat:photoReceipts"], handler!(|ctx, channel, args| Ok(Value::Bool(true))));
         t.add(

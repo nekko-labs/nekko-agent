@@ -301,3 +301,5 @@ Stage edits send only the changed fields for the host to merge under its chat lo
 On receipt-capable hosts ordinary sends use captured parameters for this picture only, without resaving defaults after folding. Legacy ordinary sends retain their original request format. Compare requires the original first source; a later photo cannot replace it.
 
 Every entry into Photo checks the saved model inside the queued mode change, including a switch through Chat. Again uses the original clip’s nearest shape preset when requested dimensions are absent, even with a first frame.
+
+Video stage first frames travel only in localClipFrame. The daemon removes that field before provider processing and supplies it only to local clip tools. Hosts without support and busy chats keep the draft rather than queueing provider-visible images. Photo mode changes patch only model and sampling on capable hosts. Live provider verification remains outstanding.

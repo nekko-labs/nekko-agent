@@ -587,6 +587,14 @@ fn keep_clip(result: &Value, kept: &std::path::Path, project: Option<&str>) -> R
     Ok(paths)
 }
 
+pub fn take_local_frame(opts: &mut Value, wake: bool) -> Option<String> {
+    let frame = opts.as_object_mut()?.shift_remove("localClipFrame")?;
+    if wake {
+        return None;
+    }
+    frame.as_str().filter(|s| s.starts_with("data:image/")).map(str::to_owned)
+}
+
 /// Only the current send supplies an implicit frame. A wake-up has no new prompt.
 pub fn turn_photo(opts: &Value, wake: bool) -> Option<String> {
     if wake {
@@ -1349,9 +1357,17 @@ mod tests {
     fn a_video_chats_clip_starts_from_the_photo_just_sent() {
         let photo = |n: &str| format!("data:image/png;base64,{n}");
         let sent = json!({ "chatType": "video", "messages": [{ "role": "user", "images": [photo("AA")] }] });
+        let mut private = json!({"text":"pan", "localClipFrame":photo("DD")});
+        let local = take_local_frame(&mut private, false);
+        assert_eq!(local, Some(photo("DD")));
+        assert_eq!(private, json!({"text":"pan"}));
+        let mut transcript = json!({"messages":[]});
+        nekko_turn::input::apply_turn_input(&mut transcript, &private, 1);
+        assert!(!transcript.to_string().contains("data:image/"));
         let opts = json!({ "images": [photo("BB"), photo("CC")] });
         let dir = std::env::temp_dir();
         let folders = Folders { roots: &[], open: false };
+        assert_eq!(bridge_frame(&sent, local.as_deref(), &json!({}), &folders, &dir), Ok(Some(photo("DD"))));
         let frame = |opts: &Value, wake, input: Value| {
             bridge_frame(&sent, turn_photo(opts, wake).as_deref(), &input, &folders, &dir.join("no-pictures-here"))
         };

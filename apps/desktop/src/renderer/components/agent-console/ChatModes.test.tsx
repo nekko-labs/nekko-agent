@@ -68,6 +68,11 @@ describe('the Configurations panel', () => {
     await choosePanelMode('s', 'multimodal', { chatType: 'video' } as Session);
     await choosePanelMode('s', 'image', { chatType: 'multimodal' } as Session);
     expect(calls.at(-1)).toMatchObject({ chatType: 'image', imageParams: { modelId: 'other', width: 576, videoFrames: 81 } });
+    Object.assign(window.nekko, { photoFields: async () => true });
+    await choosePanelMode('s', 'image', { chatType: 'multimodal' } as Session);
+    expect(calls.at(-1)).toMatchObject({ chatType: 'image', imageFields: { modelId: 'other', steps: 28, cfgScale: 4 } });
+    expect(calls.at(-1)).not.toHaveProperty('imageParams');
+    expect(calls.at(-1)?.imageFields).not.toHaveProperty('videoFrames');
     await Promise.all([
       choosePanelMode('s', 'image', { chatType: 'video', imageParams: { modelId: 'clip' } } as Session),
       choosePanelMode('s', 'multimodal'),

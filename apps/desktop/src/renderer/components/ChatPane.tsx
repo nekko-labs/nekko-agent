@@ -2556,6 +2556,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const skills = activeSkills;
     const images = pendingImages;
     const videos = pendingVideos;
+    const localClipFrame = videoMode ? images[0] : undefined;
+    if (localClipFrame && !await window.nekko.localClipFrame?.()) {
+      useStore.getState().pushToast('error', 'Update the computer to use a private first frame. Your draft is saved.');
+      return false;
+    }
     // A file sent on its own still says what it is.
     const typed = input.trim() || (images.length || videos.length || override !== undefined ? '' : attachmentOnlyText(sendablePaths));
     const text = skillsTurnText(skills.map((k) => k.template), typed);
@@ -2566,6 +2571,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     // wake-up waiting on a background sub-agent sends no events for minutes,
     // and a prompt sent then would wait unseen behind it instead of queuing.
     if ((streamingRef.current || await checkEngineRun() === true) && !imageMode) {
+      if (localClipFrame) {
+        useStore.getState().pushToast('info', 'Wait for the current reply before sending a first frame.');
+        return false;
+      }
       if (override === undefined) await queueDraft(report);
       else {
         const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(applyWorkflow(input), images, skills, videos));
@@ -2624,7 +2633,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       providerId: brain.providerId,
       modelId: brain.modelId,
       text: applyWorkflow(text),
-      ...(images.length ? { images } : {}),
+      ...(localClipFrame ? { localClipFrame } : images.length ? { images } : {}),
       ...(videos.length ? { videos } : {}),
       ...(skillRecord ? { skill: skillRecord } : {}),
       ...(pick ? { route: {
@@ -2794,6 +2803,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Queue the draft to run after the current reply (and any earlier queued
   // items). Useful for lining up follow-ups while an agent is working.
   const queueDraft = async (report?: () => void) => {
+    if (videoMode && pendingImages.length) {
+      useStore.getState().pushToast('info', 'Wait for the current reply before sending a first frame.');
+      return;
+    }
     const images = pendingImages;
     const videos = pendingVideos;
     const skills = activeSkills;
