@@ -157,7 +157,12 @@ export function AccountPage({ settings, update, active, goTo }: {
         </ErrorBoundary>
       </SettingsPanel>
 
-      <SettingsPanel id="profile" title={profilesEnabled(settings) ? tx('Profiles') : tx('About you')} line={profilesEnabled(settings) ? activeProfile(settings).name : settings.userName?.trim()} Icon={UserIcon}>
+      <SettingsPanel id="profile" title={profilesEnabled(settings) ? tx('Profiles') : tx('Your profile')} line={profilesEnabled(settings) ? activeProfile(settings).name : name} Icon={UserIcon}>
+        {signedIn && status && (
+          <ErrorBoundary label={msg('Account')}>
+            <AccountOverviewSection status={status} busy={busy} setBusy={setBusy} setStatus={setStatus} setError={setError} onProfile={setProfile} />
+          </ErrorBoundary>
+        )}
         <ErrorBoundary label={msg('Profiles')}><ProfilesSection /></ErrorBoundary>
         <AboutYouSection settings={settings} update={update} />
       </SettingsPanel>
@@ -171,7 +176,6 @@ export function AccountPage({ settings, update, active, goTo }: {
       {signedIn && status && (
         <SettingsPanel id="data" title={tx('Privacy and data')} Icon={ShieldIcon}>
           <ErrorBoundary label={msg('Account')}>
-            <AccountOverviewSection status={status} busy={busy} setBusy={setBusy} setStatus={setStatus} setError={setError} onProfile={setProfile} />
             <AccountDataSection />
             <AccountCloseSection status={status} busy={busy} setBusy={setBusy} setStatus={setStatus} />
           </ErrorBoundary>

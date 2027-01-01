@@ -39,9 +39,9 @@ Account replaces the pages Profile, Help out the Nekko Team, Nekko Cloud and Sto
 | Sync | The sync settings, or the invite | `settings-cloud` |
 | Fleet | The fleet's computers and people, or the invite | `settings-fleet` |
 | Server | Nekko Cloud or your own server, and what runs where | `settings-hosting` |
-| Profiles (About you while Profiles is off) | A card for each profile, or the one profile's icon and colour, then About you | `settings-profile` |
+| Your profile (Profiles when enabled) | When signed in, show the editable account display name, sign-in email, device count and Sign out for this device. Follow with profile appearance or profile cards, then About you | `settings-profile` |
 | Storage | [Storage](storage-settings.md), here and in Nekko Cloud | `settings-storage` |
-| Privacy and data (signed in) | Name, email preferences, download, devices, leaving | `settings-data` |
+| Privacy and data (signed in) | Email preferences, download, session management and account closure | `settings-data` |
 | Help out the Nekko team | Usage reports, the GitHub star | `settings-support` |
 
 Signed out, Sync starts open. Old links and the command palette open the panel their target moved to. Search in Settings opens every panel.
