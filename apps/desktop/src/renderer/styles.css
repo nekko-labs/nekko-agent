@@ -4743,15 +4743,16 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
   outline: 2px solid var(--accent); outline-offset: -2px;
 }
 /* Compact (Settings > Look and layout): one line per chat. The model line closes up when the density
-   changes, and floats under the chat you rest on. A line that carries a pull request stays. */
+   changes, and floats under the chat you rest on or reach by keyboard. It takes no clicks, since it covers
+   the next chat. A line that carries a pull request stays, and so does every line without a mouse. */
 .agent-chip-model { interpolate-size: allow-keywords; overflow: clip; transition: height var(--dur-med) var(--ease-out), opacity var(--dur-fast) var(--ease-out); }
 .agent-chip-chat { transition: padding-block var(--dur-med) var(--ease-out); }
 :root[data-theme-density='compact'] .agent-chip { padding-block: 3px; border-radius: var(--radius-md); }
 :root[data-theme-density='compact'] .agent-panel-group .space-y-1 > * { margin-block: 0; }
-:root[data-theme-density='compact'] .agent-chip-model:not(:has([data-session-pr-chip])) { height: 0; margin-top: 0; opacity: 0; }
 @media (hover: hover) {
+  :root[data-theme-density='compact'] .agent-chip-model:not(:has([data-session-pr-chip])) { height: 0; margin-top: 0; opacity: 0; }
   :root[data-theme-density='compact'] .agent-chip:is(:hover, :focus-visible) .agent-chip-model:not(:has([data-session-pr-chip])) {
-    position: absolute; z-index: 5; top: calc(100% - 2px); left: 24px; max-width: calc(100% - 32px); height: auto; padding: 4px 10px; opacity: 1;
+    position: absolute; z-index: 5; top: calc(100% - 2px); left: 24px; max-width: calc(100% - 32px); height: auto; padding: 4px 10px; opacity: 1; pointer-events: none;
     border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow-float);
     transition: opacity var(--dur-fast) var(--ease-out) 450ms;
   }

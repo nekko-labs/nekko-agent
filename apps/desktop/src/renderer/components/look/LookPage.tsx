@@ -4,6 +4,7 @@ import { ChatIcon, ChevronIcon, LayoutIcon, ListIcon, PanelLeftIcon, PencilIcon,
 import { loadWallState, saveWallState, toWallSetting } from '../../commandWall.js';
 import { useAgentsView } from '../../agentsView.js';
 import { useComposerStyle } from '../../composerPanel.js';
+import { densityOf } from '../../density.js';
 import { readTone } from '../../experienceTone.js';
 import { PLAN_DISPLAYS, type PlanDisplay } from '../../planDisplay.js';
 import { navOrder, railItemVisible } from '../../nav-order.js';
@@ -43,11 +44,6 @@ type Update = (patch: Partial<AppSettings>) => unknown;
 type Props = { settings: AppSettings; update: Update };
 
 const prefersDark = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-
-/** What is drawn now: the person's own density, else the theme's. */
-export function densityOf(settings: AppSettings): Look['density'] {
-  return settings.density ?? (themeInUse(settings).preset?.density === 'compact' ? 'compact' : 'comfortable');
-}
 
 /** The theme that is on, as its cat: one half lit, one in shade. Light and dark open from the switch. */
 function ThemeCard({ settings, look }: { settings: AppSettings; look: Look }) {

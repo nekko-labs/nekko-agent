@@ -3,13 +3,13 @@ import type { AppSettings } from '@nekko-agent/shared';
 import { noticeWanted, type Notice } from '../../../notificationPolicy.js';
 import { ChevronIcon } from '../../icons.js';
 import { useAgentsView } from '../../agentsView.js';
+import { densityOf } from '../../density.js';
 import { useComposerStyle } from '../../composerPanel.js';
 import { msg, tx, useTexts } from '../../texts.js';
 import { Toggle } from '../../views/SettingsView.js';
 import { SlideToggle } from '../library/SlideToggle.js';
 import { NekkoAvatar } from '../Mascot.js';
 import { SettingRow, SettingsSection } from '../SettingsSection.js';
-import { densityOf } from './LookPage.js';
 import { LookPreview } from './LookPreview.js';
 import './look.css';
 

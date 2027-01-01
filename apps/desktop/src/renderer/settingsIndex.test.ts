@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AppSettings } from '@nekko-agent/shared';
+import { setPluginThemePresets, themePresetFromPlugin, type AppSettings } from '@nekko-agent/shared';
 
 vi.mock('./store.js', () => ({ useStore: { getState: () => ({}), setState: () => {} }, textScaleOf: (v?: number) => v ?? 100 }));
 const { matchSettings, matchSettingsPages, SETTINGS_INDEX } = await import('./settingsIndex.js');
@@ -48,6 +48,18 @@ describe('command palette settings search', () => {
     expect(matchSettingsPages('notifications').map((page) => page.group)).toEqual(['notifications']);
     expect(matchSettingsPages('density').map((page) => page.group)).toEqual(['customize']);
     expect(matchSettingsPages('remote access').map((page) => page.group)).toEqual(['phone']);
+  });
+
+  it('reads Density as it is drawn: the theme\'s own until the person picks one', () => {
+    const density = SETTINGS_INDEX.find((e) => e.id === 'density')!.control;
+    if (density.kind !== 'select') throw new Error('select expected');
+    setPluginThemePresets([themePresetFromPlugin({ kind: 'theme', id: 'com.example.ide:ide', part: 'ide', from: { plugin: 'com.example.ide', name: 'IDE', version: '1.0.0', level: 'style', verified: false },
+      detail: { id: 'ide', label: 'IDE', mode: 'dark', accent: '#4d9df8', accent2: '#61afef', density: 'compact' } } as never)!]);
+    const s = { theme: 'dark', themePreset: 'com.example.ide:ide', accent: '#4d9df8', accent2: '#61afef' } as unknown as AppSettings;
+    expect(density.get(s)).toBe('compact');
+    expect(density.get({ ...s, density: 'comfortable' })).toBe('comfortable');
+    setPluginThemePresets([]);
+    expect(density.get({} as AppSettings)).toBe('comfortable');
   });
 
   it('keeps sibling keys when a nested switch flips, and inverts Confirm deletions', () => {

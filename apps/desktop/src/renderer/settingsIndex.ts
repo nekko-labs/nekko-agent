@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { AUTO_ARCHIVE_CHOICES, autoArchiveDays, telemetryChoice, type AppSettings } from '@nekko-agent/shared';
+import { densityOf } from './density.js';
 import { languageChoices, languagePatch, supportedLanguage, translate } from './i18n.js';
 import { railItemVisible } from './nav-order.js';
 import { textScaleOf, useStore } from './store.js';
@@ -89,7 +90,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: 'mascot', label: 'Show Nekko mascot', group: 'customize', keywords: 'fun cat', control: toggle((s) => s.mascotEnabled === true, (v) => ({ mascotEnabled: v })) },
   { id: 'desktop-notifications', label: 'Desktop notifications', group: 'notifications', keywords: 'alerts system', control: toggle((s) => s.desktopNotifications !== false, (v) => ({ desktopNotifications: v })) },
   { id: 'notify-when-needed', label: 'Notify only when I’m needed', group: 'notifications', keywords: 'alerts quiet finished replies fewer', control: toggle((s) => s.notifyWhenNeeded === true, (v) => ({ notifyWhenNeeded: v })) },
-  { id: 'density', label: 'Density', group: 'customize', keywords: 'compact comfortable spacing tight rows chats', control: { kind: 'select', options: [{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }], get: (s) => s.density ?? 'comfortable', set: (v) => ({ density: v === 'compact' ? 'compact' : 'comfortable' }) } },
+  { id: 'density', label: 'Density', group: 'customize', keywords: 'compact comfortable spacing tight rows chats', control: { kind: 'select', options: [{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }], get: densityOf, set: (v) => ({ density: v === 'compact' ? 'compact' : 'comfortable' }) } },
   { id: 'plan-display', label: 'Plan display', group: 'customize', keywords: 'composer hidden restore full balanced rows completed timeline dots', control: { kind: 'select', options: PLAN_DISPLAYS, get: s => s.planDisplay ?? 'balanced', set: v => ({ planDisplay: v as PlanDisplay }) } },
   { id: 'text-size', label: 'Text size', group: 'customize', keywords: 'font scale zoom accessibility bigger larger smaller preview', control: { kind: 'select', options: TEXT_SCALES.map((n) => ({ value: String(n), label: `${n}%` })), get: (s) => String(textScaleOf(s.textScale)), set: (v) => ({ textScale: Number(v) }) } },
   { id: 'internet-recovery', label: 'Automatically resume after internet restoration', group: 'agents', keywords: 'offline reconnect retry', control: toggle((s) => s.autoResumeOnInternetRestore === true, (v) => ({ autoResumeOnInternetRestore: v })) },
