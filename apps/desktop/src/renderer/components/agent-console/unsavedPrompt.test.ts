@@ -63,12 +63,12 @@ describe('refusedDraft', () => {
     expect(refusedDraft([prior, { ...next, id: 'after' }], next, draft, empty, before)).toBeNull();
   });
 
-  it('restores a photo draft only over the files left by that send', () => {
+  it('keeps new edits and restores only what Photo removed', () => {
     const draft = { ...kept, videos: ['clip'] };
     const after = { ...draft, text: '', images: [] };
     expect(refusedDraft([], sent, draft, after, new Set<string>())).toBe(draft);
-    expect(refusedDraft([], sent, draft, { ...after, paths: [] }, new Set<string>())).toBeNull();
-    expect(refusedDraft([], sent, draft, { ...after, text: 'next' }, new Set<string>())).toBeNull();
+    expect(refusedDraft([], sent, draft, { ...after, paths: [] }, new Set<string>())).toEqual({ ...draft, paths: [] });
+    expect(refusedDraft([], sent, draft, { ...after, text: 'next', images: ['new'] }, new Set<string>())).toEqual({ ...draft, text: ['next', draft.text].join('\n\n'), images: ['new', ...draft.images] });
   });
 
   it('gives the draft back when the engine refused it before saving', () => {

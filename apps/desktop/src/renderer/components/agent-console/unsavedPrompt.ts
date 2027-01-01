@@ -54,7 +54,14 @@ export function refusedDraft(
   } else if (unsavedPrompt(saved, sent) === null) return null;
   if (current && beforePhoto) {
     const same = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
-    if (current.text || current.images.length || !same(current.paths, kept.paths) || !same(current.videos, kept.videos)) return null;
+    if (current.text || current.images.length || !same(current.paths, kept.paths) || !same(current.videos, kept.videos)) {
+      // Restore only what Photo consumed. Keep newer work first and never reattach removed files.
+      return {
+        ...current,
+        text: current.text === kept.text ? current.text : [current.text, kept.text].filter(Boolean).join('\n\n'),
+        images: [...current.images, ...kept.images.filter(image => !current.images.includes(image))],
+      };
+    }
   } else if (current && !blank(current)) return null;
   return kept;
 }

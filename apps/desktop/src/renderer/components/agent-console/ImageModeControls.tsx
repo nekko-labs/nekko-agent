@@ -223,14 +223,15 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
   const latest = useRef(session);
   latest.current = session;
   const saves = useRef(0);
-  const save = (patch: Partial<ImageChatParams>) => {
+  const save = (patch: Partial<ImageChatParams>, queued = false) => {
     const before = latest.current;
     const imageParams = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...before.imageParams, ...patch };
     const mine = ++saves.current;
     const show = (s: Session) => { latest.current = s; onChange(s); };
     // Shown at once, so the slider and the frame follow the hand; the saved chat follows, unless a newer change is on its way.
     show({ ...before, imageParams });
-    return stageWrite(session.id, () => window.nekko.setSessionOptions(session.id, { imageParams })).then((s) => {
+    const write = () => window.nekko.setSessionOptions(session.id, { imageParams });
+    return (queued ? write() : stageWrite(session.id, write)).then((s) => {
       if (!s) throw new Error('This chat could not be saved.');
       if (mine === saves.current) show(s);
     }).catch((e: Error) => { if (mine === saves.current) show(before); pushToast('error', e.message); });
@@ -305,17 +306,19 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
 
   // The photo's own size: an edit keeps its shape, and a clip starts in the nearest one offered.
   const [own, setOwn] = useState<{ src: string; width: number; height: number } | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!photo) { setOwn(null); return; }
     let live = true;
-    photoSize(photo).then((size) => {
+    const measure = async () => {
+      const size = await photoSize(photo);
       if (!live) return;
       setOwn({ src: photo, ...size });
       const shape = kind === 'video' ? clipShapeFrom(session.id, photo, size) : null;
-      if (shape) void save(shape);
-    }).catch(() => {});
+      if (shape) await save(shape, true);
+    };
+    void (kind === 'video' ? stageWrite(session.id, measure) : measure()).catch(() => {});
     return () => { live = false; };
-  }, [photo, kind]);
+  }, [photo, kind, session.id]);
 
   if (needsModel) {
     return (

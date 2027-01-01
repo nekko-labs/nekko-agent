@@ -271,3 +271,5 @@ A different active turn does not prevent restoring a refused Photo draft. Again 
 Stop during a pending Photo fold prevents submission. Video sends wait for stage writes and pasted first frames bypass text-model vision checks. Mode changes save in selection order.
 
 Folded Video waits for first-frame measurement and the resulting settings save before Send. Switching to Photo without a still model opens setup.
+
+On refusal, newer text and photos stay first, followed by the unsent Photo contents. Removed files stay removed. The open Video stage queues frame decoding and saving together.

@@ -90,7 +90,6 @@ export function ChatModePicker({ session, onChange, disabled }: { session: Sessi
 
   const choose = (type: ChatType) => {
     setPicked(type);
-    if (type === current.type) return;
     choosePanelMode(session.id, type, session).then((s) => {
       if (!s) throw new Error('This chat could not change mode.');
       onChange(s);
