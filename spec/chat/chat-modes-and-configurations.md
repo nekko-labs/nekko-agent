@@ -313,3 +313,5 @@ Video retains the draft and refuses a private first frame before dispatch when a
 Video first frames stay in the device-local draft across autosave, mode changes and reload. Only portable content such as text syncs to the host. Remove the private frame before moving a blank chat to another computer. Live paired transport remains unverified.
 
 After leaving Video, Send and Queue refuse a private frame until it is removed and deliberately reattached. Private Video drafts in existing chats use the same admission receipt as first sends. A failed session read leaves the local draft available for retry.
+
+For paired stage edits the newest page from the owning computer advertises field patch support. Without that signal the viewer merges edits into the owner's latest full settings. Legacy full saves are not atomic. Local Photo Send and Again request only settings after queued writes; paired reads request one message, with older computers falling back to their existing chat read. Mixed-version transport is simulated, not verified live.

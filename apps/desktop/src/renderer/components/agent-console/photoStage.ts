@@ -1,4 +1,4 @@
-import { DEFAULT_IMAGE_CHAT_PARAMS } from '@nekko-agent/shared';
+import { computerIdOf, DEFAULT_IMAGE_CHAT_PARAMS } from '@nekko-agent/shared';
 import type { ChatMessage, GeneratedImageMeta, ImageChatParams, ImageCompanionStatus, LocalModel } from '@nekko-agent/shared';
 import { EASE_OUT } from '../../easing.js';
 import { reducedMotionQuery } from '../../motion.js';
@@ -192,12 +192,25 @@ export async function awaitStage(id: string): Promise<void> {
   while (pending.has(id)) await pending.get(id);
 }
 
+/** The owning computer answers page reads. Old hosts do not advertise field patches. */
+export async function stageOwner(id: string) {
+  if (!computerIdOf(id)) return null;
+  const page = await window.nekko.getSessionPage(id, null, 1);
+  if (!page || page.savedCopy) throw new Error('Connect to the computer that owns this chat.');
+  return page as typeof page & { photoFieldsSupported?: boolean };
+}
+
+export async function stageSettings(id: string) {
+  return await stageOwner(id) ?? (window.nekko.photoSettings?.(id) ?? window.nekko.getSession(id, { pictures: 'refs' }));
+}
+
 /** Only legacy hosts require a whole settings object. Read it at the front of the write queue. */
 export async function saveStageFields(id: string, patch: Partial<ImageChatParams>, shape?: { width: number; height: number }) {
-  if (await window.nekko.photoFields?.()) {
+  const owner = await stageOwner(id);
+  if (owner ? owner.photoFieldsSupported === true : await window.nekko.photoFields?.()) {
     return window.nekko.setSessionOptions(id, shape ? { imageShape: shape } : { imageFields: patch });
   }
-  const current = await window.nekko.getSession(id);
+  const current = owner ?? await window.nekko.getSession(id, { pictures: 'refs' });
   if (!current) throw new Error('This chat could not be saved.');
   return window.nekko.setSessionOptions(id, {
     imageParams: { ...DEFAULT_IMAGE_CHAT_PARAMS, ...current.imageParams, ...patch },

@@ -2,6 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_VOICE_CHAT_PARAMS, type Session, type VoiceChatParams, type VoiceTask } from '@nekko-agent/shared';
+import { saveStageFields } from './photoStage.js';
 import { chatModeOf, chatModesFor, ChatModePicker } from './ChatModePicker.js';
 import { ConfigurationsChip, configurationsOpenOf, panelModeOf } from './ConfigurationsPanel.js';
 import { isRecording, localeLanguage, mediaPathsOf, voiceLanguageOf, voicesForLanguage, RUNNABLE_VOICE_TASKS, suggestVoiceTask, VoiceConfigurations, VoiceTaskSettings, voiceParamsOf } from './VoiceConfigurations.js';
@@ -73,6 +74,15 @@ describe('the Configurations panel', () => {
     expect(calls.at(-1)).toMatchObject({ chatType: 'image', imageFields: { modelId: 'other', steps: 28, cfgScale: 4 } });
     expect(calls.at(-1)).not.toHaveProperty('imageParams');
     expect(calls.at(-1)?.imageFields).not.toHaveProperty('videoFrames');
+    let modernOwner = false;
+    Object.assign(window.nekko, { getSessionPage: async () => ({ photoFieldsSupported: modernOwner, imageParams: { modelId: 'clip', width: 576, videoFrames: 81 } }) });
+    await saveStageFields('@older:s', { width: 768, height: 512 });
+    expect(calls.at(-1)).toMatchObject({ imageParams: { modelId: 'clip', width: 768, height: 512, videoFrames: 81 } });
+    await choosePanelMode('@older:s', 'image', { chatType: 'video' } as Session);
+    expect(calls.at(-1)).toMatchObject({ imageParams: { modelId: 'other', width: 576, videoFrames: 81 } });
+    modernOwner = true;
+    await saveStageFields('@newer:s', { width: 768, height: 512 });
+    expect(calls.at(-1)).toEqual({ imageFields: { width: 768, height: 512 } });
     await Promise.all([
       choosePanelMode('s', 'image', { chatType: 'video', imageParams: { modelId: 'clip' } } as Session),
       choosePanelMode('s', 'multimodal'),

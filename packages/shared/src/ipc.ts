@@ -1465,6 +1465,7 @@ export interface NekkoApi {
   /** One image-generation turn: the prompt and the picture are appended to the chat. */
   localClipFrame?(): Promise<boolean>;
   photoFields?(): Promise<boolean>;
+  photoSettings?(id: string): Promise<Pick<Session, 'chatType' | 'imageParams'> | null>;
   photoReceipts?(): Promise<boolean>;
   generateImageTurn(opts: import('./chat.js').ImageTurnOptions): Promise<void | { duplicate: true }>;
   /** Read a script aloud in a voice chat; the reply arrives as turn events. */

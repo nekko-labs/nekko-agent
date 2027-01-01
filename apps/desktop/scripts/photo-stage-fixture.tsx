@@ -56,7 +56,7 @@ const bridge: any = {
   engineImageCompanions: async (id: string) => (can[id] ? { label: id, ready: true, files: [], missingBytes: 0, capabilities: can[id][0], defaults: { steps: can[id][1], cfgScale: can[id][2] } } : null),
   onAgentEvent: (f: any) => { hear.add(f); return () => hear.delete(f); },
   stopChat: async () => { stopped = true; },
-  getSessionPage: async () => ({ ...record, messages: [...record.messages] }),
+  getSessionPage: async () => ({ ...record, photoFieldsSupported: !scene.legacy, messages: [...record.messages] }),
   getComposerDraft: async () => scene.reopen?.startsWith('@paired:') ? { revision: '', draft: null } : null,
   setComposerDraft: async (_id: string, _revision: string, draft: any) => {
     calls.push({ autosave: draft?.text, imageCount: draft?.images?.length ?? 0 });

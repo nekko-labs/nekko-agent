@@ -35,3 +35,9 @@ it.each(['unknown channel chat:photoReceipts', 'Unknown channel: chat:photoRecei
 it('does not treat a disconnected host as a legacy host', async () => {
   await expect(engineCalls(vi.fn().mockRejectedValue(new Error('offline'))).photoReceipts()).rejects.toThrow('offline');
 });
+
+it('requests only Photo settings without expanding picture blobs', async () => {
+  const call = vi.fn(async () => null);
+  await engineCalls(call).photoSettings('s');
+  expect(call).toHaveBeenCalledExactlyOnceWith(IpcChannels.sessionGet, 's', { pictures: 'refs', photoSettings: true });
+});

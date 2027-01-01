@@ -201,6 +201,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
         throw error;
       }
     },
+    photoSettings: (id) => call(IpcChannels.sessionGet, id, { pictures: 'refs', photoSettings: true }),
     photoFields: async () => {
       try { return (await call(IpcChannels.photoFields)) === true; }
       catch (error) {
