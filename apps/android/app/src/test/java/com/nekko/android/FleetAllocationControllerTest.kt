@@ -40,7 +40,7 @@ class FleetAllocationControllerTest {
         override val caller = FakeCaller { c ->
             refuse?.takeIf { c.channel == Channels.FLEET_SET_ALLOCATION || it == "channel-denied" }?.let { throw RelayException("no", PhoneRefusal(it, c.channel)) }
             if (c.channel == Channels.FLEET_SET_ALLOCATION) json("""{"saved":true}""")
-            else json("""{"preference":"Balanced","sizes":[],"computers":[{"id":"box","name":"GPU tower","live":"hours","tier":"Heavy","when":"hours","hours":{"days":[1],"from":"22:30","to":"06:00"}}]}""")
+            else json("""{"profile":"p_home","preference":"Balanced","sizes":[],"computers":[{"id":"box","name":"GPU tower","live":"hours","tier":"Heavy","when":"hours","hours":{"days":[1],"from":"22:30","to":"06:00"}}]}""")
         }
         fun sent() = caller.calls.filter { it.channel == Channels.FLEET_SET_ALLOCATION }.map { it.args.single() }
         override fun computers() = emptyList<MapComputer>()
@@ -60,7 +60,7 @@ class FleetAllocationControllerTest {
         val h = Host()
         val c = opened(h)
         c.change(Change.Takes("box", When.OFF))
-        assertEquals(listOf(json("""{"hosts":{"box":{"when":"off"}}}""")), h.sent())
+        assertEquals(listOf(json("""{"profile":"p_home","hosts":{"box":{"when":"off"}}}""")), h.sent())
         assertEquals(When.HOURS, c.state.value.allocation!!.computers[0].takes)
         assertNull(c.state.value.notice)
     }
@@ -72,7 +72,7 @@ class FleetAllocationControllerTest {
         assertEquals("it shows at once", setOf(1, 2, 3), c.state.value.allocation!!.computers[0].hours!!.days)
         assertTrue(h.sent().isEmpty())
         advanceTimeBy(1_000)
-        assertEquals(listOf(json("""{"hosts":{"box":{"when":"hours","hours":{"days":[1,2,3],"from":"01:00","to":"00:00"}}}}""")), h.sent())
+        assertEquals(listOf(json("""{"profile":"p_home","hosts":{"box":{"when":"hours","hours":{"days":[1,2,3],"from":"01:00","to":"00:00"}}}}""")), h.sent())
     }
 
     @Test fun `hours still being chosen do not come back over a later choice`() = runTest(UnconfinedTestDispatcher()) {
@@ -81,7 +81,7 @@ class FleetAllocationControllerTest {
         c.change(Change.InHours("box", Hours(setOf(1), 60, 0)))
         c.change(Change.Takes("box", When.ALWAYS))
         advanceTimeBy(1_000)
-        assertEquals(listOf(json("""{"hosts":{"box":{"when":"always"}}}""")), h.sent())
+        assertEquals(listOf(json("""{"profile":"p_home","hosts":{"box":{"when":"always"}}}""")), h.sent())
     }
 
     @Test fun `a refused change says so and shows what is saved`() = runTest(UnconfinedTestDispatcher()) {

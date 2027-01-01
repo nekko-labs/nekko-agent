@@ -1208,7 +1208,8 @@
   ],
   "changeKeys": [
    "hosts",
-   "preference"
+   "preference",
+   "profile"
   ],
   "partKeys": [
    "hours",

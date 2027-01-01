@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { create } from 'zustand';
 import { isCloudRelay, type CloudStatus, type ComputerStatus, type FleetAllocation, type FleetAllocationChange } from '@nekko-agent/shared';
 import type { Form, Host, Preference, Tier } from './views/fleetRouting.js';
+import { hasAppChrome } from './chrome.js';
 import { setHasFleet, useStore } from './store.js';
 
 /**
@@ -45,12 +46,10 @@ export interface FleetSaved {
   forms: Record<string, Form>;
   /** Setup was offered (#5225): the first visit to Fleet opens it, Set up opens it again. */
   setupSeen: boolean;
-  /** What was chosen here before every window and phone shared one setting (#6197) is in that setting. */
-  moved: boolean;
 }
 
 const KEEP_PLACEMENTS = 50;
-const EMPTY: FleetSaved = { preference: 'Balanced', hosts: {}, placements: [], queue: [], forms: {}, setupSeen: false, moved: false };
+const EMPTY: FleetSaved = { preference: 'Balanced', hosts: {}, placements: [], queue: [], forms: {}, setupSeen: false };
 const isQueued = (q: unknown): q is Queued => !!q && typeof q === 'object' && typeof (q as Queued).id === 'string' && typeof (q as Queued).sessionId === 'string' && typeof (q as Queued).text === 'string';
 
 const keyFor = (profile: string) => 'fleet:' + profile;
@@ -69,7 +68,6 @@ export function readSaved(profile: string, storage: Pick<Storage, 'getItem'> = l
       forms: raw?.forms && typeof raw.forms === 'object' ? raw.forms : {},
       // Someone who set computers up before setup existed has seen enough. A saved answer wins: Settings > Developer can take it back.
       setupSeen: typeof raw?.setupSeen === 'boolean' ? raw.setupSeen : (!!raw?.hosts && typeof raw.hosts === 'object' && Object.keys(raw.hosts).length > 0),
-      moved: raw?.moved === true,
     };
   } catch { return { ...EMPTY }; }
 }
@@ -101,34 +99,26 @@ interface FleetState extends FleetSaved {
 
 const persist = (s: FleetState) => {
   if (!s.profile) return;
-  const saved: FleetSaved = { preference: s.preference, hosts: s.hosts, placements: s.placements, queue: s.queue, forms: s.forms, setupSeen: s.setupSeen, moved: s.moved };
+  const saved: FleetSaved = { preference: s.preference, hosts: s.hosts, placements: s.placements, queue: s.queue, forms: s.forms, setupSeen: s.setupSeen };
   try { localStorage.setItem(keyFor(s.profile), JSON.stringify(saved)); } catch { /* storage full: kept for this visit */ }
 };
 
-/**
- * What was chosen here and the shared setting does not have yet. A phone may
- * have written that setting first, with only what it changed: what it chose
- * stays, and the rest is still at its starting value, so it comes from here.
- */
-function leftToMove({ preference, hosts }: FleetSaved, shared: FleetAllocation): FleetAllocationChange | null {
-  const left: NonNullable<FleetAllocationChange['hosts']> = {};
-  for (const [id, mine] of Object.entries(hosts)) {
-    const theirs = shared.hosts[id];
-    if (!theirs) { left[id] = { ...mine, paused: !!mine.paused }; continue; }
-    const patch: (typeof left)[string] = {};
-    if (!theirs.model && mine.model) patch.model = mine.model;
-    if (theirs.tier === 'Standard' && mine.tier !== 'Standard') patch.tier = mine.tier;
-    // `paused` is there once someone chose when it takes work.
-    if (theirs.paused === undefined && (mine.dedicated || mine.paused || mine.hours)) Object.assign(patch, { dedicated: mine.dedicated, paused: !!mine.paused, ...(mine.hours ? { hours: mine.hours } : {}) });
-    if (Object.keys(patch).length) left[id] = patch;
-  }
-  const prefer = shared.preference === 'Balanced' && preference !== 'Balanced';
-  return prefer || Object.keys(left).length ? { ...(prefer ? { preference } : {}), ...(Object.keys(left).length ? { hosts: left } : {}) } : null;
-}
+/** Keep the Allocation alone: another window may have queued or placed something since this one read the rest. */
+const persistChoices = ({ profile, preference, hosts }: FleetState) => {
+  if (!profile) return;
+  try { localStorage.setItem(keyFor(profile), JSON.stringify({ ...readSaved(profile), preference, hosts })); } catch { /* storage full: kept for this visit */ }
+};
 
-/** Save a change for every window and phone. One that is refused goes back to what is saved. */
+/**
+ * Save a change for every window and phone. One that is refused goes back to
+ * what is saved. The first one holds everything: until an app gave what it
+ * kept here, the engine has no Allocation and phones are shown none, so no
+ * phone writes over choices that were not moved yet.
+ */
 function share(change: FleetAllocationChange): void {
-  window.nekko?.fleetSetAllocation?.(change).catch(() => {
+  const { preference, hosts } = useFleet.getState();
+  const first = !useStore.getState().settings?.fleetAllocation;
+  window.nekko?.fleetSetAllocation?.(first ? { preference, hosts } : change).catch(() => {
     const saved = useStore.getState().settings?.fleetAllocation;
     if (saved) useFleet.getState().follow(saved);
   });
@@ -141,18 +131,16 @@ export const useFleet = create<FleetState>((set, get) => ({
   refused: {},
   load: (profile) => { if (get().profile !== profile) set({ ...readSaved(profile), profile, chosen: {}, refused: {} }); },
   follow: (shared) => {
-    const { preference, hosts, moved } = get();
-    // Until the engine has it all, this window keeps its own copy: the change it is told of next brings both together.
-    const left = shared && !moved ? leftToMove(get(), shared) : null;
-    if (left) window.nekko?.fleetSetAllocation?.(left).catch(() => {});
-    else if (shared) { set({ preference: shared.preference, hosts: shared.hosts, moved: true }); persist(get()); }
-    else if (preference !== 'Balanced' || Object.keys(hosts).length) share({ preference, hosts });
+    const { preference, hosts } = get();
+    if (shared) { set({ preference: shared.preference, hosts: shared.hosts }); persistChoices(get()); }
+    // A browser tab has its own storage, which says nothing of what the app keeps: it gives only what was chosen in it.
+    else if ((hasAppChrome && useStore.getState().settings?.experimental?.fleet) || preference !== 'Balanced' || Object.keys(hosts).length) share({ preference, hosts });
   },
-  setPreference: (preference) => { set({ preference }); persist(get()); share({ preference }); },
+  setPreference: (preference) => { set({ preference }); persistChoices(get()); share({ preference }); },
   setHost: (id, patch) => {
     const prev = get().hosts[id] ?? { model: '', tier: 'Standard' as Tier, dedicated: false };
     set({ hosts: { ...get().hosts, [id]: { ...prev, ...patch } } });
-    persist(get());
+    persistChoices(get());
     // Hours taken away are said: a missing key would leave them.
     share({ hosts: { [id]: 'hours' in patch ? { ...patch, hours: patch.hours ?? null } : patch } });
   },
@@ -238,11 +226,12 @@ export function useFleetProfile(): void {
 export function useSharedAllocation(): void {
   const profile = useStore((s) => s.settings?.activeProfileId ?? 'default');
   const known = useStore((s) => !!s.settings), shared = useStore((s) => s.settings?.fleetAllocation);
+  const on = useStore((s) => s.settings?.experimental?.fleet);
   useEffect(() => {
     if (!known) return;
     useFleet.getState().load(profile);
     useFleet.getState().follow(shared);
-  }, [known, profile, shared]);
+  }, [known, profile, shared, on]);
   useEffect(() => window.nekko.onFleetAllocation?.((fleetAllocation) => {
     useStore.setState((s) => (s.settings ? { settings: { ...s.settings, fleetAllocation } } : {}));
   }), []);

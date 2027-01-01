@@ -11,7 +11,13 @@ import kotlinx.serialization.json.JsonPrimitive
  * (`FleetAllocation.swift`). The computer works all of it out; the phone shows it and sends one change at a time
  * (`fleet:setAllocation`).
  */
-data class FleetAllocation(val preference: Preference, val next: Map<Size, Next>, val computers: List<Computer>) {
+data class FleetAllocation(
+    val preference: Preference,
+    val next: Map<Size, Next>,
+    val computers: List<Computer>,
+    /** Whose Allocation this is on that computer: sent back with a change, which is refused once another profile is active there. */
+    val profile: String? = null,
+) {
     enum class Preference(val id: String) { BALANCED("Balanced"), DEDICATED("Dedicated"), PERSONAL("Personal") }
     enum class Size(val id: String) { QUICK("Quick"), STANDARD("Standard"), HEAVY("Heavy") }
     enum class When(val id: String) { ALWAYS("always"), IDLE("idle"), HOURS("hours"), OFF("off") }
@@ -92,6 +98,9 @@ data class FleetAllocation(val preference: Preference, val next: Map<Size, Next>
         }
     }
 
+    /** What is sent for a change made to this Allocation. */
+    fun request(c: Change): JsonObject = profile?.let { JsonObject(c.json() + ("profile" to JsonPrimitive(it))) } ?: c.json()
+
     /** The change as it will read, until the computer answers with where work goes now. */
     fun applying(c: Change): FleetAllocation {
         fun edit(id: String, f: (Computer) -> Computer) = copy(computers = computers.map { if (it.id == id) f(it) else it })
@@ -134,6 +143,7 @@ data class FleetAllocation(val preference: Preference, val next: Map<Size, Next>
                         isServer = c.str("form") in setOf("server", "vm"),
                     )
                 },
+                o.str("profile"),
             )
         }
     }

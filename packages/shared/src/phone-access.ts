@@ -514,7 +514,7 @@ export const PHONE_FLEET_ALLOCATION = {
   computerView: ['form', 'hours', 'id', 'live', 'loaded', 'model', 'name', 'tier', 'when'],
   hoursView: ['days', 'from', 'to'],
   sizeView: ['can', 'first', 'size', 'state'],
-  changeKeys: ['hosts', 'preference'],
+  changeKeys: ['hosts', 'preference', 'profile'],
   partKeys: ['hours', 'model', 'tier', 'when'],
 } as const;
 export const PHONE_ACTIVITY_VIEW = ['chatActive', 'form', 'headless', 'strain', 'userActive'] as const;
@@ -660,7 +660,7 @@ export function phoneFleetAllocationView(result: unknown): unknown {
   if (!isObj(result)) return null;
   const rows = (v: unknown, keys: readonly string[]) => (Array.isArray(v) ? v.filter(isObj).map((r) => pick(r, keys) as Record<string, unknown>) : []);
   return {
-    ...(pick(result, ['preference']) as object),
+    ...(pick(result, ['preference', 'profile']) as object),
     sizes: rows(result.sizes, PHONE_FLEET_ALLOCATION.sizeView),
     computers: rows(result.computers, PHONE_FLEET_ALLOCATION.computerView).map((c) => (own(c, 'hours') ? { ...c, hours: pick(c.hours, PHONE_FLEET_ALLOCATION.hoursView) } : c)),
   };

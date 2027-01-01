@@ -36,9 +36,20 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         "fleet:allocation" => allocation(ctx).await,
         _ => {
             let _one = WRITING.lock().await;
-            let settings = crate::settings::active(ctx);
-            let now = crate::settings::current(ctx).await;
-            let next = changed(&now[KEY], args.first().unwrap_or(&Value::Null))?;
+            let profile = ctx.profiles.active();
+            let mut change = args.first().cloned().unwrap_or(Value::Null);
+            // A phone says whose Allocation it was looking at: `here` is a part in every profile.
+            let meant = change.as_object_mut().and_then(|c| c.shift_remove("profile"));
+            if meant.is_some_and(|p| p != profile.as_str()) {
+                return Err("Another profile is active on this computer now. Look again.".into());
+            }
+            let now = crate::settings::current_for(ctx, &profile).await;
+            // Until an app gave what it kept (fleet.ts), a part alone would read as all there is.
+            if now[KEY].is_null() && (change["preference"].is_null() || change["hosts"].is_null()) {
+                return Err("Open Nekko Agent on this computer first.".into());
+            }
+            let next = changed(&now[KEY], &change)?;
+            let settings = ctx.profiles.stores(&profile).settings.clone();
             crate::settings::route(&settings, "settings:update", &[json!({ KEY: next })]).await?;
             ctx.hub.publish(CHANGED, next.clone(), false);
             Ok(next)
@@ -297,15 +308,16 @@ fn loaded(engine: &Value) -> Option<Vec<String>> {
     Some(list.into_iter().flatten().filter_map(|m| m["id"].as_str().map(str::to_string)).collect())
 }
 
-/// Null while Fleet is off here (Settings > Developer), and phones then show no Allocation.
+/// Null while Fleet is off here (Settings > Developer) or no app has given its choices yet, and phones then show no Allocation.
 async fn allocation(ctx: &Ctx) -> Result<Value, String> {
-    let settings = crate::settings::current(ctx).await;
-    if settings["experimental"]["fleet"] != true {
+    let profile = ctx.profiles.active();
+    let settings = crate::settings::current_for(ctx, &profile).await;
+    if settings["experimental"]["fleet"] != true || settings[KEY].is_null() {
         return Ok(Value::Null);
     }
     let (preference, hosts) = saved(&settings[KEY]);
     let part = |id: &str| hosts.get(id).cloned().unwrap_or(Value::Null);
-    let computers = ctx.profiles.active_stores().1.computers.clone();
+    let computers = ctx.profiles.stores(&profile).computers.clone();
     let list = computers.list().as_array().cloned().unwrap_or_default();
     let others = list.iter().filter_map(|c| {
         let id = c["id"].as_str()?.to_string();
@@ -336,7 +348,9 @@ async fn allocation(ctx: &Ctx) -> Result<Value, String> {
     };
     let (own, others) = tokio::join!(own, futures_util::future::join_all(others));
     let all: Vec<Computer> = std::iter::once(own).chain(others).collect();
-    Ok(view(&preference, &all, Local::now()))
+    let mut now = view(&preference, &all, Local::now());
+    now["profile"] = json!(profile);
+    Ok(now)
 }
 
 #[cfg(test)]

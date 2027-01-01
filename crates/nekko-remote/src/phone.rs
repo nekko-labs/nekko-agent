@@ -482,7 +482,7 @@ fn fleet_allocation_view(result: &Value) -> Value {
             *hours = pick(hours, &p.hours_view);
         }
     }
-    let mut out = pick(result, &["preference".into()]);
+    let mut out = pick(result, &["preference".into(), "profile".into()]);
     out["sizes"] = json!(rows("sizes", &p.size_view));
     out["computers"] = json!(computers);
     out
