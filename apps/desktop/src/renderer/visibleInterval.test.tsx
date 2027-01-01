@@ -80,6 +80,21 @@ describe('useVisibleInterval', () => {
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
+  it("waits for the next frame on mount with 'after-paint', and never runs if unmounted first", () => {
+    const fn = vi.fn();
+    function C() { useVisibleInterval(fn, 1000, { immediate: 'after-paint' }); return null; }
+    mount(<C />);
+    expect(fn).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(50); });
+    expect(fn).toHaveBeenCalledTimes(1);
+    act(() => root!.unmount());
+    mount(<C />);
+    act(() => root!.unmount());
+    root = undefined;
+    act(() => { vi.advanceTimersByTime(50); });
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
   it('tells a late answer its run is over once it is cleaned up', () => {
     let live: (() => boolean) | undefined;
     function C() { useVisibleInterval((l) => { live = l; }, 1000, { immediate: true }); return null; }
