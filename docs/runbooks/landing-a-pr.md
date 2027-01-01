@@ -255,9 +255,9 @@ verify the remaining methods in that class still run. Never exclude a must-pass 
 
 Implemented in source, locally regression-tested; hosted Xcode execution and
 per-shard duration remain unverified. In the full suite the `protocol-and-build` matrix
-has six isolated jobs, each keeping the existing 85-minute timeout:
+has seven isolated jobs, each keeping the existing 85-minute timeout:
 
-- **fixtures-heavy, fixtures-chat, fixtures-pages:** the UI test classes listed for each
+- **fixtures-flows, fixtures-heavy, fixtures-chat, fixtures-pages:** the UI test classes listed for each
   in `FIXTURE_LEGS` (`scripts/ios-suite-shards.mjs`), split by measured time.
 - **fixtures:** the unit tests and every other UI test class except `LiveRelayTests`,
   so a new suite runs without a CI edit. When a leg passes 75 minutes, move a class to a

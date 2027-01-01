@@ -189,7 +189,8 @@ test('a red nightly names the failing tests in one issue, and a green one says n
 
 test('a daytime run on main tests only what landed since the last scheduled run', () => {
   const run = { repository: 'owner/repo', sha: 'c'.repeat(40) };
-  const due = (files, over = {}, runs = [{ conclusion: 'cancelled', head_sha: 'x' }, { conclusion: 'failure', head_sha: 'base' }]) => dueOnMain({ ...run, ...over }, args => {
+  const at = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const due = (files, over = {}, runs = [{ conclusion: 'cancelled', head_sha: 'x', created_at: at(1) }, { conclusion: 'failure', head_sha: 'base', created_at: at(4) }, { conclusion: 'success', head_sha: 'last-night', created_at: at(24) }]) => dueOnMain({ ...run, ...over }, args => {
     if (args[1].includes('/runs?')) return JSON.stringify({ workflow_runs: runs });
     assert.equal(args[1], `repos/owner/repo/compare/base...${run.sha}`);
     return JSON.stringify({ files: files.map(filename => ({ filename })) });
@@ -197,7 +198,9 @@ test('a daytime run on main tests only what landed since the last scheduled run'
   assert.deepEqual(due(['docs/a.md', 'apps/android/b.kt']), { skip: true, base: 'base' });
   assert.equal(due(['docs/a.md', 'apps/ios/App/B.swift']).skip, false);
   assert.equal(due(Array.from({ length: 300 }, (_, i) => `docs/${i}.md`)).skip, false, 'a cut-off list cannot prove nothing changed');
-  assert.equal(due([], { nightly: true }).skip, false);
+  assert.deepEqual(due([], { nightly: true }), { skip: false, base: 'last-night' });
+  assert.equal(due([], { attempt: 2 }).skip, false, 'a re-run is tested, not skipped green');
+  assert.match(workflow, /== '37 18 \* \* \*' && 'nightly' \|\| github.event_name == 'schedule' && 'main'/);
   assert.equal(due([], {}, []).skip, false);
   // The same paths as the pull_request trigger, and the nightly run is known by its exact cron line.
   const paths = [...workflow.split('  schedule:\n')[0].matchAll(/^ {6}- '(.+)'$/gm)].map(([, p]) => p.replace(/\*\*$/, ''));
@@ -310,7 +313,7 @@ test('workflow requires the complete non-fail-fast matrix before the sole batch 
 });
 
 test('theme scope, audits, screenshot export and distinct per-shard artifacts remain wired', () => {
-  assert.match(suiteJob, /FORCE: .*github.event.schedule == '37 18 .*workflow_dispatch.*!inputs.batch.*ci:theme/);
+  assert.match(suiteJob, /FORCE: .*github.event_name == 'schedule'.*workflow_dispatch.*!inputs.batch.*ci:theme/);
   assert.match(suiteJob, /git diff HEAD\^1 HEAD -- apps\/ios \| node scripts\/ios-theme-scope.mjs/);
   for (const audit of ['run: swift test', 'node scripts/vendor-mermaid.mjs --check', 'cargo build -p nekkod --locked',
     'run: apps/ios/scripts/itest.sh', 'plutil -lint', 'build-for-testing', 'Verify bundle']) {

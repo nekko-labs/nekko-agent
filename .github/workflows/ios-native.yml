@@ -88,8 +88,9 @@ permissions:
 # run of pushes costs one more batch, not one per push. ios-batch.mjs cancels a
 # running batch itself when a new one holds the same heads on a newer main.
 concurrency:
-  group: ios-native-${{ inputs.turn_details_diagnostic && format('turn-details-{0}', github.run_id) || inputs.batch && 'batch' || github.event_name == 'schedule' && 'main' || github.event.pull_request.number || github.run_id }}
-  # A main run is never cancelled: it finishes, and the newest waiting one runs next.
+  group: ios-native-${{ inputs.turn_details_diagnostic && format('turn-details-{0}', github.run_id) || inputs.batch && 'batch' || github.event.schedule == '37 18 * * *' && 'nightly' || github.event_name == 'schedule' && 'main' || github.event.pull_request.number || github.run_id }}
+  # A main run is never cancelled: it finishes, and the newest waiting one runs next. The nightly has a
+  # group of its own, so a daytime run never takes its place in the queue.
   cancel-in-progress: ${{ !inputs.batch && github.event_name != 'schedule' }}
 jobs:
   relay-regression:
@@ -284,7 +285,7 @@ jobs:
       # it changes colours (scripts/ios-theme-scope.mjs) or carries `ci:theme`.
       - name: Appearances to verify
         env:
-          FORCE: ${{ github.event.schedule == '37 18 * * *' || (github.event_name == 'workflow_dispatch' && !inputs.batch && inputs.suite != 'must-pass') || contains(github.event.pull_request.labels.*.name, 'ci:theme') }}
+          FORCE: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.batch && inputs.suite != 'must-pass') || contains(github.event.pull_request.labels.*.name, 'ci:theme') }}
         run: |
           if [ "$FORCE" = true ]; then THEMES='light dark'; else THEMES=$(git diff HEAD^1 HEAD -- apps/ios | node scripts/ios-theme-scope.mjs); fi
           echo "THEMES=$THEMES" | tee -a "$GITHUB_ENV"

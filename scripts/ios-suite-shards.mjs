@@ -134,12 +134,14 @@ export const IOS_PATHS = [
 
 /**
  * Whether a scheduled run has anything to test: `base` is the commit the last finished scheduled
- * run tested. The nightly run always does.
+ * run tested. The nightly run always does, and so does a re-run: someone wants that one tested again.
  */
-export function dueOnMain({ repository, sha, nightly }, request = gh) {
+export function dueOnMain({ repository, sha, nightly, attempt = 1, now = Date.now() }, request = gh) {
   const runs = JSON.parse(request(['api', `repos/${repository}/actions/workflows/ios-native.yml/runs?branch=main&event=schedule&status=completed&per_page=50`])).workflow_runs;
-  const base = runs.find(r => ['success', 'failure'].includes(r.conclusion))?.head_sha ?? '';
-  if (nightly || !base) return { skip: false, base };
+  // A nightly compares with the night before: a daytime run never ran most of its tests.
+  const since = nightly ? now - 20 * 3_600_000 : now;
+  const base = runs.find(r => ['success', 'failure'].includes(r.conclusion) && Date.parse(r.created_at) < since)?.head_sha ?? '';
+  if (nightly || attempt > 1 || !base) return { skip: false, base };
   const files = JSON.parse(request(['api', `repos/${repository}/compare/${base}...${sha}`])).files ?? [];
   // GitHub lists at most 300 files, so a full list may be missing some.
   const changed = files.length >= 300 || files.some(f => IOS_PATHS.some(p => f.filename.startsWith(p) || f.previous_filename?.startsWith(p)));
@@ -210,8 +212,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     console.log(JSON.stringify(outcome));
     if (outcome.state !== 'success' && !outcome.superseded) process.exitCode = 1;
   } else if (command === 'due' && !args.length) {
-    const { GITHUB_REPOSITORY: repository, GITHUB_SHA: sha, NIGHTLY } = process.env;
-    const { skip, base } = dueOnMain({ repository, sha, nightly: NIGHTLY === 'true' });
+    const { GITHUB_REPOSITORY: repository, GITHUB_SHA: sha, GITHUB_RUN_ATTEMPT: attempt, NIGHTLY } = process.env;
+    const { skip, base } = dueOnMain({ repository, sha, nightly: NIGHTLY === 'true', attempt: Number(attempt) });
     console.log(`skip=${skip}\nbase=${base}`);
   } else if (command === 'nightly' && !args.length) {
     const { BASE: base, RESULT: result, GITHUB_REPOSITORY: repository, GITHUB_SHA: sha, URL: url, GITHUB_RUN_ID: runId } = process.env;
