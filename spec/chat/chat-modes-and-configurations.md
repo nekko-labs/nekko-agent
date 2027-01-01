@@ -259,3 +259,5 @@ Photo Send and Again share a single start check. A refusal before the turn start
 Photo keeps an existing clip-only selection. Unshown attachments remain in the composer. A refused Photo send restores the prompt alongside unchanged files, without replacing newer edits. Older computers refusing a one-off request prompt an update.
 
 Switching from Video to Photo drops the Video model selection so the stage can restore a still model. Simply opening an existing Photo chat keeps its selection. Video picks a first frame independently of the text agent.
+
+A Video clip without an explicit image uses only a photo from the current turn. A background wake-up does not inherit a photo from an earlier prompt.

@@ -446,6 +446,7 @@ fn subscription_chat_counts<'a>(
 
 /// A running turn, as the routes that reach into it see it.
 struct Shared {
+    turn_photo: Option<String>,
     admitted: bool,
     session_id: String,
     /// Why the person said no to a web task's prompt, by call id, until the
@@ -1491,14 +1492,11 @@ impl Turns {
             let roots = self.live_roots(&entry.session_id, &entry.roots);
             let folders =
                 crate::media_tools::Folders { roots: &roots, open: self.bridge_open(&entry.session_id).await };
-            // With its messages: the photo just sent is in the last one, and `meta` has none.
-            let session = {
-                let (store, id) = (stores.sessions.clone(), entry.session_id.clone());
-                tokio::task::spawn_blocking(move || store.get(&id)).await.ok().flatten().unwrap_or(session)
-            };
+            let turn = self.active_by_session(&entry.session_id);
+            let photo = turn.as_ref().and_then(|t| t.turn_photo.as_deref());
             // A Video chat's own model and shape drive a clip the call left open.
             let input = crate::media_tools::chat_clip_input(&session, &server.ready_video_models().await, &input);
-            let frame = match crate::media_tools::bridge_frame(&session, &input, &folders, &kept) {
+            let frame = match crate::media_tools::bridge_frame(&session, photo, &input, &folders, &kept) {
                 Ok(f) => f,
                 Err(e) => return Some(fail(&e)),
             };
@@ -1714,6 +1712,7 @@ impl Turns {
         let claude_code = provider_kind == "claude-code";
         let (tx, rx) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared {
+            turn_photo: crate::media_tools::turn_photo(&opts, wake),
             decline_reasons: Mutex::default(),
             admitted,
             session_id,
@@ -5622,10 +5621,13 @@ impl TurnTools {
             }
             let session = lock(&self.session).clone();
             let tc = ToolCall { id: id.to_string(), name: name.to_string(), input: input.clone() };
-            let frame = match crate::media_tools::native_frame(&tc, &input, &session, ctx).await {
-                Ok(f) => f,
-                Err(e) => return Ok(error(id, e)),
-            };
+            let frame =
+                match crate::media_tools::native_frame(&tc, &input, &session, self.shared.turn_photo.as_deref(), ctx)
+                    .await
+                {
+                    Ok(f) => f,
+                    Err(e) => return Ok(error(id, e)),
+                };
             // A project copy is approved now, while this turn can still ask.
             let project = match input.get("path").and_then(Value::as_str).filter(|p| !p.trim().is_empty()) {
                 Some(p) if !p.to_lowercase().ends_with(".webp") => {
@@ -6693,7 +6695,9 @@ impl TurnTools {
             return error(id, "Describe the clip first (prompt).");
         }
         let tc = ToolCall { id: id.to_string(), name: crate::media_tools::VIDEO_TOOL.into(), input: input.clone() };
-        let frame = match crate::media_tools::native_frame(&tc, input, &session, ctx).await {
+        let frame = match crate::media_tools::native_frame(&tc, input, &session, self.shared.turn_photo.as_deref(), ctx)
+            .await
+        {
             Ok(f) => f,
             Err(e) => return error(id, e),
         };
