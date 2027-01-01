@@ -90,49 +90,20 @@ describe('HTML rendering card', () => {
     expect(out).toContain('referrerPolicy="no-referrer"');
     expect(out).toContain('Pricing page');
     expect(out).toContain('index.html');
-    // Interactivity is not a button: a page that can be served runs in the card itself.
+    // Only an opened page is interactive.
     expect(out).not.toContain('Interactive');
     expect(out).toMatch(/data-open-card[^>]*>Open<span data-gf-icon="arrow-up-right"/);
   });
 
-  it('runs a page that can be served live in the card, a click on it opening the page, and reads nothing', async () => {
-    const readFile = vi.fn();
-    const serveHtmlPreview = vi.fn().mockResolvedValue({ id: 'p1', url: 'http://127.0.0.1:5000/p1/index.html' });
-    const releaseHtmlPreview = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal('window', { nekko: { readFile, serveHtmlPreview, releaseHtmlPreview } });
-    render(<HtmlRenderingCard artifact={page} sessionId="s" />, [true]);
-    const cleanups = await runEffects();
-    expect(serveHtmlPreview).toHaveBeenCalledWith(page.path, { internet: false });
-    expect(readFile).not.toHaveBeenCalled();
-    expect(hooks.set).toHaveBeenCalledWith({ path: page.path, url: 'http://127.0.0.1:5000/p1/index.html', id: 'p1' });
-    // Leaving releases the served page.
-    cleanups.forEach(c => typeof c === 'function' && c());
-    expect(releaseHtmlPreview).toHaveBeenCalledWith('p1');
-
-    const out = render(<HtmlRenderingCard artifact={page} sessionId="s" />, [true, null, { path: page.path, url: 'http://127.0.0.1:5000/p1/index.html' }, null]);
-    expect(out).toContain('data-render-live');
-    expect(out).toContain('src="http://127.0.0.1:5000/p1/index.html"');
-    expect(out).toContain('sandbox="allow-scripts allow-forms allow-modals"');
-    expect(out).not.toContain('allow-same-origin');
-    // The page plays but takes no clicks (#3212): a click anywhere on the card opens it.
-    expect(out).toMatch(/src="http:\/\/127\.0\.0\.1:5000\/p1\/index\.html"[^>]*pointer-events:none/);
-    expect(out).toMatch(/data-render-card="true" style="cursor:pointer"/);
-    expect(out).not.toMatch(/data-render-live[^>]*aria-hidden/);
-    expect(out).toContain('width:1280px');
-    expect(out).not.toContain('Interactive');
-  });
-
-  it('falls back to the still picture when the page cannot be served', async () => {
+  it('reads a still and never serves a running page in the card, even on capable hosts', async () => {
     const readFile = vi.fn().mockResolvedValue({ content: '<p>x</p>', binary: false, truncated: false });
-    const serveHtmlPreview = vi.fn().mockRejectedValue(new Error('refused'));
+    const serveHtmlPreview = vi.fn();
     vi.stubGlobal('window', { nekko: { readFile, serveHtmlPreview } });
     render(<HtmlRenderingCard artifact={page} sessionId="s" />, [true]);
     await runEffects();
-    expect(hooks.set).toHaveBeenCalledWith(page.path);
-    render(<HtmlRenderingCard artifact={page} sessionId="s" />, [true, null, null, page.path]);
-    await runEffects();
+    expect(serveHtmlPreview).not.toHaveBeenCalled();
     expect(readFile).toHaveBeenCalledWith(page.path, { kept: true });
-    const out = render(<HtmlRenderingCard artifact={page} sessionId="s" />, [true, { path: page.path, source: '<p>x</p>' }, null, page.path]);
+    const out = render(<HtmlRenderingCard artifact={page} sessionId="s" />, [true, { path: page.path, source: '<p>x</p>' }]);
     expect(out).toContain('sandbox=""');
     expect(out).not.toContain('data-render-live');
   });
@@ -395,20 +366,7 @@ describe('a dev server that stopped (#4740)', () => {
     expect(hooks.set).toHaveBeenCalledWith(expect.any(Function));
   });
 
-  it('re-serves a page the preview server let go', async () => {
-    hooks.el = { clientWidth: 640, style: {} };
-    const alive = vi.fn().mockResolvedValue(false);
-    vi.stubGlobal('window', { nekko: { readFile: vi.fn(), serveHtmlPreview: vi.fn().mockResolvedValue({ id: 'p1', url: 'http://127.0.0.1:5000/p1/index.html' }), releaseHtmlPreview: vi.fn().mockResolvedValue(undefined), htmlPreviewAlive: alive }, addEventListener: vi.fn(), removeEventListener: vi.fn() });
-    vi.stubGlobal('document', { visibilityState: 'visible', addEventListener: vi.fn(), removeEventListener: vi.fn() });
-    render(<HtmlRenderingCard artifact={page} sessionId="s" />, [true, null, { path: page.path, url: 'http://127.0.0.1:5000/p1/index.html', id: 'p1' }, null, 0]);
-    await runEffects();
-    // The window coming back asks the server; a page it let go bumps the card to serve again.
-    const focus = (window.addEventListener as ReturnType<typeof vi.fn>).mock.calls.find(c => c[0] === 'focus')![1] as () => void;
-    focus();
-    await Promise.resolve(); await Promise.resolve();
-    expect(alive).toHaveBeenCalledWith('p1');
-    expect(hooks.set).toHaveBeenCalled();
-  });
+
 });
 
 describe('chat artifact list', () => {

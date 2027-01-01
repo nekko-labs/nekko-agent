@@ -26,3 +26,11 @@ test('a request that lacks something passes only with a question and no card', (
   assert.equal(grade({ kind: 'question' }, { reply: 'I set it up for 8.' }), 'no question');
   assert.equal(grade({ kind: 'question' }, { proposal: { kind: 'new' }, reply: 'ok?' }), 'a card instead of a question');
 });
+
+test('asking first passes only with a step that waits before another, and only where it was asked for', () => {
+  const got = (...kinds) => ({ proposal: { kind: 'new', draft: { steps: kinds.map((kind) => ({ kind })) } } });
+  assert.equal(grade({ kind: 'draft', asks: true }, got('prompt', 'approve', 'prompt')), null);
+  assert.equal(grade({ kind: 'draft', asks: true }, got('prompt', 'approve')), 'asking first');
+  assert.equal(grade({ kind: 'draft', asks: true }, got('prompt')), 'asking first');
+  assert.equal(grade({ kind: 'draft', asks: false }, got('prompt', 'approve', 'prompt')), 'asking first');
+});

@@ -87,6 +87,7 @@ fn keep_one(dir: &Path, named: &str, path: &str) -> std::io::Result<bool> {
     to.set_modified(modified)?;
     drop(to);
     std::fs::rename(&part, dir.join(name))?;
+    let _ = std::fs::remove_file(dir.join(".still"));
     Ok(true)
 }
 
@@ -110,6 +111,55 @@ pub fn or_kept(data: &Path, path: String) -> String {
     find(data, &path).map(|p| p.to_string_lossy().into_owned()).unwrap_or(path)
 }
 
+/// Persist a card only alongside a copy the app already keeps. Never create
+/// a copy for an unkept (including private) file just because a card appeared.
+/// Hidden entries are not originals; deletion, pruning and incognito remove both.
+pub fn thumbnail(data: &Path, named: &str, chat: &str) -> Result<serde_json::Value, String> {
+    use nekko_workspace::files::read_image_thumbnail;
+    let path = Path::new(named);
+    if !path.is_absolute() || named.starts_with('\\') || named.starts_with("//") {
+        return read_image_thumbnail(named);
+    }
+    let source = find(data, named).unwrap_or_else(|| path.to_owned());
+    let Some(copy) = chat_dir(data, chat).and_then(|dir| copy_in(&dir.join(key(named)))) else {
+        return read_image_thumbnail(&source.to_string_lossy());
+    };
+    let Some(dir) = copy.parent() else {
+        return read_image_thumbnail(named);
+    };
+    let cache = dir.join(".still");
+    let version = |p: &Path| -> Option<String> {
+        let meta = p.metadata().ok()?;
+        let stamp = meta.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_nanos();
+        Some(format!("{}:{stamp}", meta.len()))
+    };
+    let rev = version(&source);
+    if rev.is_none() || version(&copy) != rev {
+        return read_image_thumbnail(&source.to_string_lossy());
+    }
+    if rev.is_some()
+        && cache.metadata().is_ok_and(|m| m.len() < 700_000)
+        && let Ok(raw) = std::fs::read(&cache)
+        && let Ok((stored, value)) = serde_json::from_slice::<(Option<String>, serde_json::Value)>(&raw)
+        && stored == rev
+        && value["imageDataUrl"].as_str().is_some_and(|s| s.starts_with("data:image/webp;base64,"))
+    {
+        return Ok(value);
+    }
+    let value = read_image_thumbnail(&source.to_string_lossy())?;
+    if rev == version(&source)
+        && rev == version(&copy)
+        && value["imageDataUrl"].is_string()
+        && let Ok(raw) = serde_json::to_vec(&(&rev, &value))
+        && raw.len() < 700_000
+    {
+        let opts =
+            nekko_js::fs::AtomicWrite { mode: nekko_js::fs::Mode::Private, create_dir: false, ..Default::default() };
+        let _ = nekko_js::fs::atomic_write(&cache, &raw, opts);
+    }
+    Ok(value)
+}
+
 /// The chat is gone, or keeps nothing any more.
 pub fn forget(data: &Path, chat: &str) {
     if let Some(dir) = chat_dir(data, chat) {
@@ -124,7 +174,8 @@ fn prune(data: &Path, max: u64) {
             // The folder's own time is when the copy was made; the file carries the original's.
             let at = dir.metadata().and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
             let size = copy_in(&dir.path()).and_then(|p| p.metadata().ok()).map_or(0, |m| m.len());
-            copies.push((at, size, dir.path()));
+            let still = dir.path().join(".still").metadata().map_or(0, |m| m.len());
+            copies.push((at, size + still, dir.path()));
         }
     }
     let mut total: u64 = copies.iter().map(|c| c.1).sum();
@@ -148,6 +199,28 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, text).unwrap();
         path.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn a_chat_still_lives_only_with_its_kept_revision() {
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let path = dir.join("image.png");
+        let name = path.to_string_lossy().into_owned();
+        image::RgbaImage::new(12, 10).save(&path).unwrap();
+        let first = thumbnail(dir, &name, "chat").unwrap();
+        assert!(first["imageDataUrl"].is_string());
+        assert!(!dir.join(FOLDER).exists());
+        keep(dir, "chat", [(name.clone(), name.clone())]);
+        let still = chat_dir(dir, "chat").unwrap().join(key(&name)).join(".still");
+        assert_eq!(thumbnail(dir, &name, "chat").unwrap(), first);
+        assert!(still.is_file());
+        image::RgbaImage::new(35, 25).save(&path).unwrap();
+        assert_ne!(thumbnail(dir, &name, "chat").unwrap(), first);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(thumbnail(dir, &name, "chat").unwrap(), first);
+        forget(dir, "chat");
+        assert!(!still.exists());
     }
 
     #[test]

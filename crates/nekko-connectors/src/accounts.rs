@@ -17,6 +17,8 @@ use serde_json::{Value, json};
 pub enum Redirect {
     /// The authorize request names `http://<host>:<port>/callback` itself.
     Loopback(&'static str),
+    /// As `Loopback`, on the first free one of these ports: the service only takes addresses registered with their port.
+    LoopbackPorts(&'static str, &'static [u16]),
     /// A fixed, registered address: `https://nekkoagent.com/auth/connect`, which sends the browser on to the port in `state`.
     Relay,
 }
@@ -94,7 +96,21 @@ pub const SPECS: &[Spec] = &[
         products: &["discord"],
         identity_scopes: &[],
     },
+    Spec {
+        id: "slack",
+        label: "Slack",
+        authorize: "https://slack.com/oauth/v2/authorize",
+        token: "https://slack.com/api/oauth.v2.access",
+        // Slack matches the address with its port, and calls localhost a desktop redirect: no secret, and
+        // no app (bot) permissions, so a sign-in acts as the person (#6123, decision 0203).
+        redirect: Redirect::LoopbackPorts("localhost", SLACK_PORTS),
+        products: &["slack"],
+        identity_scopes: &[],
+    },
 ];
+
+/// The ports registered with the Slack app, below the ranges systems hand out on their own.
+pub const SLACK_PORTS: &[u16] = &[28473, 28474, 28475];
 
 pub fn spec(provider: &str) -> Option<&'static Spec> {
     SPECS.iter().find(|s| s.id == provider)
@@ -121,8 +137,25 @@ pub fn product_scopes(kind: &str) -> &'static [&'static str] {
         "linear" => &["read"],
         "trello" => &["read"],
         "discord" => &["identify", "guilds"],
+        // The one sign-in that can also post: an automation's "Post a message" step is what people connect
+        // Slack for, and Slack lists it on its own line. No chat tool posts.
+        "slack" => &["channels:read", "groups:read", "channels:history", "groups:history", "search:read", "chat:write"],
         _ => &[],
     }
+}
+
+/// Gmail's "save drafts and send email" scope (restricted). It is its own permission, never part of a
+/// product's scopes: a sign-in asks for it only when the person turns it on for one account (#6107, decision 0202).
+pub const GMAIL_COMPOSE: &str = "https://www.googleapis.com/auth/gmail.compose";
+
+/// The scopes of the sign-in that adds "Save drafts and send email" to a Google account: that one scope and
+/// the provider's own. `include_granted_scopes` keeps what the account already allowed.
+pub fn compose_scopes() -> Vec<String> {
+    let mut out = vec![GMAIL_COMPOSE.to_string()];
+    if let Some(s) = spec("google") {
+        out.extend(s.identity_scopes.iter().map(|s| (*s).to_string()));
+    }
+    out
 }
 
 /// The scopes of a sign-in for these products: theirs, then the provider's own.
@@ -213,6 +246,16 @@ pub fn authorize_url(a: &Authorize) -> Result<String, String> {
                     .append_pair("key", a.app_key)
                     .append_pair("callback_method", "fragment")
                     .append_pair("return_url", &ret);
+            }
+            "slack" => {
+                // Permissions of the person, not of an app: `scope` would ask for a bot.
+                q.append_pair("client_id", a.client_id)
+                    .append_pair("scope", "")
+                    .append_pair("user_scope", &a.scopes.join(","))
+                    .append_pair("redirect_uri", a.redirect_uri)
+                    .append_pair("state", a.state)
+                    .append_pair("code_challenge", a.challenge)
+                    .append_pair("code_challenge_method", "S256");
             }
             _ => {
                 q.append_pair("client_id", a.client_id)
@@ -365,17 +408,26 @@ pub struct TokenError {
 impl TokenError {
     /// The refresh token is no longer good: the person signed in again, the grant ended or was revoked.
     pub fn is_grant_gone(&self) -> bool {
-        matches!(self.code.as_str(), "invalid_grant" | "invalid_token" | "unauthorized_client" | "access_denied")
+        matches!(
+            self.code.as_str(),
+            "invalid_grant" | "invalid_token" | "unauthorized_client" | "access_denied"
+            // Slack's words for it.
+            | "invalid_refresh_token" | "token_expired" | "token_revoked" | "account_inactive"
+        )
     }
 
     pub fn is_revoked(&self) -> bool {
-        self.is_grant_gone() && self.message.to_lowercase().contains("revoked")
+        self.is_grant_gone() && (self.code == "token_revoked" || self.message.to_lowercase().contains("revoked"))
     }
 }
 
 /// The answer to a token request.
 pub fn parse_grant(status: u16, body: &str, now: f64) -> Result<Grant, TokenError> {
-    let json: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+    let mut json: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+    // Slack puts the person's token under `authed_user`; what is beside it would be an app's.
+    if let Some(user) = json.get_mut("authed_user").filter(|u| u.get("access_token").is_some()).map(Value::take) {
+        json = user;
+    }
     let text = |k: &str| json.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
     if !(200..300).contains(&status) || text("access_token").is_none() {
         let code = text("error").map(|e| e.chars().take(60).collect()).unwrap_or_else(|| format!("http_{status}"));
@@ -531,11 +583,30 @@ pub async fn identity(http: &dyn Http, provider: &str, token: &str, app_key: &st
                 avatar,
             })
         }
+        "slack" => {
+            let me = get_json(http, "https://slack.com/api/auth.test", token, "Slack").await?;
+            if me.get("ok").and_then(Value::as_bool) != Some(true) {
+                return Err(format!("Slack: {}", s(me.get("error")).unwrap_or_else(|| "error".into())));
+            }
+            let (team, user) = (s(me.get("team_id")), s(me.get("user_id")));
+            let (Some(team), Some(user)) = (team, user) else {
+                return Err("Slack did not say which account signed in.".into());
+            };
+            // One person is a different account in each workspace, and the workspace is what they know it by.
+            let name = s(me.get("user"));
+            Ok(Identity {
+                key: format!("{team}:{user}"),
+                account: s(me.get("team")).unwrap_or(team),
+                workspace: name.as_ref().map(|n| format!("@{n}")),
+                name,
+                avatar: None,
+            })
+        }
         other => Err(format!("{other} is not a service Nekko Agent signs in to.")),
     }
 }
 
-/// Ends a grant where the service offers it (Google). Best effort: the caller forgets the token either way.
+/// Ends a grant where the service offers it (Google, Slack). Best effort: the caller forgets the token either way.
 pub async fn revoke(http: &dyn Http, provider: &str, token: &str) {
     if provider == "google" {
         let body = form(&[("token", token)]);
@@ -546,6 +617,9 @@ pub async fn revoke(http: &dyn Http, provider: &str, token: &str) {
                 Some(body),
             ))
             .await;
+    } else if provider == "slack" {
+        let auth = format!("Bearer {token}");
+        let _ = http.send(Request::get("https://slack.com/api/auth.revoke", &[("Authorization", &auth)])).await;
     }
 }
 
@@ -569,6 +643,43 @@ mod tests {
         assert!(request_scopes("google", &["jira".into()]).is_err());
         assert!(request_scopes("google", &[]).is_err());
         assert!(request_scopes("nope", &["x".into()]).is_err());
+    }
+
+    #[test]
+    fn reading_never_asks_to_compose_and_composing_asks_for_nothing_else() {
+        // Every product's own scopes, and so every default sign-in, are reads. Slack's is the exception: it can post.
+        for spec in SPECS {
+            for p in spec.products {
+                assert!(!product_scopes(p).iter().any(|s| s.contains("compose") || s.contains("send")), "{p}");
+                assert_eq!(product_scopes(p).iter().any(|s| s.contains("write")), *p == "slack", "{p}");
+            }
+        }
+        let default = request_scopes("google", &["gmail".into(), "gdrive".into(), "gcal".into()]).unwrap();
+        assert!(!default.iter().any(|s| has_scope(s, GMAIL_COMPOSE)), "{default:?}");
+        // Adding it asks for that scope and the identity scopes, not gmail.readonly again.
+        assert_eq!(compose_scopes().join(" "), format!("{GMAIL_COMPOSE} openid email profile"));
+        assert!(has_scope("openid https://www.googleapis.com/auth/gmail.compose", GMAIL_COMPOSE));
+        assert!(!has_scope("https://www.googleapis.com/auth/gmail.readonly", GMAIL_COMPOSE));
+    }
+
+    #[test]
+    fn the_compose_sign_in_keeps_earlier_grants_and_names_the_account() {
+        let scopes = compose_scopes();
+        let url = authorize_url(&Authorize {
+            provider: "google",
+            client_id: "cid",
+            redirect_uri: "http://127.0.0.1:5000/callback",
+            state: "st",
+            challenge: "ch",
+            scopes: &scopes,
+            login_hint: Some("me@x.com"),
+            app_key: "",
+        })
+        .unwrap();
+        assert_eq!(q(&url, "include_granted_scopes").as_deref(), Some("true"));
+        assert_eq!(q(&url, "login_hint").as_deref(), Some("me@x.com"));
+        let asked = q(&url, "scope").unwrap();
+        assert!(asked.contains("gmail.compose") && !asked.contains("readonly"), "{asked}");
     }
 
     #[test]
@@ -619,6 +730,58 @@ mod tests {
         assert_eq!(q(&t, "key").as_deref(), Some("appkey"));
         let m = authorize_url(&base("microsoft")).unwrap();
         assert_eq!(q(&m, "prompt").as_deref(), Some("select_account"));
+    }
+
+    #[test]
+    fn slack_signs_the_person_in_without_a_secret_or_a_bot() {
+        let scopes = request_scopes("slack", &["slack".into()]).unwrap();
+        let url = authorize_url(&Authorize {
+            provider: "slack",
+            client_id: "1.2",
+            redirect_uri: "http://localhost:28473/callback",
+            state: "st",
+            challenge: "ch",
+            scopes: &scopes,
+            login_hint: Some("Nekko Labs"),
+            app_key: "",
+        })
+        .unwrap();
+        assert!(url.starts_with("https://slack.com/oauth/v2/authorize?"));
+        assert_eq!(q(&url, "scope").as_deref(), Some(""));
+        assert_eq!(
+            q(&url, "user_scope").as_deref(),
+            Some("channels:read,groups:read,channels:history,groups:history,search:read,chat:write")
+        );
+        assert_eq!(q(&url, "code_challenge_method").as_deref(), Some("S256"));
+        assert_eq!(q(&url, "login_hint"), None);
+        let c = exchange_call("slack", "1.2", None, "c", "http://localhost:28473/callback", "ver", "").unwrap();
+        assert_eq!(c.url, "https://slack.com/api/oauth.v2.access");
+        assert!(c.body.contains("code_verifier=ver") && !c.body.contains("client_secret"), "{}", c.body);
+        let r = refresh_call("slack", "1.2", None, "xoxe-1-r", "").unwrap();
+        assert_eq!(r.body, "grant_type=refresh_token&refresh_token=xoxe-1-r&client_id=1.2");
+    }
+
+    #[test]
+    fn slacks_answers_are_read_as_the_persons_token() {
+        // The first sign-in nests it, beside an app's when there is one.
+        let g = parse_grant(
+            200,
+            r#"{"ok":true,"access_token":"xoxb-app","scope":"commands","authed_user":{"id":"U1","scope":"channels:read,chat:write","access_token":"xoxe.xoxp-1","refresh_token":"xoxe-1-a","expires_in":43200,"token_type":"user"}}"#,
+            0.0,
+        )
+        .unwrap();
+        assert_eq!((g.access.as_str(), g.refresh.as_deref()), ("xoxe.xoxp-1", Some("xoxe-1-a")));
+        assert_eq!((g.expires_at, g.scope.as_str()), (Some(43_200_000.0), "channels:read,chat:write"));
+        // A renewal answers flat, with an empty `authed_user` at most.
+        let g = parse_grant(200, r#"{"ok":true,"access_token":"xoxe.xoxp-2","refresh_token":"xoxe-1-b","expires_in":43200,"token_type":"user","authed_user":{"id":"U1"}}"#, 0.0).unwrap();
+        assert_eq!((g.access.as_str(), g.refresh.as_deref()), ("xoxe.xoxp-2", Some("xoxe-1-b")));
+        // Slack refuses with HTTP 200.
+        for (code, revoked) in [("invalid_refresh_token", false), ("token_expired", false), ("token_revoked", true)] {
+            let e = parse_grant(200, &format!(r#"{{"ok":false,"error":"{code}"}}"#), 0.0).unwrap_err();
+            assert!(e.is_grant_gone(), "{code}");
+            assert_eq!(e.is_revoked(), revoked, "{code}");
+        }
+        assert!(!parse_grant(200, r#"{"ok":false,"error":"ratelimited"}"#, 0.0).unwrap_err().is_grant_gone());
     }
 
     #[test]

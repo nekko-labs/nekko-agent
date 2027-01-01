@@ -602,3 +602,7 @@ Open **Models** in the app rail. **Local model server** contains the built-in en
 ## Automatic routing and local subagents
 
 Local models participate in cross-provider routing only when the chat explicitly enables Fusion. A saved prefer-local subagent preference does not grant permission. Classify models as Small/Medium/Large/Frontier and set a separate subagent capability target in Settings → Agents. See [Fusion routing and model tiers](fusion-routing.md) for strategies, provider boundaries and setup steps.
+
+## Compare local workflows
+
+Try the [offline coding task](/docs/claude-code-alternative), [offline ChatGPT comparison](/docs/private-chatgpt-alternative) or [local still-image trial](/docs/grok-imagine-alternative) to see what to check before switching.

@@ -534,6 +534,8 @@ its branches give each environment its own database.
 4. Optional: a branch per environment (`neonctl branches create --name staging`)
    for a staging deploy or for trying a migration against a copy of production.
 
+Backups, and getting data back: [the runbook](../../docs/runbooks/database-backup-and-restore.md).
+
 The service is the only part of Nekko Agent that needs a database; the app,
 the Local Web UI and the relay run without one. See
 [Architecture: where data lives](../../docs/hub/architecture.md#where-data-lives).
@@ -715,3 +717,14 @@ machine, never auto-stopped (README "Liveness"), no autoscaler, no volume, and t
 (do not `fly ips allocate-v4`, a dedicated one is $2/month). Always on, that is
 about $3.20/month plus bandwidth, and a standby ("Two machines") costs about the same again. For a hard $100 stop, put Fly on a card with a
 $100 monthly limit.
+
+## API availability and recovery (#6228)
+
+For production use **Deploy cloud** on main (api). Do not use the bootstrap commands above for updates. The job captures the healthy digest, requires at least two passing machines, rolls one at a time, then checks the fleet and public liveness and database readiness. The watchdog uses only /healthz. A pool query gates startup. /readyz tests the local pool, not all dependencies or authenticated traffic.
+
+If smoke fails, inspect the machine checks, connection pressure and migrations first. A shared database outage is not a reason to revert code. After confirming compatibility with the current schema and config, dispatch api again with the prior healthy sha256 digest from the run summary. Review the production approval. Recovery checks the digest and liveness (old images may lack readiness); verify account reads manually. Mixed or degraded fleets require operator intervention rather than replacing the surviving instance. No automatic migration reversal.
+
+**Cloud API availability** probes from GitHub roughly every five minutes, with retries. Enable failure notifications for Actions. After the first successful release set repository variable CLOUD_READINESS_ENABLED=true and dispatch a check. Inspect run summaries for timestamps, response codes and latency. Scheduling can slip; this is not continuous coverage.
+
+For 5xx history use: SELECT occurred_at, diagnostic FROM api_failures ORDER BY occurred_at DESC LIMIT 100;
+Only route templates, status and operational context are retained. Cleanup runs hourly for rows older than 14 days. Writes retry every 15 seconds; each process buffers up to 500 records, so restarts or prolonged database outages can lose records. Fly logs and rate-limited email remain separate signals. Compare waiting, total and idle connections with provider limits before increasing the five-connection pool per process.

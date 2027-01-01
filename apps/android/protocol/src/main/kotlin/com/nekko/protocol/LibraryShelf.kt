@@ -192,6 +192,10 @@ class BoundedCache<K : Any, V : Any>(val costLimit: Long) {
         }
     }
 
+    @Synchronized fun removeWhere(matches: (K) -> Boolean) {
+        items.keys.filter(matches).forEach(::remove)
+    }
+
     @Synchronized fun remove(key: K) {
         items.remove(key)?.let { totalCost -= it.cost }
     }

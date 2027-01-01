@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useState } from 'react';
 import { editedStep, replacedByStart, type AutomationAnswer, type AutomationProposal, type ChatMessage, type NewWorkflow, type ToolResult, type Workflow, type WorkflowStep } from '@nekko-agent/shared';
-import { accessWords, draftSteps, failWords, keepProposal, kindWords, notifyWords, orderBefore, replacedLater, sameAsProposed, startPassed, startWords, stepChanges, turnOnProposal, unattendedRefusal, type StepChange } from '../automationProposal.js';
+import { accessWords, draftSteps, failWords, keepProposal, kindWords, notifyWords, orderBefore, replacedLater, runWords, sameAsProposed, startPassed, startWords, stepChanges, turnOnProposal, unattendedRefusal, type StepChange } from '../automationProposal.js';
 import { AutomationsIcon } from '../automationsIcon.js';
 import { CheckIcon } from '../icons.js';
 import { useStore } from '../store.js';
@@ -39,8 +39,7 @@ function Changed({ was, now }: { was?: string; now: string }) {
 const STATE = { new: msg('New step'), changed: msg('Changed step'), removed: msg('Removed step') } as const;
 
 /** Every step in full: the person says yes to these words, so none are cut. */
-function Steps({ rows, order }: { rows: StepChange[]; order?: string[] | null }) {
-  const all = rows.filter((r) => r.state !== 'removed').map((r) => r.step);
+function Steps({ rows, order, all }: { rows: StepChange[]; order?: string[] | null; all: readonly WorkflowStep[] }) {
   return (
     <ol className="flex flex-col gap-2">
       {order && <li className="text-xs text-ink-faint" data-proposal-order>{tx('Order before: {steps}', { steps: order.join(', ') })}</li>}
@@ -57,8 +56,8 @@ function Steps({ rows, order }: { rows: StepChange[]; order?: string[] | null })
               </span>
             )}
             {kind && <span className="block text-xs text-ink-faint" data-proposal-kind={step.kind}>{kind}</span>}
-            {was !== undefined && <span className="block whitespace-pre-wrap text-xs text-ink-faint wrap-anywhere" dir="auto">{tx('Before: {value}', { value: was })}</span>}
-            <span className={`block whitespace-pre-wrap text-ink-soft wrap-anywhere${step.kind === 'shell' ? ' font-mono text-xs' : ''}`} dir="auto">{step.run}</span>
+            {was !== undefined && <span className="block whitespace-pre-wrap text-xs text-ink-faint wrap-anywhere" dir="auto">{tx('Before: {value}', { value: runWords(step, was, all) })}</span>}
+            <span className={`block whitespace-pre-wrap text-ink-soft wrap-anywhere${step.kind === 'shell' ? ' font-mono text-xs' : ''}`} dir="auto">{runWords(step, step.run, all)}</span>
             {notes.map((n) => (
               <span key={n.now} className="mt-1 block text-ink-soft wrap-anywhere" data-proposal-note>
                 {n.was !== undefined && <span className="block text-xs text-ink-faint">{tx('Before: {value}', { value: n.was })}</span>}
@@ -80,7 +79,7 @@ const starts = (triggers: NewWorkflow['triggers']) => (triggers ?? []).map(start
  * spec/automation/automations-made-by-asking.md). The agent can only draft:
  * nothing is saved, on or running until the person presses the button here.
  */
-export function AutomationProposalCard({ result }: { result: ToolResult }) {
+export function AutomationProposalCard({ result, onlyChanges }: { result: ToolResult; /** The steps that stay as they are are on screen beside it (the flow map). */ onlyChanges?: boolean }) {
   useTexts();
   const chat = React.useContext(AutomationProposals);
   const providers = useStore((s) => s.providers);
@@ -192,7 +191,7 @@ export function AutomationProposalCard({ result }: { result: ToolResult }) {
             {draft ? starts(draft.triggers) : <Changed was={before ? starts(before.triggers.filter(replacedByStart)) : undefined} now={starts(patch!.triggers)} />}
           </Field>
         )}
-        {stepsMoved && <Field name="does" label={tx('What it does')}><Steps rows={stepRows} order={order} /></Field>}
+        {stepsMoved && <Field name="does" label={tx('What it does')}><Steps rows={onlyChanges && !draft ? stepRows.filter((r) => r.state !== 'same') : stepRows} order={order} all={stepsAfter} /></Field>}
         {(draft || mayMoved) && (
           <Field name="may" label={tx('What it may do')}>
             {draft ? accessWords(draft) : <Changed was={mayWas} now={mayNow} />}
@@ -215,7 +214,7 @@ export function AutomationProposalCard({ result }: { result: ToolResult }) {
       {answered ? (
         <div className="fade-in mt-4 flex min-w-0 items-center gap-2 text-sm text-ink-soft" role="status">
           <span style={{ color: 'var(--success)' }} aria-hidden="true"><CheckIcon className="h-4 w-4" /></span>
-          <span className="min-w-0">{answered.did === 'on' ? tx('You turned this on.') : tx('You kept this change.')}</span>
+          <span className="min-w-0">{answered.did === 'on' ? tx('You turned this on.') : (live?.autoPaused && !live.enabled ? tx('You kept this change. The automation is still paused.') : tx('You kept this change.'))}</span>
           <button type="button" className="btn btn-ghost ml-auto shrink-0" onClick={() => useStore.getState().setView('workflows')}>{tx('Open Automations')}</button>
         </div>
       ) : replaced ? (

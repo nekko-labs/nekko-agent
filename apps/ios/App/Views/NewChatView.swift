@@ -290,8 +290,8 @@ struct NewChatView: View {
             .onEnded { v in
                 textSwipe = nil
                 guard morph.held else { return }
+                // Sprung back open, the keyboard stays down: the swipe put it away.
                 morph.release(velocity: v.velocity.height / 1000) { minimize() }
-                if morph.isOpen { typing = true }
             })
     }
 
@@ -379,6 +379,7 @@ struct NewChatView: View {
         .onAppear(perform: pickPlace)
         .onAppear {
             guard let morph else { return }
+            morph.rise()
             if morph.entry == .photos && !attachmentsOff { pickingPhotos = true }
             else { typing = true }
         }

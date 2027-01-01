@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { ClipPicker } from './ClipPicker.js';
+import { choiceSource, type PromptSource } from '../promptSource.js';
 import type { AskAction, AskAnswer, AskOption, AskQuestion, AskRequest, RemoteRepo } from '@nekko-agent/shared';
 import { ChevronIcon } from '../icons.js';
 import { RepoBrowser } from './RepoBrowser.js';
@@ -49,7 +50,7 @@ function StepQuestionCard({
   actions,
 }: {
   request: AskRequest;
-  onAnswer: (answers: AskAnswer[]) => void | Promise<void>;
+  onAnswer: (answers: AskAnswer[], source?: PromptSource) => void | Promise<void>;
   onSkip: () => void | Promise<void>;
   /** Board cards are narrower and sit among other cards, so they sit tighter. */
   compact?: boolean;
@@ -184,8 +185,9 @@ function StepQuestionCard({
     submitted.current = true;
     setSending(true);
     setError('');
-    const reply = withPhoto(request, withActionNotes(toAnswers(request.questions, pickedRef.current, notesRef.current), actionNotes.current), photoRef.current?.image);
-    Promise.resolve().then(() => reply.length ? onAnswer(reply) : onSkip()).catch((e) => {
+    const selected = toAnswers(request.questions, pickedRef.current, notesRef.current);
+    const reply = withPhoto(request, withActionNotes(selected, actionNotes.current), photoRef.current?.image);
+    Promise.resolve().then(() => reply.length ? onAnswer(reply, choiceSource(selected)) : onSkip()).catch((e) => {
       submitted.current = false;
       setError('Could not send your answers. Try again. ' + String(e));
     }).finally(() => setSending(false));

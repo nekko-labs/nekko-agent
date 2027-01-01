@@ -12,6 +12,7 @@ vi.mock('../store.js', () => {
       ],
       defaultProviderId: 'cloud', defaultModelId: 'claude', workspaces: [], connectors: [],
     },
+    computers: [], computerChoices: {},
     setView: () => {}, refreshSettings: () => {},
   };
   const useStore = (sel: (s: typeof state) => unknown) => sel(state);

@@ -341,6 +341,8 @@ export interface AppSettings {
   claudePlanFeaturesApproved?: boolean;
   /** Default off: continuing a model request after internet restoration can incur charges. */
   autoResumeOnInternetRestore?: boolean;
+  automaticRecovery?: boolean;
+  recoveryChatIds?: string[];
   voice?: import('./voice.js').VoiceSettings;
   /** Install the optional model an attached file needs without asking (Models > System models). Default off: it asks. */
   installForFiles?: boolean;
@@ -527,6 +529,8 @@ export interface AppSettings {
    * and archives ask whatever is set here.
    */
   webTaskDownloads?: { safeFiles?: boolean; sites?: string[] };
+  /** Sites a web task may never use (Settings > Browser). Hosts; a site covers its subdomains. */
+  webTaskBlockedSites?: string[];
   /**
    * Chat pane's top-right action. Undefined or 'complete' means Archive, not Delete.
    * The stored value keeps its old name so older builds and the phones still read it.

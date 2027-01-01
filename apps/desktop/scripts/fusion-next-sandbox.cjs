@@ -32,7 +32,7 @@ async function journey(name, width, height) {
   try {
     await win.loadFile(path.join(out, 'index.html'), { query: before ? { before: '1' } : {} });
     await check('the list is up', `[...document.querySelectorAll('[data-model-name]')].some((n) => n.textContent === 'Claude Haiku 5.5') && document.querySelector('[data-fusion-column]')`);
-    const says = (model) => before ? 'true' : `document.querySelector('[data-model-chip-name]').textContent === 'Fusion → ${model}' && [...document.querySelectorAll('[data-fusion-next]')].every((n) => n.closest('[role=option]').textContent.includes('${model}')) && document.querySelector('[data-fusion-next]')`;
+    const says = (model) => before ? 'true' : `document.querySelector('[data-model-chip-name]').textContent === 'Auto → ${model}' && [...document.querySelectorAll('[data-fusion-next]')].every((n) => n.closest('[role=option]').textContent.includes('${model}')) && document.querySelector('[data-fusion-next]')`;
     await check('a quick message', says('Haiku 5.5'));
     await shot(`fusion-next-${before ? 'before' : 'after'}-${name}-quick`);
     await run(`window.fusionNext.setDraft('Implement the new provider and refactor the code')`);

@@ -12,11 +12,12 @@ pub mod apple;
 pub mod connectors;
 pub mod gateway;
 pub mod github;
+pub mod gmail_compose;
 pub mod http;
 pub mod js;
 pub mod my_tasks;
 pub mod repos;
 
 pub use actions::{Outcome, render_template, run_action, template_context};
-pub use connectors::{can_poll, fetch, fetch_entry, poll, snippets};
+pub use connectors::{can_poll, fetch, fetch_entry, poll, slack_signed_out, snippets};
 pub use http::{Http, Net, Request, Response};

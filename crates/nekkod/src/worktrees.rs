@@ -1458,14 +1458,19 @@ fn unsafe_links(root: &str, deep: bool) -> bool {
 }
 
 fn clean(c: &Candidate) -> Result<(), Kept> {
-    // Untracked and ignored files both: `git worktree remove` deletes ignored files without asking,
-    // so only build output a tool recreates may be ignored. Flags override any status config.
+    check_files(c, false)
+}
+
+fn check_files(c: &Candidate, allow_root_shots: bool) -> Result<(), Kept> {
+    // Git removes ignored files without asking. Only the opt-in merged sweep may discard
+    // the whole ignored root .shots/ directory. Never classify it as regenerable.
     let status =
         git(&c.root, &["status", "--porcelain", "--ignored", "--untracked-files=normal", "--ignore-submodules=none"])
             .map_err(|_| Kept::Dirty)?;
     let mut ignored = false;
     for line in status.lines().filter(|l| !l.is_empty()) {
         match line.strip_prefix("!! ") {
+            Some(".shots/") if allow_root_shots => {}
             Some(path) if regenerable(path) => {}
             Some(_) => ignored = true,
             None => return Err(Kept::Dirty),
@@ -1831,7 +1836,7 @@ fn done_with(c: &Candidate, now: std::time::SystemTime, cwds: &[std::path::PathB
     if c.branch.is_none() {
         return Err(Kept::Unmerged);
     }
-    clean(c)
+    check_files(c, true)
 }
 
 /// `done_with`, and its branch's PR merged with exactly the commit it has checked out.
@@ -2651,8 +2656,23 @@ mod tests {
         assert_eq!(merged_and_done(&c, later, &[std::fs::canonicalize(&wt).unwrap()], &head), Err(Kept::Open));
         std::fs::create_dir_all(Path::new(&wt).join(".shots")).unwrap();
         std::fs::write(Path::new(&wt).join(".shots/proof.png"), "keep").unwrap();
+        assert_eq!(clean(&c), Err(Kept::Ignored));
+        assert_eq!(done_with(&c, later, &[]), Ok(()));
+        assert_eq!(merged_and_done(&c, later, &[], ""), Err(Kept::Unmerged));
+        let exclude = Path::new(&r.root).join(".git/info/exclude");
+        std::fs::write(&exclude, ".shots/\n.env\n").unwrap();
+        let env = Path::new(&wt).join(".env");
+        std::fs::write(&env, "keep").unwrap();
         assert_eq!(merged_and_done(&c, later, &[], &head), Err(Kept::Ignored));
-        std::fs::remove_dir_all(Path::new(&wt).join(".shots")).unwrap();
+        std::fs::remove_file(env).unwrap();
+        let nested = Path::new(&wt).join("nested/.shots");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(nested.join("proof.png"), "keep").unwrap();
+        assert_eq!(merged_and_done(&c, later, &[], &head), Err(Kept::Ignored));
+        std::fs::remove_file(nested.join("proof.png")).unwrap();
+        std::fs::write(&exclude, "!/.shots/\n!/.shots/**\n").unwrap();
+        assert_eq!(done_with(&c, later, &[]), Err(Kept::Dirty));
+        std::fs::write(&exclude, ".shots/\n").unwrap();
         std::fs::write(Path::new(&wt).join("draft"), "keep").unwrap();
         assert_eq!(merged_and_done(&c, later, &[], &head), Err(Kept::Dirty));
         std::fs::remove_file(Path::new(&wt).join("draft")).unwrap();

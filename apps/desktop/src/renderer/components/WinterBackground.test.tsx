@@ -61,6 +61,7 @@ describe('Winter background', () => {
       const body = css.match(new RegExp(`@keyframes ${name} \\{([\\s\\S]*?\\})\\s*\\}`))![1];
       expect([...body.matchAll(/(\d+)% \{/g)].map((m) => Number(m[1]))).toEqual([0, 25, 50, 75, 100]);
     }
+    expect(css).toMatch(/winter-pile-up 3600s steps\(60\)/);
     expect(css).toContain(`winter-aurora 48s steps(${12 * SNOW_FPS})`);
   });
 
@@ -70,7 +71,8 @@ describe('Winter background', () => {
   it('moves only divs, and only by transform and opacity, so the compositor runs it', () => {
     const markup = renderToStaticMarkup(<WinterBackground now={at(23)} random={seeded(3)} />);
     expect(markup.match(/<div class="winter-flake/g)).toHaveLength(10);
-    expect(markup).not.toMatch(/<svg[^>]*class="winter-flake/);
+    expect(markup).toContain('<div class="winter-drift"');
+    expect(markup).not.toMatch(/<svg[^>]*class="winter-/);
     const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
     const winter = [...css.matchAll(/@keyframes winter-(?:snowfall|snowfall-ccw|fade|aurora|pile-up) \{([\s\S]*?\})\s*\}/g)];
     expect(winter.length).toBe(5);

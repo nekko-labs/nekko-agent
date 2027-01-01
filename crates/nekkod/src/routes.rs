@@ -407,10 +407,17 @@ impl Table {
                 // Who answered, for the chat's audit trail: the phone gate and
                 // the messaging bridges say so in a fourth argument; the UI on
                 // this computer sends none.
-                let by = match arg(&args, 3) {
+                let mut by = match arg(&args, 3) {
                     Value::Object(o) if o.get("via").is_some_and(Value::is_string) => Value::Object(o.clone()),
                     _ => json!({ "via": "this computer" }),
                 };
+                // A reason for saying no to a web task's prompt is one of a
+                // fixed few; anything else is dropped, never passed on.
+                if let Some(o) = by.as_object_mut()
+                    && o.get("reason").is_some_and(|r| r.as_str().and_then(nekko_web::web_task::decline_note).is_none())
+                {
+                    o.remove("reason");
+                }
                 // "Allow all this session" / "Always allow all" from this computer's
                 // prompt also switch the chat's folder boundary off, before the turn
                 // resumes; the scope is a fourth string argument.
@@ -445,8 +452,9 @@ impl Table {
             &["chat:answer"],
             handler!(|ctx, channel, args| {
                 let (sid, cid) = (str_arg(&args, 0).unwrap_or_default(), str_arg(&args, 1).unwrap_or_default());
-                ctx.turns.pending.answer(sid, cid, arg(&args, 2).clone());
-                Ok(Value::Null)
+                let accepted = ctx.turns.pending.answer(sid, cid, arg(&args, 2).clone());
+                // Only clients requesting an acknowledgement expect a boolean. Older clients expect null.
+                Ok(if arg(&args, 3) == &Value::Bool(true) { json!(accepted) } else { Value::Null })
             }),
         );
         // #2594: the chat's secret box. The value goes into the chat's secrets
@@ -823,6 +831,9 @@ impl Table {
         t.add(
             crate::library::CHANNELS,
             handler!(|ctx, channel, args| {
+                if channel == "engine:modelSetup" {
+                    return ctx.library.model_setup(&args, ctx.server.status().await).await;
+                }
                 // A loaded model's file is open in its server, and Windows will not
                 // delete an open file (os error 32), so it is unloaded first.
                 if channel == "engine:deleteModel" {
@@ -1110,8 +1121,9 @@ impl Table {
                     None
                 };
                 let receipt = channel == "session:setOptions" && arg(&args, 1).get("reviewedReply").is_some();
-                let relisted =
-                    channel == "session:setOptions" && LISTED_OPTIONS.iter().any(|k| arg(&args, 1).get(*k).is_some());
+                // An answered automation card (#5804) is not listed, but every open copy of the chat shows it.
+                let relisted = channel == "session:setOptions"
+                    && LISTED_OPTIONS.iter().chain(&["automationAnswers"]).any(|k| arg(&args, 1).get(*k).is_some());
                 let result = match channel {
                     "session:fork" if from_elsewhere(ctx, &id).await => fork_here(ctx, &id, &args).await?,
                     _ => session_ops(ctx, protected, channel, args).await?,

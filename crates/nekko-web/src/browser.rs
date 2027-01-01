@@ -235,6 +235,13 @@ impl Browsers {
         Some(scope.sites.clone())
     }
 
+    /// Whether the chat has a live web task that does not cover `host`.
+    /// Looking does not count as use, so another tool asking cannot keep a
+    /// task alive.
+    pub fn outside_task(&self, session_id: &str, host: &str) -> bool {
+        lock(&self.tasks).get(session_id).is_some_and(|scope| !scope.expired() && !scope.covers(host))
+    }
+
     fn start_task(&self, session_id: &str, sites: Vec<String>) {
         lock(&self.tasks).insert(session_id.to_string(), TaskScope::new(sites));
     }
@@ -269,19 +276,27 @@ async fn approve(call: &ToolCall, ctx: &ToolContext, reason: &str) -> bool {
     }
 }
 
-/// A stop that asks in every mode (paying, a password).
-async fn approve_always(call: &ToolCall, ctx: &ToolContext, reason: &str) -> bool {
+/// A web task's prompt: what it is about goes along as data, so the app can
+/// draw a card. `every_mode` asks even in YOLO (paying, a password).
+async fn approve_detailed(call: &ToolCall, ctx: &ToolContext, reason: &str, detail: &Value, every_mode: bool) -> bool {
     tokio::select! {
-        ok = ctx.approver.approve_always(call, reason) => ok,
+        ok = ctx.approver.approve_detailed(call, reason, detail, every_mode) => ok,
         _ = ctx.cancel.cancelled() => false,
     }
 }
 
 /// Keeping a downloaded file: the person's standing choices may answer for a
 /// safe file from a site of the task, otherwise it asks in every mode.
-async fn approve_download(call: &ToolCall, ctx: &ToolContext, reason: &str, host: &str, rule: bool) -> bool {
+async fn approve_download(
+    call: &ToolCall,
+    ctx: &ToolContext,
+    reason: &str,
+    detail: &Value,
+    host: &str,
+    rule: bool,
+) -> bool {
     tokio::select! {
-        ok = ctx.approver.approve_download(call, reason, host, rule) => ok,
+        ok = ctx.approver.approve_download(call, reason, detail, host, rule) => ok,
         _ = ctx.cancel.cancelled() => false,
     }
 }
@@ -321,10 +336,15 @@ async fn settle_downloads(
         let rule = safe && !host.is_empty() && web_task::host_in_sites(&host, sites);
         let from = if host.is_empty() { "this page" } else { &host };
         let reason = web_task::download_reason(&name, from, bytes, safe, folder);
-        if !approve_download(call, ctx, &reason, &host, rule).await {
+        let detail = json!({
+            "kind": "download", "name": name, "host": host, "bytes": bytes, "safe": safe, "folder": folder, "rule": rule,
+        });
+        if !approve_download(call, ctx, &reason, &detail, &host, rule).await {
             drop().await;
+            let why = ctx.approver.decline_reason(call);
+            let why = why.as_deref().and_then(web_task::decline_note).map(|n| format!(" {n}")).unwrap_or_default();
             notes.push(format!(
-                "{name} was not saved: the person chose not to keep it. Do not download it again another way."
+                "{name} was not saved: the person chose not to keep it. Do not download it again another way.{why}"
             ));
             continue;
         }
@@ -397,7 +417,8 @@ async fn sign_in(
     if host.is_empty() || !web_task::host_in_sites(&host, &sites) {
         return err(call, "Open the sign-in page on one of the task's sites first, then call sign_in.");
     }
-    if !approve_always(call, ctx, &web_task::sign_in_reason(&host)).await {
+    let detail = json!({ "kind": "sign_in", "host": host });
+    if !approve_detailed(call, ctx, &web_task::sign_in_reason(&host), &detail, true).await {
         return err(
             call,
             "Not approved: the person chose not to sign in. Carry on with what does not need it, or ask what they would like instead.",
@@ -505,12 +526,18 @@ async fn start_task(
         Err(e) => return err(call, e),
     };
     for site in &sites {
+        if let Some(blocked) = web_task::blocked_site(site, &ctx.web_task_blocked) {
+            return err(call, web_task::blocked_reason(blocked));
+        }
         if let Err(e) = nekko_net::check("web-tools", site) {
             return err(call, e);
         }
     }
-    if !approve(call, ctx, &web_task::task_reason(&goal, &sites)).await {
-        return err(call, "Web task not approved.");
+    let detail = json!({ "kind": "task", "goal": goal, "sites": sites });
+    if !approve_detailed(call, ctx, &web_task::task_reason(&goal, &sites), &detail, false).await {
+        let why = ctx.approver.decline_reason(call);
+        let why = why.as_deref().and_then(web_task::decline_note).map(|n| format!(" {n}")).unwrap_or_default();
+        return err(call, format!("Web task not approved.{why}"));
     }
     // A task works in the browser that keeps sign-ins. Pages the chat had
     // open belong to its own private one: close them, nothing carries over.
@@ -695,15 +722,28 @@ pub async fn browser_tool(
             // A site the kept browser is signed in to is not entered on the mode's say-so.
             let signed_in = kind == StopKind::Site && stop.get("signedIn") == Some(&json!(true));
             let reason = if signed_in { web_task::signed_in_site_reason(&host) } else { reason };
+            // A site the person blocked is refused without asking.
+            if kind == StopKind::Site
+                && let Some(blocked) = web_task::blocked_site(&host, &ctx.web_task_blocked)
+            {
+                return err(call, web_task::blocked_reason(blocked));
+            }
+            let detail = json!({
+                "kind": "stop",
+                "stop": kind.as_str(),
+                "host": host,
+                "step": web_task::stop_step(&action, js::slice16(&label, 120), input.get("key").and_then(Value::as_str)),
+                "signedIn": signed_in,
+            });
             let agreed = if kind.always() || signed_in {
-                approve_always(call, ctx, &reason).await
+                approve_detailed(call, ctx, &reason, &detail, true).await
             } else if task.is_some() {
-                approve(call, ctx, &reason).await
+                approve_detailed(call, ctx, &reason, &detail, false).await
             } else {
                 true
             };
             if !agreed {
-                return err(call, web_task::declined(kind));
+                return err(call, web_task::declined_because(kind, ctx.approver.decline_reason(call).as_deref()));
             }
             if kind == StopKind::Site && !host.is_empty() {
                 task = browsers.add_task_site(&sid, host);
@@ -1033,6 +1073,21 @@ async fn capture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_host_is_outside_only_a_live_task_that_does_not_name_it() {
+        let browsers = Browsers::new();
+        assert!(!browsers.outside_task("chat-1", "evil.example"), "no task, nothing to be outside of");
+        browsers.start_task("chat-1", vec!["fly.io".into()]);
+        assert!(browsers.outside_task("chat-1", "evil.example"));
+        assert!(!browsers.outside_task("chat-1", "fly.io"));
+        assert!(!browsers.outside_task("chat-1", "billing.fly.io"));
+        assert!(!browsers.outside_task("chat-2", "evil.example"), "another chat's task does not reach this one");
+        // A task left idle has ended, and asking did not keep it alive.
+        let idle = std::time::Instant::now().checked_sub(web_task::IDLE).expect("the clock is past the idle limit");
+        lock(&browsers.tasks).get_mut("chat-1").expect("the task").last_used = idle;
+        assert!(!browsers.outside_task("chat-1", "evil.example"));
+    }
 
     #[test]
     fn navigating_to_a_local_address_says_so_in_the_prompt() {

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { AUTO_ARCHIVE_CHOICES, autoArchiveDays, telemetryChoice, type AppSettings } from '@nekko-agent/shared';
 import { languageChoices, languagePatch, supportedLanguage, translate } from './i18n.js';
 import { railItemVisible } from './nav-order.js';
@@ -13,6 +14,26 @@ export async function saveSettings(patch: Partial<AppSettings>) {
     useStore.setState({ settings: next, settingsError: null });
     useStore.getState().applyTheme();
   } catch (e) { useStore.getState().pushToast('error', (e as Error).message); }
+}
+
+/**
+ * Keep the standing instructions current while a page shows them or the tone
+ * inside them: a paired phone may have picked another tone since they were
+ * read. Read when the page opens and when the window is come back to.
+ */
+export function useFreshInstructions() {
+  useEffect(() => {
+    let gone = false;
+    const read = async () => {
+      const next = await Promise.resolve().then(() => window.nekko.getSettings()).catch(() => null);
+      const { settings } = useStore.getState();
+      if (gone || !next || !settings || next.systemInstructions === settings.systemInstructions) return;
+      useStore.setState({ settings: { ...settings, systemInstructions: next.systemInstructions } });
+    };
+    void read();
+    window.addEventListener('focus', read);
+    return () => { gone = true; window.removeEventListener('focus', read); };
+  }, []);
 }
 
 /** The in-progress surfaces under Settings > Developer > Experimental. */
@@ -96,13 +117,13 @@ export const SETTINGS_PAGES: Array<{ group: string; label: string; keywords: str
   { group: 'general', label: 'General', keywords: 'voice dictation voice downloads kokoro ffmpeg mp3 notifications chat history chats archive complete idle delete confirm desktop behavior close window tray low memory language tips setup wizard' },
   { group: 'customize', label: 'Look and layout', keywords: 'appearance look layout message box composer panel card terminal dock bottom ide your look export style plugin sync follow other computers this computer only customize view theme agents wall fun style fonts text size accessibility bigger larger smaller sidebar motion animation animations reduce what shows show hide pieces controls simple detailed working steps smart tool calls fold reasoning hide show developer screens desktops monitors new agents placement balanced main screen' },
   { group: 'agents', label: 'Agents', keywords: 'system prompt wrapper customization prompt size profiles hooks spec-driven development orchestration delegation routes automations' },
-  { group: 'safety', label: 'Safety', keywords: 'chat modes default mode no restrictions yolo ask security step-up sandbox guardrails permissions' },
+  { group: 'safety', label: 'Safety', keywords: 'chat modes default mode no restrictions yolo ask security step-up sandbox guardrails permissions browser web tasks sign out signed in sites downloads never use' },
   { group: 'connectors', label: 'Connectors and tools', keywords: 'mcp servers terminal shell agent server cli accounts connect sign in disconnect github gitlab google gmail drive calendar microsoft outlook slack discord linear jira trello notion token key privacy' },
   { group: 'connections', label: 'Connections', keywords: 'network activity log all connections off' },
   { group: 'phone', label: 'Phone and computers', keywords: 'phone pairing qr mobile iphone remote access relay tailscale computers fleet devices' },
   { group: 'git', label: 'Git', keywords: 'git management worktrees repository projects dependency reuse separate security domain repositories checkout branch baseline remove merged project management issues pull requests' },
   { group: 'system', label: 'System', keywords: 'updates service backup import export delete reset data privacy' },
-  { group: 'developer', label: 'Developer', keywords: 'developer experimental feature flags setup replay reset onboarding open a state first chat first local model simulate restore server controls token notice' },
+  { group: 'developer', label: 'Developer', keywords: 'developer experimental feature flags setup replay reset onboarding first visits introductions guides open a state first chat first local model simulate restore server controls token notice' },
 ];
 
 /** Fired when openSettingsGroup() leaves a target for a Settings page already on screen. */

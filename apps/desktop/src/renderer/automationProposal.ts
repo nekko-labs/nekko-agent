@@ -24,7 +24,11 @@ function cronWords(cron: string): string | null {
   const time = joined(hours.split(',').map((h) => clock(Number(h), Number(minute))));
   if (day === '*' && week === '*') return tx('Every day at {time}', { time });
   if (day === '*' && week === '1-5') return tx('Monday to Friday at {time}', { time });
-  if (day === '*' && /^[0-6](,[0-6])*$/.test(week)) return tx('{days} at {time}', { days: joined(week.split(',').map((d) => dayName(Number(d)))), time });
+  // Monday first, so a week reads Monday to Sunday and Saturday with Sunday sit together.
+  const days = /^[0-7](,[0-7])*$/.test(week) ? [...new Set(week.split(',').map((d) => Number(d) || 7))].sort() : [];
+  if (day === '*' && days.length === 7) return tx('Every day at {time}', { time });
+  if (day === '*' && days.length > 2 && days.at(-1)! - days[0] === days.length - 1) return tx('{first} to {last} at {time}', { first: dayName(days[0]), last: dayName(days.at(-1)!), time });
+  if (day === '*' && days.length) return tx('{days} at {time}', { days: joined(days.map(dayName)), time });
   if (week === '*' && /^\d+$/.test(day)) return tx('On day {day} of every month at {time}', { day, time });
   return null;
 }
@@ -53,6 +57,7 @@ const ACCESS: Record<string, string> = {
   allowlist: msg('Read files, web pages, git and GitHub. It changes nothing.'),
   workspace: msg('Read and change files, run commands and use your connected apps. Anything that would need your OK is refused.'),
 };
+const WITH_ASK = msg('Read and change files, run commands and use your connected apps. It waits for your yes only where a step asks; anything else that would need your OK is refused.');
 const READS = ['Read', 'Grep', 'Glob', 'WebFetch', 'Bash(gh *)', 'Bash(git *)'];
 
 /** What its runs may do, in words. */
@@ -60,7 +65,7 @@ export function accessWords(wf: Pick<NewWorkflow, 'toolAccess' | 'steps'>): stri
   const access = wf.toolAccess ?? 'workspace';
   const listed = (wf.steps ?? []).flatMap((s) => s.allowedTools ?? []);
   const custom = access === 'allowlist' && listed.length > 0 && (listed.some((t) => !READS.includes(t)) || READS.some((t) => !listed.includes(t)));
-  const words = custom ? tx('Only the tools its steps list: {tools}', { tools: [...new Set(listed)].join(', ') }) : tx(ACCESS[access] ?? access);
+  const words = custom ? tx('Only the tools its steps list: {tools}', { tools: [...new Set(listed)].join(', ') }) : tx(access === 'workspace' && wf.steps?.some((s) => s.kind === 'approve') ? WITH_ASK : ACCESS[access] ?? access);
   // The access holds the agent's steps; a command or an action does what it says.
   const fixed = access !== 'workspace' && wf.steps?.some((s) => s.kind === 'shell' || s.kind === 'action');
   return fixed ? `${words} ${tx('Its commands and actions run as they are written.')}` : words;
@@ -73,6 +78,11 @@ export function notifyWords(notify: NewWorkflow['notify']): string {
 
 /** Where a failed step goes, when that is not simply stopping. */
 export function failWords(step: WorkflowStep, steps: readonly WorkflowStep[]): string | null {
+  if (step.kind === 'approve') {
+    const back = step.onFailure?.goto === 'step' ? step.onFailure.stepId : undefined;
+    const name = back && steps.find((s) => s.id === back)?.name;
+    return name ? tx('If you say no, back to {step}', { step: name }) : tx('If you say no, it stops there');
+  }
   if (step.continueOnError || step.onFailure?.goto === 'next') return tx('If it fails, go on anyway');
   if (step.onFailure?.goto === 'end') return tx('If it fails, the run ends there without an error');
   const to = step.onFailure?.goto === 'step' ? steps.find((s) => s.id === (step.onFailure as { stepId?: string }).stepId)?.name : undefined;
@@ -80,8 +90,16 @@ export function failWords(step: WorkflowStep, steps: readonly WorkflowStep[]): s
 }
 
 /** What is not an instruction to the agent, by name: a command runs as it is written. */
-const KIND: Record<string, string> = { shell: msg('Command'), action: msg('Action'), skill: msg('Skill'), workflow: msg('Automation') };
+const KIND: Record<string, string> = {
+  approve: msg('Waits for your yes'), shell: msg('Command'), action: msg('Action'), skill: msg('Skill'), workflow: msg('Automation') };
 export const kindWords = (step: WorkflowStep) => (KIND[step.kind] ? tx(KIND[step.kind]) : null);
+
+/** A step's text as the card says it: where a step that asks shows an earlier result, by that step's name. */
+export const runWords = (step: Pick<WorkflowStep, 'kind'>, run: string, steps: readonly WorkflowStep[]) => (step.kind !== 'approve' ? run
+  : run.replace(/\{\{steps\.([^{}]+)\.output\}\}/g, (all, id: string) => {
+    const name = steps.find((s) => s.id === id)?.name;
+    return name ? tx('[Shows what "{step}" made]', { step: name }) : all;
+  }));
 
 /** One line of a step's card: what it becomes, and what it was where that is known. */
 export interface StepNote { was?: string; now: string }
@@ -132,7 +150,9 @@ export function stepChanges(patch: AutomationChange, saved: readonly WorkflowSte
     return [{ step, state: 'changed', notes, ...(old && keys.includes('run') ? { was: old.run } : {}) }];
   });
   const kept = new Set(edits.map((e) => ('keep' in e ? e.keep : '')));
-  return [...rows, ...(saved ?? []).filter((s) => !kept.has(s.id)).map((step): StepChange => ({ step, state: 'removed', notes: [] }))];
+  return [...rows, ...(saved ?? []).filter((s) => !kept.has(s.id)).map((step): StepChange => ({
+    step, state: 'removed', notes: step.kind === 'approve' ? [{ now: tx('It will no longer wait for your yes here.') }] : [],
+  }))];
 }
 
 /** The names of the kept steps in their old order, when a change puts them in another. */

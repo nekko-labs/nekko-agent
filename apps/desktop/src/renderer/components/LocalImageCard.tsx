@@ -1,4 +1,6 @@
 import React from 'react';
+import type { FileContent } from '@nekko-agent/shared';
+import { previewBatches, useProximity } from '../previewBatches.js';
 import { localImageData, localImagePath } from '../localImages.js';
 import { useStore } from '../store.js';
 import { inDesignPlace } from '../artifactsIndex.js';
@@ -9,7 +11,23 @@ import { ChatArtifactFooter, DownloadArtifactButton, OpenArtifactButton } from '
 import { DownloadStatus } from './artifactDownload.js';
 import { tx, msg } from '../texts.js';
 
-export function LocalImageCard({ src, title, basePath, sessionId: origin }: { src: string; title: string; basePath?: string; sessionId?: string }) {
+const chatStills = previewBatches<{ path: string; chat: string }, FileContent>(4, async items => {
+  const batch = await window.nekko.readImageThumbnails?.(items).catch(() => null);
+  if (Array.isArray(batch)) return batch;
+  // Older hosts only know the single-card channel.
+  return Promise.all(items.map(async item => await window.nekko.readImageThumbnail?.(item.path).catch(() => null) ?? null));
+});
+
+type CardProps = { src: string; title: string; basePath?: string; sessionId?: string };
+
+export function LocalImageCard(props: CardProps) {
+  const profile = useStore(s => s.settings?.activeProfileId);
+  const session = React.useContext(MarkdownSession);
+  const sandbox = React.useContext(MarkdownSandbox);
+  return <ImageCard key={JSON.stringify([profile, session, sandbox, props.sessionId, props.src, props.basePath])} {...props} />;
+}
+
+function ImageCard({ src, title, basePath, sessionId: origin }: CardProps) {
   const sandbox = React.useContext(MarkdownSandbox);
   const chat = React.useContext(ChatImages);
   const session = React.useContext(MarkdownSession);
@@ -21,20 +39,32 @@ export function LocalImageCard({ src, title, basePath, sessionId: origin }: { sr
   const [opening, setOpening] = React.useState(false);
   const [openError, setOpenError] = React.useState('');
   const pendingOpen = React.useRef<AbortController | null>(null);
+  const box = React.useRef<HTMLSpanElement>(null);
+  const priority = useProximity(box, !!target && !sandbox);
+  const profile = useStore(s => s.settings?.activeProfileId);
+  const loaded = preview?.target === target;
   React.useEffect(() => {
     setOpening(false);
     setOpenError('');
-    if (sandbox || !target) return;
+    return () => { pendingOpen.current?.abort(); pendingOpen.current = null; };
+  }, [target, sandbox, sessionId, profile]);
+  React.useEffect(() => {
+    if (sandbox || !target || priority === 'away' || loaded) return;
     let active = true;
-    const read = vector ? window.nekko.readFile(target, { kept: true }) : window.nekko.readImageThumbnail?.(target);
-    if (read) void read.then(file => {
+    const accept = (file: FileContent | null) => {
+      if (!file) { if (active) setPreview({ target, data: '', error: msg('Could not read image') }); return; }
       const data = localImageData(target, file);
       const missing = !file.binary && !file.truncated && !file.imageDataUrl && !file.content;
       if (active) setPreview({ target, data: data ?? '', error: data ? '' : missing ? msg('File not found') : msg('Preview unavailable') });
-    }).catch(() => { if (active) setPreview({ target, data: '', error: msg('Could not read image') }); });
+    };
+    if (!vector && window.nekko.readImageThumbnails) {
+      return chatStills(JSON.stringify([profile, sessionId, target]), { path: target, chat: sessionId ?? '' }, priority, accept);
+    }
+    const read = vector ? window.nekko.readFile(target, { kept: true }) : window.nekko.readImageThumbnail?.(target);
+    if (read) void read.then(accept).catch(() => accept(null));
     else setPreview({ target, data: '', error: msg('Preview unavailable') });
-    return () => { active = false; pendingOpen.current?.abort(); pendingOpen.current = null; };
-  }, [target, sandbox, vector, sessionId]);
+    return () => { active = false; };
+  }, [target, sandbox, vector, sessionId, profile, priority, loaded]);
   const { onContextMenu, menu } = useArtifactMenu(sandbox ? null : target);
   const current = !sandbox && preview?.target === target ? preview : null;
   const open = async () => {
@@ -61,7 +91,7 @@ export function LocalImageCard({ src, title, basePath, sessionId: origin }: { sr
   };
   const image = current?.data ? <img src={current.data} alt={title} referrerPolicy="no-referrer" draggable={false}
     className="block h-auto max-h-[640px] w-full object-contain" onError={() => setPreview({ target: current.target, data: '', error: msg('Preview unavailable') })} /> : null;
-  return <span className="artifact-card my-2 inline-flex w-full max-w-[768px] min-w-0 flex-col overflow-hidden align-middle" aria-label={title} onContextMenu={onContextMenu}>
+  return <span ref={box} className="artifact-card my-2 inline-flex w-full max-w-[768px] min-w-0 flex-col overflow-hidden align-middle" aria-label={title} onContextMenu={onContextMenu}>
     {image && chat ? <button type="button" className="block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--ring)"
       title="Open the photo viewer" aria-label={`Open ${title} in photo viewer`} aria-busy={opening || undefined}
       onClick={() => void open()}>

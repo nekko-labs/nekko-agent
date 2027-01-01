@@ -77,6 +77,15 @@ struct AccountView: View {
 
             // Plan and billing.
             Section {
+                if let account = cloud.account {
+                    MembershipSky(plan: account.plan)
+                    LabeledContent {
+                        if account.plan == "free" { Text("Pro").foregroundStyle(palette.accent) }
+                    } label: { Label("Nekko Relay · Connect without a VPN", image: "setting_relay") }
+                    LabeledContent {
+                        if account.plan == "free" { Text("Pro").foregroundStyle(palette.accent) }
+                    } label: { Label("Sync · Continue chats on another device", image: "setting_sync") }
+                }
                 planRow
                 billingRow
             } footer: {
@@ -186,21 +195,17 @@ struct AccountView: View {
 
 // MARK: Header
 
-/// Avatar (email initial) and email address.
+/// The profile's cat or picture, and the email address.
 private struct AccountHeaderView: View {
     @Environment(CloudSync.self) private var cloud
     @Environment(\.palette) private var palette
 
     var body: some View {
         VStack(spacing: 10) {
-            AvatarBadge(size: 64) {
-                if let email = cloud.account?.email, let first = email.first {
-                    Text(String(first).uppercased())
-                        .font(.title.weight(.semibold))
-                        .foregroundStyle(palette.accent)
-                } else {
-                    CatMark().frame(width: 32, height: 32).foregroundStyle(palette.inkSoft)
-                }
+            if let look = cloud.look {
+                ProfileMark(look: look, size: 72)
+            } else {
+                AvatarBadge(size: 64) { CatMark().frame(width: 32, height: 32).foregroundStyle(palette.inkSoft) }
             }
             if let email = cloud.account?.email {
                 Text(email)

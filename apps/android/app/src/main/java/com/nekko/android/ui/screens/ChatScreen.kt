@@ -42,7 +42,9 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -117,6 +119,7 @@ import com.nekko.protocol.SecureRun
 import com.nekko.protocol.PurposeRun
 import com.nekko.protocol.TurnStrategy
 import com.nekko.android.chat.TurnSteps
+import com.nekko.protocol.WorkingSteps
 import com.nekko.android.ui.chat.StepsLine
 import java.util.Locale
 import android.content.ClipData
@@ -244,7 +247,9 @@ private fun ChatScreenContent(
 ) {
     val simple = LocalSimple.current
     val showHardware = simple.shown("hardware")
-    val showSteps = simple.shown("thinking")
+    // Working steps decides whether a turn's steps are open; Simple mode's Reasoning, what they include.
+    val reasoning = simple.shown("thinking")
+    val workingSteps by vm.workingSteps.collectAsStateWithLifecycle()
     val showGit = simple.shown("ph-git")
     val chat by vm.ui.collectAsStateWithLifecycle()
     val watches by vm.watches.collectAsStateWithLifecycle()
@@ -295,11 +300,18 @@ private fun ChatScreenContent(
     }
     val list = androidx.compose.runtime.key(vm.sessionId) { rememberLazyListState() }
     val follow = rememberTranscriptFollow(list, enabled = chat.ready)
-    val failedEarlier = androidx.compose.runtime.rememberUpdatedState(chat.earlierFailed)
+    val canLoadEarlier = androidx.compose.runtime.rememberUpdatedState(chat.omittedMessages > 0 && !chat.loadingEarlier && !chat.earlierFailed)
     LaunchedEffect(list, chat.paged) {
+        // A load turns this off and back on, so it fires again while the reader is still near the top:
+        // a long turn's steps fold to one line, and the page may have added little to read.
         if (chat.paged) androidx.compose.runtime.snapshotFlow {
-            follow.awayFromEnd && list.firstVisibleItemIndex <= 1
-        }.collect { near -> if (near && !failedEarlier.value) vm.loadEarlier() }
+            follow.awayFromEnd && list.firstVisibleItemIndex <= EARLIER_ROWS && canLoadEarlier.value
+        }.collectLatest { near ->
+            if (!near) return@collectLatest
+            // Let the page that just arrived settle first: the reader's place moves down below it.
+            delay(150)
+            vm.loadEarlier()
+        }
     }
     val pill = rememberModePill { !list.canScrollBackward }
     // The top bar's bottom and the message box's top (root coordinates): the pill moves between them.
@@ -485,10 +497,27 @@ private fun ChatScreenContent(
     val transcript = remember(vm.sessionId) { TranscriptCache() }
     val keyed = remember(chat.blocks) { transcript.keyed(chat.blocks, chat.layout) }
     // Adjacent calls with one purpose fold into one card (spec/chat/tool-calls-grouped-by-purpose.md).
-    // Simple folds each turn's reasoning and tool steps into one line that opens in place (the approval card still asks).
+    // Folded, each turn's steps are one line that opens in place (the approval card still asks).
+    val opening = computers.summaries.firstOrNull { it.id == vm.sessionId }?.firstUserText
+        ?: chat.blocks.firstOrNull { it is Block.User }?.takeIf { chat.omittedMessages == 0 }?.let { (it as Block.User).text }
+    val coding = remember(opening) { WorkingSteps.isCodingRequest(opening) }
+    val showSteps = !workingSteps.folded(coding)
     var openTurns by remember(vm.sessionId) { mutableStateOf(setOf<String>()) }
-    val rows = remember(keyed, showSteps, chat.running, openTurns, chat.footers, chat.strategies) {
-        transcript.rows(transcriptRows(keyed, showSteps, chat.running, openTurns, chat.footers, chat.strategies))
+    val rows = remember(keyed, showSteps, reasoning, chat.running, openTurns, chat.footers, chat.strategies) {
+        transcript.rows(transcriptRows(keyed, showSteps, chat.running, openTurns, chat.footers, chat.strategies, reasoning))
+    }
+    // What the plan's line says. Waiting on the person or out of touch, nothing claims to be moving.
+    val planSteps by vm.plan.collectAsStateWithLifecycle()
+    val planMode by vm.planDisplay.collectAsStateWithLifecycle()
+    val planEnding = com.nekko.protocol.AgentPlan.ending(chat.blocks, chat.footers)
+    val planMoment = com.nekko.protocol.AgentPlan.moment(
+        running = chat.running,
+        held = chat.approval != null || chat.question != null || chat.compacting || chat.savedAt != null || chat.sendsLater != null || chat.blocked != null,
+        ended = planEnding.takeIf { chat.error == null },
+    )
+    // The plan says Done for the last reply, so that reply's own line leaves it out.
+    val doneOnPlan = planEnding?.id.takeIf {
+        planMoment == com.nekko.protocol.AgentPlan.Moment.DONE && planSteps.isNotEmpty() && planMode != com.nekko.android.data.PlanDisplay.HIDDEN
     }
     // LazyColumn normally follows the first visible key. At the very top that
     // key belongs to the loading button, which disappears when the page arrives.
@@ -513,8 +542,9 @@ private fun ChatScreenContent(
             // Only track the layout belonging to this page, not its replacement.
             androidx.compose.runtime.snapshotFlow { list.layoutInfo.visibleItemsInfo }.collect { visible ->
                 val first = visible.firstOrNull() ?: return@collect
-                if (first.key == "omitted:$omitted") {
-                    earlierAnchor = visible.getOrNull(1)?.let { it.key to it.offset }
+                // A turn's steps line and groups get a new key when earlier steps join them, so they can't hold the place.
+                if (first.key == "omitted:$omitted" || !keepsKey(first.key)) {
+                    earlierAnchor = (visible.firstOrNull { it.index > 0 && keepsKey(it.key) } ?: visible.getOrNull(1))?.let { it.key to it.offset }
                 } else if (first.index > 0) earlierAnchor = null
             }
         }
@@ -824,7 +854,7 @@ private fun ChatScreenContent(
                                     when {
                                         // A finished reply's metrics and, when it completed, its check (#2112).
                                         row is TranscriptRow.Strategy -> com.nekko.android.ui.chat.TurnStrategyRow(row.strategy)
-                                        row is TranscriptRow.Footer -> com.nekko.android.ui.chat.TurnDetailsRow(row.details)
+                                        row is TranscriptRow.Footer -> com.nekko.android.ui.chat.TurnDetailsRow(row.details, showsStatus = row.details.id != doneOnPlan)
                                         row is TranscriptRow.Steps -> StepsLine(row.steps.steps, row.steps.running, row.steps.durationMs, row.steps.open) {
                                             openTurns = if (row.steps.open) openTurns - row.steps.turn else openTurns + row.steps.turn
                                         }
@@ -841,13 +871,13 @@ private fun ChatScreenContent(
                                                 } else null
                                             }
                                             CompositionLocalProvider(LocalChatPreviews provides previews, com.nekko.android.ui.chat.LocalSecureRunReplies provides said) {
-                                                val reasoning = (row as TranscriptRow.Run).stepsOpen
+                                                val thoughts = reasoning && (row as TranscriptRow.Run).stepsOpen
                                                 val voice = voices[run.item.first]
                                                 val pad = shortFirstRow == run.item.first
-                                                if (pane == null && !pad) BlockView(block, fork, voice, reasoning) else {
+                                                if (pane == null && !pad) BlockView(block, fork, voice, thoughts) else {
                                                     val source = if (pane == null) Modifier else Modifier.messageDragSource(block, vm.sessionId)
                                                     Box(if (pad) source.heightIn(min = 48.dp) else source) {
-                                                        BlockView(block, fork, voice, reasoning)
+                                                        BlockView(block, fork, voice, thoughts)
                                                     }
                                                 }
                                             }
@@ -908,9 +938,7 @@ private fun ChatScreenContent(
                                         )
                                     }
                                     // The agent's plan is the last line of the chat, after the activity row and the reply.
-                                    val planSteps by vm.plan.collectAsStateWithLifecycle()
-                                    val planMode by vm.planDisplay.collectAsStateWithLifecycle()
-                                    androidx.compose.runtime.key(vm.sessionId) { com.nekko.android.ui.chat.PlanLine(planSteps, planMode) }
+                                    androidx.compose.runtime.key(vm.sessionId) { com.nekko.android.ui.chat.PlanLine(planSteps, planMode, moment = planMoment) }
                                 }
                             }
                         }
@@ -1121,7 +1149,7 @@ private fun ChatScreenContent(
                                     state = chat.modeState,
                                     approvals = chat.mode ?: computers.pcSettings.effectiveMode,
                                     model = com.nekko.android.ui.chat.ModelChipState(
-                                        chat.modelName,
+                                        if (chat.automaticModel) stringResource(R.string.picker_auto) else chat.modelName,
                                         levels = computers.models.catalogEffort(chat.providerId, chat.modelId)?.levels.orEmpty(),
                                         effort = chat.modeState?.current?.effort,
                                         usage = com.nekko.protocol.LimitLine.tightest(chat.providerId?.let { computers.limits[it] }, chat.modelId),
@@ -1179,7 +1207,8 @@ private fun ChatModelPicker(vm: ChatViewModel, chat: ChatUi, computers: com.nekk
         computers, current, chat.modeState?.current?.effort,
         onPick = { if (it != current) save(pick = it) },
         onEffort = { save(effort = it) },
-        onLoad = { force -> vm.loadPicker(force) },
+        onLoad = { force -> vm.repo.loadPicker(force) },
+        setup = vm.repo::modelSetup,
         onDismiss = onDismiss, busy = busy, enabled = enabled && !saving, error = error,
     )
 }
@@ -1439,7 +1468,7 @@ private fun rememberAttach(vm: ChatViewModel, recordings: Boolean = false, note:
 private fun cameraUri(context: Context, file: File): Uri =
     FileProvider.getUriForFile(context, "${context.packageName}.photos", file)
 
-/** A transcript row: a message or a purpose group, or (Simple) one turn's folded steps. */
+/** A transcript row: a message or a purpose group, or one turn's folded steps. */
 internal sealed interface TranscriptRow {
     /** [stepsOpen] when its turn's steps show, so a reply's reasoning shows too. */
     data class Run(val run: PurposeRun<Pair<String, Block>>, val stepsOpen: Boolean) : TranscriptRow
@@ -1456,6 +1485,7 @@ internal fun transcriptRows(
     open: Set<String>,
     footers: Map<String, com.nekko.protocol.TurnDetails> = emptyMap(),
     strategies: Map<String, com.nekko.protocol.TurnStrategy> = emptyMap(),
+    reasoning: Boolean = true,
 ): List<TranscriptRow> {
     // Each footer goes right after its block, or (that block folded away in Simple) right after
     // the last thing shown before the next one, so it shows whether the steps are open or not.
@@ -1486,11 +1516,11 @@ internal fun transcriptRows(
         keyed.forEachIndexed { i, item ->
             footersBefore(i)
             pendingOpen = true
-            pending += item
+            if (reasoning || !TurnSteps.onlyThought(item.second)) pending += item
             strategyAfter(item)
         }
     } else {
-        val rows = TurnSteps.fold(keyed, { it.second }, { it.first }, running, open)
+        val rows = TurnSteps.fold(keyed, { it.second }, { it.first }, running, open, reasoning)
         // A turn's approach line opens with its steps; a turn with none to fold keeps it under the prompt.
         val foldedPrompts = HashSet<String>()
         var prompt: String? = null
@@ -1521,6 +1551,12 @@ internal fun transcriptRows(
     flush()
     return out
 }
+
+/** How many rows from the top of a long chat the older messages start to load. */
+private const val EARLIER_ROWS = 4
+
+/** Whether a row keeps its key when older messages arrive above it. */
+internal fun keepsKey(key: Any): Boolean = key is String && listOf("omitted:", "steps:", "purpose:", "strategy:").none { key.startsWith(it) }
 
 /** A list key for a transcript row: the block's own key, its first block's for a purpose group, or its turn's for folded steps. */
 internal fun rowKey(row: TranscriptRow): String = when (row) {

@@ -15,7 +15,7 @@ vi.mock('../../store.js', async (importOriginal) => {
 const m = await import('./modelsSetup.js');
 const { LocalModelsPane, modestNote } = await import('./LocalModelsStep.js');
 const { CloudModelsPane, CLOUD_LEAD, CLOUD_LEAD_MODEST } = await import('./CloudModelsStep.js');
-const { ModelsSettingUp, ModelsReady, setupLine, readySub } = await import('./ModelsSetupStep.js');
+const { ModelsSettingUp, ModelsReady, onlyCloudLeft, setupLine, readySub } = await import('./ModelsSetupStep.js');
 
 const recs = fixture as unknown as Record<'rtx4060' | 'cpu', Recommendations>;
 const prov = (kind: ProviderConfig['kind'], extra: Partial<ProviderConfig> = {}): ProviderConfig => ({ id: kind, kind, label: kind, baseUrl: 'https://x', enabled: true, ...extra }) as ProviderConfig;
@@ -246,11 +246,15 @@ describe('what could not be set up', () => {
     expect(html).not.toContain('still downloading');
     expect(html).not.toContain('runs on this computer');
   });
-  it('still promises what did work, and does not offer to start on the one that failed', () => {
+  it('still promises what did work, and asks before new chats move to the cloud', () => {
     const html = ready(both);
     expect(html).toContain('ready to run');
     expect(html).toContain('Running on Claude');
-    expect(html).not.toContain('New chats start on');
+    expect(html).toContain('Start new chats on Claude?');
+    expect(html).not.toContain('data-start-on-option="local"');
+    expect(onlyCloudLeft(both, failed, 'local')).toBe(true);
+    expect(onlyCloudLeft(both, failed, 'cloud')).toBe(false);
+    expect(onlyCloudLeft(both, {}, 'local')).toBe(false);
   });
   it('counts a model with no engine to run it as failed, until the engine is there', () => {
     const done = job({ id: `model:${pick.repo}:${pick.quant}`, state: 'done', receivedBytes: 5, totalBytes: 5 });

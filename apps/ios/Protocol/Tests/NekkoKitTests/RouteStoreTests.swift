@@ -8,6 +8,14 @@ import XCTest
 /// the Connection screen's checks.
 @MainActor
 final class RouteStoreTests: XCTestCase {
+    func testHostedRelayBranding() {
+        XCTAssertTrue(RelayRoute.isNekkoRelay("wss://nekko-agent-relay.fly.dev/room"))
+        XCTAssertTrue(RelayRoute.isNekkoRelay("wss://RELAY.NEKKOAGENT.COM:443"))
+        XCTAssertFalse(RelayRoute.isNekkoRelay("wss://relay.example.com"))
+        XCTAssertFalse(RelayRoute.isNekkoRelay("wss://studio.ts.net"))
+        XCTAssertFalse(RelayRoute.isNekkoRelay("ws://relay.nekkoagent.com"))
+    }
+
     let room = "a1b2c3d4e5f60718"
     let key = "00112233445566778899aabbccddeeff"
     let tailnet = "ws://studio.tail1.ts.net:4400"

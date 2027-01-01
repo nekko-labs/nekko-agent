@@ -334,6 +334,15 @@ class ComputersRepository(
     /** Next up's notebook from the active computer, each time it changes there (`notebook:changed`). */
     val notebookChanges: SharedFlow<com.nekko.protocol.Notebook> = _notebook.asSharedFlow()
 
+    private val _automationChanges = MutableSharedFlow<Pair<String, Boolean>>(extraBufferCapacity = 64)
+    /** An automation or a run changed on a connected computer: its id, and whether one waits for the owner's yes there. */
+    val automationChanges: SharedFlow<Pair<String, Boolean>> = _automationChanges.asSharedFlow()
+
+    private suspend fun automationsChanged(id: String, payload: JsonElement) {
+        val list = com.nekko.protocol.AutomationWorkflow.list((payload as? kotlinx.serialization.json.JsonObject)?.get("workflows"))
+        _automationChanges.emit(id to list.any { it.waits })
+    }
+
     private val _runnerAlerts = MutableSharedFlow<Pair<String, RunnerAlert>>(extraBufferCapacity = 16)
     /** Fleet CI runner alerts (decision 0064) from any connected computer, with its id. */
     val runnerAlerts: SharedFlow<Pair<String, RunnerAlert>> = _runnerAlerts.asSharedFlow()
@@ -391,6 +400,13 @@ class ComputersRepository(
     fun chatCaller(computerId: String?): Caller = callerUsing {
         check(computerId != null && _state.value.activeId == computerId) { "This chat belongs to another computer." }
         remote()
+    }
+
+    /** A signed change for [computerId] only: refused once another computer is the active one. */
+    suspend fun changeOn(computerId: String, channel: String, args: List<JsonElement>, stepUp: StepUpProof? = null): JsonElement {
+        val here = { check(_state.value.activeId == computerId) { "This belongs to another computer. Open it again." } }
+        here()
+        return callChange(channel, args, stepUp, authorize = here)
     }
 
     private fun callerUsing(connection: () -> Remote): Caller = object : Caller {
@@ -592,7 +608,7 @@ class ComputersRepository(
         logStatus(RelayState.CONNECTING)
         _state.update {
             it.copy(
-                activeId = id, conn = RelayState.CONNECTING, denied = null, connDetail = null,
+                activeId = id, conn = RelayState.CONNECTING, route = null, denied = null, connDetail = null,
                 summaries = emptyList(), subagents = emptyMap(), summariesLoaded = false, providers = emptyList(), models = emptyMap(), modelErrors = emptyMap(), limits = emptyMap(), activity = emptyMap(), attention = AttentionState(),
                 // Another computer, or the same one later: its settings are unknown until it answers.
                 pcSettings = PcSettings(),
@@ -607,9 +623,10 @@ class ComputersRepository(
             )
         }
         if (taken != null && peer != null) {
+            val status = taken.client.status.value
             _state.update {
                 it.copy(
-                    conn = taken.client.status.value.state, summaries = peer.summaries, subagents = peer.subagents, workspaces = peer.workspaces,
+                    conn = status.state, route = status.route, summaries = peer.summaries, subagents = peer.subagents, workspaces = peer.workspaces,
                     activity = peer.activity, savedListAt = peer.savedAt,
                 )
             }
@@ -677,6 +694,10 @@ class ComputersRepository(
                     if (client !== c) return@collect
                     if (channel == RunnerAlert.EVENT) {
                         RunnerAlert.from(payload)?.let { _runnerAlerts.emit(id to it) }
+                        return@collect
+                    }
+                    if (channel == Events.WORKFLOWS_UPDATED) {
+                        automationsChanged(id, payload)
                         return@collect
                     }
                     if (channel == TerminalChannels.EVENT) {
@@ -754,7 +775,7 @@ class ComputersRepository(
         client = null
         changeCalls = null
         val peer = Peer(
-            conn = s.conn, detail = s.connDetail, denied = s.denied, summaries = s.summaries, subagents = s.subagents, activity = s.activity,
+            conn = s.conn, route = s.route, detail = s.connDetail, denied = s.denied, summaries = s.summaries, subagents = s.subagents, activity = s.activity,
             workspaces = s.workspaces, loaded = liveList, savedAt = s.savedListAt,
         )
         _state.update { it.copy(conn = RelayState.IDLE, route = null) }
@@ -838,7 +859,7 @@ class ComputersRepository(
                 c.status.collect { s ->
                     if (links[id] !== link) return@collect
                     updatePeer(id) { p ->
-                        p.copy(conn = s.state, detail = s.detail, denied = s.denied ?: p.denied.takeIf { s.state != RelayState.ONLINE })
+                        p.copy(conn = s.state, route = s.route, detail = s.detail, denied = s.denied ?: p.denied.takeIf { s.state != RelayState.ONLINE })
                     }
                     if (s.state == RelayState.ONLINE) accountRetried.remove(id)
                     if (s.state == RelayState.DENIED && computer != null) retryAccount(computer, s.denied, active = false)
@@ -852,6 +873,10 @@ class ComputersRepository(
                     if (links[id] !== link) return@collect
                     if (channel == RunnerAlert.EVENT) {
                         RunnerAlert.from(payload)?.let { _runnerAlerts.emit(id to it) }
+                        return@collect
+                    }
+                    if (channel == Events.WORKFLOWS_UPDATED) {
+                        automationsChanged(id, payload)
                         return@collect
                     }
                     if (channel != Events.AGENT_EVENT) return@collect
@@ -1538,6 +1563,17 @@ class ComputersRepository(
             ?: throw RelayException("Your computer didn’t create the chat.")
         c.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(session.id), options)
         return session.id
+    }
+
+    suspend fun modelSetup(computer: String, model: String, patch: Map<String, String>?): JsonElement {
+        val connection = client ?: error("Not connected")
+        val args = listOf(JsonPrimitive(model)) + listOfNotNull(patch?.let { JsonObject(it.mapValues { entry -> JsonPrimitive(entry.value) }) })
+        val here = { check(client === connection && state.value.activeId == computer) { "The computer connection changed." } }
+        here()
+        val result = callChange(Channels.ENGINE_MODEL_SETUP, args, authorize = here)
+        here()
+        if (patch != null) loadPicker(true)
+        return result
     }
 
     suspend fun loadModels(providerId: String): List<ModelInfo> {

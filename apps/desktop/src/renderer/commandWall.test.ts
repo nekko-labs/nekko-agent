@@ -24,7 +24,9 @@ import {
   renameZone,
   setZoneTint,
   zoneTints,
+  zoneOf,
   openWallPane,
+  replaceWallChat,
   startZones,
   targetZone,
   autoShape,
@@ -221,6 +223,15 @@ describe('reconcileWall', () => {
   it('empties the zone of a chat that is gone or archived, and never opens new chats by itself', () => {
     const next = reconcileWall(seeded, [chat('a', { archivedAt: 5 } as Partial<SessionSummary>), chat('b', { createdAt: now + 1 })], [], now + 5);
     expect(allPanes(next.root).map((p) => `${p.zone}:${p.kind}:${p.refId}`)).toEqual(['Zone 1:zone:', 'Zone 2:zone:']);
+  });
+  it('keeps an automation or training chat the person opened, and never starts a wall with one', () => {
+    for (const extra of [{ taskId: 't' }, { trainingRunId: 'r' }] as Partial<SessionSummary>[]) {
+      const run = chat('run', { updatedAt: now, ...extra });
+      const opened = openWallPane(seeded, 'chat', 'run');
+      expect(refs(opened.root)).toContain('run');
+      expect(reconcileWall(opened, [chat('a'), run], [], now + 5)).toBe(opened);
+      expect(refs(seedWall(DEFAULT_WALL_STATE, [run], now).root)).not.toContain('run');
+    }
   });
   it('returns the same object when nothing changed', () => {
     expect(reconcileWall(seeded, [chat('a', { updatedAt: now }), chat('b', { createdAt: now + 1 })], [], now + 5)).toBe(seeded);
@@ -552,4 +563,17 @@ describe('agent panel preferences', () => {
   });
 });
 
-
+describe('replaceWallChat', () => {
+  it('puts the new chat in the same window, whichever zone is active', () => {
+    let state = openWallPane({ ...DEFAULT_WALL_STATE, root: null }, 'chat', 'a');
+    const spot = addZone(state.root, { edge: 'right' });
+    state = openWallPane({ ...state, root: spot.root, activeZone: spot.id }, 'chat', 'b');
+    const window = zoneOf(state.root, 'chat', 'a');
+    const next = replaceWallChat({ ...state, hero: 'a', folded: { a: true } }, 'a', 'a2');
+    expect(zoneOf(next.root, 'chat', 'a2')).toBe(window);
+    expect(zoneOf(next.root, 'chat', 'a')).toBeNull();
+    expect(allPanes(next.root)).toHaveLength(allPanes(state.root).length);
+    expect(next).toMatchObject({ hero: 'a2', activeZone: window, folded: { a2: true } });
+    expect(replaceWallChat(state, 'gone', 'x')).toBe(state);
+  });
+});

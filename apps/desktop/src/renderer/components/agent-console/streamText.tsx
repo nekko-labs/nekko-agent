@@ -37,7 +37,7 @@ export function useMotionAllowed(active: boolean): boolean {
   return allowed;
 }
 
-/** Steps of the fade, newest first; each lasts FADE_STEP_MS. Matches `::highlight(stream-fade-N)` in styles.css. */
+/** Steps of the fade, newest first; each lasts FADE_STEP_MS. Matches `.word-fade::highlight(stream-fade-N)` in styles.css. */
 export const FADE_STEPS = 4;
 const FADE_STEP_MS = 60;
 

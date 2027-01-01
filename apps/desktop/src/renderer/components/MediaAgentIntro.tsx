@@ -5,7 +5,12 @@ import { msg, tx, useTexts } from '../texts.js';
 
 export type MediaAgentKind = 'image' | 'video';
 const keyFor = (kind: MediaAgentKind) => `nekko.media-intro.${kind}.v1`;
-const seen = (kind: MediaAgentKind) => { try { return localStorage.getItem(keyFor(kind)) === 'seen'; } catch { return false; } };
+export const mediaIntroSeen = (kind: MediaAgentKind) => { try { return localStorage.getItem(keyFor(kind)) === 'seen'; } catch { return false; } };
+export function setMediaIntroSeen(kind: MediaAgentKind, seen: boolean): void {
+  try {
+    if (seen) localStorage.setItem(keyFor(kind), 'seen'); else localStorage.removeItem(keyFor(kind));
+  } catch { /* Private storage must not trap someone in onboarding. */ }
+}
 export const MEDIA_INTROS = {
   image: {
     name: msg('Photo'), title: msg('Turn your words into pictures.'), subtitle: msg('Your ideas, built by you.'),
@@ -57,9 +62,9 @@ export function MediaAgentWelcome({ kind }: { kind: MediaAgentKind }) {
   useTexts();
   const [open, setOpen] = useState(false);
   // Portalled dialogs open only after mounting, not during server/static rendering.
-  useEffect(() => { setOpen(!seen(kind)); }, [kind]);
+  useEffect(() => { setOpen(!mediaIntroSeen(kind)); }, [kind]);
   const close = () => {
-    try { localStorage.setItem(keyFor(kind), 'seen'); } catch { /* Private storage must not trap someone in onboarding. */ }
+    setMediaIntroSeen(kind, true);
     setOpen(false);
   };
   return <>

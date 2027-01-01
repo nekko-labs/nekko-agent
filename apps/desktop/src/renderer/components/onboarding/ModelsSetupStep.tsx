@@ -166,6 +166,8 @@ export function ModelsReady({ c: picked, pending, failed = {}, startOn, onStartO
   const waiting = names.filter((n) => pending[n] !== undefined);
   // Nothing can answer yet: every model named is still on its way.
   const allWaiting = any && waiting.length === names.length;
+  // Stays up once ticked, so the choice can be seen and taken back.
+  const askCloud = onlyCloudLeft(picked, failed, 'local');
   return (
     <div className="w-full" data-models-step="ready">
       <h1 className="text-center text-2xl font-semibold tracking-tight">{any && !allWaiting ? <>I&rsquo;m ready to run!</> : 'Almost there'}</h1>
@@ -208,6 +210,13 @@ export function ModelsReady({ c: picked, pending, failed = {}, startOn, onStartO
           </div>
         </section>
       )}
+      {askCloud && (
+        <section className="mt-6" aria-label="New chats start on" data-start-on>
+          <h2 className="mb-1 text-sm font-semibold">Start new chats on {firstCloudName(c)}?</h2>
+          <p className="mb-2 text-xs text-ink-faint">What you send goes to {firstCloudName(c)}. Leave this off and new chats stay on this computer, and need a model here first.</p>
+          <PickRow on={startOn === 'cloud'} title={firstCloudName(c)} detail="The strongest answers, on your plan" onToggle={() => onStartOn(startOn === 'cloud' ? 'local' : 'cloud')} data-start-on-option="cloud" />
+        </section>
+      )}
     </div>
   );
 }
@@ -219,6 +228,11 @@ export function ModelsReady({ c: picked, pending, failed = {}, startOn, onStartO
  */
 export function readyChosen(c: Chosen): Chosen {
   return { ...c, cloud: [] };
+}
+
+/** Every model on this computer failed and only the cloud is left, which the person did not pick. */
+export function onlyCloudLeft(picked: Chosen, failed: Record<string, string>, startOn: StartOn): boolean {
+  return startOn !== 'cloud' && mixOf(readyChosen(picked)) === 'both' && mixOf(readyChosen(withoutFailed(picked, failed))) === 'cloud';
 }
 
 /** Each pick that could not be set up, named as the Ready list names it, with why. */
@@ -389,11 +403,14 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
   useEffect(() => {
     commitRef.current = async () => {
       if (phase === 'setting-up') { setPhase('ready'); return false; }
-      if (usable) await applyStartOn(usable, startOn, useStore.getState().providers, usable.found.length > 0 || usable.picks.some((p) => pendingRef.current[p.name] === undefined));
+      // Never move someone to the cloud because their own model failed: that takes their say.
+      if (c && onlyCloudLeft(c, failed, startOn)) {
+        await window.nekko.updateSettings({ defaultSavedModeId: 'local' }).then((settings) => useStore.setState({ settings })).catch(() => undefined);
+      } else if (usable) await applyStartOn(usable, startOn, useStore.getState().providers, usable.found.length > 0 || usable.picks.some((p) => pendingRef.current[p.name] === undefined));
       return true;
     };
     return () => { commitRef.current = null; };
-  }, [commitRef, phase, usable, startOn]);
+  }, [commitRef, phase, c, failed, usable, startOn]);
 
   const pending = useMemo(() => {
     const out: Record<string, number> = {};

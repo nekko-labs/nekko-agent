@@ -52,8 +52,9 @@ describe('the Fusion column (#4527)', () => {
     const out = renderToStaticMarkup(<FusionColumn {...props({ mode: 'off' })} />);
     expect(out).toContain('data-fusion-recommended');
     expect(out).toContain('Let Nekko decide');
+    expect(out).toContain('aria-label="Automatic for this chat"');
     expect(out).toContain('role="switch" aria-checked="false"');
-    expect(out).toContain('aria-label="Fusion approach"');
+    expect(out).toContain('aria-label="Automatic approach"');
     for (const label of ['Balanced', 'Economical', 'Quality first', 'Capacity fallback']) expect(out).toContain(label);
     expect(out).not.toContain('data-fusion-lead');
   });

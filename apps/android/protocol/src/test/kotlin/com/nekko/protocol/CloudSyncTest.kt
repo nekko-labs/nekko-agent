@@ -50,8 +50,15 @@ class CloudSyncTest {
     class FakeCloud : CloudHTTP {
         var account = "acct-1"
         var plan = "pro"
+        /** The profile's look and its revision (0: nobody chose one). */
+        var look: JsonElement = JsonNull
+        var lookRev = 0L
+        var profileReads = 0
         /** The account's `library-cloud` feature (#4388). */
         var libraryCloud = true
+        var previewBatches = mutableListOf<Int>()
+        var previewPayloads = 0
+        var omitPreviewBatch = false
         val keyrings = mutableMapOf<Long, Ring>()
         val devices = mutableListOf<Dev>()
         val objects = mutableListOf<Obj>()
@@ -78,6 +85,7 @@ class CloudSyncTest {
 
         fun me() = buildJsonObject { put("id", account); put("email", "ada@example.com"); put("plan", plan); put("canSync", plan != "free")
             put("features", buildJsonObject { put("library-cloud", libraryCloud) })
+            put("lookRev", lookRev)
         }
 
         override suspend fun send(method: String, url: String, headers: Map<String, String>, body: String?): Pair<Int, String> {
@@ -104,6 +112,10 @@ class CloudSyncTest {
                     return 201 to buildJsonObject { put("token", "nk_test_$sessions"); put("account", me()) }
                 }
                 "GET" to "/v1/auth/me" -> return 200 to buildJsonObject { put("account", me()) }
+                "GET" to "/v1/account/profile" -> {
+                    profileReads += 1
+                    return 200 to buildJsonObject { put("look", look); put("lookRev", lookRev) }
+                }
                 "GET" to "/v1/sync/state" -> return 200 to buildJsonObject {
                     put("account", account)
                     put("currentKeyId", keyrings.keys.maxOrNull()?.let { JsonPrimitive(it) } ?: JsonNull)
@@ -132,9 +144,24 @@ class CloudSyncTest {
                 "GET" to "/v1/sync/pull" -> {
                     val since = query.split('&').firstOrNull { it.startsWith("since=") }?.substringAfter('=')?.toLongOrNull() ?: 0
                     val page = objects.filter { it.seq > since }.sortedBy { it.seq }
+                    val defer = "previews=defer" in query.split('&')
                     return 200 to buildJsonObject {
-                        put("objects", buildJsonArray { page.forEach { add(wire(it)) } }); put("next", page.lastOrNull()?.seq ?: since); put("more", false)
+                        if (defer) put("previewBatches", true)
+                        put("objects", buildJsonArray { page.forEach {
+                            if (defer && it.collection == "library-preview") add(JsonObject(wire(it) - "blob"))
+                            else {
+                                if (it.collection == "library-preview") previewPayloads++
+                                add(wire(it))
+                            }
+                        } })
+                        put("next", page.lastOrNull()?.seq ?: since); put("more", false)
                     }
+                }
+                "POST" to "/v1/sync/previews" -> {
+                    val ids = (b["objectIds"] as JsonArray).map { (it as JsonPrimitive).content }
+                    previewBatches.add(ids.size)
+                    val found = objects.filter { !omitPreviewBatch && it.collection == "library-preview" && it.objectId in ids }
+                    return 200 to buildJsonObject { put("objects", JsonArray(found.map(::wire))) }
                 }
                 "POST" to "/v1/sync/push" -> {
                     if (proven == null || proven != keyrings.keys.maxOrNull()) return err(403, "needs-synced-device")
@@ -272,6 +299,33 @@ class CloudSyncTest {
         name = "Ada Lovelace"
         beforeProfile = { p.signOut() }
         assertNull(p.greetingFirstName())
+    }
+
+    @Test fun `the profile's look follows the account`() = runBlocking {
+        val fake = FakeCloud()
+        val secrets = MemorySecrets()
+        val p = phone(fake, secrets = secrets)
+        assertNull(p.view.value.look)
+        p.verifyCode("ada@example.com", "123456")
+        assertEquals(ProfileLook.FIRST, p.view.value.look)
+        assertEquals("nobody chose a look: nothing to read", 0, fake.profileReads)
+
+        fake.look = Json.parseToJsonElement("""{"name":"Work","color":3,"icon":{"kind":"cat","id":"sumi"}}""")
+        fake.lookRev = 1
+        p.refresh()
+        assertEquals(ProfileLook("Work", 0x4B98E0, ProfileLook.Icon.Cat("sumi")), p.view.value.look)
+        p.refresh()
+        assertEquals("read once for each change", 1, fake.profileReads)
+        assertEquals("shown from launch", "Work", phone(fake, secrets = secrets).also { it.load() }.view.value.look?.name)
+
+        fake.look = Json.parseToJsonElement("""{"name":"Me","color":"#a0b1c2","icon":{"kind":"image","dataUrl":"data:image/webp;base64,AAAA"}}""")
+        fake.lookRev = 2
+        p.refresh()
+        assertEquals(ProfileLook("Me", 0xA0B1C2, ProfileLook.Icon.Picture(ByteArray(3))), p.view.value.look)
+
+        p.signOut()
+        assertNull(p.view.value.look)
+        assertNull(secrets.items[CloudSync.LOOK])
     }
 
     @Test fun `sign in then restore with the recovery key reads the chats`() = runBlocking {
@@ -829,6 +883,7 @@ class CloudSyncTest {
             if (data == null) this.data.remove(key) else this.data[key] = data
             if (thumb == null) thumbs.remove(key) else thumbs[key] = thumb
         }
+        override suspend fun putThumbnail(key: String, thumb: ByteArray) { thumbs[key] = thumb }
         override suspend fun remove(key: String) { data.remove(key); thumbs.remove(key) }
         override suspend fun clear() { data.clear(); thumbs.clear(); index = null; cleared++ }
         override suspend fun loadIndex() = index
@@ -879,6 +934,76 @@ class CloudSyncTest {
         p.sync()
         assertTrue(p.view.value.library.isEmpty())
         assertTrue(files.data.isEmpty() && files.thumbs.isEmpty())
+    }
+
+    @Test fun `a separate thumbnail must match the parent revision and never replace the file`() = runBlocking {
+        val fake = FakeCloud()
+        val mac = computer(fake)
+        val files = MemoryLibrary()
+        val p = libraryPhone(fake, files)
+        p.verifyCode("ada@example.com", "123456")
+        p.restore(mac.recovery.text)
+        val path = "/notes.md"
+        val id = SyncCrypto.objectId(mac.keyring, "library", LibraryRecords.localId(mac.id, path))
+        sealLibrary(fake, mac, fileJson(mac.id, path), 2, mac.id, path)
+        p.sync()
+        val key = p.view.value.library.single().key
+        val bytes = files.data.getValue(key)
+        suspend fun still(parent: Long, rev: Long) {
+            val plain = """{"v":1,"fileRevision":$parent,"thumb":"data:image/webp;base64,UklGRg=="}"""
+            val kind = "library-preview"
+            fake.add(kind, id, rev, mac.epoch, SyncCrypto.sealRecord(mac.keyring, fake.account, mac.epoch, kind, id, rev, plain.toByteArray()))
+            p.sync()
+        }
+        still(2, 1)
+        assertTrue(p.view.value.library.single().hasThumb)
+        assertTrue(files.data[key] === bytes)
+        still(1, 5)
+        assertEquals(1L, LibraryRecords.decodeIndex(files.index).single().previewRevision)
+        sealLibrary(fake, mac, fileJson(mac.id, path, body = "New"), 3, mac.id, path)
+        p.sync()
+        assertTrue(files.thumbs.isEmpty())
+    }
+
+    @Test fun `warm replay skips saved stills, batches changed ones and falls back before advancing`() = runBlocking {
+        val fake = FakeCloud()
+        val mac = computer(fake)
+        val files = MemoryLibrary()
+        val secrets = MemorySecrets()
+        val key = SyncCrypto.SoftwareKey.generate()
+        val phone = libraryPhone(fake, files, key, secrets)
+        phone.verifyCode("ada@example.com", "123456")
+        phone.restore(mac.recovery.text)
+        fun preview(path: String, rev: Long) {
+            val oid = SyncCrypto.objectId(mac.keyring, "library", LibraryRecords.localId(mac.id, path))
+            val plain = """{"v":1,"fileRevision":1,"thumb":"$pngUrl"}"""
+            val kind = "library-preview"
+            fake.add(kind, oid, rev, mac.epoch, SyncCrypto.sealRecord(mac.keyring, fake.account, mac.epoch, kind, oid, rev, plain.toByteArray()))
+        }
+        suspend fun replay(): CloudSync {
+            val state = Json.parseToJsonElement(secrets.items.getValue(CloudSync.STATE)) as JsonObject
+            secrets.items[CloudSync.STATE] = JsonObject(state + ("cursor" to JsonPrimitive(0))).toString()
+            return libraryPhone(fake, files, key, secrets).also { it.sync() }
+        }
+        for (i in 0..33) {
+            val path = "/$i.md"
+            sealLibrary(fake, mac, fileJson(mac.id, path), 1, mac.id, path)
+            preview(path, 1)
+        }
+        phone.sync()
+        assertEquals(34, files.thumbs.size)
+        replay()
+        assertTrue(fake.previewBatches.isEmpty())
+        assertEquals(34, fake.previewPayloads)
+        for (i in 1..33) preview("/$i.md", 2)
+        val changed = replay()
+        assertEquals(listOf(32, 1), fake.previewBatches)
+        assertEquals(33, changed.view.value.library.count { it.previewRevision == 2L })
+        preview("/0.md", 2)
+        fake.omitPreviewBatch = true
+        val repaired = replay()
+        assertEquals(34, repaired.view.value.library.count { it.previewRevision == 2L })
+        assertEquals(34, files.thumbs.size)
     }
 
     @Test fun `a thumbnail only record lists with no bytes`() = runBlocking {

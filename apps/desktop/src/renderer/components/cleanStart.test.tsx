@@ -90,6 +90,17 @@ describe('wall clean start', () => {
     expect(after.slice(0, after.indexOf('</section>'))).not.toMatch(/<button/);
   });
 
+  it('puts Run on between + and the mode, on the bar, once a computer is connected', () => {
+    useStore.setState({ computers: [{ id: 'desk', name: 'Desktop', color: 1, state: 'online', route: 'lan', read: true, change: true }] } as never);
+    const box = composerBox(renderChatPane(empty(), { cleanStart: true }));
+    useStore.setState({ computers: [] });
+    const at = ['class="composer-bar', 'data-run-on', 'data-chat-mode-trigger', 'data-composer-mode-row'].map((s) => box.indexOf(s));
+    expect(Math.min(...at)).toBeGreaterThanOrEqual(0);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    // Only there, not in the row under it as well.
+    expect(box.lastIndexOf('data-run-on')).toBeLessThan(at[2]);
+  });
+
   it('unfolds Configurations inside the box for Voice, Photo and Video, never for Chat, at one height', () => {
     const panel = (patch: Parameters<typeof chatSession>[0]) => {
       const box = composerBox(renderChatPane(empty({ configurationsOpen: true, ...patch }), { cleanStart: false }));

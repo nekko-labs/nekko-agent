@@ -123,6 +123,7 @@ function render(page, resolveHref) {
   const used = new Map();
   const headingIds = [];
   let title = page.title;
+  let comparisonLead = page.layout === 'comparison';
   const marked = new Marked({ gfm: true });
   marked.use({
     walkTokens(token) {
@@ -141,6 +142,11 @@ function render(page, resolveHref) {
       postprocess: (out) => out.replace(/<table>/g, '<div class="table-wrap"><table>').replace(/<\/table>/g, '</table></div>'),
     },
     renderer: {
+      paragraph({ tokens }) {
+        const lead = comparisonLead;
+        comparisonLead = false;
+        return `<p${lead ? ' class="compare-lead"' : ''}>${this.parser.parseInline(tokens)}</p>\n`;
+      },
       heading({ tokens, depth }) {
         const id = headingIds.shift();
         const inner = this.parser.parseInline(tokens);
@@ -217,7 +223,12 @@ function plain(raw) {
 function layout({ page, rendered, sections, prev, next }) {
   const url = pageUrl(page.slug);
   const canonical = ORIGIN + url;
-  const fullTitle = page.slug ? `${rendered.title} · Nekko Agent docs` : 'Nekko Agent docs: getting started';
+  const comparison = page.layout === 'comparison';
+  const fullTitle = page.slug ? `${comparison ? page.title : rendered.title} · Nekko Agent docs` : 'Nekko Agent docs: getting started';
+  const pageTools = `<p class="page-tools">
+            <a href="/docs/${pageFile(page.slug)}.md">View as Markdown</a>
+            <a href="/llms.txt">llms.txt</a>
+          </p>`;
   const sidebar = sections
     .map(
       (s) =>
@@ -309,14 +320,12 @@ function layout({ page, rendered, sections, prev, next }) {
     <div class="shell">
       <aside class="sidebar" id="sidebar" aria-label="Docs">${sidebar}</aside>
       <main id="content">
-        <article class="prose" id="top">
+        <article class="prose${comparison ? ' compare-page' : ''}" id="top">
           <p class="kicker">${escapeHtml(page.section)}</p>
           <h1>${escapeHtml(rendered.title)}</h1>
-          <p class="page-tools">
-            <a href="/docs/${pageFile(page.slug)}.md">View as Markdown</a>
-            <a href="/llms.txt">llms.txt</a>
-          </p>
+          ${comparison ? '' : pageTools}
 ${rendered.html}
+          ${comparison ? pageTools : ''}
           <footer class="page-foot">
             <a class="edit" href="${GITHUB}/edit/main/${page.source}" rel="noopener">Edit this page on GitHub</a>
             <div class="pager">${pager}</div>

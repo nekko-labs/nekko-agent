@@ -172,6 +172,30 @@ final class ComputerSettingsEvidenceUITests: XCTestCase {
         attach(app, "fleet-setup-4-no-computers")
     }
 
+    func testPhoneRouteEvidence() {
+        let app = launch(["-uiTestRouteChoice"])
+        openComputer(app)
+        XCTAssertTrue(app.buttons["computer.edit"].waitForExistence(timeout: 10))
+        attach(app, "computer-connection")
+        app.terminate()
+        let settings = XCUIApplication()
+        let base = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES",
+                    "-theme", "computer", "-AppleLanguages", "(en)"]
+        settings.launchArguments = base + ["-uiTestPermissionsSettings", "-uiTestCloudAccount"]
+        settings.launch()
+        XCTAssertTrue(settings.descendants(matching: .any)["settings.account"].firstMatch.waitForExistence(timeout: 10))
+        attach(settings, "account-settings")
+        settings.terminate()
+        let profile = XCUIApplication()
+        profile.launchArguments = base + ["-uiTestCloudProfileEvidence", "-uiTestProfileLook"]
+        profile.launch()
+        let row = profile.buttons["profile.row"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(profile.descendants(matching: .any)["account.plan"].firstMatch.waitForExistence(timeout: 10))
+        attach(profile, "account-membership")
+    }
+
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES",

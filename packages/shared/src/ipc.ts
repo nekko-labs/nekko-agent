@@ -147,6 +147,7 @@ export const IpcChannels = {
   engineInstallLatest: 'engine:installLatest',
   engineUninstall: 'engine:uninstall',
   engineSettingsSave: 'engine:settings',
+  engineModelSetup: 'engine:modelSetup',
   engineModels: 'engine:models',
   engineImportModel: 'engine:importModel',
   engineDeleteModel: 'engine:deleteModel',
@@ -238,7 +239,9 @@ export const IpcChannels = {
   monitorSummary: 'monitor:summary',
   // #5832: a phone's own reads, answered by its gate (phone-automations.ts). The desktop reads `workflows:list`.
   automationsAccess: 'automations:access',
+  automationsFile: 'automations:file',
   automationsFlow: 'automations:flow',
+  automationsWaiting: 'automations:waiting',
 
   sessionsList: 'sessions:list',
   sessionNextWatch: 'session:nextWatch',
@@ -422,6 +425,7 @@ export const IpcChannels = {
 
   fileRead: 'file:read',
   fileImageThumbnail: 'file:imageThumbnail',
+  fileImageThumbnails: 'file:imageThumbnails',
   fileWrite: 'file:write',
   dirList: 'dir:list',
   /** Files in a chat's or saved folder, relative to it, secrets hidden (IO-33 FA-1). */
@@ -576,6 +580,9 @@ export const IpcChannels = {
   workflowRun: 'workflow:run',
   workflowCancel: 'workflow:cancel',
   workflowRuns: 'workflow:runs',
+  workflowCheckSetup: 'workflow:checkSetup',
+  workflowAnswer: 'workflow:answer',
+  workflowLook: 'workflow:look',
   workflowSkillDefs: 'workflow:skillDefs',
   /**
    * Feed an external event to the listeners. One door for every transport: the
@@ -799,6 +806,7 @@ export const IpcChannels = {
   syncDeleteAll: 'sync:deleteAll',
   // The files Library lists on this computer, for Library sync (crates/nekko-cloud, #2748).
   librarySync: 'library:sync',
+  libraryPreviews: 'library:previews',
   // Nekko Cloud organizations and the shared computer fleet (crates/nekko-cloud).
   orgList: 'org:list',
   orgCreate: 'org:create',
@@ -1000,6 +1008,12 @@ export type NotebookOp =
 /** The longest to-do and note the engine keeps, in UTF-8 bytes (`nekko_cloud::reusable`). */
 export const NOTEBOOK_LIMITS = { todo: 2_000, note: 20_000 } as const;
 
+/** What `computerModels` may call on a computer of this account (`COMPUTER_ACCESS.ownerRead`, `ownerChange`, `ownerSettings`). */
+export type ComputerModelsChannel =
+  | 'engine:models' | 'engine:catalog' | 'engine:catalogDetail' | 'engine:downloads'
+  | 'engine:downloadModel' | 'engine:cancelDownload' | 'engine:dismissDownload' | 'engine:deleteModel'
+  | 'settings:get' | 'settings:update';
+
 export interface NekkoApi {
   /** Nekko Cloud sign-in and end-to-end encrypted sync (crates/nekko-cloud). */
   cloudStatus(): Promise<import('./cloud.js').CloudStatus>;
@@ -1078,6 +1092,7 @@ export interface NekkoApi {
    * when Library sync is open to the account (`status.library` is not null).
    * Merged with what it already knows; a file leaves only when it is gone from disk.
    */
+  libraryPreviews?(items: import('./cloud.js').LibraryPreviewRequest[]): Promise<Record<string, string>>;
   librarySync(files: import('./cloud.js').LibrarySyncFile[]): Promise<import('./cloud.js').CloudStatus>;
   /** Organizations you belong to and invites waiting for you. */
   orgList(): Promise<import('./cloud.js').OrgList>;
@@ -1463,7 +1478,7 @@ export interface NekkoApi {
   abortChat(sessionId: string): Promise<void>;
   stopTask(sessionId: string, toolUseId: string): Promise<void>;
   backgroundTask(sessionId: string, toolUseId: string): Promise<void>;
-  compactSession(sessionId: string, opts?: { newChat?: boolean }): Promise<Session>;
+  compactSession(sessionId: string, opts?: { newChat?: boolean; preserveLastTurn?: boolean }): Promise<Session>;
   cancelSessionCompaction(sessionId: string): Promise<void>;
   /** Append a prompt to a chat's run-queue (runs when the current turn ends). */
   queuePrompt(sessionId: string, input: string | import('./chat.js').QueuePayload): Promise<Session | null>;
@@ -1508,7 +1523,7 @@ export interface NekkoApi {
   /** Brings in the panel's old browser-storage lists, once per profile. */
   importTodos(old: { todos: unknown[]; notes: unknown[] }): Promise<{ book: import('./todos.js').TodoBook } | { error: string }>;
   /** `scope` on "Allow all this session" / "Always allow all": the chat's folder boundary goes off too. */
-  approveTool(sessionId: string, toolCallId: string, approved: boolean, scope?: 'session' | 'always'): Promise<void>;
+  approveTool(sessionId: string, toolCallId: string, approved: boolean, scope?: 'session' | 'always' | { via: 'this computer'; /** Why not, for a web task's prompt (`DECLINE_REASONS`). */ reason: import('./web-task.js').DeclineReason }): Promise<void>;
   /**
    * Answer an `ask_user` call, which unblocks the turn that asked. Passing no
    * answers is a refusal to answer: the agent is told to pick and carry on
@@ -1518,7 +1533,7 @@ export interface NekkoApi {
     sessionId: string,
     callId: string,
     answers: import('./ask.js').AskAnswer[],
-  ): Promise<void>;
+  ): Promise<boolean | null>; // false if already answered; older engines return null.
   /**
    * Answer a `request_secret` call from the chat's secret box (#2594): the
    * value goes to the engine, which sets it for the chat's commands and tells
@@ -1742,6 +1757,14 @@ export interface NekkoApi {
   listAgentItems?(): Promise<import('./storage.js').AgentItems>;
   /** Remove one unused item from that list (checked again first; only Docker data and temp folders). */
   removeAgentItem?(item: { kind: import('./storage.js').AgentItemKind; name: string }): Promise<{ freed: number }>;
+  /** Desktop only: the sites the browser that keeps web task sign-ins holds something for. Absent in the Local Web UI. */
+  webTaskSites?(): Promise<string[]>;
+  /** Desktop only: forget one site's sign-in in that browser, or every site's. */
+  webTaskSignOut?(site?: string): Promise<void>;
+  /** Desktop only: what a chat's web task is doing, for the strip above the composer. */
+  webTaskState?(sessionId: string): Promise<import('./web-task.js').WebTaskState>;
+  /** Desktop only: the person pauses or resumes the chat's web task, takes its window or hands it back. */
+  webTaskControl?(sessionId: string, op: import('./web-task.js').WebTaskControl): Promise<import('./web-task.js').WebTaskState>;
   /** Desktop only: clear the app's browser caches (not sign-ins, local storage or chats). Absent in the Local Web UI. */
   clearAppCaches?(): Promise<void>;
   /** Desktop only: clear all the app's windows keep, and open it as on a new computer. The page goes away. */
@@ -1754,6 +1777,7 @@ export interface NekkoApi {
   readFile(path: string, opts: { copy: true }): Promise<FileCopy>;
   /** A bounded local raster preview; never returns the original bytes. */
   readImageThumbnail?(path: string): Promise<FileContent>;
+  readImageThumbnails?(items: { path: string; chat: string }[]): Promise<(FileContent | null)[]>;
   /**
    * Serve a local .html page with its folder so it renders with its own
    * stylesheets, scripts and images (answered by the host, not the engine).
@@ -2024,6 +2048,12 @@ export interface NekkoApi {
   cancelWorkflowRun(runId: string): Promise<void>;
   /** Run history, newest first, for one workflow or all of them. */
   listWorkflowRuns(workflowId?: string): Promise<WorkflowRun[]>;
+  /** Look at what an automation still needs, now; kept on it as `needs`. */
+  checkWorkflowSetup(id: string): Promise<import('./workflows.js').WorkflowNeed[]>;
+  /** The chat that looks into why a run stopped. `output`: it is new, and this is what the run said, to send with the question. */
+  lookIntoRun(runId: string): Promise<{ sessionId: string; output?: string }>;
+  /** Answer what a waiting run asks. The first answer wins. */
+  answerWorkflowRun(answer: { runId: string; hash: string; yes: boolean; text?: string }): Promise<import('./workflows.js').WorkflowAnswer>;
   /** Every skill a workflow's skill step can run, built-in first, then installs, other tools' and Claude Code plugins'. */
   listWorkflowSkillDefs(): Promise<import('./skills.js').SkillDef[]>;
   /** Offer an event to every listening workflow; returns the runs it started. */
@@ -2155,9 +2185,14 @@ export interface NekkoApi {
   /** Its Model Server, as the phone view reports it. Null with Read off over there. */
   computerEngineStatus(id: string): Promise<{ running: boolean; installed?: boolean; resident: unknown[] } | null>;
   /** What a connected computer's monitors read, through the computer's own gate (its phone views). */
-  computerRead(id: string, channel: 'activity:state' | 'tasks:list' | 'workflows:list' | 'providers:list' | 'limits:get' | 'usage:summary' | 'models:list' | 'workspace:addByPath', args?: unknown[]): Promise<unknown>;
+  computerRead(id: string, channel: 'activity:state' | 'tasks:list' | 'workflows:list' | 'providers:list' | 'limits:get' | 'usage:summary' | 'models:list' | 'workspace:addByPath' | 'repos:list' | 'repos:clone', args?: unknown[]): Promise<unknown>;
   /** How a connected computer's Model Server loads and keeps models; its gate refuses these while it keeps its own settings. */
   computerModelServer(id: string, channel: 'model:load' | 'model:unload' | 'engine:unloadAll' | 'engine:settings', args?: unknown[]): Promise<unknown>;
+  /**
+   * The models of a computer on this same account: what is there, downloads, deleting, and the
+   * favorites and default its settings hold. Its gate refuses every other computer (`COMPUTER_ACCESS.ownerRead`).
+   */
+  computerModels(id: string, channel: ComputerModelsChannel, args?: unknown[]): Promise<unknown>;
   /** A new chat on that computer, in one of its folders. */
   createSessionOn(computerId: string, workspaceId?: string): Promise<Session>;
   /**

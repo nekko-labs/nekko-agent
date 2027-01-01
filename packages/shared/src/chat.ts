@@ -1097,6 +1097,8 @@ export interface Session {
   knownRecipients?: string[];
   /** What the person did with each automation this chat proposed, by the proposing call's id. */
   automationAnswers?: Record<string, import('./workflows.js').AutomationAnswer>;
+  /** This chat looks into why a run stopped (`workflow:look`): it only reads, and proposes changes to this automation alone. */
+  automationFix?: { workflowId: string; runId: string };
   /** Connector kinds whose context this chat's turns do not fetch. */
   disabledConnectors?: string[];
   /**
@@ -1277,7 +1279,7 @@ export type AgentEvent =
   | { type: 'text'; sessionId: string; delta: string }
   | { type: 'reasoning'; sessionId: string; delta: string }
   | { type: 'tool_call'; sessionId: string; call: ToolCall }
-  | { type: 'tool_approval_required'; sessionId: string; call: ToolCall; reason: string; severity: 'low' | 'medium' | 'high' }
+  | { type: 'tool_approval_required'; sessionId: string; call: ToolCall; reason: string; severity: 'low' | 'medium' | 'high'; /** What a web task's prompt is about (`web-task.ts`); check it with `parseWebTaskAsk`. */ webTask?: unknown; /** The Mac app a prompt is about (`system-permission.ts`); check it with `parseSystemPermissionAsk`. */ systemPermission?: unknown }
   | { type: 'tool_result'; sessionId: string; result: ToolResult }
   /** The agent stopped to ask before carrying on. See `ask.ts`. */
   | { type: 'question'; sessionId: string; request: import('./ask.js').AskRequest }
@@ -1418,6 +1420,10 @@ export interface PendingInput {
     reason: string;
     severity: 'low' | 'medium' | 'high';
     requestedAt: number;
+    /** What a web task's prompt is about (`web-task.ts`). */
+    webTask?: unknown;
+    /** The Mac app a prompt is about (`system-permission.ts`). */
+    systemPermission?: unknown;
   };
   /** An `ask_user` call waiting on answers. */
   question?: import('./ask.js').AskRequest;
@@ -1656,6 +1662,8 @@ export interface SendOptions {
    * ignored. See `regenerate` for the destructive alternative.
    */
   resume?: boolean;
+  /** With `resume: true`, send at most 32,000 characters of prior history text, with omissions marked. Does not rewrite history or cap instructions, tool definitions, or new turn output. Native model chats only. */
+  lightweightRecovery?: boolean;
   /**
    * Only send the last N user-turn groups to the model (the full transcript is
    * still persisted). Used by long-running run-driven turns (Goals/Training) so

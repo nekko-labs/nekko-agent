@@ -521,7 +521,8 @@ fn lora_companion(base_repo: Option<&str>) -> Value {
     }
 }
 
-pub(crate) fn dependent_weights(model: &Value) -> bool {
+/// Adapter weights cannot be loaded as standalone models or speculative drafts.
+pub fn dependent_weights(model: &Value) -> bool {
     model.get("companion").is_some_and(Value::is_object) || model["dependentWeights"] == true
 }
 

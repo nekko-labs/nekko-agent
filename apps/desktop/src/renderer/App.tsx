@@ -45,6 +45,7 @@ import { UpdateMoments } from './components/UpdateMoments.js';
 import { UpdatesDialog } from './components/onboarding/UpdatesOffer.js';
 import { NetworkAskDialog } from './components/NetworkAskDialog.js';
 import { PhoneAutomationsDialog } from './components/PhoneAutomationsAsk.js';
+import { AddComputerDialog } from './components/fleet/AddComputerAsk.js';
 import { AppNotices } from './components/AppNotices.js';
 import { RelayPairing } from './components/RelayPairing.js';
 import { MergedWorktreeNotice } from './components/StorageAudit.js';
@@ -253,7 +254,14 @@ export function App() {
     refreshTerminals();
     useStore.getState().refreshSkills();
     let reusableVersion = 0;
+    let prefsVersion = 0;
     const stopReusable = window.nekko.onCloudStatus?.(({ sync }) => {
+      // The profile's name, icon, look or a setting changed on another device.
+      const prefs = sync.prefsVersion ?? 0;
+      if (prefs !== prefsVersion) {
+        prefsVersion = prefs;
+        if (prefs) void useStore.getState().refreshSettings(false).then(() => useStore.getState().applyTheme());
+      }
       const version = sync.reusableVersion ?? 0;
       if (version === reusableVersion) return;
       reusableVersion = version;
@@ -452,6 +460,7 @@ export function App() {
       <ErrorBoundary label={msg('Updates offer')}><UpdatesDialog /></ErrorBoundary>
       <ErrorBoundary label={msg('Network access')}><NetworkAskDialog /></ErrorBoundary>
       <ErrorBoundary label={msg('Phone automations')}><PhoneAutomationsDialog /></ErrorBoundary>
+      <ErrorBoundary label={msg('Fleet')}><AddComputerDialog /></ErrorBoundary>
       <ErrorBoundary label={msg('Notices')}><AppNotices /></ErrorBoundary>
       <ErrorBoundary label={msg('Pairing')}><RelayPairing /></ErrorBoundary>
       {/* The desktop shell carries the resource chip in its title bar; elsewhere it floats bottom-right. */}

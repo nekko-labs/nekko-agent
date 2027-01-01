@@ -9,26 +9,74 @@ import type { SeasonalHat } from '../seasonal.js';
 const WIZARD_HAT_TRANSFORM = 'translate(16.5 9) scale(0.8) translate(-16.5 -12)';
 
 /*
- * Winter's knitted cat-ear beanie, on the head's 32-unit grid. It is a little
- * wider than the head and covers Nekko's own ears, bringing knitted ones of
- * its own: a snug rounded crown, ears growing out of it with pink insides,
- * V-stitch knit rows, and a cream ribbed brim that stops at y=13, above the
- * eyes (y=15). Chosen from a design round (spec/brand/winter-theme.md).
+ * Winter's beanie, one letter per art pixel on the head's 32-unit grid, starting
+ * at (0, -11). It slouches, its cuff sits lower on the left, and Nekko's own
+ * ears poke out at two heights (N his outline, F his face). Nothing is drawn
+ * from y=14 down, clear of his eyes. SeasonalDecoration.swift and
+ * SeasonalDecoration.kt carry the same rows; SeasonalHat.test.ts compares them.
  */
-const BEANIE = 'M3 12V7H4V2H5V0H6V-1H7V0H8V1H9V2H10V3H22V2H23V1H24V0H25V-1H26V0H27V2H28V7H29V12Z';
-const BEANIE_EARS = 'M5 1H6V0H7V1H8V2H9V3H5Z M27 1H26V0H25V1H24V2H23V3H27Z';
-const BEANIE_BRIM = 'M3 9H29V12H28V13H4V12H3Z';
-/** Two staggered rows of V stitches across the crown. */
-const BEANIE_KNIT = [[4.5, 6], [6.5, 7.5]].flatMap(([y, from]) => Array.from({ length: 7 }, (_, i) => `M${from + i * 3} ${y}l1 1 1-1`)).join('');
-const BEANIE_RIBS = Array.from({ length: 12 }, (_, i) => `M${5 + i * 2} 10V12`).join('');
-const SNOWFLAKE = 'M16.5 3.5V8.5M14 6H19M14.8 4.3l3.4 3.4M18.2 4.3l-3.4 3.4';
+export const BEANIE_ROWS = [
+  '....................oooo.........',
+  '...................owwtco........',
+  '..................otwwctco.......',
+  '..................owtwccto.......',
+  '..................occtctto.......',
+  '................oooocctto........',
+  '.............ooolldroooo.........',
+  '...........oolldrrdrrdddo........',
+  '..........orirrirrirrirrio.......',
+  '.........olldrrdrrdrrdrrddo......',
+  '...NNN..ollcdrrdrcdrrdrcddo......',
+  '...NNNN.olcrcrrdcrcrrdcrcdo......',
+  '...NNFNNlcrcdcrcrcdcrcrcdcNNN....',
+  '...NNFFNllcrcrrdcrcrrdcdcNNNN....',
+  '...NNFFFolrcdrrdrcdrrdrcNNFNN....',
+  '...NNFFFolrrdrrdrrdrrdrdNFFNN....',
+  '...NNFFForcrcrcrcrcrcrcrFFFNN....',
+  '...NNFFFolrrdrrdrrdrrdooooooo....',
+  '...NNFFFolooooooooooootwtwtwto...',
+  '....ooooootwtwtwtwtwtwtctctctco..',
+  '...otwtwtwtctctctctctctctctctco..',
+  '..octctctctctctctctctctctctcto...',
+  '..octctctctctctctctctcooooooo....',
+  '...otctctcoooooooooooo...........',
+  '....oooooo.......................',
+];
+const BEANIE_TOP = -11;
+/** Christmas: a holly sprig over the middle snowflake, from (13, -1). */
+export const HOLLY_ROWS = [
+  'rggrrrggr',
+  'gggGrGggg',
+  'rgGgbgGgr',
+  'rrobwborr',
+  'rrroborrr',
+];
+export const BEANIE_COLOURS: Record<string, string> = {
+  o: '#5e1424', r: '#c8475d', d: '#a93549', l: '#dd6a7e', c: '#f6eee6', t: '#d9c6b6', w: '#fffaf4', i: '#bfe3ff',
+  g: '#2f9e5b', G: '#14532d', b: '#ff3b4e',
+};
+
+/** One path per colour, a run of like pixels at a time. */
+function pixelPaths(rows: string[], left: number, top: number): Array<[string, string]> {
+  const paths = new Map<string, string>();
+  rows.forEach((row, y) => {
+    for (const run of row.matchAll(/([^.])\1*/g)) {
+      const [pixels, key] = run;
+      paths.set(key, `${paths.get(key) ?? ''}M${left + run.index} ${top + y}h${pixels.length}v1h-${pixels.length}z`);
+    }
+  });
+  return [...paths];
+}
+const BEANIE = pixelPaths(BEANIE_ROWS, 0, BEANIE_TOP);
+const HOLLY = pixelPaths(HOLLY_ROWS, 13, -1);
 
 /**
  * A seasonal theme's hat, on the head's 32-unit grid. The wizard hat is
- * Spooky's; the knitted cat-ear beanie is Winter's, with a snowflake on the
- * front, which turns to a holly sprig on December 24 and 25 (seasonal.ts).
+ * Spooky's; the knitted beanie is Winter's, with snowflakes stitched round it,
+ * the front one a holly sprig on December 24 and 25 (seasonal.ts). `face` and
+ * `line` are the colours of the head it sits on, for the ears it lets through.
  */
-export function SeasonalHatArt({ hat }: { hat: SeasonalHat }) {
+export function SeasonalHatArt({ hat, face = '#16161c', line = '#f3e8ee' }: { hat: SeasonalHat; face?: string; line?: string }) {
   if (hat === 'wizard') return (
     <g data-part="orange-wizard-hat" strokeLinejoin="miter" transform={WIZARD_HAT_TRANSFORM}>
       <polygon points="9,10 16,0 19,2 23,10" fill="#fb923c" stroke="#9a3412" strokeWidth="1" />
@@ -37,16 +85,9 @@ export function SeasonalHatArt({ hat }: { hat: SeasonalHat }) {
     </g>
   );
   return (
-    <g data-part="winter-beanie" data-motif={hat === 'holly' ? 'holly' : 'snowflake'} strokeLinejoin="miter">
-      <path d={BEANIE} fill="#c8475d" stroke="#5e1424" strokeWidth="1" />
-      <path d={BEANIE_EARS} fill="#f4a9bb" />
-      <path d={BEANIE_KNIT} stroke="#de7387" strokeWidth="0.6" />
-      {hat === 'holly' ? <g data-part="holly">
-        <path d="M13 5H16V6H15V7H14V6H13Z M17 5H20V6H19V7H18V6H17Z" fill="#2f9e5b" stroke="#14532d" strokeWidth="0.4" />
-        <path d="M15.5 6H17.5V8H15.5Z" fill="#ff3b4e" stroke="#f6eee6" strokeWidth="0.4" />
-      </g> : <path data-part="snowflake" d={SNOWFLAKE} stroke="#f6eee6" strokeWidth="0.7" />}
-      <path d={BEANIE_BRIM} fill="#f6eee6" stroke="#5e1424" strokeWidth="1" />
-      <path d={BEANIE_RIBS} stroke="#d9c6b6" strokeWidth="0.7" />
+    <g data-part="winter-beanie" data-motif={hat === 'holly' ? 'holly' : 'snowflake'}>
+      {BEANIE.map(([key, d]) => <path key={key} d={d} fill={key === 'F' ? face : key === 'N' ? line : BEANIE_COLOURS[key]} />)}
+      {hat === 'holly' && <g data-part="holly">{HOLLY.map(([key, d]) => <path key={key} d={d} fill={BEANIE_COLOURS[key]} />)}</g>}
     </g>
   );
 }

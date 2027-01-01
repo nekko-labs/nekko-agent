@@ -7,8 +7,44 @@ import { ModelsSetupStep } from './ModelsSetupStep.js';
 import { downloadedAs, useModelsSetup, type LocalPick } from './modelsSetup.js';
 
 vi.mock('../../store.js', () => {
-  const state = { providers: [], refreshProviders: vi.fn(async () => {}) };
-  return { useStore: Object.assign((select: (s: typeof state) => unknown) => select(state), { getState: () => state }) };
+  const state = { providers: [] as unknown[], refreshProviders: vi.fn(async () => {}), selectProvider: vi.fn(async () => {}) };
+  return { useStore: Object.assign((select: (s: typeof state) => unknown) => select(state), { getState: () => state, setState: vi.fn() }) };
+});
+
+it.each([['left alone', false], ['ticked', true]])('asks before a failed local model moves new chats to the cloud: %s', async (_, tick) => {
+  const { useStore } = await import('../../store.js');
+  const pick = { key: 'test/gguf:Q4', repo: 'test/gguf', quant: 'Q4', files: ['test.gguf'], name: 'Test model', job: 'Everyday help' } as LocalPick;
+  const updateSettings = vi.fn(async () => ({}));
+  useStore.getState().providers.push({ id: 'c1', kind: 'claude-code' } as never);
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('nekko', {
+    engineModels: async () => [], engineFolders: async () => null, machineRecommendations: async () => null, probeProviders: async () => [],
+    engineStatus: async () => ({ install: { binPath: '/engine', recommended: { id: 'new' } } }),
+    engineDownloads: async () => [], onDownloadsUpdated: () => () => {}, engineCatalogModel: async () => null,
+    engineDownloadModel: async () => ({ ok: false, message: 'Not enough disk space.' }),
+    updateSettings,
+  });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const commitRef: React.MutableRefObject<(() => Promise<void | boolean>) | null> = { current: null };
+  try {
+    useModelsSetup.setState({ picks: [pick], known: { found: [], servers: [] }, startOn: 'local' });
+    await act(async () => root.render(<ModelsSetupStep commitRef={commitRef} />));
+    await act(async () => { await commitRef.current?.(); });
+    const cloud = host.querySelector<HTMLButtonElement>('[data-start-on-option="cloud"]');
+    expect(cloud).not.toBeNull();
+    if (tick) await act(async () => cloud!.click());
+    await act(async () => { expect(await commitRef.current?.()).toBe(true); });
+    expect(updateSettings.mock.calls).toEqual(tick
+      ? [[{ defaultProviderId: 'c1', defaultSavedModeId: 'cloud' }]]
+      : [[{ defaultSavedModeId: 'local' }]]);
+  } finally {
+    act(() => root.unmount());
+    useModelsSetup.getState().reset();
+    downloadedAs.delete(pick.key);
+    useStore.getState().providers.pop();
+    vi.unstubAllGlobals();
+  }
 });
 
 it('shows a late engine install failure on Ready and does not save the downloaded model on Next', async () => {

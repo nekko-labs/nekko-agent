@@ -15,6 +15,8 @@ enum Route: Hashable {
     case pair
     case connection
     case automations
+    /// What one waiting run asks, and the answer (#5806).
+    case automationQuestion(String)
     case usage
     case files
     case logs
@@ -163,6 +165,12 @@ struct RootView: View {
                 app.openComputer = nil
                 open(.computer(id))
             }
+            // The notification of a waiting automation: its question, once the app is unlocked.
+            .onChange(of: app.openQuestion, initial: true) { _, id in
+                guard let id else { return }
+                app.openQuestion = nil
+                open(.automationQuestion(id))
+            }
             .onChange(of: app.openChat, initial: true) { _, id in
                 guard let id else { return }
                 // A `?listen=1` for another chat is stale once this one opens.
@@ -187,6 +195,7 @@ struct RootView: View {
             // SK-6 / SK-8: the step-up sheet, and the safety exits' confirmations.
             .stepUpSheet()
             .safetyExitDialogs()
+            .modifier(CrashOffer(covered: covered))
     }
 
     /// A cold launch from the control waits until the computers are loaded.
@@ -332,6 +341,7 @@ struct RouteView: View {
         case .pair: PairView { path.removeAll() }
         case .connection: ConnectionView()
         case .automations: AutomationsView()
+        case .automationQuestion(let id): AutomationQuestionView(runId: id)
         case .usage: UsageView()
         case .files: FoldersView()
         case .logs: LogsView()

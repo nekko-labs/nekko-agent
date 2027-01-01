@@ -66,6 +66,7 @@ extension ChatMessage {
             if r.isError { t["isError"] = .bool(true) }
             if let n = r.outputChars { t["truncated"] = .bool(true); t["outputChars"] = .int(Int64(n)) }
             if r.omittedImages > 0 { t["omittedImages"] = .int(Int64(r.omittedImages)) }
+            if let automation = r.automation { t["automation"] = automation }
             o["toolResult"] = .object(t)
         }
         if interrupted { o["interrupted"] = .bool(true) }

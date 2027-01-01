@@ -111,10 +111,32 @@ pub trait Approver: Send + Sync {
         &'a self,
         call: &'a ToolCall,
         reason: &'a str,
+        detail: &'a serde_json::Value,
         _host: &'a str,
         _rule: bool,
     ) -> BoxFuture<'a, bool> {
-        self.approve_always(call, reason)
+        self.approve_detailed(call, reason, detail, true)
+    }
+
+    /// A web task's prompt, with what it is about as data (`detail`) so the
+    /// app can draw it as a card instead of a sentence. `every_mode` asks as
+    /// [`Approver::approve_always`] does; otherwise the chat's mode decides.
+    /// Defaults to the plain prompts, which drop the detail.
+    fn approve_detailed<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        reason: &'a str,
+        _detail: &'a serde_json::Value,
+        every_mode: bool,
+    ) -> BoxFuture<'a, bool> {
+        if every_mode { self.approve_always(call, reason) } else { self.approve(call, reason, Severity::High) }
+    }
+
+    /// Why the person said no to this call's last prompt, when they gave one
+    /// of the fixed reasons (`not_asked`, `wrong_item`, `do_it_myself`,
+    /// `not_now`, `no_trust`). Read once.
+    fn decline_reason(&self, _call: &ToolCall) -> Option<String> {
+        None
     }
 
     /// Asks before a call reaches a path outside the chat's folders. Defaults
@@ -216,6 +238,8 @@ pub struct ToolContext {
     /// Relative paths resolve against this (the chat's workspace), then the
     /// first workspace, then the process directory.
     pub default_cwd: Option<String>,
+    /// Sites the person told Nekko never to use in a web task (hosts; a site covers its subdomains).
+    pub web_task_blocked: Vec<String>,
     /// Folders the file tools may read but never write (a workflow skill's
     /// own files), whatever the sandbox mode.
     pub read_only_roots: Vec<String>,
@@ -321,6 +345,7 @@ impl ToolContext {
             guardrails: None,
             workspaces: Vec::new(),
             default_cwd: None,
+            web_task_blocked: Vec::new(),
             read_only_roots: Vec::new(),
             app_data_root: None,
             mode: ChatMode::default(),

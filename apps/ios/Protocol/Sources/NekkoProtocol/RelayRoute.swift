@@ -19,6 +19,13 @@ public enum RelayRoute: Equatable, Sendable {
     /// Anything else: the hosted Nekko relay or a self-hosted public one.
     case internet
 
+    /// Public relay endpoints include independent servers. Brand only Nekko's own.
+    public static func isNekkoRelay(_ address: String) -> Bool {
+        guard let url = URL(string: address), url.scheme?.lowercased() == "wss",
+              let host = url.host?.lowercased() else { return false }
+        return host == "nekko-agent-relay.fly.dev" || host == "relay.nekkoagent.com"
+    }
+
     public static func of(_ relayUrl: String) -> RelayRoute {
         let h = host(relayUrl)
         if h == "localhost" || h == "::1" || ipv4(h)?.first == 127 { return .loopback }

@@ -239,6 +239,67 @@ extension CloudSyncTests {
         XCTAssertNil(store.thumbs[notes.id])
     }
 
+    func testLatePreviewHasItsOwnRevisionAndDoesNotRewriteTheFile() async throws {
+        let fake = FakeCloud()
+        fake.features = .object(["library-cloud": .bool(true)])
+        let mac = try computer(fake)
+        try sealLibrary(fake, mac, rev: 2)
+        let store = MemoryLibraryFiles()
+        let phone = libraryPhone(fake, store: store)
+        try await signedIn(fake, mac, phone)
+        let file = try XCTUnwrap(phone.libraryEntries.first)
+        let writes = store.writes
+        let kind = "library-preview"
+        for (parent, rev): (Int64, Int64) in [(2, 1), (1, 7)] {
+            let body = JSONValue.object(["v": .int(1), "fileRevision": .int(parent), "thumb": .string("data:image/webp;base64,UklGRg==")])
+            let blob = try SyncCrypto.sealRecord(keyring: mac.keyring, account: fake.account, keyId: mac.epoch, collection: kind,
+                                                 objectId: file.id, revision: UInt64(rev), plaintext: Data(body.serialized().utf8))
+            fake.add(kind, file.id, rev, mac.epoch, blob)
+            try await phone.sync()
+            XCTAssertEqual(phone.libraryEntries.first?.previewRevision, 1)
+            XCTAssertEqual(store.thumbs[file.id], Data("RIFF".utf8))
+            XCTAssertEqual(store.writes, writes)
+        }
+        try sealLibrary(fake, mac, rev: 3)
+        try await phone.sync()
+        XCTAssertNil(store.thumbs[file.id])
+    }
+
+    func testWarmReplayKeepsOfflinePicturesAndRetriesAnIncompleteBatch() async throws {
+        let fake = FakeCloud()
+        fake.features = .object(["library-cloud": .bool(true)])
+        let mac = try computer(fake)
+        try sealLibrary(fake, mac, rev: 1)
+        let (key, secrets, files, store) = (SyncCrypto.SoftwareKey(), MemorySecrets(), MemoryOfflineFiles(), MemoryLibraryFiles())
+        let p = libraryPhone(fake, key: key, secrets: secrets, files: files, store: store)
+        try await signedIn(fake, mac, p)
+        let file = try XCTUnwrap(p.libraryEntries.first)
+        func picture(_ rev: Int64) throws {
+            let kind = "library-preview"
+            let body = JSONValue.object(["v": .int(1), "fileRevision": .int(1), "thumb": .string("data:image/webp;base64,UklGRg==")])
+            let blob = try SyncCrypto.sealRecord(keyring: mac.keyring, account: fake.account, keyId: mac.epoch,
+                                                 collection: kind, objectId: file.id, revision: UInt64(rev), plaintext: Data(body.serialized().utf8))
+            fake.add(kind, file.id, rev, mac.epoch, blob)
+        }
+        try picture(1)
+        try await p.sync()
+        let writes = store.writes
+        for revision: Int64 in [1, 2, 3] {
+            if revision > 1 { try picture(revision) }
+            fake.omitPreviewBatch = revision == 3
+            let json = try XCTUnwrap(secrets.items["cloud.state"])
+            var state = try JSONDecoder().decode(CloudSync.State.self, from: Data(json.utf8))
+            state.cursor = 0
+            secrets.items["cloud.state"] = String(decoding: try JSONEncoder().encode(state), as: UTF8.self)
+            let again = libraryPhone(fake, key: key, secrets: secrets, files: files, store: store)
+            try await again.sync()
+            XCTAssertEqual(again.libraryEntries.first?.previewRevision, revision)
+            XCTAssertEqual(store.writes, writes)
+            XCTAssertEqual(fake.previewBatches.count, Int(revision - 1))
+        }
+        XCTAssertEqual(fake.previewPayloads, 2, "one normal delta and one recovery after a missing batch")
+    }
+
     func testTheIndexSurvivesARelaunchWithoutHoldingBytes() async throws {
         let fake = FakeCloud()
         fake.features = .object(["library-cloud": .bool(true)])

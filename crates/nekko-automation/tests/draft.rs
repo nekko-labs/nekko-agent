@@ -22,6 +22,7 @@ fn call_with(input: Value, workflows: &[Value], change: impl FnOnce(&mut Context
         model: Some(("p", "m")),
         refused: None,
         github: true,
+        fix: None,
         ids: &ids,
     };
     change(&mut ctx);
@@ -68,6 +69,34 @@ fn a_whole_request_becomes_a_new_workflow_that_reads_only() {
             "chat": {},
         })
     );
+}
+
+/// A model asked for a new time often lists the steps again as it was shown them.
+#[test]
+fn a_step_written_back_word_for_word_is_kept() {
+    let long = "Read it. ".repeat(100);
+    let wf = json!({ "id": "w", "name": "Mail", "triggers": [{ "id": "t", "kind": "schedule", "cron": "0 8 * * 1-5" }],
+        "steps": [
+            { "id": "a", "name": "Read", "kind": "prompt", "run": long },
+            { "id": "b", "name": "Send it", "kind": "action", "run": "slack.postMessage", "params": { "channel": "#daily" } },
+        ] });
+    let shown: String = long.chars().take(600).collect();
+    let patch = |input: Value| match call_with(input, std::slice::from_ref(&wf), |_| {}) {
+        Ok(Outcome::Ready { proposal, .. }) => proposal["patch"].clone(),
+        other => panic!("{other:?}"),
+    };
+    let p = patch(json!({ "change": "Mail", "start": "weekdays", "time": "09:00", "steps": [
+        { "name": "Read", "do": shown },
+        { "name": "Send it", "do": "slack.postMessage" },
+    ] }));
+    assert_eq!(p["triggers"][0]["cron"], "0 9 * * 1-5");
+    assert_eq!(p.get("steps"), None);
+    // Named with the kind it was listed with, a step is still that step and keeps its channel.
+    let p = patch(json!({ "change": "Mail", "steps": [
+        { "name": "Read (prompt)", "do": "Read three." },
+        { "name": "Send it (action)", "do": "slack.postMessage" },
+    ] }));
+    assert_eq!(p["steps"], json!([{ "keep": "a", "set": { "run": "Read three." } }, { "keep": "b" }]));
 }
 
 /// A run in an automation's own chat sends the bare prompt: no event details,
@@ -156,7 +185,7 @@ fn a_wrong_call_says_what_is_wrong() {
         (json!({ "start": "weekly", "days": ["funday"], "time": "8:00", "steps": "x" }), "`days` takes"),
         (json!({ "start": "hours", "every": 0, "steps": "x" }), "`every` must be 1 or more"),
         (json!({ "start": "pr_opened", "repo": "just-a-name", "steps": "x" }), "`repo` must be owner/name"),
-        (json!({ "start": "daily", "time": "8:00", "steps": "x", "can": "fly" }), "`can` must be"),
+        (json!({ "start": "daily", "time": "8:00", "steps": "x", "can": "fly" }), "`access` must be"),
         (
             json!({ "start": "daily", "time": "8:00", "steps": [{ "name": "A", "do": "x", "if_fails": "B" }] }),
             "`if_fails`",
@@ -179,7 +208,10 @@ fn what_was_not_said_is_asked_and_never_guessed() {
         missing(json!({ "start": "weekly", "steps": "x" })),
         ["on which day or days of the week (`days`)", "at what time of day (`time`)"]
     );
-    assert_eq!(missing(json!({ "start": "daily", "time": "8:00" })), ["what it should do each time (`steps`)"]);
+    assert_eq!(
+        missing(json!({ "start": "daily", "time": "8:00" })),
+        ["what it should do each time (`steps`: a list, each with a `name` and what to `do`)"]
+    );
     assert_eq!(
         missing(json!({ "start": "pr_opened", "steps": "x" })),
         ["which GitHub repository, as owner/name (`repo`)"]
@@ -473,4 +505,246 @@ fn the_plain_yes_or_no_for_access_reads_like_can() {
     assert_eq!(access(json!(true)), "workspace");
     assert_eq!(access(json!("true")), "workspace");
     assert_eq!(access(json!(false)), "allowlist");
+}
+
+#[test]
+fn the_kind_of_work_decides_what_it_may_do() {
+    let access = |v: &str| {
+        draft(json!({ "start": "every_day", "time": "7:00", "steps": "x", "access": v }))["toolAccess"].clone()
+    };
+    assert_eq!((access("look_and_report"), access("edit_or_post")), (json!("allowlist"), json!("workspace")));
+    assert!(
+        call(json!({ "start": "daily", "time": "7:00", "steps": "x", "access": "dig" }))
+            .unwrap_err()
+            .contains("`access`")
+    );
+}
+
+/// "weekdays at 9am" copied, and then every day picked: sent back, never corrected unseen.
+#[test]
+fn every_day_is_refused_when_the_users_own_words_name_days() {
+    let of = |said: &str, start: &str| call(json!({ "when_said": said, "start": start, "time": "9:00", "steps": "x" }));
+    for said in ["weekdays at 9am", "Every Monday at 9", "jeden Werktag um 9 Uhr", "毎週月曜日の朝9時", "平日の9時"]
+    {
+        assert!(of(said, "every_day").unwrap_err().contains(said), "{said}");
+        assert!(of(said, "weekdays").is_ok(), "{said}");
+    }
+    for said in ["every day at 9", "jeden Tag um 9 Uhr", "毎日9時", ""] {
+        assert!(of(said, "every_day").is_ok(), "{said}");
+    }
+}
+
+/// A small model copies "at 18:00" and then leaves the time out, call after call.
+#[test]
+fn what_is_missing_comes_back_with_the_words_it_may_be_in() {
+    let ask = |input: Value| match call(input).unwrap() {
+        Outcome::Unknown { text, .. } => text,
+        other => panic!("{other:?}"),
+    };
+    let said = json!({ "when_said": "Tuesdays and Thursdays at 18:00", "start": "weekly", "days": ["tue", "thu"], "steps": "x" });
+    let text = ask(said);
+    assert!(text.contains("Tuesdays and Thursdays at 18:00") && text.contains("(`time`)"), "{text}");
+    assert!(ask(json!({ "start": "daily", "steps": "x" })).contains("If the user already said it"));
+}
+
+fn letter(ask: Value, last: &str) -> Value {
+    json!({ "name": "Invoice", "start": "monthly", "day_of_month": 1, "time": "09:00", "changes_things": true,
+        "steps": [{ "name": "Write email", "do": "Write it." }, ask, { "name": last, "do": "Send it." }] })
+}
+
+#[test]
+fn a_step_can_ask_first_and_shows_what_was_made() {
+    let d = draft(letter(json!({ "name": "Ask me", "ask_me": true, "do": "Send this email?" }), "Send"));
+    assert_eq!(
+        d["steps"][1],
+        json!({ "id": "ask-me", "name": "Ask me", "kind": "approve", "run": "Send this email?\n\n{{steps.write-email.output}}" })
+    );
+    // Words, no words, the kind's own name, and a template the agent wrote itself.
+    for ask in [json!({ "ask_me": "yes" }), json!({ "kind": "approve", "do": "{{steps.nothing.output}}" })] {
+        let d = draft(letter(ask, "Send"));
+        assert_eq!(d["steps"][1]["run"], "Shall I go on?\n\n{{steps.write-email.output}}");
+        assert_eq!(d["steps"][1]["name"], "Ask me");
+    }
+    // Held to reading, the tools go to the agent's steps only.
+    let mut reads = letter(json!({ "ask_me": true }), "Send");
+    reads["changes_things"] = json!(false);
+    let d = draft(reads);
+    assert_eq!(d["steps"][0]["allowedTools"], json!(READ_ALLOWED));
+    assert!(d["steps"][1].get("allowedTools").is_none());
+}
+
+#[test]
+fn a_no_stops_or_goes_back_and_never_goes_on() {
+    let ask = |route: &str| letter(json!({ "name": "Ask", "ask_me": true, "if_fails": route }), "Send");
+    assert_eq!(draft(ask("Write email"))["steps"][1]["onFailure"], json!({ "goto": "step", "stepId": "write-email" }));
+    assert!(draft(ask("stop"))["steps"][1].get("onFailure").is_none());
+    for route in ["continue", "retry", "skip"] {
+        assert!(call(ask(route)).unwrap_err().contains("says no"), "{route}");
+    }
+}
+
+#[test]
+fn a_step_that_asks_needs_something_after_it() {
+    let mut last = letter(json!({ "ask_me": true }), "Send");
+    last["steps"].as_array_mut().unwrap().pop();
+    assert!(call(last).unwrap_err().contains("after the yes"));
+}
+
+/// The run would go straight on and send what they wanted to see first.
+#[test]
+fn a_step_that_only_says_it_waits_is_refused() {
+    for says in ["Present the draft to the user for review.", "Wait for approval.", "Send it once approved."] {
+        let e = call(letter(json!({ "name": "Show", "do": says }), "Send")).unwrap_err();
+        assert!(e.contains("`ask_me`") && e.contains("nothing stops"), "{says}: {e}");
+    }
+    // After a step that does wait it is true, and other people's reviews are work.
+    let mut real = letter(json!({ "name": "Ask", "ask_me": true }), "Send");
+    real["steps"][2]["do"] = json!("Send it once approved.");
+    assert!(call(real).is_ok());
+    assert!(
+        call(json!({ "start": "daily", "time": "9:00", "steps": "List pull requests waiting for approval." })).is_ok()
+    );
+    let told = |access: &str| match call(json!({ "start": "daily", "time": "9:00", "steps": "x", "access": access })) {
+        Ok(Outcome::Ready { text, .. }) => text.contains("Nothing in it waits"),
+        other => panic!("{other:?}"),
+    };
+    assert!(told("edit_or_post") && !told("look_and_report"));
+}
+
+fn asking() -> Value {
+    json!({ "id": "w", "name": "Invoice", "enabled": true, "updatedAt": 7, "toolAccess": "allowlist",
+        "triggers": [{ "id": "t", "kind": "schedule", "cron": "0 9 1 * *" }],
+        "steps": [
+            { "id": "write", "name": "Write", "kind": "prompt", "run": "Write it.", "allowedTools": READ_ALLOWED },
+            { "id": "ask", "name": "Ask", "kind": "approve", "run": "Send?\n\n{{steps.write.output}}", "files": ["a.pdf"] },
+            { "id": "send", "name": "Send", "kind": "prompt", "run": "Send it.", "allowedTools": READ_ALLOWED },
+        ] })
+}
+
+#[test]
+fn a_change_adds_keeps_and_rewrites_the_step_that_asks() {
+    let steps = |wf: &Value, steps: Value| {
+        call_with(json!({ "change": "Invoice", "steps": steps }), std::slice::from_ref(wf), |_| {}).map(|o| match o {
+            Outcome::Ready { proposal, .. } => proposal["patch"]["steps"].clone(),
+            other => panic!("{other:?}"),
+        })
+    };
+    let mut plain = asking();
+    plain["steps"].as_array_mut().unwrap().remove(1);
+    let added = steps(
+        &plain,
+        json!([{ "name": "Write" }, { "name": "Check", "ask_me": true, "do": "OK?" }, { "name": "Send" }]),
+    );
+    assert_eq!(
+        added.unwrap(),
+        json!([{ "keep": "write" }, { "add": { "id": "check", "name": "Check", "kind": "approve", "run": "OK?\n\n{{steps.write.output}}" } }, { "keep": "send" }])
+    );
+    // New words keep what it shows, and nothing else about it changes.
+    let words =
+        steps(&asking(), json!([{ "name": "Write" }, { "name": "Ask", "do": "Is it right?" }, { "name": "Send" }]));
+    assert_eq!(words.unwrap()[1], json!({ "keep": "ask", "set": { "run": "Is it right?\n\n{{steps.write.output}}" } }));
+    // What it shows has to be made before it.
+    let gone = steps(&asking(), json!([{ "name": "Ask" }, { "name": "Send" }]));
+    assert!(gone.unwrap_err().contains("no longer comes before it"));
+    // A step that works does not become one that asks.
+    let both = steps(&asking(), json!([{ "name": "Write" }, { "name": "Send", "ask_me": true }]));
+    assert!(both.unwrap_err().contains("another name"));
+    // A run in a pull request's checkout cannot wait.
+    plain["prCheckout"] = json!(true);
+    let pr = steps(&plain, json!([{ "name": "Write" }, { "name": "Check", "ask_me": true }, { "name": "Send" }]));
+    assert!(pr.unwrap_err().contains("checkout"));
+}
+
+/* ---------------------- a fix for one that stopped (#5816) ---------------------- */
+
+fn invoice() -> Value {
+    json!({ "id": "inv", "name": "Invoice", "toolAccess": "allowlist", "updatedAt": 5, "enabled": false,
+        "triggers": [{ "id": "t", "kind": "schedule", "cron": "7 9 * * *" }],
+        "steps": [
+            { "id": "make", "name": "Prepare", "kind": "shell", "run": "python3 inv.py" },
+            { "id": "ask", "name": "Ask me", "kind": "approve", "run": "Send it?" },
+            { "id": "send", "name": "Send", "kind": "action", "run": "gmail.sendDraft" },
+        ] })
+}
+
+fn fix(input: Value) -> Result<Outcome, String> {
+    let there = [invoice(), json!({ "id": "other", "name": "Other", "triggers": [], "steps": [] })];
+    call_with(input, &there, |c| c.fix = Some("inv"))
+}
+
+#[test]
+fn a_fix_is_a_change_to_the_automation_that_stopped_and_no_other() {
+    let steps = json!([{ "name": "Prepare", "do": "python3 invoice.py" }, { "name": "Ask me" }, { "name": "Send" }]);
+    for change in [json!({ "steps": steps }), json!({ "change": "Other", "steps": steps, "enabled": true })] {
+        let Outcome::Ready { proposal, .. } = fix(change).unwrap() else { panic!() };
+        assert_eq!((&proposal["kind"], &proposal["workflowId"]), (&json!("change"), &json!("inv")));
+        assert_eq!(
+            proposal["patch"],
+            json!({ "steps": [{ "keep": "make", "set": { "run": "python3 invoice.py" } }, { "keep": "ask" }, { "keep": "send" }] })
+        );
+    }
+    // With nothing to change it reads the automation, as the agent is told to do first.
+    assert!(matches!(fix(json!({})).unwrap(), Outcome::Current { .. }));
+}
+
+#[test]
+fn a_fix_cannot_give_it_more_or_go_around_the_yes() {
+    let (make, ask, send) = (json!({ "name": "Prepare" }), json!({ "name": "Ask me" }), json!({ "name": "Send" }));
+    for (steps, why) in [
+        (json!([make, send]), "removed"),
+        (json!([make, send, ask, { "name": "Tell", "do": "Say it went out." }]), "asked after sending"),
+        (json!([{ "name": "Prepare", "if_fails": "Send" }, ask, send]), "led past it"),
+        (json!([make, { "name": "Ask me", "do": "All good?" }, send]), "asked in other words"),
+    ] {
+        let e = fix(json!({ "steps": steps })).expect_err(why);
+        assert!(e.contains("the user's yes"), "{why}: {e}");
+    }
+    let e = fix(json!({ "steps": [make, ask, send], "changes_things": true })).unwrap_err();
+    assert!(e.contains("may not let the automation do more"), "{e}");
+    let e = fix(json!({ "start": "minutes", "every": 1 })).unwrap_err();
+    assert!(e.contains("what starts"), "{e}");
+    // A step it adds only reads.
+    let added = json!([{ "name": "Check", "do": "Look for the file." }, make, ask, send]);
+    let Outcome::Ready { proposal, .. } = fix(json!({ "steps": added })).unwrap() else { panic!() };
+    assert_eq!(proposal["patch"]["steps"][0]["add"]["allowedTools"], json!(READ_ALLOWED));
+}
+
+#[test]
+fn other_days_keep_the_time_it_has() {
+    let news = |cron: &str| {
+        json!([{ "id": "n", "name": "News", "triggers": [{ "id": "t", "kind": "schedule", "cron": cron }],
+        "steps": [{ "id": "a", "name": "A", "kind": "prompt", "run": "x" }] }])
+    };
+    let patch = |cron: &str, input: Value| match call_with(input, news(cron).as_array().unwrap(), |_| {}).unwrap() {
+        Outcome::Ready { proposal, .. } => proposal["patch"]["triggers"][0]["cron"].clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(patch("30 7 * * *", json!({ "change": "News", "start": "weekdays" })), "30 7 * * 1-5");
+    assert_eq!(patch("0 7,19 * * *", json!({ "change": "News", "start": "weekly", "days": ["sat"] })), "0 7,19 * * 6");
+    assert_eq!(patch("0 7 * * *", json!({ "change": "News", "start": "weekdays", "time": "8:00" })), "0 8 * * 1-5");
+    // Not at a plain time: it is asked for.
+    let odd =
+        call_with(json!({ "change": "News", "start": "weekdays" }), news("*/5 * * * *").as_array().unwrap(), |_| {});
+    assert!(matches!(odd.unwrap(), Outcome::Unknown { .. }));
+}
+
+#[test]
+fn one_job_is_one_instruction_and_never_replaces_the_steps_there_are() {
+    let d = draft(
+        json!({ "name": "Rain", "do": "Say if it will rain.", "start": "every_day", "time": "7:00", "steps": [] }),
+    );
+    assert_eq!((&d["steps"][0]["run"], d["steps"].as_array().unwrap().len()), (&json!("Say if it will rain."), 1));
+    let have = json!([{ "id": "n", "name": "News", "triggers": [], "steps": [{ "id": "a", "name": "A", "kind": "prompt", "run": "x" }] }]);
+    let e = call_with(json!({ "change": "News", "do": "Other work." }), have.as_array().unwrap(), |_| {}).unwrap_err();
+    assert!(e.contains("give `steps`"), "{e}");
+}
+
+/// A change sent as a new one lacks what the person did not repeat. It is told
+/// what is there, so it does not ask them or make it up.
+#[test]
+fn a_new_one_named_like_one_there_is_shows_what_is_there() {
+    let have = json!([{ "id": "n", "name": "News", "triggers": [{ "id": "t", "kind": "schedule", "cron": "0 7 * * *" }],
+        "steps": [{ "id": "a", "name": "Find", "kind": "prompt", "run": "Find stories." }] }]);
+    let e = call_with(json!({ "name": "news", "start": "weekdays" }), have.as_array().unwrap(), |_| {}).unwrap_err();
+    assert!(e.contains("cron 0 7 * * *") && e.contains("Find stories.") && e.contains("`change`"), "{e}");
 }

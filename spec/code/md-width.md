@@ -28,7 +28,7 @@ The toggle is hidden in Source mode and for non-Markdown files. All surfaces tha
 - [x] The toggle is only visible when a `.md` or `.markdown` file is in Preview mode
 - [x] Switching width is instant with the SlideToggle slide animation
 - [x] Preference persists across app restarts via `localStorage`
-- [x] Tables and code blocks do not overflow their container at any width (they receive `overflow-x: auto` from the Markdown stylesheet)
+- [x] Tables and code blocks do not overflow their container at any width (tables and code scroll sideways inside it; plain text and unlabelled blocks wrap)
 - [x] Design-system compliant: `SlideToggle` uses existing CSS, no hex values, no Tailwind palette colours
 
 ## Implementation notes

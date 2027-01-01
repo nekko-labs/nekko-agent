@@ -68,6 +68,7 @@ import com.nekko.android.NekkoApp
 import com.nekko.android.R
 import com.nekko.android.passkeys.PasskeySupport
 import com.nekko.android.ui.components.NCard
+import com.nekko.android.ui.components.ProfileMark
 import com.nekko.android.ui.components.SectionHeader
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.android.util.localAgo
@@ -226,7 +227,8 @@ private fun CloudSignedIn(cloud: CloudSync, v: CloudSync.View, onAccount: () -> 
             runner.error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp)) }
             Group(stringResource(R.string.cloud_account_header), stringResource(R.string.cloud_account_footer)) {
                 v.account?.let { a ->
-                    Row(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        v.look?.let { ProfileMark(it) }
                         Text(a.email, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(when (a.plan) { "team" -> "Enterprise"; "pro" -> "Pro"; else -> stringResource(R.string.cloud_plan_free) }, color = p.inkSoft)
                     }

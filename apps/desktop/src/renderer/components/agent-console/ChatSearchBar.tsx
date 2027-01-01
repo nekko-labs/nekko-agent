@@ -1,3 +1,4 @@
+import { useSearchHighlightStyles } from '../../searchHighlightStyles.js';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon } from '../../icons.js';
 import type { TranscriptRow } from './transcript.js';
@@ -87,6 +88,7 @@ export function ChatSearchBar({ rows, scrollRoot, transcript, onClose, initialQu
   /** Older messages are still loading, so the count may grow. */
   more?: boolean;
 }) {
+  useSearchHighlightStyles();
   const [query, setQuery] = useState(initialQuery);
   const [current, setCurrent] = useState(-1);
   const input = useRef<HTMLInputElement>(null);

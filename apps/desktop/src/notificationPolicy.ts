@@ -17,7 +17,7 @@ export interface Notice {
   /** The chat a click opens; for a workflow run, `run:<id>` (it opens `link`). */
   sessionId: string;
   /** `safety-exit`: a phone signed out, stopped remote access or quit the app (SK-4). */
-  kind: 'finished' | 'failed' | 'question' | 'approval' | 'run-failed' | 'run-finished' | 'safety-exit' | 'limit-reset' | 'runner-alert' | 'billing-notice' | 'reminder' | 'fleet-setup' | 'phone-automations';
+  kind: 'finished' | 'failed' | 'question' | 'approval' | 'run-failed' | 'run-waiting' | 'run-finished' | 'safety-exit' | 'limit-reset' | 'runner-alert' | 'billing-notice' | 'reminder' | 'fleet-setup' | 'phone-automations';
   title: string;
   body: string;
   /** Where a click goes, when not the chat (a workflow run). */
@@ -121,17 +121,39 @@ const firstLine = (text: string) => text.split('\n').map((l) => l.trim()).find(B
  * notify unless the workflow says never; passes only when it asks for every
  * run (a digest). Pure.
  */
+/** What a run is told by, once: its question while it waits, then how it ended. Null: nothing to tell yet. */
+export function runNoticeKey(run: WorkflowRun, since: number): string | null {
+  if (run.status === 'waiting') return (run.approval?.askedAt ?? 0) >= since ? `${run.id}:${run.approval?.hash}` : null;
+  return (run.status === 'success' || run.status === 'failure') && (run.endedAt ?? 0) >= since ? run.id : null;
+}
+
 export function decideRunNotice(run: WorkflowRun, wf: Pick<Workflow, 'id' | 'name' | 'notify' | 'steps' | 'chat'>, ctx: RunNoticeContext): Notice | null {
   if (!ctx.enabled || ctx.workflowsVisible) return null;
+  // A question is not a result: it is asked whatever the automation tells about its runs.
+  if (run.status === 'waiting' && run.approval) {
+    const step = wf.steps.find((s) => s.id === run.approval!.stepId)?.name;
+    return { sessionId: `run:${run.id}`, kind: 'run-waiting', title: tx('{name} needs your yes', { name: wf.name }), body: (step ?? '').slice(0, 120), link: workflowRunLink(wf.id, run.id) };
+  }
   // One made in a chat answers there, and the chat says how its reply went.
   const notify = wf.notify ?? (wf.chat ? 'off' : 'failure');
-  if (notify === 'off') return null;
   const link = workflowRunLink(wf.id, run.id);
   const { failed, result } = runOutcome(run, wf.steps);
+  // It will not run again by itself: told whatever it tells about its runs, and once.
+  if (run.pausedIt) {
+    return { sessionId: `run:${run.id}`, kind: 'run-failed', title: tx('{name} paused itself', { name: wf.name }), body: tx('It failed {n} times in a row.', { n: run.failStreak ?? 0 }), link };
+  }
+  if (notify === 'off') return null;
+  // The first failure is told, and then that it paused. Not every one between.
+  if ((run.failStreak ?? 0) > 1 && notify !== 'always') return null;
   if (run.status === 'failure') {
-    const why = firstLine(failed?.text ?? '') || firstLine(run.message ?? '') || tx('A step failed.');
-    const body = failed ? tx('At "{step}": {why}', { step: failed.name, why }) : why;
-    return { sessionId: `run:${run.id}`, kind: 'run-failed', title: tx('{name} failed', { name: wf.name }), body: body.slice(0, 120), link };
+    // A reason it can name is said in plain words, and is not a failure.
+    if (run.reason && run.message) {
+      const title = run.reason.kind === 'setup' ? tx('{name} needs setup', { name: wf.name }) : run.reason.kind === 'signIn' ? tx('{name} needs you', { name: wf.name }) : tx('{name} stopped', { name: wf.name });
+      return { sessionId: `run:${run.id}`, kind: 'run-failed', title, body: firstLine(run.message).slice(0, 120), link };
+    }
+    // What a command or a service wrote waits under Technical details.
+    const body = failed ? tx('It stopped at "{step}".', { step: failed.name }) : tx('It stopped before it was done.');
+    return { sessionId: `run:${run.id}`, kind: 'run-failed', title: tx('{name} stopped', { name: wf.name }), body: body.slice(0, 120), link };
   }
   if (run.status === 'success' && notify === 'always') {
     const body = firstLine(result?.text ?? '') || tx('The run passed.');

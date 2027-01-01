@@ -65,10 +65,21 @@ app.whenReady().then(async () => {
       await click('[data-proposal-yes]');
       await check(`Keep saves all of it at once ${at}`, `${state('kept')} && proposalFixture.updated.length === 1 && proposalFixture.updated[0].patch.steps.length === 3 && proposalFixture.created.length === 0`);
       await shot(`change-2-kept-${at}`);
+      await load(theme, 'asking');
+      await check(`where it waits, what it shows and where a no goes are said ${at}`, `(() => { const t = document.querySelector('[data-automation-proposal]').innerText; return ['Waits for your yes', '[Shows what "Write the email" made]', 'If you say no, back to Write the email'].every((s) => t.includes(s)) && !t.includes('{{'); })()`);
+      await check(`the asking card fits ${at}`, fits);
+      await shot(`asking-${at}`);
       await load(theme, 'command');
       await check(`a command, its retry and its way on failure are said ${at}`, `(() => { const t = document.querySelector('[data-automation-proposal]').innerText; return ['Command', 'Before: npm test', 'Tries again after a failure: 1', 'Before: If it fails, back to Fix', 'If it fails, stop', 'Removed step'].every((s) => t.includes(s)); })()`);
       await check(`the command change fits ${at}`, fits);
       await shot(`command-${at}`);
+      await load(theme, 'fix');
+      await check(`a suggested fix shows before and after ${at}`, `${untouched} && document.querySelector('[data-automation-proposal]').innerText.includes('Before: python3 invoice.py send')`);
+      await check(`the fix fits ${at}`, fits);
+      await shot(`fix-1-open-${at}`);
+      await click('[data-proposal-yes]');
+      await check(`a kept fix says it is still paused ${at}`, `${state('kept')} && document.querySelector('[data-automation-proposal]').innerText.includes('still paused') && !('enabled' in proposalFixture.updated[0].patch)`);
+      await shot(`fix-2-kept-${at}`);
     }
   } catch (e) { report.errors.push(String(e.stack || e)); await shot('failed').catch(() => {}); }
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));

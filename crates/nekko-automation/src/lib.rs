@@ -3,9 +3,11 @@
 //! its TS file format and is held to the TS behaviour by a frozen golden set
 //! (`tests/golden`, edited by hand per docs/runbooks/golden-fixtures.md).
 
+pub mod approval;
 pub mod digest;
 pub mod draft;
 pub mod json;
+pub mod needs;
 pub mod one_list;
 pub mod run_policy;
 pub mod skill_steps;

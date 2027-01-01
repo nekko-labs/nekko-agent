@@ -29,6 +29,11 @@ use std::time::Duration;
 /// Source: flyx docs/models.md at v0.2.3.
 const FLYX_GGUF_ARCHES: &[&str] = &["qwen35", "qwen3", "qwen4exp", "inkling2_loop"];
 
+/// Shared by setup and the loader so the picker doesn't offer a fallback as a native load.
+pub fn flyx_reads_gguf(model: &Value) -> bool {
+    model.get("architecture").and_then(Value::as_str).is_some_and(|a| FLYX_GGUF_ARCHES.contains(&a))
+}
+
 /// A cold start of a large model off a slow disk is genuinely slow.
 const LOAD_BUDGET_SECS: u64 = 600;
 const AIRLLM_LOAD_BUDGET_SECS: u64 = 4 * 3600;
@@ -1045,12 +1050,9 @@ impl ModelServer {
             Some(_) => None,
             None => self.env.preferred_gguf_runtime().await,
         };
-        let wants_flyx = match own_engine {
-            Some(engine) => engine == "flyx",
-            None => run_option.is_some_and(|c| c.engine == "flyx") || preferred.as_deref() == Some("flyx"),
-        };
-        let flyx_reads =
-            model.get("architecture").and_then(Value::as_str).is_some_and(|a| FLYX_GGUF_ARCHES.contains(&a));
+        let requested = requested_gguf_runtime(&params, preferred.as_deref());
+        let wants_flyx = requested == "flyx";
+        let flyx_reads = flyx_reads_gguf(&model);
         if wants_flyx && !flyx_reads && !image && !mlx && !airllm && !basalt {
             self.say(format!("{id}: flyx does not read this GGUF architecture; loading on llama.cpp."));
         }
@@ -1059,13 +1061,7 @@ impl ModelServer {
         // engine. It decides for itself which files it serves: a file it
         // refused as unsupported loads on llama.cpp (see the spawn below).
         let gguf = !image && !mlx && !airllm && !basalt && dflash2.is_none();
-        let wants_bloomery = gguf
-            && !prefer_flyx
-            && match own_engine {
-                Some(engine) => engine == "bloomery",
-                // A run option names its own engine.
-                None => run_option.is_none() && preferred.as_deref() == Some("bloomery"),
-            };
+        let wants_bloomery = gguf && requested == "bloomery";
         let bloomery_refused = wants_bloomery && self.state.lock().unwrap().bloomery_refused.contains(&target_path);
         if bloomery_refused {
             self.say(format!("{id}: Bloomery does not serve this file; loading on llama.cpp."));
@@ -1468,7 +1464,7 @@ impl ModelServer {
             &args,
             flyx_drafter.as_ref().map(|(kind, _)| *kind),
             default_head.is_some(),
-            params.get("speculative") == Some(&Value::Bool(false)),
+            args.iter().any(|a| a == "--no-spec"),
         );
 
         let vram_before = self.vram().await;
@@ -2058,6 +2054,20 @@ fn is_dspine(m: &Value) -> bool {
 fn run_option_combo(params: &Value) -> Option<&'static crate::run_options::Combo> {
     let id = params.get("runOption").and_then(Value::as_str)?;
     crate::run_options::COMBOS.iter().find(|c| c.id == id)
+}
+
+/// GGUF engine preference before model compatibility and runtime fallback.
+/// Shared by the setup editor and loader.
+pub fn requested_gguf_runtime(params: &Value, preferred: Option<&str>) -> &'static str {
+    let run_option = run_option_combo(params);
+    match params.get("engine").and_then(Value::as_str) {
+        Some("flyx") => "flyx",
+        Some("bloomery") => "bloomery",
+        Some(_) => "llama",
+        None if run_option.is_some_and(|c| c.engine == "flyx") || preferred == Some("flyx") => "flyx",
+        None if run_option.is_none() && preferred == Some("bloomery") => "bloomery",
+        None => "llama",
+    }
 }
 
 /// A DSpine drafter is made for one target: a Qwen-family architecture with

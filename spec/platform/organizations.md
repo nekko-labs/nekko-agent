@@ -28,6 +28,21 @@ On desktop and in the Local Web UI, an unlocked account can choose **Create a fl
 
 The Fleet page has the same fleet on its **Team** tab, and **My team or company** in its setup makes one without opening Settings (#5928, [connected computers](../desktop/connected-computers.md)).
 
+## Asking to add this computer (#6266)
+
+`[built; checked in the real app with stand-in data, not against Nekko Cloud]` On desktop and in the Local Web UI, a signed-in, unlocked account is asked **Add this computer to {organization}?** once per organization on each computer: after making an organization, after joining one, and after signing in on another computer. The question says members will see the computer's name, whether it is online and its local models, and that nobody else can open or use it.
+
+- Nothing is shared until **Add this computer**. It opens with **Not now** focused, so typing on never says yes.
+- With several organizations it lists them, none picked. One computer can be in all of them, some or none.
+- **Not now**, and turning the switch off in Settings, are kept on that computer for that account and organization. The switch stays in Settings > Account > Fleet.
+- Escape acts like **Not now** only while the prompt is idle. While Add is in progress, both answers and Escape are disabled. An Add that fails is not a No: it says why, goes away, and asks again the next time the app opens. If the computer is added but its details have not reached the organization yet, it says so and the daemon keeps trying.
+- However many organizations it lists, the answers stay in view and the list scrolls.
+- It waits for setup, the updates offer and the network question.
+- It never asks when adding would fail. A member whose account has no organization key yet (see the hand-off under Planned, [#5858](https://github.com/nekko-labs/nekko-agent/issues/5858)) is asked once the key arrives.
+- Phones don't ask: a phone is not a fleet computer.
+
+Code: `fleetAsk.ts` and `components/fleet/AddComputerAsk.tsx` in the renderer; it uses the same `fleet:setSharing` as the switch.
+
 ## Implemented: Cloud API slice (#2586)
 
 `apps/nekko-agent-api/src/orgs.ts` and migration `0015_orgs.sql`. Routes exist only with `NEKKO_ORGS_ENABLED=1` (always on in `npm run dev:local`), independent of `NEKKO_FLEET_ENABLED`. `NEKKO_ORGS_ALLOWED_EMAILS` (comma-separated, compared lower-case; unset allows everyone) limits who may create orgs, accept invites or call org fleet routes (`403 {"error":"orgs-not-available"}`). Withdrawing one's own computer is never blocked by the allowlist. Routes, wire shapes and tables are in the [API README](../../apps/nekko-agent-api/README.md).
@@ -56,6 +71,7 @@ Settings > Account > Fleet > Computers: an online computer of your own account w
 - **Engine (#2587):** the org keyring as an `org-key` sync record in the creator's account (synced even with chat sync off), descriptor sealing under the org keyring, the sharing switch, heartbeat and republish, rotation after a removal, and the `org:*` and `fleet:*` channels.
 - **Desktop (#2588):** the Organization section, the Computers list and the sharing switch, following the design system.
 - **Another member's account receives the org key:** designed in decision 0086 (a one-time code and a join wrap), not built. Until then a member without the key sees the roster but not the computers.
+- **What each teammate may do with a shared computer's models ([#6153](https://github.com/nekko-labs/nekko-agent/issues/6153), [decision 0205](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0205-your-own-computers-models-are-managed-from-any-of-them.md)):** a person's role sets the default and the computer's own list per person has the last word; both must allow an action. Adding models is a standing permission per person, not an approval per download. Favorites are kept per person. Waits for the line above and the outside crypto review. Between computers of one account this is built ([connected computers](../desktop/connected-computers.md#managing-another-computers-models)).
 - **Invite email** (Resend), role changes and ownership transfer.
 - **Phones** open a listed computer with the same proof (separate issues per OS).
 - **Android, protocol layer built (#2805, `[unit-tested; no UI]`).** `FleetLink` (`apps/android/protocol`) seals and opens the connect block and the HELLO proof in the record envelope under the account keyring, byte for byte as `nekko-sync` does (shared vectors, with the associated-data and tamper cases), reads a connect block only for its org, and `RelayConfig.fleetHello` adds the `fleet` object to the HELLO of one handshake (the link's device id is `fleet:<account device id>`, never saved; no proof is sent when locked). **Not built:** the Android app has no Nekko Cloud sign-in, account keyring unlock or org list yet, so nothing in the app opens a listed computer, and the five refusals have no screen. That groundwork is [#2835](https://github.com/nekko-labs/nekko-agent/issues/2835).

@@ -1,3 +1,4 @@
+import { isAttachedFile } from '../sessionCache.js';
 import React from 'react';
 import type { ChatArtifact } from '../chatArtifacts.js';
 import { useChatPlace } from '../chatPlace.js';
@@ -7,7 +8,7 @@ import { DocumentSheet } from './DocumentSheet.js';
 import { thumbnailKind } from './library/thumbnailCache.js';
 import { tx } from '../texts.js';
 import { useStore } from '../store.js';
-import { isolatedDocument } from './ArtifactPreview.js';
+import { ArtifactPreview, isolatedDocument } from './ArtifactPreview.js';
 import { ChatArtifactFooter, DownloadArtifactButton, OpenArtifactButton } from './ChatArtifactFooter.js';
 
 /** Read-only on the viewing computer. No host path goes to local preview or shell actions. */
@@ -35,7 +36,8 @@ export function RemoteOutput({ sessionId, path, card }: { sessionId: string; pat
   }, [sessionId, path, !!card, name, online, deviceId, again]);
 
   const page = file && /\.html?$/i.test(file.name) && !file.truncated && file.content;
-  const preview = page ? <iframe title={file.name} sandbox="" referrerPolicy="no-referrer" srcDoc={isolatedDocument(page)}
+  const preview = page && !card ? <ArtifactPreview external={isAttachedFile(path, sessionId)} sourceOnly source={page} title={file.name} />
+    : page ? <iframe title={file.name} sandbox="" referrerPolicy="no-referrer" srcDoc={isolatedDocument(page)}
     tabIndex={card ? -1 : 0} className="h-full w-full border-0 bg-white" style={card ? { pointerEvents: 'none', width: 1280, height: 800, transformOrigin: '0 0', transform: 'scale(.25)' } : undefined} />
     : file?.imageDataUrl ? <img className="h-full w-full object-contain" alt={file.name} src={file.imageDataUrl} />
     : file === null ? <p className="p-5 text-sm text-ink-soft" role="status">{unavailable(name, online)}</p>

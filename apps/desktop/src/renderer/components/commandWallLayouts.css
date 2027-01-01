@@ -590,3 +590,7 @@ body.wall-resizing .command-wall-content[data-focus-chat] .command-wall-primary,
 .chat-tabs__new { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--ink-soft); transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out); }
 @media (hover: hover) { .chat-tabs__new:hover { background: var(--q-wash); } }
 @media (prefers-reduced-motion: reduce) { .chat-tab, .chat-tab__label, .chat-tab__close, .chat-tabs__new { transition: none; } }
+
+/* Keep the model card beside the hovered row, even in a narrow picker. */
+.hover-tip.hover-tip-details:has([data-model-details]) { width: min(320px, calc(100vw - 16px)); }
+.hover-tip-content:has([data-model-details]) { padding: 8px; border: 0; background: transparent; }

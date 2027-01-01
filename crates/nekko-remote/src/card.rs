@@ -17,8 +17,11 @@ use std::collections::BTreeMap;
 /// Unix time of 2001-01-01, where ActivityKit's dates count from.
 pub const REFERENCE_DATE: f64 = 978_307_200.0;
 pub const MAX_CHATS: usize = 8;
-/// A finished chat stays on the card this long (seconds).
+/// A finished chat is counted on the card this long (seconds).
 pub const FINISHED_TAIL: f64 = 2.0 * 3600.0;
+/// With nothing left working, waiting or watching, the card leaves this long
+/// after the last finish; an error nobody has seen leads the card as long.
+pub const DONE_TAIL: f64 = 15.0 * 60.0;
 /// The encoded state's budget, under ActivityKit's 4 KB.
 pub const MAX_BYTES: usize = 3500;
 /// A row's title on the card, in characters.
@@ -75,11 +78,6 @@ impl LiveChatState {
         }
     }
 
-    /// Sort order on the card: what needs you first.
-    fn rank(self) -> u8 {
-        self as u8
-    }
-
     fn finished(self) -> bool {
         matches!(self, Self::Done | Self::Failed)
     }
@@ -103,6 +101,24 @@ pub struct LiveChat {
     /// The waiting call is an MCP tool, so the card offers "Always allow this
     /// tool" (decision 0054). Left out of the state when false.
     pub always_allow: bool,
+    /// The app was opened after this error, so it no longer leads the card.
+    /// Left out of the state when false.
+    pub seen: bool,
+}
+
+impl LiveChat {
+    /// Sort order on the card, which is the order its headline is picked in:
+    /// needs you, an error nobody has seen yet, working, watching, done.
+    fn rank(&self, now: f64) -> u8 {
+        match self.state {
+            LiveChatState::NeedsYou => 0,
+            LiveChatState::Failed if !self.seen && self.finished_at.is_some_and(|at| now - at <= DONE_TAIL) => 1,
+            LiveChatState::Working => 2,
+            LiveChatState::Watching => 3,
+            LiveChatState::Done => 4,
+            LiveChatState::Failed => 5,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -141,6 +157,7 @@ impl LiveChat {
             call_id: v.get("callId").and_then(Value::as_str).map(str::to_string),
             severity: v.get("severity").and_then(Value::as_str).map(str::to_string),
             always_allow: v.get("alwaysAllow").and_then(Value::as_bool).unwrap_or(false),
+            seen: v.get("seen").and_then(Value::as_bool).unwrap_or(false),
         })
     }
 
@@ -170,6 +187,9 @@ impl LiveChat {
         }
         if self.always_allow {
             o.insert("alwaysAllow".into(), json!(true));
+        }
+        if self.seen {
+            o.insert("seen".into(), json!(true));
         }
         Value::Object(o)
     }
@@ -241,9 +261,11 @@ pub fn build_card(
     // Most recent first within a state; ties keep the caller's order.
     live.sort_by(|(ia, a), (ib, b)| {
         let (ta, tb) = (a.finished_at.unwrap_or(f64::MIN), b.finished_at.unwrap_or(f64::MIN));
-        a.state.rank().cmp(&b.state.rank()).then(tb.total_cmp(&ta)).then(ia.cmp(ib))
+        a.rank(now).cmp(&b.rank(now)).then(tb.total_cmp(&ta)).then(ia.cmp(ib))
     });
-    if live.is_empty() {
+    // All done: the card says so for a while, then leaves.
+    let holds = |c: &LiveChat| !c.state.finished() || c.finished_at.is_some_and(|at| now - at <= DONE_TAIL);
+    if !live.iter().any(|(_, c)| holds(c)) {
         return None;
     }
     let mut counts = BTreeMap::new();
@@ -358,13 +380,11 @@ pub fn reply_line(text: &str) -> String {
     }
 }
 
-/// The phone channel the relay agent answers itself: `card:set { level?, focus?, dismiss? }`.
+/// The phone channel the relay agent answers itself: `card:set { level?, focus?, dismiss?, seen? }`.
 pub const CARD_CHANNEL: &str = "card:set";
 /// A new step waits this long after the last push (seconds); a chat changing
 /// state, joining or leaving, or the focus moving goes at once.
 pub const CARD_PUSH_GAP: f64 = 10.0;
-/// A phone that sent to a chat this recently wants a card when its run starts.
-pub const REMOTE_START_WINDOW: f64 = 2.0 * 3600.0;
 /// A run with no event for this long no longer counts as working (as on the phone).
 const QUIET_RUN: f64 = 30.0 * 60.0;
 /// A run with no event for this long is forgotten (its end was never heard).
@@ -414,8 +434,11 @@ pub struct Cards {
     /// Focus and dismissals are shared by every phone: they are one user's.
     dismissed: std::collections::HashSet<String>,
     pinned: Option<String>,
-    /// When a phone last sent to each chat (`chat:send`, `chat:queue`).
-    phone_sent: std::collections::HashMap<String, f64>,
+    /// Chats that began working before the chat list had them: a card starts
+    /// once the list shows they are not a sub-agent's or a task's.
+    starting: std::collections::HashSet<String>,
+    /// When a phone last had the app open (`card:set { seen }`): errors before it are old news.
+    seen_at: Option<f64>,
     /// The last card sent, `None` once none is up.
     sent: Option<LiveCardState>,
     sent_at: f64,
@@ -425,14 +448,42 @@ pub struct Cards {
     resend: bool,
 }
 
+/// A chat the list has, for `finishes`.
+pub(crate) struct Listed {
+    pub visible: bool,
+    pub watching: bool,
+}
+
+impl Run {
+    /// Still going: a run waiting on the phone stays however long it waits
+    /// (only FORGET_RUN ends it), any other goes quiet after QUIET_RUN.
+    fn live(&self, now: f64) -> bool {
+        self.finished.is_none() && (self.needs_you || now - self.last_event_at < QUIET_RUN)
+    }
+}
+
 impl Cards {
+    pub(crate) fn listed(&self, id: &str) -> Option<Listed> {
+        let s = self.summaries.iter().flatten().find(|s| s.id == id)?;
+        Some(Listed { visible: s.visible, watching: s.watching.is_some() })
+    }
+
+    pub(crate) fn is_running(&self, id: &str, now: f64) -> bool {
+        self.runs.get(id).is_some_and(|r| r.live(now))
+    }
+
+    /// Whether any chat a phone lists (or one the list does not have yet) works or waits.
+    pub(crate) fn any_running(&self, now: f64) -> bool {
+        self.runs.iter().any(|(id, r)| r.live(now) && self.listed(id).is_none_or(|s| s.visible))
+    }
+
     /// The highest level any phone asked for.
     pub fn level(&self) -> LiveLevel {
         self.levels.values().copied().max().unwrap_or(LiveLevel::None)
     }
 
     /// `card:set` from `device`: its level, the chat a chip tap brought up,
-    /// or a finished chat closed with the card's button.
+    /// a finished chat closed with the card's button, or the app was opened.
     pub fn set(&mut self, device: &str, args: &Value, now: f64) -> Vec<Value> {
         let a = args.get(0).unwrap_or(&Value::Null);
         match a.get("level").and_then(Value::as_str).and_then(LiveLevel::parse) {
@@ -454,6 +505,9 @@ impl Cards {
             }
             self.dismissed.insert(id.to_string());
         }
+        if a.get("seen").and_then(Value::as_bool) == Some(true) {
+            self.seen_at = Some(now);
+        }
         self.update(now, true, false)
     }
 
@@ -466,20 +520,6 @@ impl Cards {
     pub fn reconnected(&mut self) {
         self.resend = true;
         self.checked_at = f64::MIN;
-    }
-
-    /// A phone's request: a prompt to a chat makes that chat's next run start a card.
-    pub fn phone_call(&mut self, channel: &str, args: &Value, now: f64) {
-        if channel != "chat:send" && channel != "chat:queue" {
-            return;
-        }
-        let first = args.get(0);
-        let id =
-            first.and_then(Value::as_str).or_else(|| first.and_then(|a| a.get("sessionId")).and_then(Value::as_str));
-        if let Some(id) = id {
-            self.phone_sent.retain(|_, at| now - *at <= REMOTE_START_WINDOW);
-            self.phone_sent.insert(id.to_string(), now);
-        }
     }
 
     /// An `agent:event` (`onEvent` in RunActivities.swift).
@@ -500,7 +540,9 @@ impl Cards {
                 let mcp = e["call"]["name"].as_str().is_some_and(|n| n.starts_with("mcp__"));
                 let call = e["call"]["id"].as_str().map(|id| (id.to_string(), sev.to_string(), mcp));
                 // The verb only: what a gate asks about is what could carry data out.
-                self.running(&sid, now, tool_verb(&e["call"]), Some(call))
+                // A web task's prompt says its kind instead, in fixed words.
+                let step = web_task_step(&e["webTask"]).map(str::to_string).unwrap_or_else(|| tool_verb(&e["call"]));
+                self.running(&sid, now, step, Some(call))
             }
             "question" => {
                 let q =
@@ -524,12 +566,18 @@ impl Cards {
             "session_meta" | "claude_code_background" => self.wants = true,
             _ => return Vec::new(),
         }
-        if self.summaries.as_ref().is_none_or(|list| !list.iter().any(|s| s.id == sid)) {
+        let running = self.runs.get(&sid).is_some_and(|r| r.finished.is_none());
+        let listed = self.listed(&sid);
+        if listed.is_none() {
             self.wants = true;
         }
-        let running = self.runs.get(&sid).is_some_and(|r| r.finished.is_none());
-        let start = started && running && self.wants_card(&sid, now);
-        self.update(now, false, start)
+        if !running {
+            self.starting.remove(&sid);
+        } else if started && listed.is_none() {
+            self.starting.insert(sid);
+        }
+        // Any chat the phone lists starts a card, whoever asked for the work.
+        self.update(now, false, started && running && listed.is_some_and(|s| s.visible))
     }
 
     /// `needs`: `Some(call)` when it waits on the phone (an approval's call id, severity and
@@ -581,13 +629,6 @@ impl Cards {
         self.wants = true;
     }
 
-    /// The remote-start rule: a phone sent to this chat in the last two hours,
-    /// or a watch woke it (the chat list had it watching).
-    fn wants_card(&self, sid: &str, now: f64) -> bool {
-        self.phone_sent.get(sid).is_some_and(|at| now - at <= REMOTE_START_WINDOW)
-            || self.summaries.iter().flatten().any(|s| s.id == sid && s.watching.is_some())
-    }
-
     /// Whether to read the chat list now (once until `set_summaries`), and only
     /// while a phone wants a card.
     pub fn wants_summaries(&mut self) -> bool {
@@ -634,7 +675,12 @@ impl Cards {
         self.dismissed.retain(|id| list.iter().any(|s| s.id == *id));
         self.summaries = Some(list);
         self.listed_at = now;
-        self.update(now, true, false)
+        // The ones the list still lacks wait for the next.
+        let waiting = std::mem::take(&mut self.starting);
+        let (known, unknown): (Vec<_>, Vec<_>) = waiting.into_iter().partition(|id| self.listed(id).is_some());
+        self.starting = unknown.into_iter().collect();
+        let start = known.iter().any(|id| self.listed(id).is_some_and(|s| s.visible) && self.is_running(id, now));
+        self.update(now, true, start)
     }
 
     /// A throttled update whose wait is over, or finished chats whose two hours are up.
@@ -664,8 +710,7 @@ impl Cards {
             .filter(|(id, _)| !self.dismissed.contains(*id))
             .filter_map(|(id, s)| {
                 let run = self.runs.get(id);
-                // A run waiting on the phone stays however long it waits (only FORGET_RUN ends it).
-                let live = run.filter(|r| r.finished.is_none() && (r.needs_you || now - r.last_event_at < QUIET_RUN));
+                let live = run.filter(|r| r.live(now));
                 let (state, step) = if let Some(live) = live {
                     (if live.needs_you { LiveChatState::NeedsYou } else { LiveChatState::Working }, live.step.clone())
                 } else if let Some(step) = s.and_then(|s| s.watching) {
@@ -690,6 +735,8 @@ impl Cards {
                     call_id: if needs { live.and_then(|r| r.call_id.clone()) } else { None },
                     severity: if needs { live.and_then(|r| r.severity.clone()) } else { None },
                     always_allow: needs && live.is_some_and(|r| r.always_allow),
+                    seen: state == LiveChatState::Failed
+                        && self.seen_at.zip(run.and_then(|r| r.finished_at)).is_some_and(|(seen, at)| at <= seen),
                 })
             })
             .collect()
@@ -702,6 +749,7 @@ impl Cards {
         self.runs.retain(|_, r| {
             r.finished_at.is_none_or(|at| now - at <= FINISHED_TAIL) && now - r.last_event_at <= FORGET_RUN
         });
+        self.starting.retain(|id| self.runs.contains_key(id));
         self.checked_at = now;
         let level = self.level();
         if level == LiveLevel::None {
@@ -763,6 +811,28 @@ impl LiveCardState {
 
 const TOOL_KEYS: [&str; 9] = ["command", "path", "file_path", "pattern", "query", "url", "name", "prompt", "task"];
 
+/// What a web task's prompt is waiting on (spec/agents/web-tasks.md), for the
+/// card: the kind of step in fixed words. Never the site, the amount, the
+/// file or the goal, which the prompt's detail also carries: the card reaches
+/// the relay and the push service as plain text.
+pub fn web_task_step(detail: &Value) -> Option<&'static str> {
+    Some(match detail.get("kind").and_then(Value::as_str)? {
+        "task" => "Start a web task",
+        "download" => "Save a file",
+        "sign_in" => "Sign in on your computer",
+        "stop" => match detail.get("stop").and_then(Value::as_str)? {
+            "pay" => "Spend money",
+            "password" => "Type a password",
+            "send" => "Send or post",
+            "delete" => "Delete or cancel",
+            "script" => "Run a script in a page",
+            "site" => "Use another site",
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
 /// `Transcript.toolVerb`: what a tool call does, without what it acts on.
 pub fn tool_verb(call: &Value) -> String {
     let name = call.get("name").and_then(Value::as_str).unwrap_or("");
@@ -780,6 +850,7 @@ pub fn tool_verb(call: &Value) -> String {
         "ask_user" => "Ask",
         "agent_watch" => "Watch",
         "simulator" => "Simulator",
+        "request_system_permission" => "Ask to control",
         other => return other.replace('_', " "),
     }
     .to_string()
@@ -1007,6 +1078,42 @@ mod tests {
     }
 
     #[test]
+    fn a_web_task_prompt_shows_its_kind_and_nothing_it_is_about() {
+        let mut c = standard();
+        let ask = |id: &str, detail: Value| {
+            ev(
+                "tool_approval_required",
+                "s1",
+                json!({ "call": { "id": id, "name": "browser", "input": { "action": "click" } }, "severity": "high", "webTask": detail }),
+            )
+        };
+        let pay = json!({ "kind": "stop", "stop": "pay", "host": "fly.io", "step": "click \"Pay $11.40 now\"" });
+        let (_, card) = only(&c.on_event(&ask("c1", pay), T0));
+        let chat = &card.chats[0];
+        assert_eq!(
+            (chat.state, chat.step.as_str(), chat.call_id.as_deref()),
+            (LiveChatState::NeedsYou, "Spend money", Some("c1"))
+        );
+        let sent = chat.to_value().to_string();
+        assert!(!sent.contains("fly.io") && !sent.contains("11.40"), "{sent}");
+        for (i, (detail, step)) in [
+            (json!({ "kind": "task", "goal": "Get my invoices", "sites": ["fly.io"] }), "Start a web task"),
+            (json!({ "kind": "download", "name": "secret.pdf", "host": "fly.io" }), "Save a file"),
+            (json!({ "kind": "sign_in", "host": "fly.io" }), "Sign in on your computer"),
+            (json!({ "kind": "stop", "stop": "site", "host": "mail.example" }), "Use another site"),
+            // A kind this build does not know falls back to the tool's verb.
+            (json!({ "kind": "stop", "stop": "bribe" }), "browser"),
+            (json!({ "kind": "teleport" }), "browser"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (_, card) = only(&c.on_event(&ask(&format!("n{i}"), detail), T0 + 20.0 * (i as f64 + 1.0)));
+            assert_eq!(card.chats[0].step, step);
+        }
+    }
+
+    #[test]
     fn only_a_waiting_mcp_tool_offers_always_allow_on_the_card() {
         let mut c = standard();
         let approval = |id: &str, name: &str| {
@@ -1030,7 +1137,7 @@ mod tests {
     }
 
     #[test]
-    fn a_finished_chat_stays_two_hours_then_the_card_ends() {
+    fn the_card_leaves_fifteen_minutes_after_the_last_finish() {
         let mut c = standard();
         only(&c.on_event(&tool("s1", "npm test"), T0));
         let (_, card) = only(&c.on_event(&ev("done", "s1", json!({})), T0 + 5.0));
@@ -1043,8 +1150,8 @@ mod tests {
         assert!(c.wants_summaries(), "a finished run has a new reply line");
         let (_, card) = only(&c.on_event(&ev("error", "s2", json!({ "message": "boom" })), T0 + 6.0));
         assert_eq!(card.chats.iter().find(|c| c.id == "s2").unwrap().state, LiveChatState::Failed);
-        assert!(c.tick(T0 + 5.0 + FINISHED_TAIL).is_empty());
-        let (ty, card) = only(&c.tick(T0 + 7.0 + FINISHED_TAIL + 60.0));
+        assert!(c.tick(T0 + 6.0 + DONE_TAIL).is_empty());
+        let (ty, card) = only(&c.tick(T0 + 7.0 + DONE_TAIL + 60.0));
         assert_eq!((ty.as_str(), card.chats.len()), ("card", 0), "an empty card: the relay ends it");
         assert!(c.tick(T0 + 9.0 * 3600.0).is_empty());
     }
@@ -1115,36 +1222,58 @@ mod tests {
     }
 
     #[test]
-    fn a_card_starts_remotely_for_a_chat_the_phone_sent_to_or_a_pr_watch_woke() {
+    fn work_in_any_chat_the_phone_lists_starts_a_card() {
         let mut c = standard();
-        c.phone_call("chat:send", &json!([{ "sessionId": "s1", "text": "go" }]), T0);
-        c.phone_call("chat:queue", &json!(["s3", { "text": "later" }]), T0 - 3.0 * 3600.0);
-        c.phone_call("chat:queue", &json!(["s4", { "text": "next" }]), T0 - 1.0);
-        c.phone_call("sessions:list", &json!([{ "sessionId": "s9" }]), T0);
-        // A run in a chat this phone never sent to: an update for a card already up, no start.
-        let (ty, _) = only(&c.on_event(&tool("s2", "ls"), T0 + 1.0));
-        assert_eq!(ty, "card");
-        let (ty, _) = only(&c.on_event(&ev("done", "s2", json!({})), T0 + 2.0));
-        assert_eq!(ty, "card");
+        let list = json!([
+            { "id": "s1", "title": "Fix login", "updatedAt": 2 },
+            { "id": "sub", "title": "Sub", "parentSessionId": "s1", "updatedAt": 1 },
+        ]);
+        c.set_summaries(&list, T0);
         // The relay knows which phones have a card up: it starts one only where none is.
-        assert_eq!(only(&c.on_event(&tool("s1", "ls"), T0 + 3.0)).0, "card-start");
+        assert_eq!(only(&c.on_event(&tool("s1", "ls"), T0 + 1.0)).0, "card-start");
         // The same run carrying on is an update.
-        assert!(c.on_event(&tool("s1", "pwd"), T0 + 4.0).is_empty());
-        assert_eq!(only(&c.tick(T0 + 14.0)).0, "card");
+        assert!(c.on_event(&tool("s1", "pwd"), T0 + 2.0).is_empty());
+        assert_eq!(only(&c.tick(T0 + 12.0)).0, "card");
+        assert!(c.on_event(&tool("sub", "ls"), T0 + 13.0).is_empty(), "a sub-agent starts nothing");
+        // Its next run starts one again.
+        assert_eq!(only(&c.on_event(&ev("done", "s1", json!({})), T0 + 14.0)).0, "card");
+        assert_eq!(only(&c.on_event(&tool("s1", "ls"), T0 + 15.0)).0, "card-start");
+    }
+
+    #[test]
+    fn a_chat_the_list_lacks_starts_a_card_once_the_list_has_it() {
         let mut c = standard();
-        c.phone_call("chat:send", &json!([{ "sessionId": "s1", "text": "go" }]), T0);
-        assert_eq!(only(&c.on_event(&tool("s1", "ls"), T0 + 2.0 * 3600.0 - 1.0)).0, "card-start");
+        assert_eq!(only(&c.on_event(&tool("new", "ls"), T0)).0, "card", "it may be a sub-agent's: wait for the list");
+        c.on_event(&tool("sub", "ls"), T0);
+        c.on_event(&tool("brief", "ls"), T0);
+        c.on_event(&ev("done", "brief", json!({})), T0 + 0.5);
+        assert!(c.wants_summaries());
+        // Read before the new chat was saved: it waits for the next list.
+        let sub = json!({ "id": "sub", "title": "Sub", "parentSessionId": "new" });
+        let brief = json!({ "id": "brief", "title": "Quick" });
+        assert_eq!(only(&c.set_summaries(&json!([sub, brief]), T0 + 1.0)).0, "card");
+        let new = json!({ "id": "new", "title": "Ship it" });
+        assert_eq!(only(&c.set_summaries(&json!([new, sub, brief]), T0 + 2.0)).0, "card-start");
+        assert!(c.set_summaries(&json!([new, sub, brief]), T0 + 3.0).is_empty(), "once");
+    }
+
+    #[test]
+    fn an_error_leads_the_card_until_the_app_is_opened() {
         let mut c = standard();
-        c.phone_call("chat:send", &json!([{ "sessionId": "s1", "text": "go" }]), T0);
-        assert_eq!(only(&c.on_event(&tool("s1", "ls"), T0 + 2.0 * 3600.0 + 1.0)).0, "card", "two hours on");
-        let mut c = standard();
-        c.phone_call("chat:queue", &json!(["s4", { "text": "next" }]), T0);
-        assert_eq!(only(&c.on_event(&ev("text", "s4", json!({ "delta": "Hi" })), T0 + 1.0)).0, "card-start");
-        // A PR watch: the chat list says the chat is watching when its run starts.
-        let mut c = standard();
-        c.set_summaries(&json!([{ "id": "w", "title": "Ship it", "activeWatchCount": 1 }]), T0);
-        let (ty, card) = only(&c.on_event(&tool("w", "gh pr checks"), T0 + 1.0));
-        assert_eq!((ty.as_str(), card.chats[0].state), ("card-start", LiveChatState::Working));
+        c.on_event(&tool("w", "ls"), T0);
+        c.on_event(&tool("f", "ls"), T0);
+        let (_, card) = only(&c.on_event(&ev("error", "f", json!({ "message": "boom" })), T0 + 1.0));
+        assert_eq!(card.chats[0].id, "f");
+        let (_, card) = only(&c.set("phone-1", &json!([{ "seen": true }]), T0 + 2.0));
+        assert_eq!((card.chats[0].id.as_str(), card.chats[1].seen), ("w", true));
+        assert_eq!(card.counts.as_ref().unwrap()["failed"], 1, "still counted");
+        // It fails again: news again.
+        c.on_event(&tool("f", "ls"), T0 + 3.0);
+        let (_, card) = only(&c.on_event(&ev("error", "f", json!({ "message": "boom" })), T0 + 4.0));
+        assert_eq!((card.chats[0].id.as_str(), card.chats[0].seen), ("f", false));
+        // Nobody opened the app: it steps aside after fifteen minutes.
+        let (_, card) = only(&c.on_event(&tool("w", "ls"), T0 + 5.0 + DONE_TAIL));
+        assert_eq!(card.chats[0].id, "w");
     }
 
     #[test]

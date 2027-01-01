@@ -1,7 +1,7 @@
 /**
  * Self-serve account management (Floop #4585):
  *   GET  /v1/account/export         – full data export (GDPR Art. 15/20)
- *   GET  /v1/account/profile        – display name, consent state and the app's setup answers
+ *   GET  /v1/account/profile        – display name, consent state, the app's setup answers and the profile's look
  *   PUT  /v1/account/profile        – update any of them
  *   GET  /v1/account/sessions       – signed-in devices (api_tokens)
  *   DELETE /v1/account/sessions/:id – revoke one token
@@ -64,6 +64,30 @@ function setupPatch(v: unknown): Record<string, unknown> | null {
   return out;
 }
 
+/** An uploaded picture is a 160 px square, near 10 KB. Phones refuse a longer one. */
+const PICTURE_MAX = 128 * 1024;
+const PICTURE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+export interface ProfileLook {
+  name: string;
+  /** A preset's index, or `#rrggbb`. */
+  color: number | string;
+  icon: { kind: "cat"; id: string } | { kind: "image"; dataUrl: string };
+}
+
+/** The look in `v`, only its known fields, or null when any of them is wrong. */
+function profileLook(v: unknown): ProfileLook | null {
+  if (!v || typeof v !== "object") return null;
+  const { name, color, icon } = v as Record<string, unknown>;
+  if (typeof name !== "string" || !name.trim() || [...name].length > 40 || /[\u0000-\u001f\u007f-\u009f]/.test(name)) return null;
+  if (!colour(color) && !(Number.isInteger(color) && (color as number) >= 0 && (color as number) < 64)) return null;
+  const { kind, id, dataUrl } = (icon ?? {}) as Record<string, unknown>;
+  const look = { name: name.trim(), color: color as number | string };
+  if (kind === "cat" && word(64)(id)) return { ...look, icon: { kind, id: id as string } };
+  if (kind === "image" && typeof dataUrl === "string" && dataUrl.length <= PICTURE_MAX && PICTURE.test(dataUrl)) return { ...look, icon: { kind, dataUrl } };
+  return null;
+}
+
 /** How many export requests one account may make per hour. */
 const EXPORT_RATE: { max: number; timeWindow: number } = { max: 3, timeWindow: 60 * 60 * 1000 };
 
@@ -109,9 +133,9 @@ export function registerAccountManagement(
         id: string; email: string; plan: string; display_name: string | null;
         marketing_consent: boolean; product_updates_consent: boolean;
         created_at: Date; referral_code: string | null; referred_at: Date | null;
-        delete_at: Date | null; setup_answers: Record<string, unknown> | null;
+        delete_at: Date | null; setup_answers: Record<string, unknown> | null; profile_look: ProfileLook | null;
       }>(
-        "select id, email, plan, display_name, marketing_consent, product_updates_consent, created_at, referral_code, referred_at, delete_at, setup_answers from users where id = $1",
+        "select id, email, plan, display_name, marketing_consent, product_updates_consent, created_at, referral_code, referred_at, delete_at, setup_answers, profile_look from users where id = $1",
         [caller.userId],
       ),
       db.query<{ list: string; status: string; marketing_opt_in: boolean; policy_version: string | null; created_at: Date; consented_at: Date; beta_number: number | null }>(
@@ -197,6 +221,7 @@ export function registerAccountManagement(
         plan: user.plan,
         displayName: user.display_name,
         setup: user.setup_answers,
+        look: user.profile_look,
         createdAt: user.created_at,
         closing: user.delete_at ? { deleteAt: user.delete_at } : null,
       },
@@ -319,7 +344,9 @@ export function registerAccountManagement(
       delete_at: Date | null;
       setup_answers: Record<string, unknown> | null;
       created_at: Date;
-    }>("select display_name, marketing_consent, product_updates_consent, delete_at, setup_answers, created_at from users where id = $1", [caller.userId]);
+      profile_look: ProfileLook | null;
+      profile_look_rev: number;
+    }>("select display_name, marketing_consent, product_updates_consent, delete_at, setup_answers, created_at, profile_look, profile_look_rev from users where id = $1", [caller.userId]);
     const u = rows[0];
     if (!u) return reply.code(404).send({ error: "not-found" });
     return {
@@ -327,12 +354,15 @@ export function registerAccountManagement(
       marketing: u.marketing_consent,
       productUpdates: u.product_updates_consent,
       setup: u.setup_answers,
+      look: u.profile_look,
+      lookRev: u.profile_look_rev,
       createdAt: u.created_at.toISOString(),
       closing: u.delete_at ? { deleteAt: u.delete_at.toISOString() } : null,
     };
   });
 
-  app.put("/v1/account/profile", async (req, reply) => {
+  // Room for an uploaded picture; the server's own limit is 8 KB.
+  app.put("/v1/account/profile", { bodyLimit: PICTURE_MAX + 8 * 1024 }, async (req, reply) => {
     const caller = await authenticate(db, req);
     if (!caller) return reply.code(401).send({ error: "unauthenticated" });
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -356,8 +386,10 @@ export function registerAccountManagement(
     }
     const setup = "setup" in body ? setupPatch(body.setup) : undefined;
     if (setup === null) return reply.code(400).send({ error: "invalid setup" });
+    const look = "look" in body ? profileLook(body.look) : undefined;
+    if (look === null) return reply.code(400).send({ error: "invalid look" });
 
-    if (displayName === undefined && marketing === undefined && productUpdates === undefined && setup === undefined) {
+    if (displayName === undefined && marketing === undefined && productUpdates === undefined && setup === undefined && look === undefined) {
       return reply.code(400).send({ error: "nothing to update" });
     }
 
@@ -380,6 +412,11 @@ export function registerAccountManagement(
         // Merged, so an answer left blank on one computer keeps what another gave.
         params.push(JSON.stringify(setup));
         updates.push(`setup_answers = jsonb_strip_nulls(coalesce(setup_answers, '{}'::jsonb) || $${params.length}::jsonb)`);
+      }
+      if (look !== undefined) {
+        // Whole, not merged: a profile has one look, and the newest change is it.
+        params.push(JSON.stringify(look));
+        updates.push(`profile_look = $${params.length}::jsonb`, "profile_look_rev = profile_look_rev + 1");
       }
       if (marketing !== undefined && marketing !== current.marketing_consent) {
         params.push(marketing);
@@ -407,8 +444,8 @@ export function registerAccountManagement(
 
       await tx.query(`update users set ${updates.join(", ")} where id = $1`, params);
 
-      const { rows: updated } = await tx.query<{ display_name: string | null; marketing_consent: boolean; product_updates_consent: boolean; delete_at: Date | null; setup_answers: Record<string, unknown> | null }>(
-        "select display_name, marketing_consent, product_updates_consent, delete_at, setup_answers from users where id = $1",
+      const { rows: updated } = await tx.query<{ display_name: string | null; marketing_consent: boolean; product_updates_consent: boolean; delete_at: Date | null; setup_answers: Record<string, unknown> | null; profile_look: ProfileLook | null; profile_look_rev: number }>(
+        "select display_name, marketing_consent, product_updates_consent, delete_at, setup_answers, profile_look, profile_look_rev from users where id = $1",
         [caller.userId],
       );
       const u = updated[0];
@@ -417,6 +454,8 @@ export function registerAccountManagement(
         marketing: u.marketing_consent,
         productUpdates: u.product_updates_consent,
         setup: u.setup_answers,
+        look: u.profile_look,
+        lookRev: u.profile_look_rev,
         closing: u.delete_at ? { deleteAt: u.delete_at.toISOString() } : null,
       };
     });

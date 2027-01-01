@@ -9,6 +9,7 @@ import {
   roleLabel, setSharing, sortComputers, splitModels, validEmail, type OrgGate, type OrgSnapshot,
 } from './orgModel.js';
 import { addCreatedSession, setHasFleet, useStore } from '../../store.js';
+import { declineFleetAsk, setFleetAskOrgs } from '../../fleetAsk.js';
 import { putCachedSession } from '../../sessionCache.js';
 import { LongList } from './LongList.js';
 import { useFleetGlance } from '../account/fleetGlance.js';
@@ -372,6 +373,8 @@ export function useOrganization(root: RefObject<HTMLDivElement | null>): OrgView
   const seq = useRef(0);
   const lastLoad = useRef(0);
   const gate = orgGate(status);
+  const account = useRef('');
+  account.current = status?.account?.email ?? '';
 
   const reload = useCallback(async () => {
     const mine = ++seq.current;
@@ -382,6 +385,7 @@ export function useOrganization(root: RefObject<HTMLDivElement | null>): OrgView
       wanted.current = next.selectedId;
       setSnap(next);
       setHasFleet(next.list.orgs.length > 0);
+      setFleetAskOrgs(account.current, next.list.orgs);
       setListError('');
     } catch (e) {
       if (mine === seq.current) setListError(orgListErrorText(e));
@@ -486,7 +490,11 @@ export function useOrganization(root: RefObject<HTMLDivElement | null>): OrgView
       const msg = m.you ? `Leave ${detail?.name}? Your computers stop being shared with it.` : `Remove ${m.email} from ${detail?.name}?`;
       if (window.confirm(msg)) void act('remove', () => window.nekko.orgRemoveMember(detail!.id, m.userId));
     },
-    onSetSharing: (on) => void act('share', () => setSharing(window.nekko, detail!.id, on)),
+    onSetSharing: (on) => void act('share', () => {
+      // Turned off by hand is an answer: this computer isn't asked about it again.
+      if (!on) declineFleetAsk([detail!.id]);
+      return setSharing(window.nekko, detail!.id, on);
+    }),
     onOpenChat: async (c) => {
       const s = await openOnComputer(window.nekko, detail!.id, c.deviceId);
       // As a new chat from the toolbar: cached and listed before its window opens, safe from a stale refresh.

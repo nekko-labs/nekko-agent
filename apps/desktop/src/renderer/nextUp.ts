@@ -79,13 +79,17 @@ export function quickAnswer(input: PendingInput): QuickAnswer | undefined {
 
 const chatTitle = (s: SessionSummary | undefined) => s?.title?.trim() || 'Untitled chat';
 
-/** Every chat waiting on a person, the longest wait first. Archived chats are left out. */
+/**
+ * Every chat waiting on a person, the longest wait first. Archived chats are
+ * left out, and so is a chat the window does not list (one made through the API
+ * server): the wall closes a window whose chat it does not know.
+ */
 export function needsYou(pending: Record<string, PendingInput>, sessions: SessionSummary[], now = Date.now()): NeedsItem[] {
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const out: NeedsItem[] = [];
   for (const input of Object.values(pending)) {
     const session = byId.get(input.sessionId);
-    if (session?.archivedAt) continue;
+    if (!session || session.archivedAt) continue;
     const title = chatTitle(session);
     if (input.question) {
       const q = input.question.questions[0];

@@ -319,6 +319,9 @@ function trimCodeEdges(code: string): string {
   return code.slice(code.lastIndexOf('\n', first) + 1, end === -1 ? undefined : end);
 }
 
+/** A fence with no language, or one that says it is plain text. */
+const PLAIN_TEXT_FENCE = /^(?:text|txt|plain|plaintext)?$/i;
+
 /**
  * A fenced block. In an agent's reply in a chat that may run commands
  * (`runnable` and a `ChatCodeRun` target), a shell block also offers Run,
@@ -340,6 +343,8 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
   const login = command && hypergate ? loginService(command) : null;
   // A terminal command is a line or two: capped, it reads as a command card, not a pane-wide bar.
   const shell = isShellLang(lang);
+  // A prompt or note reads as prose, so it wraps; code keeps its lines and scrolls sideways.
+  const wraps = PLAIN_TEXT_FENCE.test(lang.trim());
   const inline = useInlineTerminals((s) => (command && target ? s.open[target.sessionId] : undefined));
   const copy = () => {
     navigator.clipboard?.writeText(code).then(() => {
@@ -381,7 +386,7 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
       <div className={`relative ${lang ? 'pt-1' : 'pt-3'} ${canExpand ? 'code-preview-disclosure' : 'pb-3'}`}>
         <pre
           id={canExpand ? codeId : undefined}
-          className={`overflow-x-auto px-3 font-mono text-sm leading-relaxed ${collapsed ? 'code-preview-scroll' : ''}`}
+          className={`${wraps ? 'whitespace-pre-wrap wrap-anywhere' : 'overflow-x-auto'} px-3 font-mono text-sm leading-relaxed ${collapsed ? 'code-preview-scroll' : ''}`}
           tabIndex={collapsed ? 0 : undefined}
           role={collapsed ? 'region' : undefined}
           aria-label={collapsed ? 'Scrollable code preview' : undefined}
