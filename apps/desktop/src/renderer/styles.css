@@ -5353,7 +5353,6 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .models-rail { margin-left: var(--models-gutter); }
 .automations-rail { flex-basis: 240px; }
 .models-rail .view-title, .automations-rail .view-title { margin-bottom: 20px; }
-.automations-filters { margin-top: 20px; }
 .automations-content { flex: 1; min-width: 0; overflow-y: auto; padding: 20px 0 64px; }
 /* Rows reach 12px past the text on both sides; the scroller has room for them, so the page never scrolls sideways. */
 .plugins-content { margin-inline: -12px; padding-inline: 12px; }
