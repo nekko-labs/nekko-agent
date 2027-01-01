@@ -310,6 +310,25 @@ fn strip_hash_trim(v: Option<&Value>) -> Option<String> {
     v.and_then(Value::as_str).map(|c| nekko_js::trim(c.strip_prefix('#').unwrap_or(c)).to_string())
 }
 
+/// A connector's envelope supplies its routing repo. The payload can repeat
+/// it, but cannot override it with a different repository.
+pub(crate) fn connector_repo(e: &Value) -> Result<Option<&str>, ()> {
+    fn read(v: Option<&Value>) -> Result<Option<&str>, ()> {
+        match v {
+            None | Some(Value::Null) => Ok(None),
+            Some(v) => Ok(Some(v.as_str().ok_or(())?.trim()).filter(|s| !s.is_empty())),
+        }
+    }
+    let top = read(e.get("repo"))?;
+    let payload = read(e.pointer("/payload/repo"))?;
+    if let (Some(top), Some(payload)) = (top, payload)
+        && !top.eq_ignore_ascii_case(payload)
+    {
+        return Err(());
+    }
+    Ok(top.or(payload))
+}
+
 /// `triggerAccepts(wf, t, e)`.
 pub fn trigger_accepts(wf: &Value, t: &Value, e: &Value) -> bool {
     if !trigger_enabled(t) || t.get("kind") != e.get("kind") {
@@ -363,6 +382,23 @@ pub fn trigger_accepts(wf: &Value, t: &Value, e: &Value) -> bool {
             if !action.is_empty() && Some(action) != e.get("payload").and_then(|p| s(p, "action")) {
                 return false;
             }
+
+            // Repo and channel fail closed too: another repo's event must never start this workflow.
+            // Any case, as GitHub treats names and Nekko Cloud offers match them.
+            let Ok(event_repo) = connector_repo(e) else { return false };
+            let repo = s(t, "repo").map(nekko_js::trim).unwrap_or("");
+            if !repo.is_empty()
+                && (s(e, "repo").is_none_or(|r| r.trim().is_empty())
+                    || !event_repo.is_some_and(|r| r.eq_ignore_ascii_case(repo)))
+            {
+                return false;
+            }
+
+            let channel = strip_hash_trim(t.get("channel")).unwrap_or_default();
+            if !channel.is_empty() && strip_hash_trim(e.get("channel")).as_deref() != Some(channel.as_str()) {
+                return false;
+            }
+
             // Fails closed: an event with no actor never passes a trigger that names one.
             let actor = s(t, "actor").map(nekko_js::trim).unwrap_or("").to_lowercase();
             if !actor.is_empty() && s(e, "actor").map(str::to_lowercase).as_deref() != Some(actor.as_str()) {
@@ -382,13 +418,23 @@ pub fn trigger_accepts(wf: &Value, t: &Value, e: &Value) -> bool {
 
 /// `matchWorkflows(list, e)`: every enabled workflow the event should start.
 pub fn match_workflows<'a>(list: &'a [Value], e: &Value) -> Vec<&'a Value> {
+    matching(list, e, |_| true)
+}
+
+/// The enabled workflows an event found by polling trigger `trigger_id` should
+/// start: the one with that trigger (or each, if a hand-written file shares the id).
+pub fn match_polled<'a>(list: &'a [Value], trigger_id: &str, e: &Value) -> Vec<&'a Value> {
+    matching(list, e, |t| nekko_js::display(t.get("id").unwrap_or(&Value::Null)) == trigger_id)
+}
+
+fn matching<'a>(list: &'a [Value], e: &Value, asked: impl Fn(&Value) -> bool) -> Vec<&'a Value> {
     list.iter()
         .filter(|wf| {
             truthy(wf.get("enabled"))
                 && wf
                     .get("triggers")
                     .and_then(Value::as_array)
-                    .is_some_and(|ts| ts.iter().any(|t| trigger_accepts(wf, t, e)))
+                    .is_some_and(|ts| ts.iter().any(|t| asked(t) && trigger_accepts(wf, t, e)))
         })
         .collect()
 }

@@ -493,7 +493,7 @@ Under each tab, **Like this feature?** takes a thumb up or down and, if you like
 
 ### System automations
 
-Automations the app sets up for you, such as the What I did summaries, are listed apart from your own under **Automations > System automations**, so you can always see what runs on your behalf. Each row says what it does, when it last ran and when it runs next. **Run now**, **Pause** and **Remove** work as they do for your own; removing one keeps the summaries it already wrote.
+Automations the app sets up for you, such as the What I did summaries, are on the Automations map under **Built in**, so you can always see what runs on your behalf. Open one to see what it does, when it last ran and when it runs next. **Run now**, **Pause** and **Remove** work as they do for your own; removing one keeps the summaries it already wrote.
 
 **Review unfinished work.** Next up counts the chats that stopped part-way, still have open steps or ended with a suggestion. Choose **Review with an agent** to have one agent go through them: it opens a new chat with `/unfinished` attached, where you can pick the model and press Send. The agent checks what is really left, merges chats about the same work, and answers with one list of to-dos. Tick the ones you want and it does only those. You can also type `/unfinished` in any chat on your computer.
 
