@@ -44,6 +44,8 @@ let compactResult = 'ok';
 let refuseSend = false;
 let refuseProbe = false;
 let releaseCompaction: (() => void) | null = null;
+let pendingSend: Promise<void> | null = null;
+let releaseSend: (() => void) | null = null;
 function recoveryRecord() {
   const s = makeSession('t1');
   return { ...s, turnFailure: { ...s.turnFailure, message: 'Stopped' }, messages: [
@@ -83,7 +85,12 @@ const bridge: any = {
     record = landed;
     return landed;
   },
-  sendChat: async (opts: any) => { calls.push({ sendChat: opts }); if (refuseSend) throw new Error('Fixture send failed.'); },
+  sendChat: async (opts: any) => { calls.push({ sendChat: opts }); if (refuseSend) throw new Error('Fixture send failed.'); await pendingSend; },
+  queuePrompt: async (id: string, payload: unknown) => {
+    calls.push({ queuePrompt: [id, payload] });
+    record = { ...record, queue: [...(record.queue ?? []), payload] };
+    return record;
+  },
   truncateSession: async (id: string, messageId: string) => { calls.push({ truncate: [id, messageId] }); return record; },
   createTerminal: async (opts: any) => { calls.push({ createTerminal: opts }); return { id: 'term-signin', title: opts.title, cwd: '', shell: 'fixture', status: 'running' }; },
   runInTerminal: async (id: string, command: string) => { calls.push({ runInTerminal: [id, command] }); },
@@ -100,6 +107,9 @@ function Fixture() {
     compactResult = 'ok';
     refuseSend = refuseProbe = false;
     releaseCompaction = null;
+    releaseSend?.();
+    releaseSend = null;
+    pendingSend = null;
     localStorage.clear();
     useStore.setState({ view: 'chat', providers: [active], models, activeProviderId: 'fixture', sessions: [], terminals: [], workspaces: [], activeWorkspaceId: null, activeSessionId: 'alpha', activeProjectId: null, settings: { providers: [active], workspaces: [] } } as never);
     putCachedSession(record);
@@ -111,6 +121,8 @@ function Fixture() {
       open({ ...s, ...(mode === 'incognito' ? { incognito: true } : {}), ...(mode === 'archived' ? { archivedAt: at } : {}) }, kind ? { ...provider, kind } : provider);
     },
     resolveCompaction: (result: string) => { compactResult = result; releaseCompaction?.(); },
+    holdSend: () => { pendingSend = new Promise<void>(resolve => { releaseSend = resolve; }); },
+    finishSend: () => releaseSend?.(),
     refuseSend: () => { refuseSend = true; },
     refuseProbe: () => { refuseProbe = true; },
     failed: () => open(makeSession('t1')),

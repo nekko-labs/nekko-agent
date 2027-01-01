@@ -136,7 +136,6 @@ git add -A   # or a scoped add; never commit .shots/ or other evidence dirs
 git commit -m "..."
 git push -u origin <branch>
 gh pr create --title "..." --body "..."    # ready, not --draft
-gh pr merge --auto --squash                 # it merges itself when `gate` is green
 ```
 
 `main` requires a PR, the `gate` check and resolved review threads. No approving
@@ -170,9 +169,11 @@ common generated footers and session links; it does not rewrite messages or
 scan history. Read back the final PR description after editing or uploading
 evidence. Legitimate provider mentions and human trailers are welcome.
 
-The auto-merge workflow arms auto-merge on every ready PR into main, so `gh pr
-merge --auto --squash` is a belt to its braces. It also runs on every push, so a
-fix to a red PR merges itself once `gate` goes green. Every 15 minutes
+The auto-merge workflow arms auto-merge on every ready PR into main, so you need
+not run `gh pr merge --auto --squash`. It first waits up to 30 minutes for the
+review from `nekko-agent[bot]`, and turns off auto-merge armed by hand meanwhile
+([Review every PR](review-every-pr.md#the-merge-waits-for-the-review)). It also
+runs on every push, so a fix to a red PR merges itself once `gate` goes green. Every 15 minutes
 `queue-sweeper.yml` arms auto-merge on a ready PR whose `gate` is green but which
 has no auto-merge request, re-runs a red `gate`'s failed jobs once, and closes
 the still-open linked issues of any PR merged in the last day (GitHub skips
@@ -182,7 +183,7 @@ the still-open linked issues of any PR merged in the last day (GitHub skips
 or a `gate` still red after the re-run to Nekko Agent: a brief comment from
 `nekko-agent[bot]` and the `needs-agent` label, which a machine running Nekko
 picks up ([Fix PR](nekko-fix-pr.md)). If Nekko
-does not push a fix within an hour, the PR gets the `needs-human` label; your next push clears it. (Both files keep their queue-era
+does not push a fix within an hour of starting (or start within six), the PR gets the `needs-human` label; your next push clears it. (Both files keep their queue-era
 names.) To keep a ready PR from merging, mark it draft or label it `hold`: the
 auto-merge workflow turns auto-merge off for either, and back on when you mark it
 ready or remove `hold`.

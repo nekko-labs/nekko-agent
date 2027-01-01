@@ -70,6 +70,8 @@ export interface LayoutInput {
   scoped: boolean;
   /** Only this app's lines are lit when it is tagged. */
   app?: string;
+  /** An explicitly tagged person unfolds even when there are many matches. */
+  person?: string;
   /** The width a row's status takes beside its name. */
   status: (i: FlowItem) => string;
   /** The window's width, for how far apart the two sides stand. */
@@ -138,9 +140,9 @@ export function layoutFlow(input: LayoutInput): FlowLayout {
 
   if (sum(groups, (g) => groupH(g, closedH)) > FOLD_AT) {
     const found = scoped ? items.filter(lit) : [], few = found.length > 0 && found.length <= UNFOLD;
+    const matchedPeople = new Set(found.map((i) => i.person));
     groups = groups.map((g) => {
-      const mine = few ? found.filter((i) => i.person === g.id) : [];
-      if (!mine.length) return { ...g, folded: true };
+      if (!(few || g.id === input.person) || !matchedPeople.has(g.id)) return { ...g, folded: true };
       return { ...g, computers: g.computers.map((c) => ({ ...c, items: c.items.filter(lit) })).filter((c) => c.items.length) };
     });
   }
@@ -152,17 +154,19 @@ export function layoutFlow(input: LayoutInput): FlowLayout {
   // Steps from left to right read one way, so everyone stands on one side.
   if (!lanes) for (let n = 1; n < groups.length; n++) if (worst(n) < worst(cut)) cut = n;
   const wings = [groups.slice(0, cut), groups.slice(cut)];
-  const room = input.width ? (lanes ? input.width - 64 - SPINE_W : (input.width - 64 - SPINE_W) / 2) - beside - w - inset * 2 : GAP.max;
+  // With no app there is no column between the Automations wings (or beyond a single wing).
+  const spineW = fleet || groups.some((g) => g.computers.some((c) => c.items.some((i) => i.apps.length))) ? SPINE_W : 0;
+  const room = input.width ? (input.width - 64 - spineW) / (lanes ? 1 : 2) - beside - w - inset * 2 : GAP.max;
   const gap = Math.max(GAP.min, Math.min(GAP.max, room));
   const wing = beside + w + inset * 2, spineX = wing + gap;
-  // With no app there is nothing past the panels to leave room for.
-  const end = fleet || items.some((i) => i.apps.length) ? spineX + SPINE_W : wing;
+  const rightX = spineX + spineW + gap;
+  const end = wings[1].length ? rightX + wing : spineW ? spineX + spineW : wing;
   const closed = wings.map((l) => sum(l, (g) => groupH(g, closedH))), top = Math.max(...closed, 0);
 
-  const out: FlowLayout = { people: [], computers: [], panels: [], rows: [], folds: [], apps: [], wires: [], spineX, lanes, width: wings[1].length ? spineX * 2 + SPINE_W : end, height: 0 };
+  const out: FlowLayout = { people: [], computers: [], panels: [], rows: [], folds: [], apps: [], wires: [], spineX, lanes, width: end, height: 0 };
   let bottom = top;
   wings.forEach((list, s) => {
-    const side = s as 0 | 1, from = side ? spineX + SPINE_W + gap : 0, cX = from + inset + (side ? w + beside - ART_W : 0), rX = from + inset + (side ? 0 : beside);
+    const side = s as 0 | 1, from = side ? rightX : 0, cX = from + inset + (side ? w + beside - ART_W : 0), rX = from + inset + (side ? 0 : beside);
     let y = (top - closed[side]) / 2;
     for (const g of list) {
       if (g.folded) {

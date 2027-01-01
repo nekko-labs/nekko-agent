@@ -9,7 +9,7 @@
  *   review     post the review of a commit
  *   started    say a fix is under way
  *   push       move the PR's branch to the worker's staged commit
- *   follow-up  open a draft PR with a fix for one that had already merged
+ *   follow-up  open a PR with a fix for one that had already merged
  *   stuck      hand the PR to a person
  *
  * A payload is data from another computer: text is capped and defused, a commit
@@ -29,7 +29,9 @@ export const MAX_FINDINGS = 10;
 /** GitHub caps all workflow inputs together at 65,535 characters. */
 export const MAX_PAYLOAD = 60_000;
 export const stagingRef = (pr) => `refs/nekko-fix/${pr}`;
-export const followUpBranch = (pr) => `nekko-agent/review-${pr}`;
+/** A fix for a follow-up is the last round: LAST_FOLLOW_UP gets no follow-up of its own. */
+export const LAST_FOLLOW_UP = 'nekko-agent/review-again-';
+export const followUpBranch = (pr, from = '') => `${from.startsWith('nekko-agent/review-') ? LAST_FOLLOW_UP : 'nekko-agent/review-'}${pr}`;
 export const reviewMarker = ({ head, patch, verdict }) => `<!-- nekko-review:v1 ${head} ${patch} ${verdict} -->`;
 export const startedMarker = (sha) => `<!-- nekko-fix:started:${sha} -->`;
 const NEEDS_HUMAN = 'needs-human';
@@ -98,7 +100,7 @@ export function reviewBody({ head, patch, summary, findings, merged = false }) {
     ...(blocking.length ? ['', '### Needs fixing', '', ...blocking.map(item)] : []),
     ...(minor.length ? ['', '### Smaller things', '', ...minor.map(item)] : []),
     '',
-    `Reviewed at ${head.slice(0, 8)}. This review is advice: it does not hold up the merge.`,
+    `Reviewed at ${head.slice(0, 8)}. ${merged ? '' : verdict === 'pass' ? 'It merges once its checks pass.' : 'The merge waits up to 30 minutes for a fix.'}`.trimEnd(),
     '',
     reviewMarker({ head, patch, verdict }),
   ].join('\n');
@@ -173,10 +175,11 @@ export function main() {
     if (!merged) return console.log(`#${p.pr} has not merged; nothing to follow up.`);
     stagedCommit(p);
     if (git(['merge-base', '--is-ancestor', p.head, 'origin/main'], { allowFail: true }) === null) throw new Error('A follow-up must start from main');
-    const branch = followUpBranch(p.pr);
+    if (pr.head.ref.startsWith(LAST_FOLLOW_UP)) throw new Error('This was already the last follow-up');
+    const branch = followUpBranch(p.pr, pr.head.ref);
     api('POST', 'git/refs', { ref: `refs/heads/${branch}`, sha: p.sha });
-    const body = `The review of #${p.pr} came after it merged and found something to fix. The findings are in that review.\n\nThis is a draft: read it, then mark it ready to let it merge.\n\n## Unfinished work / release blockers\n\n- Nobody has read this change yet.`;
-    const made = api('POST', 'pulls', { title: `Review follow-up: fix what the review of #${p.pr} found`, head: branch, base: 'main', body, draft: true });
+    const body = `The review of #${p.pr} came after it merged and found something to fix. The findings are in that review. This gets the same checks, review and repairs as any other PR, and merges when they pass.\n\n## Unfinished work / release blockers\n\n- None known.`;
+    const made = api('POST', 'pulls', { title: `Review follow-up: fix what the review of #${p.pr} found`, head: branch, base: 'main', body });
     comment(p.pr, `Opened #${made.number} with a fix for what the review found.`);
     dropStaged(p.pr);
     return console.log(`#${p.pr}: opened #${made.number}.`);

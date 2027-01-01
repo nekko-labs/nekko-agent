@@ -1254,8 +1254,13 @@ async fn a_daemon_turn_asks_runs_tools_and_saves_every_step() {
     let (_, alive) = post(rig.d.port, "turn:alive", json!(["turn_q"]), Some(TOKEN)).await;
     assert_eq!(alive, json!(true));
     let answers = json!([{ "questionId": "q1", "labels": ["Login"] }]);
+    let reply = json!(["s_turn_q", "c_ask", answers, true]);
+    let (status, body) = post(rig.d.port, "chat:answer", reply.clone(), Some(TOKEN)).await;
+    assert_eq!((status, body), (200, json!(true)), "answered by the daemon");
+    let (status, body) = post(rig.d.port, "chat:answer", reply, Some(TOKEN)).await;
+    assert_eq!((status, body), (200, json!(false)), "another window already answered");
     let (status, body) = post(rig.d.port, "chat:answer", json!(["s_turn_q", "c_ask", answers]), Some(TOKEN)).await;
-    assert_eq!((status, body), (200, Value::Null), "answered by the daemon");
+    assert_eq!((status, body), (200, Value::Null), "legacy clients still receive null");
 
     let (events, end) = turn_record(&rig, "turn_q", "s_turn_q").await;
     assert_eq!(end["aborted"], false, "{end}");
@@ -1979,6 +1984,26 @@ async fn the_daemon_compacts_a_chat_and_owns_its_state() {
     .unwrap();
     let (_, refused) = post(rig.d.port, "chat:compact", json!(["s_secret"]), Some(TOKEN)).await;
     assert_eq!(refused["error"], "Incognito conversations cannot be compacted.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn recovery_compaction_refuses_to_archive_the_interrupted_turn() {
+    let id = "s_compact_recovery";
+    let mut session = compaction_chat(id);
+    // The newest turns exceed 35% of the synthetic model's 128k window.
+    session["messages"][5]["content"] = json!("partial work ".repeat(16_000));
+    session["turnFailure"] = json!({ "message": "Stopped", "afterMessageId": "a3" });
+    let rig = turn_rig("compact-recovery", session);
+    let model = scripted_model(vec![]).await;
+    write_settings(&rig, scripted_settings(&rig, &model)).await;
+    let before = saved_session(&rig, id);
+
+    let (status, refused) =
+        post(rig.d.port, "chat:compact", json!([id, { "preserveLastTurn": true }]), Some(TOKEN)).await;
+    assert_ne!(status, 200, "{refused}");
+    assert!(refused["error"].as_str().unwrap().contains("without summarizing the last request"));
+    assert!(model.requests.lock().unwrap().is_empty());
+    assert_eq!(saved_session(&rig, id), before);
 }
 
 #[tokio::test(flavor = "multi_thread")]

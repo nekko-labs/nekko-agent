@@ -5039,5 +5039,6 @@
   "Summarize older messages, then continue in this chat. Summarizing makes separate model requests, may incur charges, and can affect later replies.": "Resume los mensajes más antiguos y luego continúa en este chat. El resumen requiere solicitudes independientes al modelo, puede generar cargos y puede afectar a las respuestas posteriores.",
   "Compact & Continue": "Compactar y continuar",
   "Compacting before continuing…": "Compactando antes de continuar…",
-  "Checking the chat before continuing…": "Comprobando el chat antes de continuar…"
+  "Checking the chat before continuing…": "Comprobando el chat antes de continuar…",
+  "No unused Claude Code folder is confirmed signed out.": "No hay ninguna carpeta de Claude Code sin usar con la sesión cerrada confirmada."
 }

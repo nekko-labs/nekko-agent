@@ -24,12 +24,12 @@ area: automation
 - **Fleet** is the broad map: scheduled automations, ones that start on an event, CI runners, the built-in ones, and chats at work, one line each. It is Fleet's **Map** tab.
 - **Automations** is the same map without chats, with more said about each: its steps, named, from left to right on one line that ends at its apps, its last result, and what starts it next. With more than six steps the last place counts the rest. In this direction every person stands on one side. **Map | List** switches to the list, which keeps history, categories and built-in ones.
 - **Something that runs has dots travelling along its lines.** With reduced motion, or out of sight, nothing travels.
-- With many people, the ones where nothing needs a look are folded to a name, their computers and a count. Tapping one opens it.
+- With many people, the ones where nothing needs a look are folded to a name, their computers and a count. On desktop and the Local Web UI, tapping a fold opens that person’s matching automations, even when there are too many matches to unfold automatically.
 
 ## Direction
 
 - Steps run **left to right**. **Left to right** beside the zoom turns them **Top to bottom**, on both pages, and the choice is kept on this computer (`nekko.flowDirection`).
-- Left to right, the open automation stands by itself: its computer, its line and every stop beside the next. Top to bottom, it opens in place among the others.
+- Left to right, the open automation stands by itself: its computer, its line and every stop beside the next. Top to bottom, it opens in place among the others. When no automation uses an app, the map leaves out the app column when placing the panels and fitting them to the canvas.
 - In one column (under 720 px) steps always stand under each other, and there is nothing to turn.
 
 ## Tapping is the scope

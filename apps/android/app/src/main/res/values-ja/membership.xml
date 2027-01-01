@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="membership_pro">Pro</string>
+    <string name="membership_free">Free</string>
+    <string name="membership_trial">Trial</string>
+    <string name="membership_enterprise">Enterprise</string>
+    <string name="membership_relay">Nekko Relay · VPN なしで接続</string>
+    <string name="membership_sync">同期 · 別のデバイスでチャットを続ける</string>
+    <string name="membership_recommended">おすすめ</string>
+    <string name="membership_auto">両方を選択中: 自動。1 つだけ選ぶと、その経路だけを使います。</string>
+    <string name="membership_now">%1$s 経由で接続中</string>
+    <string name="settings_milestones">マイルストーン</string>
+    <string name="settings_paired_milestone">✓ スマートフォンをペアリング済み</string>
+    <string name="settings_first_chat">✓ 初めてのチャット</string>
+    <string name="settings_start_chat">次: 最初のチャットを始めましょう</string>
+    <string name="settings_chat_progress">このコンピュータでのチャット: 50 件中 %1$d 件</string>
+</resources>

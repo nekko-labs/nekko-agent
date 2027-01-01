@@ -118,7 +118,7 @@ export function FlowPage({ page, looks, snapshot, onNew, onEdit, onRunners, extr
   const itemKey = useCallback((id: string) => `${here}/${id}`, []);
   const status = (i: FlowItem) => (i.state === 'ready' ? '' : tx(STATES[i.state]));
   const layout = useMemo(() => layoutFlow({
-    page, people: data.people, computers: data.computers, items, open: opened?.key ?? null, scoped, app: tags.app, status, measure, width, across: across && !narrow,
+    page, people: data.people, computers: data.computers, items, open: opened?.key ?? null, scoped, app: tags.app, person: tags.person, status, measure, width, across: across && !narrow,
     lit: (i) => (opened ? i.key === opened.key : hits(i, tags)),
   }), [page, data.people, data.computers, items, opened, scoped, tags, measure, width, across, narrow]);
 

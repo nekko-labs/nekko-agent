@@ -83,6 +83,24 @@ app.whenReady().then(async () => {
         const image = await win.capturePage(undefined, { stayHidden: true });
         if (image.isEmpty()) throw Error('Empty capture');
         fs.writeFileSync(path.join(out, `recovery-${baseline ? 'before' : 'after'}-${width}-${theme}.png`), image.toPNG());
+        if (width === 1100 && theme === 'light') {
+          await run(`integration.holdSend(); ${ordinary}.click()`);
+          await sleep(220);
+          const followUp = 'Summarize the remaining checks.';
+          await run(`(() => {
+            const editor = document.querySelector('.composer [contenteditable]');
+            editor.focus();
+            document.execCommand('insertText', false, ${JSON.stringify(followUp)});
+          })()`);
+          await check('Resume is active and the follow-up can be submitted', `${sends}.length === 1 && ${sends}[0].resume && !!document.querySelector('button[title="Add to the queue"]:not(:disabled)')`);
+          await run(`document.querySelector('button[title="Add to the queue"]').click()`);
+          await sleep(220);
+          const queued = `integration.calls().filter(c => c.queuePrompt).map(c => c.queuePrompt)`;
+          fs.writeFileSync(path.join(out, `recovery-queue-${baseline ? 'before' : 'after'}.png`), (await win.capturePage(undefined, { stayHidden: true })).toPNG());
+          if (!baseline) await check('A follow-up is queued once while Continue is still pending', `JSON.stringify(${queued}) === JSON.stringify([['alpha', ${JSON.stringify(followUp)}]]) && ${sends}.length === 1 && document.querySelector('[data-composer-queue]')?.textContent.includes(${JSON.stringify(followUp)})`);
+          await run('integration.finishSend(); integration.recovery("normal")');
+          await sleep(350);
+        }
         if (!baseline && width === 1100 && theme === 'light') {
           const reset = async (command = 'integration.recovery("normal")') => { await run(command); await sleep(350); };
           const compactCalls = `integration.calls().filter(c => c.compact)`;
@@ -118,7 +136,7 @@ app.whenReady().then(async () => {
           await check('Recorded compaction resumes', `${sends}.length === 1`);
           await reset();
           await startCompact();
-          await check('Compaction calls existing in-place endpoint once and blocks duplicate sends', `JSON.stringify(${compactCalls}) === '[{"compact":["alpha"]}]' && !${sends}.length && ${ordinary}.disabled && ${light}.disabled && ${notice}.textContent.includes('Compacting before continuing')`);
+          await check('Compaction calls existing in-place endpoint once and blocks duplicate sends', `JSON.stringify(${compactCalls}) === '[{"compact":["alpha",{"preserveLastTurn":true}]}]' && !${sends}.length && ${ordinary}.disabled && ${light}.disabled && ${notice}.textContent.includes('Compacting before continuing')`);
           fs.writeFileSync(path.join(out, 'recovery-after-compacting.png'), (await win.capturePage(undefined, { stayHidden: true })).toPNG());
           await run('integration.resolveCompaction("ok")');
           await sleep(400);
