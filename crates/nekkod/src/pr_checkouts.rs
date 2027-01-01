@@ -59,7 +59,9 @@ fn make_with_fetch(
         return Err("the event does not name its repository".into());
     }
     let Some((host, env)) = github_origin(&origin, repo, |remote| verified_ssh(&root, remote)) else {
-        return Err(format!("the project folder's origin is not {repo} on GitHub. Pick a folder cloned from {repo}."));
+        return Err(format!(
+            "the project folder's origin is not {repo} on GitHub, or its SSH setup can't be checked (a custom SSH command, proxy or port). Pick a folder cloned from {repo}, or give it an HTTPS origin."
+        ));
     };
 
     nekko_net::check("github", &host)?;
