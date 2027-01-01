@@ -77,18 +77,22 @@ app.whenReady().then(async () => {
     win.webContents.debugger.attach();
     await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
     assert(await until('!!window.layoutFixture && !!document.querySelector("[data-command-wall]")'), 'fixture');
-    await run(`(() => {
-      const f = window.layoutFixture;
-      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
-      f.bridge.readVideoPart = (p, at) => window.videoPart(p, at);
-      f.bridge.listDir = async () => [];
-      const s = f.records[0];
-      s.messages = [{ id: 'u1', role: 'user', content: ${JSON.stringify(web ? 'Find me a good walkthrough video.' : 'Record each settings page moving.')}, createdAt: Date.now() - 60000 }, { id: 'a1', role: 'assistant', content: ${JSON.stringify(reply)}, createdAt: Date.now() - 30000 }];
-      f.putCachedSession(s); f.store.getState().openChatPane(s.id);
-      const st = f.store.getState(); f.store.setState({ settings: { ...st.settings, commandWall: { ...(st.settings.commandWall || {}), dock: { show: false } } } });
-    })()`);
-    await wait(500);
-    await run(`[...document.querySelectorAll('button,[role="button"],a,[tabindex]')].find((e) => e.textContent.includes('Persist qu'))?.click()`);
+    const open = async (text, edition) => {
+      await run(`(() => {
+        const f = window.layoutFixture;
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+        f.bridge.readVideoPart = (p, at) => window.videoPart(p, at);
+        f.bridge.listDir = async () => [];
+        f.bridge.getAppInfo = async () => ({ version: '0', edition: ${JSON.stringify(edition)} });
+        const s = f.records[0];
+        s.messages = [{ id: 'u1', role: 'user', content: ${JSON.stringify(web ? 'Find me a good walkthrough video.' : 'Record each settings page moving.')}, createdAt: Date.now() - 60000 }, { id: 'a1', role: 'assistant', content: ${JSON.stringify(text)}, createdAt: Date.now() - 30000 }];
+        f.putCachedSession(s); f.store.getState().openChatPane(s.id);
+        const st = f.store.getState(); f.store.setState({ settings: { ...st.settings, commandWall: { ...(st.settings.commandWall || {}), dock: { show: false } } } });
+      })()`);
+      await wait(500);
+      await run(`[...document.querySelectorAll('button,[role="button"],a,[tabindex]')].find((e) => e.textContent.includes('Persist qu'))?.click()`);
+    };
+    await open(reply, 'desktop');
     if (web) {
       assert(await until('!!document.querySelector(\'.md-link-card button\')'), 'links');
       await wait(2500);
@@ -157,6 +161,24 @@ app.whenReady().then(async () => {
       check('a missing one says so', await run('document.body.innerText.includes("File not found")'));
       win.setContentSize(400, 900); await wait(800); await run('document.querySelector("[data-video-card]")?.scrollIntoView({ block: "center" })'); await shot('narrow');
       check('nothing is wider than a narrow window', await run('[...document.querySelectorAll("[data-video-card]")].every((e) => e.getBoundingClientRect().right <= innerWidth)'));
+      // One recording alone takes the whole row, and no more than the chat is wide.
+      const again = async (text, edition) => {
+        await win.loadFile(path.join(out, 'index.html'));
+        assert(await until('!!window.layoutFixture && !!document.querySelector("[data-command-wall]")'), 'fixture again');
+        await open(text, edition); await theme('dark');
+        assert(await until('document.querySelectorAll("[data-video-play]").length === 1'), 'one card');
+      };
+      await again('Here it is: [Fleet](/demo/0.webm)', 'desktop');
+      const room = '(() => { const c = document.querySelector("[data-video-card]"), g = c.parentElement; return [c.getBoundingClientRect().width, g.clientWidth, g.scrollWidth, c.getBoundingClientRect().right, innerWidth]; })()';
+      const [card, row, scroll, right, view] = await run(room);
+      check('a recording alone fits a narrow chat', card <= row && scroll <= row && right <= view, [card, row, scroll, right, view]);
+      await shot('one-narrow');
+      win.setContentSize(1280, 900); await wait(600); await shot('one-wide');
+      // A browser can't hand a file to the computer's player, so it says where that works.
+      await again('The whole thing: [Full walkthrough](/demo/big.webm)', 'web');
+      await run('document.querySelector("[data-video-play]").click()');
+      check('the browser points to the desktop app', await until('document.body.innerText.includes("Open this chat in the desktop app")') && !await run('!!document.querySelector("[data-video-open-file]")'));
+      await shot('browser-too-big');
     }
   } catch (error) { report.errors.push(String(error?.stack ?? error)); process.exitCode = 1; }
   fs.writeFileSync(path.join(out, web ? 'chat-video-web.json' : 'chat-video.json'), JSON.stringify(report, null, 2));

@@ -61,6 +61,21 @@ fn has_video_signature(mime: &str, head: &[u8]) -> bool {
     }
 }
 
+/// Whether `p` names a video on this computer. By its text alone: even asking about a path on a
+/// network share would contact that computer.
+pub fn names_local_video(p: &str) -> bool {
+    Path::new(p).is_absolute() && !p.starts_with('\\') && !p.starts_with("//") && video_mime(p).is_some()
+}
+
+/// Whether the file at `p` is a video, by its name and its first bytes.
+pub fn is_local_video(p: &str) -> bool {
+    let Some(mime) = video_mime(p).filter(|_| names_local_video(p)) else { return false };
+    let mut head = Vec::new();
+    std::fs::metadata(p).is_ok_and(|m| m.is_file())
+        && std::fs::File::open(p).is_ok_and(|f| f.take(12).read_to_end(&mut head).is_ok())
+        && has_video_signature(mime, &head)
+}
+
 /// How much of a video one read returns.
 const VIDEO_PART: u64 = 4_000_000;
 
@@ -69,8 +84,9 @@ const VIDEO_PART: u64 = 4_000_000;
 /// caller can tell that the file changed between two. Only a video by name and by content.
 pub fn read_video_part(p: &str, from: u64) -> Result<Value, String> {
     use std::io::{Seek, SeekFrom};
-    let local = Path::new(p).is_absolute() && !p.starts_with('\\') && !p.starts_with("//");
-    let Some(mime) = video_mime(p).filter(|_| local) else { return Ok(json!({ "state": "unsupported" })) };
+    let Some(mime) = video_mime(p).filter(|_| names_local_video(p)) else {
+        return Ok(json!({ "state": "unsupported" }));
+    };
     let missing = std::fs::metadata(p).map_or(true, |m| !m.is_file());
     if missing {
         return Ok(json!({ "state": "missing" }));
@@ -405,10 +421,12 @@ mod tests {
             [secret.to_str().unwrap(), text.to_str().unwrap(), "clip.webm", "//server/clip.webm", r"\\server\clip.webm"]
         {
             assert_eq!(read_video_part(p, 0).unwrap(), json!({ "state": "unsupported" }), "{p}");
+            assert!(!is_local_video(p), "{p}");
         }
         let clip = dir.path().join("clip.mov");
         std::fs::write(&clip, b"\0\0\0\x14ftypqt  ").unwrap();
         assert_eq!(read_video_part(clip.to_str().unwrap(), 0).unwrap()["mime"], "video/quicktime");
+        assert!(is_local_video(clip.to_str().unwrap()));
     }
 
     #[test]

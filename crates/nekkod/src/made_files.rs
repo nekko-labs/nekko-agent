@@ -15,6 +15,7 @@
 use nekko_cloud::state::LibraryFile;
 use nekko_remote::chat_links;
 use nekko_remote::phone_files::secret_path;
+use nekko_workspace::files::{is_local_video, names_local_video};
 use serde_json::Value;
 use std::path::Path;
 
@@ -129,12 +130,14 @@ pub fn recordings(session: &Value, base: Option<&str>) -> Vec<(String, String)> 
         let prose = chat_links::without_inline_code(&chat_links::without_fences(text));
         for href in chat_links::markdown_hrefs(&prose) {
             let Some(link) = chat_links::local_path(&href, base) else { continue };
-            if !matches!(chat_links::path_ext(&link).as_str(), "webm" | "mp4" | "m4v" | "mov" | "ogv") {
+            if !names_local_video(&link) {
                 continue;
             }
             let Some(path) = on_disk(&link, base) else { continue };
             let real = std::fs::canonicalize(&path).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-            if !real.is_empty() && !secret_path(&path) && !secret_path(&real) && !out.iter().any(|(l, _)| *l == link) {
+            // Only what really is a video: a name alone must not get any other file copied.
+            let fits = !real.is_empty() && !secret_path(&path) && !secret_path(&real) && is_local_video(&path);
+            if fits && !out.iter().any(|(l, _)| *l == link) {
                 out.push((link, path));
             }
         }

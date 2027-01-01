@@ -819,7 +819,12 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
         "file:videoPart" => {
             let data = ws.scope.dir().to_path_buf();
             let from = arg(&args, 1).and_then(Value::as_u64).unwrap_or(0);
-            blocking(move || files::read_video_part(&crate::kept_files::or_kept(&data, text(&args, 0)), from)).await?
+            let path = text(&args, 0);
+            // Before the disk is asked anything: looking for the kept copy of a network path would reach that share.
+            if !files::names_local_video(&path) {
+                return Ok(json!({ "state": "unsupported" }));
+            }
+            blocking(move || files::read_video_part(&crate::kept_files::or_kept(&data, path), from)).await?
         }
         "file:write" => {
             blocking(move || files::write_file(&text(&args, 0), arg(&args, 1).unwrap_or(&Value::Null))).await??;

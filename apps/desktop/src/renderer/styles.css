@@ -4144,8 +4144,8 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 .artifact-card-action:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 /* Videos in a chat: a recording's card, and a YouTube, TikTok or Instagram player
    (VideoStage.tsx). One recording is wider than a card beside others. */
-.chat-artifact-grid > .video-card:only-child { grid-column: 1 / -1; width: 560px; }
-.video-card { width: 100%; max-width: 560px; }
+.chat-artifact-grid > .video-card:only-child { grid-column: 1 / -1; }
+.video-card { width: 100%; max-width: min(100%, 560px); }
 .video-box { display: block; aspect-ratio: 16 / 9; background: var(--surface-2); }
 .video-pane { display: block; height: 100%; padding: 16px; }
 .video-slot, .video-stage, .video-stage-picture { display: block; width: 100%; height: 100%; }

@@ -3505,8 +3505,9 @@ async fn what_a_reply_showed_opens_after_its_folder_is_gone() {
     let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
     std::fs::write(shots.join("after.svg"), svg).unwrap();
     std::fs::write(shots.join("motion.webm"), [0x1a, 0x45, 0xdf, 0xa3]).unwrap();
+    std::fs::write(shots.join("notes.webm"), "private notes").unwrap();
     let model = scripted_model(vec![say_text(&format!(
-        "![After]({base}/after.svg) and [Report]({base}/report.md), recorded in [Motion]({base}/motion.webm)"
+        "![After]({base}/after.svg) and [Report]({base}/report.md), recorded in [Motion]({base}/motion.webm), not [a video]({base}/notes.webm)"
     ))])
     .await;
     let spec = turn_spec(&rig, &model, "t_kept", "s_kept", json!({}));
@@ -3533,6 +3534,12 @@ async fn what_a_reply_showed_opens_after_its_folder_is_gone() {
     assert_eq!(read("file:read", json!([report, { "copy": true }])).await["bytesBase64"], "IyBLZXB0", "Download");
     let video = format!("{base}/motion.webm");
     assert_eq!(read("file:videoPart", json!([video, 0])).await["bytesBase64"], "GkXfow==", "the player");
+    let named = format!("{base}/notes.webm");
+    assert_eq!(read("file:videoPart", json!([named, 0])).await["state"], "missing", "only a real video is kept");
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 3);
+    for share in ["//server/share/clip.webm", r"\\server\share\clip.webm"] {
+        assert_eq!(read("file:videoPart", json!([share, 0])).await["state"], "unsupported", "{share}");
+    }
     assert_eq!(read("artifact:read", json!(["s_kept", report])).await["content"], "# Kept", "another device");
     assert_eq!(read("file:read", json!([report])).await["content"], "", "anything else is told it is gone");
     let found = read("repo:locate", json!([{ "path": report, "made": true }])).await;

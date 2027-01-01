@@ -8,10 +8,22 @@ import { ChatArtifactFooter, DownloadArtifactButton, OpenArtifactButton } from '
 import { MarkdownSandbox } from './Markdown.js';
 import { VideoStage } from './VideoStage.js';
 
+/** Whether this page can hand a file to the computer's own apps: the desktop app can, a browser can't. Null until known. */
+function useOpensFiles(needed: boolean): boolean | null {
+  const [opens, setOpens] = React.useState<boolean | null>(null);
+  React.useEffect(() => {
+    if (!needed) return;
+    let live = true;
+    void window.nekko.getAppInfo().then((info) => { if (live) setOpens(info.edition !== 'web'); }, () => {});
+    return () => { live = false; };
+  }, [needed]);
+  return opens;
+}
+
 function problem(reason: VideoError['reason']): string {
   return reason === 'missing' ? tx('File not found')
-    : reason === 'unsupported' ? tx("This video can't be played here. Open the file to play it in another app.")
-    : reason === 'too-large' ? tx('This video is over 1 GB. Open the file to play it in another app.')
+    : reason === 'unsupported' ? tx("This video can't be played here.")
+    : reason === 'too-large' ? tx('This video is over 1 GB, too big to play here.')
     : tx('Could not read the video');
 }
 
@@ -38,6 +50,7 @@ export function LocalVideo({ path, title, expanded, onClose, onProblem, fill }: 
   React.useEffect(() => { setBroken(false); }, [path]);
 
   const reason = broken ? 'unsupported' : state.status === 'error' ? state.reason : null;
+  const opensFiles = useOpensFiles(!!reason && reason !== 'missing');
   const tell = React.useRef(onProblem);
   tell.current = onProblem;
   React.useEffect(() => { tell.current?.(reason); }, [reason]);
@@ -52,7 +65,7 @@ export function LocalVideo({ path, title, expanded, onClose, onProblem, fill }: 
     v.currentTime = 1e9;
   };
 
-  const body = reason ? <span className="video-note" role="status">{problem(reason)}</span>
+  const body = reason ? <span className="video-note" role="status">{problem(reason)}{opensFiles === false && <span>{tx('Open this chat in the desktop app to play it in another app.')}</span>}</span>
     : state.status === 'ready' ? <video ref={video} src={state.url} controls controlsList="nodownload" playsInline preload="metadata" aria-label={title} className="video-fill"
       onLoadedMetadata={(e) => ready(e.currentTarget)} onError={() => setBroken(true)} />
     : state.status === 'idle' ? <button type="button" className="video-play" aria-label={tx('Play {title}', { title })} onClick={() => setPlayed(path)} data-video-play>
@@ -75,6 +88,7 @@ export function VideoCard({ path, title, sessionId, away = false }: { path: stri
   const filename = path.split(/[\\/]/).at(-1)!;
   const here = !sandbox && !away;
   const [stuck, setStuck] = React.useState<VideoError['reason'] | null>(null);
+  const opensFiles = useOpensFiles(!!stuck && stuck !== 'missing');
   return <span className="artifact-card video-card flex min-w-0 flex-col overflow-hidden" role="group" aria-label={title} data-video-card>
     {here ? <LocalVideo path={path} title={title} expanded={expanded} onClose={() => setExpanded(false)} onProblem={setStuck} />
       : <span className="video-box"><span className="video-note">{sandbox ? tx('Host file previews are unavailable in Sandbox')
@@ -83,7 +97,7 @@ export function VideoCard({ path, title, sessionId, away = false }: { path: stri
       {!stuck && <button type="button" className="artifact-card-action min-h-7 px-2 text-xs" aria-label={tx('Expand {title}', { title })} onClick={() => setExpanded(true)} data-video-expand>{tx('Expand')}</button>}
       <span className="flex items-center gap-2">
         {!stuck && <OpenArtifactButton filename={filename} onOpen={() => useStore.getState().openFilePane(path, sessionId)} />}
-        {stuck && <button type="button" className="artifact-card-action min-h-7 px-2 text-xs" onClick={() => void window.nekko.openPath(path)} data-video-open-file>{tx('Open file')}</button>}
+        {stuck && opensFiles && <button type="button" className="artifact-card-action min-h-7 px-2 text-xs" onClick={() => void window.nekko.openPath(path)} data-video-open-file>{tx('Open file')}</button>}
         {stuck !== 'too-large' && <DownloadArtifactButton path={path} filename={filename} blob={() => readVideo(path)} />}
       </span>
     </>} />
