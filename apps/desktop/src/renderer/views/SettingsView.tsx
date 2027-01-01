@@ -353,7 +353,7 @@ export function SettingsView() {
               </div>
             </SettingsGroup>
             <SettingsGroup id="notifications">
-              <ErrorBoundary label="Notifications"><NotificationsPage settings={settings} update={update} onPhone={() => openPage('phone')} /></ErrorBoundary>
+              <ErrorBoundary label="Notifications"><NotificationsPage settings={settings} update={update} active={active === 'notifications' || searching} onPhone={() => openPage('phone')} /></ErrorBoundary>
             </SettingsGroup>
             <SettingsGroup id="customize">
               <ErrorBoundary label="Look and layout"><LookPage settings={settings} update={update} wavePreset={wavePreset} /></ErrorBoundary>

@@ -4756,6 +4756,8 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
     transition: opacity var(--dur-fast) var(--ease-out) 450ms;
   }
 }
+/* The last chat's line floats past its group, whose wrapper clips for folding: leave it room. */
+:root[data-theme-density='compact'] [data-agent-panel] .collapse-wrap:not(.collapsed) > div { overflow: clip; overflow-clip-margin: 32px; }
 .agent-panel-list { position: relative; isolation: isolate; }
 .agent-selection-wash {
   position: absolute; z-index: -1; pointer-events: none; transform-origin: top left;

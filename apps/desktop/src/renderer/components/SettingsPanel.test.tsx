@@ -9,6 +9,7 @@ import { SettingsHub, SettingsHubHome, SettingsPageId, SettingsPanel } from './S
 import { openSettingsPanel, useSettingsPanels } from './settingsPanels.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+Element.prototype.scrollIntoView = () => {}; // jsdom has none
 
 it('has one panel of a page open at a time, and keeps what you typed in the one that closes', async () => {
   const host = document.body.appendChild(document.createElement('div'));
@@ -61,5 +62,24 @@ it('on a hub page lists its panels, opens one in its place, and comes back to th
   expect(q<HTMLInputElement>('#settings-fonts input').value).toBe('half typed');
   // jsdom has no boxes, so the focus return is checked in the app; the row is back.
   expect(gone('[data-settings-open="fonts"]')).toBe(false);
+  useSettingsPanels.setState({}, true);
+});
+
+it('on a hub page shows the overview when the open page goes away', async () => {
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const view = (signedIn: boolean) => (
+    <SettingsPageId.Provider value="account"><SettingsHub name="Account" unavailable={signedIn ? undefined : ['data']}>
+      <SettingsHubHome><p data-home>home</p></SettingsHubHome>
+      {signedIn && <SettingsPanel id="data" title="Privacy and data" Icon={() => <svg />}><i /></SettingsPanel>}
+      <SettingsPanel id="support" title="Help" Icon={() => <svg />}><i /></SettingsPanel>
+    </SettingsHub></SettingsPageId.Provider>
+  );
+  await act(async () => { root.render(view(true)); });
+  await act(async () => openSettingsPanel('data'));
+  expect(host.querySelector('[data-home]')!.closest('[hidden]')).not.toBeNull();
+  await act(async () => { root.render(view(false)); });
+  expect(host.querySelector('[data-home]')!.closest('[hidden]')).toBeNull();
+  expect(host.querySelector('#settings-support')!.hasAttribute('hidden')).toBe(false);
   useSettingsPanels.setState({}, true);
 });

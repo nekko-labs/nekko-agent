@@ -30,17 +30,19 @@ const NOTICES: Array<{ kind: Notice['kind']; title: string; chat: string; rest?:
 ];
 
 /** Settings > Notifications: the notifications you would get, and how many of them you want. */
-export function NotificationsPage({ settings, update, onPhone }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => unknown; onPhone: () => void }) {
+export function NotificationsPage({ settings, update, active = true, onPhone }: { settings: AppSettings; /** This page is the one on screen. */ active?: boolean; update: (patch: Partial<AppSettings>) => unknown; onPhone: () => void }) {
   useTexts();
   const level = notificationLevel(settings);
   const view = useAgentsView();
   const box = useComposerStyle();
   const [phones, setPhones] = useState(0);
+  // Settings keeps every page mounted, so read again each time this one is shown: a phone may have been paired since.
   useEffect(() => {
+    if (!active) return;
     let live = true;
     void window.nekko.getRemoteStatus?.().then((r) => { if (live) setPhones(r?.devices?.filter((d) => !d.revoked).length ?? 0); }, () => {});
     return () => { live = false; };
-  }, []);
+  }, [active]);
   return (
     <div className="settings-hub">
       <SettingsSection bare id="notifications" title={tx('Notifications')}>

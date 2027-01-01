@@ -27,7 +27,7 @@ import { ComputerArt } from '../fleet/ComputerArt.js';
 import { orgGate } from '../cloud/orgModel.js';
 import { useCloudStatus } from '../cloud/useCloudStatus.js';
 import { SettingsHub, SettingsHubHome, SettingsPanel, useSettingsPanelOpen } from '../SettingsPanel.js';
-import { goToSettingsPanel } from '../settingsPanels.js';
+import { goToSettingsPanel, useSettingsPanels } from '../settingsPanels.js';
 import { useFleetGlance } from './fleetGlance.js';
 import { planWord, syncGlance } from './cloudGlance.js';
 import { CloudInvite } from './CloudInvite.js';
@@ -37,6 +37,9 @@ import { Milestones } from './Milestones.js';
 import { hostingLine, ServerPanel, useRemoteStatus } from './ServerPanel.js';
 import { YourCat } from './YourCat.js';
 import './account.css';
+
+/** The pages only someone signed in has. */
+const SIGNED_IN_PAGES = ['plan', 'data'];
 
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
 
@@ -102,13 +105,19 @@ export function AccountPage({ settings, update, active, goTo }: {
   const signedIn = !!status?.signedIn;
   const email = status?.account?.email;
   useEffect(() => {
-    if (!signedIn) { setProfile(null); setBilling(null); return; }
+    if (!signedIn) { setProfile(null); setBilling(null); setError(''); return; }
     setPendingCode(null);
     let live = true;
     // The card does without the name and date when the service can't be reached.
     void cloudApi<AccountProfile>('GET', '/v1/account/profile').then((p) => { if (live) setProfile(p); }).catch(() => {});
     return () => { live = false; };
   }, [signedIn, email]);
+
+  // Closing the account takes its pages away: forget the open one, so signing in again starts at the overview.
+  const signedOut = !!status && !signedIn;
+  useEffect(() => {
+    if (signedOut && SIGNED_IN_PAGES.includes(useSettingsPanels.getState().account ?? '')) useSettingsPanels.setState({ account: null });
+  }, [signedOut]);
 
   const startSignIn = (create: boolean) => {
     if (pendingCode && Date.now() - pendingCode.sentAt > CODE_LIFETIME_MS) setPendingCode(null);
@@ -140,14 +149,13 @@ export function AccountPage({ settings, update, active, goTo }: {
 
   return (
     <div className="account-page" data-testid="account-page">
-      <SettingsHub name={tx('Account')}>
+      <SettingsHub name={tx('Account')} unavailable={signedIn ? undefined : SIGNED_IN_PAGES}>
       <SettingsHubHome className="account-home">
       <MembershipCard status={status} name={name} memberSince={profile?.createdAt} trialEndsAt={billing?.status === 'trialing' ? billing.trialEndsAt : null}
         fleet={fleet} firstChatAt={firstChatAt} chats={mine.length}
         action={signedIn
           ? <button type="button" className="btn" onClick={editName}>{tx('Edit')}</button>
           : <button type="button" className="btn btn-primary" onClick={() => startSignIn(!hasBeenWelcomed())} data-testid="account-sign-in">{pendingCode ? tx('Enter your sign-in code') : tx('Sign up or sign in')}</button>} />
-      {error && <p role="alert" className="text-xs text-danger-text">{error}</p>}
       <div className="account-tiles">
         <Tile id="cloud" title={tx('Sync')} line={sync.text} attention={sync.tone === 'attention'}>
           {(devices.length ? devices : [{ id: 'this', label: null }]).slice(0, 3).map((d) => <DeviceArt key={d.id} label={d.label} width={56} off={resting} />)}
@@ -195,6 +203,7 @@ export function AccountPage({ settings, update, active, goTo }: {
         {signedIn && status && (
           <ErrorBoundary label={msg('Account')}>
             <AccountOverviewSection status={status} busy={busy} setBusy={setBusy} setStatus={setStatus} setError={setError} onProfile={setProfile} />
+            {error && <p role="alert" className="text-xs text-danger-text">{error}</p>}
           </ErrorBoundary>
         )}
         <ErrorBoundary label={msg('Profiles')}><ProfilesSection /></ErrorBoundary>

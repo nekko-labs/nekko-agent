@@ -13,25 +13,30 @@ export const SettingsPageId = createContext('');
 /** Set on a hub page (Account, Look and layout): its own name, for the way back from a nested page. */
 const HubName = createContext<string | null>(null);
 
+/** Pages a hub page cannot show now (Privacy and data, signed out). One left open counts as closed. */
+const Unavailable = createContext<readonly string[]>([]);
+const NONE: readonly string[] = [];
+
 /**
  * A page whose panels are pages of their own (decision 0210): it shows its
  * overview and a list, and a panel opens in its place with a way back. The
  * panels keep their ids, so links and search reach them as on any other page.
  */
-export function SettingsHub({ name, children }: { name: string; children: React.ReactNode }) {
+export function SettingsHub({ name, unavailable = NONE, children }: { name: string; unavailable?: readonly string[]; children: React.ReactNode }) {
   const page = useContext(SettingsPageId);
-  const nested = useSettingsPanels((s) => !!s[page]);
+  const nested = useSettingsPanels((s) => !!s[page] && !unavailable.includes(s[page]));
   // Coming back slides in from the other side; the first look at the page does not move.
   const [been, setBeen] = useState(false);
   useEffect(() => { if (nested) setBeen(true); }, [nested]);
-  return <HubName.Provider value={name}><div className="settings-hub" data-hub-back={(been && !nested) || undefined}>{children}</div></HubName.Provider>;
+  return <HubName.Provider value={name}><Unavailable.Provider value={unavailable}><div className="settings-hub" data-hub-back={(been && !nested) || undefined}>{children}</div></Unavailable.Provider></HubName.Provider>;
 }
 
 /** What a hub page shows besides its list: gone while one of its pages is open. */
 export function SettingsHubHome({ children, className = '' }: { children: React.ReactNode; className?: string }) {
   const page = useContext(SettingsPageId);
   const searching = useContext(SearchingSettings);
-  const nested = useSettingsPanels((s) => !!s[page]);
+  const unavailable = useContext(Unavailable);
+  const nested = useSettingsPanels((s) => !!s[page] && !unavailable.includes(s[page]));
   return <div className={`settings-hub-home ${className}`} hidden={nested && !searching}>{children}</div>;
 }
 
@@ -57,7 +62,8 @@ export function SettingsPanel({ id, title, line, attention = false, Icon, openBy
   const hub = useContext(HubName);
   const shown = useSettingsPanelOpen(id, openByDefault);
   const searching = useContext(SearchingSettings);
-  const other = useSettingsPanels((s) => !!s[page] && s[page] !== id);
+  const unavailable = useContext(Unavailable);
+  const other = useSettingsPanels((s) => !!s[page] && s[page] !== id && !unavailable.includes(s[page]));
   const open = searching || shown;
   if (hub !== null && !searching) {
     return (

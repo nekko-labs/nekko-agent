@@ -46,4 +46,18 @@ describe('Settings > Notifications', () => {
       expect(update).toHaveBeenLastCalledWith(patch);
     }
   });
+
+  it('counts paired phones again each time it is shown', async () => {
+    let devices = [{ revoked: false }];
+    (window as unknown as { nekko: unknown }).nekko = { getRemoteStatus: async () => ({ devices }) };
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const at = (active: boolean) => act(async () => { root.render(<Page settings={{} as AppSettings} update={vi.fn()} active={active} onPhone={() => {}} />); });
+    await at(true);
+    expect(host.textContent).toContain('1 phone');
+    await at(false);
+    devices = [{ revoked: false }, { revoked: false }];
+    await at(true);
+    expect(host.textContent).toContain('2 phones');
+  });
 });

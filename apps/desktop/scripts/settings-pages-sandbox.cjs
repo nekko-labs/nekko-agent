@@ -127,6 +127,11 @@ app.whenReady().then(async () => {
       await record('motion-nested-pages', [[nap, 400], [() => click('[data-piece-row="changes"] [role=switch]'), 700], [() => click('[data-piece-row="stats"] [role=switch]'), 900], [() => click('[data-settings-back]'), 700], [() => click('[data-settings-open="places"]'), 700], [() => click('[aria-label="Show Library in sidebar"]'), 700], [() => click('[aria-label="Show Library in sidebar"]'), 700]]);
       // Compact in the app's own chat list.
       for (const density of ['comfortable', 'compact']) { await run(`layoutFixture.store.setState({ settings: { ...layoutFixture.store.getState().settings, density: '${density}' } }); layoutFixture.store.getState().applyTheme(); layoutFixture.store.setState({ view: 'command' })`); await settle(1200); await shot(`list-${density}`, false); }
+      // Compact: the last chat of a group shows its model line whole, past the group's own edge.
+      const last = await run("(() => { const e = [...document.querySelectorAll('[data-agent-group]')].map((g) => [...g.querySelectorAll('.agent-chip')].filter((c) => c.querySelector('.agent-chip-model:not(:has([data-session-pr-chip]))')).at(-1)).find(Boolean); if (!e) return null; e.dataset.lastChip = ''; const r = e.getBoundingClientRect(); return { x: Math.round(r.left + 40), y: Math.round(r.top + r.height / 2) }; })()");
+      if (last) { win.webContents.sendInputEvent({ type: 'mouseMove', ...last }); await settle(1000); }
+      await check("compact shows the last chat's model line whole", "(() => { const m = document.querySelector('[data-last-chip] .agent-chip-model'); if (!m) return false; const r = m.getBoundingClientRect(); return getComputedStyle(m).opacity === '1' && r.height > 10 && m.contains(document.elementFromPoint(r.left + 14, r.bottom - 3)); })()");
+      await shot('list-compact-hover', false);
     }
     if (win.isVisible()) throw Error('fixture became visible');
   } catch (e) { report.errors.push(String(e.stack || e)); }
