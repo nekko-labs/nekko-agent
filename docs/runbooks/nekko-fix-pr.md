@@ -7,11 +7,11 @@ When `queue-repair.yml` can't land a ready PR by rule (a code conflict, or `gate
 3. It builds the brief on the worker from the repair kind, PR metadata and any local instructions, then runs one Nekko chat there. The default is Claude Code with Sonnet 5.5, unattended (`--approve yolo`). Same-repo PRs only.
 4. It seals the agent's work into one commit by `nekko-agent[bot]`, stages it at `refs/nekko-fix/<n>`, and starts [`nekko-review.yml`](../../.github/workflows/nekko-review.yml). That workflow holds the App's key: it checks that the commit builds on the PR's head and changes no workflow file, then moves the branch to it (never a force-push). With nothing to push, the PR gets `needs-human`. Every update uses fixed status text; details stay in the worker's Nekko chat.
 
-If no machine pushes within an hour, queue repair labels the PR `needs-human` itself. Each PR gets at most three hand-offs.
+If a machine starts and pushes nothing within an hour, or none starts within six, queue repair labels the PR `needs-human` itself. Each PR gets at most three hand-offs.
 
 ## Run it
 
-[Review every PR](review-every-pr.md) runs this first on each pass, so a computer with that automation needs nothing more. To run the fixer alone:
+[Review every PR](review-every-pr.md) runs this first in its fixes half, so a computer with that automation needs nothing more. To run the fixer alone:
 
 The machine needs this repo's checkout on `main`, with `npm install` already run, Nekko Agent running with the account to use signed in, and Hypergate's GitHub credential.
 

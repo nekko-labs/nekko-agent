@@ -16,6 +16,7 @@ export default function PickerModelSettings({ id, close, changed }: {
   }>();
   const latestModels = useRef<NonNullable<typeof library>['models'] | undefined>(undefined);
   const writes = useRef(Promise.resolve());
+  const failedDrawerChanges = useRef(new Map<string, EngineLoadPreset>());
   const [failed, setFailed] = useState(false);
   const request = useRef(0);
   const refresh = useCallback(async () => {
@@ -40,12 +41,26 @@ export default function PickerModelSettings({ id, close, changed }: {
     }
   }, []);
   useEffect(() => { void refresh(); return () => { ++request.current; }; }, [refresh]);
-  const savePreset = (modelId: string, patch: EngineLoadPreset) => {
+  const savePreset = (modelId: string, patch: EngineLoadPreset, fromDrawer = false) => {
     const write = writes.current.then(async () => {
       const row = latestModels.current?.find((model) => model.id === modelId);
       if (!row) throw new Error('Model is no longer in the library.');
-      const preset = { ...row.preset, ...patch };
-      await window.nekko.engineSaveModelPreset(modelId, preset);
+      // Read failures inside the queue, including writes that were still pending when this edit was queued.
+      const failed = failedDrawerChanges.current.get(modelId);
+      const changes = fromDrawer ? { ...failed, ...patch } : patch;
+      const preset = { ...row.preset, ...changes };
+      try {
+        await window.nekko.engineSaveModelPreset(modelId, preset);
+      } catch (error) {
+        if (fromDrawer) failedDrawerChanges.current.set(modelId, changes);
+        throw error;
+      }
+      if (failed) {
+        // A successful Setup edit supersedes a failed drawer edit to the same field.
+        // Use keys, not values: an explicit undefined clears a saved setting.
+        for (const field of Object.keys(changes) as (keyof EngineLoadPreset)[]) delete failed[field];
+        if (!Object.keys(failed).length) failedDrawerChanges.current.delete(modelId);
+      }
       // The next edit must see this write even if the refreshed rows have not landed.
       latestModels.current = latestModels.current?.map((model) => model.id === modelId ? { ...model, preset } : model);
     });
@@ -66,6 +81,6 @@ export default function PickerModelSettings({ id, close, changed }: {
       airllmBackend={status.airllmInstall?.backend} initialSurface="advanced"
       autoloaded={status.settings.autoload?.includes(id)}
       onToggleAutoload={(on) => void window.nekko.engineSetAutoload(id, on).then(updated, () => setFailed(true))}
-      savePreset={savePreset} onDone={updated} onClose={close} />
+      savePreset={(modelId, patch) => savePreset(modelId, patch, true)} onDone={updated} onClose={close} />
   </div>;
 }

@@ -5075,5 +5075,6 @@
   "Summarize older messages, then continue in this chat. Summarizing makes separate model requests, may incur charges, and can affect later replies.": "先总结较早的消息，再在此聊天中继续。总结会另行向模型发送请求，可能产生费用，也可能影响后续回复。",
   "Compact & Continue": "压缩并继续",
   "Compacting before continuing…": "正在压缩，完成后继续…",
-  "Checking the chat before continuing…": "正在检查聊天，完成后继续…"
+  "Checking the chat before continuing…": "正在检查聊天，完成后继续…",
+  "No unused Claude Code folder is confirmed signed out.": "没有已确认退出登录的未使用 Claude Code 文件夹。"
 }

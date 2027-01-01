@@ -89,6 +89,36 @@ describe('the flow map page', () => {
     expect(all('[data-flow-app="gmail"]')).toHaveLength(1);
     expect(all('[data-wire^="use:"]')).toHaveLength(2);
   });
+  it('opens a person’s fold even when it contains 30 automations', async () => {
+    const short = Array.from({ length: 30 }, (_, n) => wf(`job-${n}`, `Job ${n}`, { steps: [] }));
+    await act(async () => {
+      useFlowScope.setState({ across: true });
+      root.render(<FlowPage page="automations" snapshot={{ workflows: short, runs: [] }} onEdit={() => {}} onRunners={() => {}} />);
+    });
+    expect(all('[data-flow-item^="here/"]')).toHaveLength(0);
+    await click('[data-flow-fold="you"]');
+    expect(q('[data-flow-fold="you"]')).toBeNull();
+    expect(all('[data-flow-item^="here/"]')).toHaveLength(30);
+  });
+  it('shows the first rows of a large Top to bottom fold at a readable zoom', async () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1100);
+    try {
+      const short = Array.from({ length: 30 }, (_, n) => wf(`job-${n}`, `Job ${n}`, { steps: [] }));
+      await act(async () => root.render(<FlowPage key="short-canvas" page="automations" snapshot={{ workflows: short, runs: [] }} onEdit={() => {}} onRunners={() => {}} />));
+      await click('[data-flow-fold="you"]');
+      expect(q('.flow-world')?.hasAttribute('data-far')).toBe(false);
+      const world = q('.flow-world')!;
+      const first = q('[data-flow-item="here/job-0"]')!;
+      const y = (element: HTMLElement) => Number(element.style.transform.match(/translate\([^,]+, (-?[\d.]+)px\)/)?.[1]);
+      const top = y(world) + y(first) * Number(world.style.getPropertyValue('--flow-z'));
+      expect(top).toBeGreaterThanOrEqual(0);
+      expect(top).toBeLessThan(100);
+    } finally {
+      height.mockRestore();
+      width.mockRestore();
+    }
+  });
   it('tapping tags the message box and lights the matches; again takes it away', async () => {
     await click('[data-flow-app="gmail"]');
     expect(q('[data-flow-tag="app"]')?.textContent).toContain('Gmail');

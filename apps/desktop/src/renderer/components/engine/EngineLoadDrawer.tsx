@@ -115,7 +115,6 @@ export function EngineLoadDrawer({
 
   const edits = useRef(0);
   const [saveFailed, setSaveFailed] = useState(false);
-  const failedChanges = useRef<EngineLoadPreset | undefined>(undefined);
   const configure = (next: LoadParams, nextSplit = split, changes: Partial<LoadParams> = {}) => {
     const revision = ++edits.current;
     setParams(next);
@@ -128,7 +127,6 @@ export function EngineLoadDrawer({
       // only touch setup picks when this edit explicitly changes them.
       const { engine: _engine, draftModelId: _draft, speculative: _speculative, ...settings } = next;
       patch = {
-        ...failedChanges.current,
         ...Object.fromEntries(Object.entries(settings).filter(([key, value]) => {
           const field = key as keyof LoadParams;
           return value !== saved.params[field] || value !== params[field];
@@ -143,13 +141,9 @@ export function EngineLoadDrawer({
       presetWrites = write.then(() => {}, () => {});
     }
     void write.then(() => {
-      if (edits.current === revision) {
-        failedChanges.current = undefined;
-        onDone();
-      }
+      if (edits.current === revision) onDone();
     }, () => {
       if (edits.current === revision) {
-        if (savePreset) failedChanges.current = patch;
         setSaveFailed(true);
         pushToast('error', tx('Couldn’t save settings for {model}.', { model: model.name }));
       }

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="membership_pro">Pro</string>
+    <string name="membership_free">Free</string>
+    <string name="membership_trial">Trial</string>
+    <string name="membership_enterprise">Enterprise</string>
+    <string name="membership_relay">Nekko Relay · 无需 VPN 即可连接</string>
+    <string name="membership_sync">同步 · 在另一台设备上继续聊天</string>
+    <string name="membership_recommended">推荐</string>
+    <string name="membership_auto">两个都选中：自动。只选一个则仅使用该线路。</string>
+    <string name="membership_now">通过 %1$s 连接</string>
+    <string name="settings_milestones">里程碑</string>
+    <string name="settings_paired_milestone">✓ 已配对手机</string>
+    <string name="settings_first_chat">✓ 首次聊天</string>
+    <string name="settings_start_chat">下一步：开始你的第一次聊天</string>
+    <string name="settings_chat_progress">此电脑上的聊天：%1$d/50</string>
+</resources>

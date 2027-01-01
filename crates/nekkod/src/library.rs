@@ -164,8 +164,8 @@ impl Library {
         self.run(move |cfg| {
             let rows = lib::list(&cfg)?;
             let engines = status["engines"].as_array().map(Vec::as_slice).unwrap_or_default();
-            let (view, preset) = crate::model_setup::edit(&rows, engines, &id, patch.as_ref())?;
-            if patch.is_some() {
+            let (view, preset) = crate::model_setup::request(&rows, engines, &id, patch.as_ref())?;
+            if let Some(preset) = preset {
                 lib::save_preset(&cfg, &id, &preset)?;
             }
             Ok(view)

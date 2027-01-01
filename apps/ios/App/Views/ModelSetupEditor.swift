@@ -32,6 +32,7 @@ private struct SetupControl: Identifiable {
     let choices: [String: String]?
     let min: Int64
     let max: Int64
+    let requiresResolution: Bool
 
     init?(_ raw: JSONValue) {
         guard let key = raw["key"]?.string, setupLabels[key] != nil, let current = raw["value"]?.string else { return nil }
@@ -40,6 +41,7 @@ private struct SetupControl: Identifiable {
         choices = raw["choices"]?.object?.compactMapValues { $0.string }
         min = raw["min"]?.int64 ?? 0
         max = raw["max"]?.int64 ?? 0
+        requiresResolution = raw["requiresResolution"]?.bool == true
     }
 
     var primary: Bool { ["engine", "draftModelId", "contextTokens", "parallelSlots"].contains(id) }
@@ -143,6 +145,18 @@ struct ModelSetupEditor<Details: View>: View {
     @State private var edits: [String: String] = [:]
     @State private var failed = false
     @State private var busy = true
+    @State private var savedEngine = ""
+    @State private var supportsPreview = false
+
+    private var incompatibleEdits: [String] {
+        edits.keys.filter { key in
+            key != "engine" && !controls.contains { $0.id == key && ($0.choices == nil || $0.valid(edits[key] ?? "")) }
+        }
+    }
+
+    private var needsDraft: Bool {
+        controls.contains { $0.requiresResolution } && (edits["draftModelId"] ?? "").isEmpty
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -155,6 +169,13 @@ struct ModelSetupEditor<Details: View>: View {
                     Text("More controls").frame(minHeight: 44)
                 }
             }
+            if !incompatibleEdits.isEmpty {
+                Text("Some edits don’t apply to this engine.").font(.footnote)
+                Button("Discard incompatible edits") {
+                    for key in incompatibleEdits { edits.removeValue(forKey: key) }
+                }.frame(minHeight: 44)
+            }
+            if needsDraft { Text("Choose None or a compatible draft model.").font(.footnote) }
             if controls.isEmpty && failed { details() }
             if !controls.isEmpty {
                 DisclosureGroup { details() } label: { Text("Model details").frame(minHeight: 44) }
@@ -162,7 +183,9 @@ struct ModelSetupEditor<Details: View>: View {
                     Text("Save for next load").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 32)
                 }
                     .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(palette.accent)
-                    .disabled(edits.isEmpty || controls.contains { field in edits[field.id].map { !field.valid($0) } ?? false })
+                    .disabled(edits.isEmpty || !incompatibleEdits.isEmpty || needsDraft || controls.contains { field in
+                        edits[field.id].map { !field.valid($0) } ?? false
+                    })
                     .accessibilityIdentifier("setup.save")
             }
         }
@@ -172,7 +195,16 @@ struct ModelSetupEditor<Details: View>: View {
 
     @ViewBuilder private func control(_ field: SetupControl) -> some View {
         let label = setupLabels[field.id] ?? field.id
-        let text = Binding(get: { edits[field.id] ?? field.value }, set: { edits[field.id] = $0 == field.value ? nil : $0 })
+        let text = Binding(get: {
+            if let pending = edits[field.id], field.valid(pending) || field.choices == nil { return pending }
+            return field.value
+        }, set: { next in
+            if field.id == "engine" && supportsPreview {
+                if next != field.value { Task { await request(save: false, engine: next) } }
+            } else {
+                edits[field.id] = next == field.value ? nil : next
+            }
+        })
         let stops = field.stops
         if !stops.isEmpty {
             SetupSlider(id: field.id, label: label, stops: stops, text: text)
@@ -199,22 +231,40 @@ struct ModelSetupEditor<Details: View>: View {
         }
     }
 
-    private func request(save: Bool) async {
+    private func accept(_ fields: [JSONValue], engine: String?) {
+        controls = fields.compactMap(SetupControl.init)
+        if let engine {
+            edits["engine"] = engine == savedEngine ? nil : engine
+        } else {
+            savedEngine = controls.first { $0.id == "engine" }?.value ?? ""
+            edits.removeAll()
+        }
+    }
+
+    private func request(save: Bool, engine: String? = nil) async {
         busy = true
         failed = false
         defer { busy = false }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-uiTestModelSetup") && computer == nil {
             if save { SetupSample.edits.merge(edits) { _, next in next } }
-            let sample: JSONValue = [
-                ["key": "engine", "value": "llama", "choices": ["llama": "llama.cpp", "flyx": "flyx"]],
-                ["key": "draftModelId", "value": .string(SetupSample.edits["draftModelId"] ?? "none"), "choices": ["none": "None", "draft": "Qwen3 0.6B"]],
+            let selected = engine ?? SetupSample.edits["engine"] ?? "llama"
+            var sample: [JSONValue] = [
+                ["key": "engine", "value": .string(selected), "choices": ["llama": "llama.cpp", "flyx": "flyx", "bloomery": "Bloomery"]],
                 ["key": "contextTokens", "value": .string(SetupSample.edits["contextTokens"] ?? "32768"), "min": 1, "max": 131072],
-                ["key": "parallelSlots", "value": "2", "min": 1, "max": 8],
-                ["key": "gpuLayers", "value": "0", "min": 0, "max": 48],
             ]
-            controls = sample.array?.compactMap(SetupControl.init) ?? []
-            edits.removeAll()
+            if selected != "bloomery" {
+                sample.insert(["key": "draftModelId", "value": .string(SetupSample.edits["draftModelId"] ?? "none"),
+                               "choices": ["none": "None", "draft": "Qwen3 0.6B"]], at: 1)
+            }
+            if selected == "llama" || selected.isEmpty {
+                sample += [
+                    ["key": "parallelSlots", "value": "2", "min": 1, "max": 8],
+                    ["key": "gpuLayers", "value": "0", "min": 0, "max": 48],
+                ]
+            }
+            supportsPreview = true
+            accept(sample, engine: engine)
             return
         }
         #endif
@@ -222,10 +272,11 @@ struct ModelSetupEditor<Details: View>: View {
         do {
             var args: [JSONValue] = [.string(model)]
             if save { args.append(.object(edits.mapValues { .string($0) })) }
+            if let engine, engine != savedEngine { args.append(["previewEngine": .string(engine)]) }
             let reply = try await store.call(change: Channels.engineModelSetup, args)
             guard store.activeId == computer, let fields = reply["fields"]?.array else { failed = true; return }
-            controls = fields.compactMap(SetupControl.init)
-            edits.removeAll()
+            supportsPreview = reply["supportsEnginePreview"]?.bool == true
+            accept(fields, engine: engine)
             if save { await store.loadAllModels(force: true) }
         } catch { failed = true }
     }

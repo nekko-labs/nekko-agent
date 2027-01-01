@@ -7,7 +7,7 @@ import { BanIcon, CheckIcon, ChevronIcon, CloudIcon, GlobeIcon, LaptopIcon, Term
 import { TerminalPane } from '../TerminalPane.js';
 import { ProviderMark } from '../providers/ProviderMark.js';
 import { accountIdentity, identityLine } from '../../providerAccounts.js';
-import { ClaudeAccounts, addableLogins, signInEmail, useFoundLogins, type ClaudeFolder, type KnownIdentity } from './ClaudeAccounts.js';
+import { ClaudeAccounts, addableLogins, claudeFolderInUse, signInEmail, useFoundLogins, type ClaudeFolder, type KnownIdentity } from './ClaudeAccounts.js';
 import { claudeProfileConflict } from './claudeProfiles.js';
 import { ClaudeWhyLink, useClaudeCodeStatus, useClaudePolicy } from './ClaudeAgent.js';
 import { CLAUDE_CODE_APP, SubscriptionAppNotice } from '../providers/SubscriptionAppNotice.js';
@@ -233,15 +233,6 @@ export function ClaudeSetup({
 
   const subs = providers.filter((p) => p.kind === CLAUDE_CODE_PROVIDER_KIND);
   const [statusRev, setStatusRev] = useState(0);
-  const statuses = useClaudeCodeStatuses(subs, statusRev);
-  // Who each connected account is: its own status, or what nekkod last read until that answers.
-  const identities = subs.flatMap((p): KnownIdentity[] => {
-    const s = statuses[p.id];
-    const label = identityLine(accountIdentity(p, { claude: s })) || p.label;
-    if (s) return s.installed && s.loggedIn ? [{ ...s, label }] : [];
-    return p.account?.signedIn && p.account.email ? [{ label, email: p.account.email, orgId: p.account.orgId, subscriptionType: p.account.plan }] : [];
-  });
-
   // Which Claude Code folder this setup signs in: the usual `~/.claude` the
   // first time; the accounts screen picks one for every other account
   // (`undefined` until it has).
@@ -249,7 +240,6 @@ export function ClaudeSetup({
   const adding = target !== undefined;
   const folder = target ?? undefined;
   const [email, setEmail] = useState('');
-  const logins = useFoundLogins(step === 'accounts' && !connected, providers);
   const { status, checking, refresh } = useClaudeCodeStatus(undefined, folder);
   const terminal = useInlineTerminal(refresh);
   const flow = claudeFlowStep(status, false);
@@ -258,6 +248,17 @@ export function ClaudeSetup({
   const [details, setDetails] = useState(false);
   const [slow, setSlow] = useState(false);
   const termPurpose = terminal.term?.purpose;
+  // Install in the default terminal before looking for another account's folder.
+  const installForAccounts = step === 'accounts' && (!status?.installed || termPurpose === 'install');
+  const logins = useFoundLogins(step === 'accounts' && !installForAccounts && !connected, providers);
+  const statuses = useClaudeCodeStatuses(installForAccounts ? [] : subs, statusRev);
+  // Who each connected account is: its own status, or what nekkod last read until that answers.
+  const identities = subs.flatMap((p): KnownIdentity[] => {
+    const s = statuses[p.id];
+    const label = identityLine(accountIdentity(p, { claude: s })) || p.label;
+    if (s) return s.installed && s.loggedIn ? [{ ...s, label }] : [];
+    return p.account?.signedIn && p.account.email ? [{ label, email: p.account.email, orgId: p.account.orgId, subscriptionType: p.account.plan }] : [];
+  });
 
   // Close the terminal once it did its job: Claude Code installed, or the login signed in.
   useEffect(() => {
@@ -268,13 +269,20 @@ export function ClaudeSetup({
 
   useEffect(() => {
     if (step !== 'code' || !auto || terminal.term) return;
+    if (adding && (flow === 'signin' || flow === 'install')) {
+      if (checking) return;
+      if (claudeFolderInUse(useStore.getState().providers, target) || !status?.installed || (!status.loggedIn && status.message)) {
+        toAccounts();
+        return;
+      }
+    }
     if (flow === 'install' || flow === 'signin') {
       void terminal.open(flow, folder, adding ? email : undefined).then((opened) => { if (!opened) setAuto(false); });
     } else if (flow === 'connect') {
       setAuto(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, auto, flow, termPurpose]);
+  }, [step, auto, flow, termPurpose, checking]);
 
   // Signed in: on to the account. Signed out again: back to Claude Code.
   useEffect(() => {
@@ -295,7 +303,11 @@ export function ClaudeSetup({
   /** The accounts there are, and a way to add another. */
   const toAccounts = () => { stopTerminal(); setTarget(undefined); setStep('accounts'); };
   /** Set up the account in `to`: straight to it when it is signed in, else sign in first. */
-  const setUp = (to: ClaudeFolder, signIn: boolean) => { setTarget(to); setAuto(signIn); setStep('code'); };
+  const setUp = (to: ClaudeFolder, signIn: boolean) => {
+    if (signIn && claudeFolderInUse(useStore.getState().providers, to)) return;
+    if (signIn && to === null) refresh();
+    setTarget(to); setAuto(signIn); setStep('code');
+  };
 
   const [saving, setSaving] = useState(false);
   const check = status?.installed && status.loggedIn && status.auth === 'subscription' ? claudeAccountCheck(status, identities) : null;
@@ -338,7 +350,7 @@ export function ClaudeSetup({
   const apiSource: ProviderKind = apiKind && CLAUDE_API_SOURCES.some((s) => s.kind === apiKind) ? apiKind : 'anthropic';
 
   const progress = claudeWizardProgress(step, !!connected);
-  const screenKey = connected ? 'done' : step === 'code' ? `code-${claudeCodeScreen(flow, termPurpose)}` : step;
+  const screenKey = connected ? 'done' : step === 'code' || installForAccounts ? `code-${claudeCodeScreen(flow, termPurpose)}` : step;
 
   let body: React.ReactNode;
   let footer: React.ReactNode;
@@ -392,16 +404,18 @@ export function ClaudeSetup({
       )}
     </>;
     footer = <><span className="flex-1" /><button type="button" className="btn btn-primary" disabled={!choice} onClick={go}>{tx('Continue')}</button></>;
-  } else if (step === 'accounts') {
+  } else if (step === 'accounts' && !installForAccounts) {
+    const free = logins?.free;
+    const canSignIn = free !== undefined && !claudeFolderInUse(providers, free);
     body = logins
-      ? <ClaudeAccounts connected={subs} statuses={statuses} addable={addableLogins(logins.found, identities)} email={email} onEmail={setEmail}
+      ? <ClaudeAccounts connected={subs} statuses={statuses} addable={addableLogins(logins.found, identities)} canSignIn={canSignIn} email={email} onEmail={setEmail}
           onUse={(to) => setUp(to, false)} onSignedInAgain={() => { setStatusRev((n) => n + 1); void refreshProviders(); }} />
       : <div className="claude-wiz-hero"><span className="claude-spin claude-wiz-hero-spin" /><h3>{tx('Looking for your Claude accounts')}</h3><p>{tx('This takes a second.')}</p></div>;
     footer = <>
       {back(toChoose)}<span className="flex-1" />
-      <button type="button" className="btn btn-primary" disabled={!logins || (!!email.trim() && !signInEmail(email))} onClick={() => logins && setUp(logins.free, true)}>{tx('Sign in with Claude')}</button>
+      <button type="button" className="btn btn-primary" disabled={!canSignIn || (!!email.trim() && !signInEmail(email))} onClick={() => { if (canSignIn) setUp(free, true); }}>{tx('Sign in with Claude')}</button>
     </>;
-  } else if (step === 'code') {
+  } else if (step === 'code' || installForAccounts) {
     const screen = claudeCodeScreen(flow, termPurpose);
     const another = adding;
     const toBack = adding ? toAccounts : toChoose;
@@ -424,12 +438,12 @@ export function ClaudeSetup({
       footer = <>
         {back(toBack)}<span className="flex-1" />
         <button type="button" className="claude-link" onClick={refresh} disabled={checking}>{checking ? tx('Checking…') : tx('Already installed? Check again')}</button>
-        <button type="button" className="btn btn-primary" onClick={() => setAuto(true)}>{tx('Install')}</button>
+        <button type="button" className="btn btn-primary" onClick={() => { if (installForAccounts) void terminal.open('install'); else setAuto(true); }}>{tx('Install')}</button>
       </>;
     } else if (screen === 'installing') {
       body = <>
         <h3>{tx('Installing Claude Code')}</h3>
-        <p className="claude-wiz-sub">{tx('Sign-in starts by itself when it finishes.')}</p>
+        {!installForAccounts && <p className="claude-wiz-sub">{tx('Sign-in starts by itself when it finishes.')}</p>}
         <p className="claude-wiz-line"><span className="claude-spin" />{slow ? tx('This is taking longer than usual. Check the terminal below.') : tx('Running Anthropic’s installer…')}</p>
         {terminalToggle}
       </>;
