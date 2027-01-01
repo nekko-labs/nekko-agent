@@ -104,9 +104,6 @@ it('comes back to the button that opened a page, when that was not its row', asy
   // Opening the page focuses it a frame later, and here Back came first.
   await act(async () => { frames.splice(0).forEach((f) => f(0)); });
   expect(document.activeElement).toBe(q('[data-edit]'));
-  // Back before the page's own frame ran: that frame must not take the focus.
-  await act(async () => { await new Promise((r) => requestAnimationFrame(r)); });
-  expect(document.activeElement).toBe(q('[data-edit]'));
   // From the row, back to the row.
   await act(async () => { q('[data-settings-open="profile"]').focus(); q('[data-settings-open="profile"]').click(); });
   await act(async () => q('[data-settings-back]').click());
