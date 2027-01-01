@@ -50,14 +50,18 @@ const bridge: any = {
   pendingInput: async () => ({}), runningSessions: async () => [], listTasks: async () => [],
   listInstalledSkills: async () => [], listExternalSkills: async () => [], listTools: async () => [], getMcpStatus: async () => [], listSkills: async () => [], listShells: async () => [], listChanges: async () => [], listFiles: async () => [], getUsageSummary: async () => null,
   previewContext: async () => ({ items: [], totalTokens: 0, budget: 128000 }), getGitStatus: async () => ({ repo: false }),
-  setSessionOptions: async (_id: string, patch: any) => { calls.push(patch); if (patch.imageShape && scene.failShape) throw new Error("Shape refused"); await wait((window as any).photoStage.slow ?? 0); if (scene.legacy && (patch.imageShape || patch.imageFields)) return { ...record }; if (patch.imageShape || patch.imageFields) record.imageParams = { ...record.imageParams, ...(patch.imageShape ?? patch.imageFields) }; else Object.assign(record, patch); return { ...record, messages: [...record.messages] }; },
+  setSessionOptions: async (_id: string, patch: any) => { calls.push(patch); if (patch.chatType === 'video' && scene.animateDelay) {
+      await wait(1300);
+      if (scene.animateFail) throw new Error('Video refused');
+    }
+    if (patch.imageShape && scene.failShape) throw new Error("Shape refused"); await wait((window as any).photoStage.slow ?? 0); if (scene.legacy && (patch.imageShape || patch.imageFields)) return { ...record }; if (patch.imageShape || patch.imageFields) record.imageParams = { ...record.imageParams, ...(patch.imageShape ?? patch.imageFields) }; else Object.assign(record, patch); return { ...record, messages: [...record.messages] }; },
   engineStatus: async () => (await wait((window as any).photoStage?.slowCheck ?? 0), { install: { available: [] }, diffusionInstall: { available: [], binPath: '/engine/sd-server' }, running: false, resident: [], log: [], port: 11500, settings: {} }),
   engineModels: async () => library, engineDownloads: async () => [], machineRecommendations: async () => null,
   engineImageCompanions: async (id: string) => (can[id] ? { label: id, ready: true, files: [], missingBytes: 0, capabilities: can[id][0], defaults: { steps: can[id][1], cfgScale: can[id][2] } } : null),
   onAgentEvent: (f: any) => { hear.add(f); return () => hear.delete(f); },
   stopChat: async () => { stopped = true; },
   getSessionPage: async () => ({ ...record, photoFieldsSupported: !scene.legacy, messages: [...record.messages] }),
-  getComposerDraft: async () => scene.reopen?.startsWith('@paired:') ? { revision: '', draft: null } : null,
+  getComposerDraft: async () => scene.animateDelay || scene.reopen?.startsWith('@paired:') ? { revision: '', draft: null } : null,
   setComposerDraft: async (_id: string, _revision: string, draft: any) => {
     calls.push({ autosave: draft?.text, imageCount: draft?.images?.length ?? 0 });
     return { revision: 'saved' };

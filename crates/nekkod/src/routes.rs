@@ -2135,11 +2135,13 @@ async fn session_op(
             // `nekko-blob:` references where pictures are (decision 0072, `session:blob`).
             // Every other caller, the phones, CLI and MCP included, gets data URLs as ever.
             "session:get" if arg(&args, 1).get("pictures").and_then(Value::as_str) == Some("refs") => {
-                let chat = store.get_refs(id).unwrap_or(Value::Null);
-                if arg(&args, 1).get("photoSettings") == Some(&Value::Bool(true)) && chat.is_object() {
-                    return Ok(json!({"chatType": chat["chatType"], "imageParams": chat["imageParams"]}));
+                if arg(&args, 1).get("photoSettings") == Some(&Value::Bool(true)) {
+                    return Ok(store.meta(id).map_or(
+                        Value::Null,
+                        |meta| json!({"chatType":meta.get("chatType"),"imageParams":meta.get("imageParams")}),
+                    ));
                 }
-                Ok(chat)
+                Ok(store.get_refs(id).unwrap_or(Value::Null))
             }
             "session:get" => Ok(store.get(id).unwrap_or(Value::Null)),
             "session:getComposerDraft" if args.len() == 1 => store.composer_draft(id),

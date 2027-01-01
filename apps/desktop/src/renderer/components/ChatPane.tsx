@@ -4073,10 +4073,18 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     return false;
   };
   /** Back to the stage: the picture moves from the reply (or the canvas) to the frame it is edited or animated in. */
-  const pictureToStage = (src: string, flight: ReturnType<typeof captureFlight>) => {
+  const pictureToStage = (src: string, flight: ReturnType<typeof captureFlight>, animate = false) => {
     return readPhoto(src).then((photo) => {
       // First, so the edit takes its shape and a clip starts from it.
       if (paneRef.current?.dataset.sessionId !== sessionId) return false;
+      // Animate must be private before the layout effect can schedule any draft write.
+      if (animate) {
+        const current = latestDraft.current.images;
+        if (stageFirstPhoto(current, photo) !== current) {
+          if (!draftSync.current) return false;
+          draftSync.current.localFrames = true;
+        }
+      }
       flushSync(() => setPendingImages((current) => stageFirstPhoto(current, photo)));
       if (latestDraft.current.images[0] !== photo) {
         useStore.getState().pushToast('info', tx('There are already 4 photos below the chat. Remove the one you want to replace, then try again.'));
@@ -4102,7 +4110,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       if (!photoFits(v.src)) return;
       // Copied first: the canvas goes with Photo mode.
       const flight = captureFlight(from);
-      pictureToStage(v.src, flight).then(async (attached) => {
+      pictureToStage(v.src, flight, true).then(async (attached) => {
         if (!attached) return;
         const s = await choosePanelMode(sessionId, 'video', session ?? undefined);
         if (!s) throw new Error('This chat could not change mode.');
