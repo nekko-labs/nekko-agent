@@ -413,7 +413,7 @@ impl Server {
         m.insert("flyxInstall".into(), flyx);
         m.insert("bloomeryInstall".into(), bloomery);
         m.insert("engines".into(), engines);
-        for k in ["running", "startedAt", "resident", "loading", "log", "port"] {
+        for k in ["running", "startedAt", "resident", "loading", "log", "port", "pressureModel"] {
             if let Some(v) = state.get(k) {
                 m.insert(k.into(), v.clone());
             }

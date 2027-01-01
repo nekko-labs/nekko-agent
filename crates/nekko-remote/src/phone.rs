@@ -835,6 +835,21 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
                 return Err(denied("value-invalid", "draft"));
             }
         }
+        "model:recover" => {
+            id(0, "model id")?;
+            let valid = match arg(1).as_str() {
+                Some("inspect" | "apps") => args.len() == 2,
+                Some("retry") => args.len() == 3 && arg(2).as_u64().is_some_and(|n| (512..=1048576).contains(&n)),
+                Some("confirm") => {
+                    args.len() == 3
+                        && arg(2).as_str().is_some_and(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                }
+                _ => false,
+            };
+            if !valid {
+                return Err(denied("value-invalid", "recovery choice"));
+            }
+        }
         "model:load" | "model:unload" => {
             id(0, "provider id")?;
             id(1, "model id")?;
@@ -1177,6 +1192,9 @@ pub fn redact(channel: &str, result: Value) -> Value {
         "engine:status" => {
             // With what a device may set, so reading the Model Server's choices needs no change proof.
             let mut view = crate::phone_views::engine(&result, &policy().views);
+            if let (Some(o), Some(id)) = (view.as_object_mut(), result.get("pressureModel").and_then(Value::as_str)) {
+                o.insert("pressureModel".into(), json!(id));
+            }
             if let (Some(o), Some(s)) = (view.as_object_mut(), result.get("settings").filter(|s| s.is_object())) {
                 o.insert("settings".into(), pick(s, &policy().model_server_view));
             }
@@ -3157,6 +3175,21 @@ mod tests {
                 refused("key-invalid", "device:registerKey")
             );
             assert_eq!(r.devices.device("phone-1").unwrap().key, None);
+        }
+
+        #[test]
+        fn recovery_needs_a_fresh_signature_and_accepts_no_process_names() {
+            let k = signer(32);
+            let channel = "model:recover";
+            let args = json!(["m", "apps"]);
+            let r = policy_rig(ON, Some(&k), None, "guardrails");
+            assert_eq!(r.ask(channel, args.clone(), None), refused("proof-required", channel));
+            let p = proof(&k, "phone-1", channel, &args, NOW as i64);
+            assert!(r.ask(channel, args.clone(), Some(p.clone())).is_ok());
+            assert_eq!(r.ask(channel, args, Some(p)), refused("proof-replayed", channel));
+            assert!(screen(channel, &[json!("m"), json!("confirm"), json!("Chrome")]).is_err());
+            assert!(screen(channel, &[json!("m"), json!("apps"), json!(123)]).is_err());
+            assert!(screen(channel, &[json!("m"), json!("retry"), json!(0)]).is_err());
         }
 
         #[test]

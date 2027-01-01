@@ -49,6 +49,11 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import com.nekko.android.ui.panes.PaneLabels
@@ -685,6 +690,47 @@ class ChatModesTest {
     }
 
     /** The whole screen, so sheets, menus and the status bar show as on the phone. */
+    @Test fun recoverLoadWithoutClosingAnythingOnReview() {
+        val actions = mutableListOf<String>()
+        val server = com.nekko.android.monitors.ServerActions({}, {}, {}, {}) { _, action, value ->
+            actions += action
+            when (action) {
+                "inspect" -> buildJsonObject { put("current", 16384); put("recommended", 8192); put("estimatedFit", true) }
+                "apps" -> buildJsonObject { put("apps", kotlinx.serialization.json.JsonArray(listOf(buildJsonObject {
+                    put("name", "Firefox"); put("bytes", 2147483648L); put("token", "fixture")
+                }))) }
+                else -> buildJsonObject { put("ok", true); if (value != null) put("value", value) }
+            }
+        }
+        compose.setContent {
+            NekkoTheme(dark = false) {
+                androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) {
+                    val engine = com.nekko.protocol.EngineStatus(installed = true, running = true, pressureModel = "test",
+                        server = com.nekko.protocol.ModelServerSettings())
+                    com.nekko.android.ui.chat.AgentDetails(com.nekko.android.monitors.HardwareState(engine = engine), null,
+                        "Office", { "Local model" }, { "Unloaded" }, server)
+                }
+            }
+        }
+        fun tap(label: String) = compose.onNodeWithText(label).performScrollTo().performClick()
+        tap("Reduce context")
+        compose.waitForIdle()
+        compose.onNodeWithTag("recovery.slider").performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(4096f) }
+        tap("Review apps")
+        compose.waitForIdle()
+        compose.onNodeWithText("Firefox", substring = true).performScrollTo()
+        shot("pressure")
+        compose.onNodeWithText("Firefox", substring = true).performClick()
+        compose.waitForIdle()
+        shot("confirm")
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle { assertEquals(listOf("inspect", "apps"), actions) }
+        compose.onNodeWithText("Firefox", substring = true).performClick()
+        compose.onNodeWithText("Close Firefox").performClick()
+        tap("Retry with 4096 tokens")
+        compose.runOnIdle { assertEquals(listOf("inspect", "apps", "confirm", "retry"), actions) }
+    }
+
     private fun shot(name: String) {
         // takeScreenshot is null now and then while the display is busy; a moment later it isn't.
         var shot: Bitmap? = null

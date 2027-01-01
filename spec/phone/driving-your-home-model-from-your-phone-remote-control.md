@@ -6,6 +6,12 @@ split-from: SPEC.md (2026-10-22)
 
 # Driving your home model from your phone (remote control)
 
+## Recover a local model load
+
+When the host refuses or stops a load for memory or allocation failure (including refusal below the 1 GiB system memory or Windows commit floor), the paired phone's Model Server controls should explain that the failed load has already stopped. Show resident models to unload individually, an adjustable smaller context with an estimated recommendation, and an optional review of the largest eligible desktop apps. Nothing closes just by opening the list. Confirm a named app before asking it to quit. The host may prompt to save work. Retry once with the chosen context, retaining the saved preset for later loads.
+
+Recovery requires signed Change permission and an unlocked server. App choices expire, are bound to the current failure and process identities, and never include arbitrary names or process IDs as commands. A newer load invalidates the old recovery, and only one retry can use a given failure. No remote force quit. Native and live-host verification pending.
+
 The user opens **Settings → Remote access**, picks how the phone connects (`[changed 2026-10-23]`, see "Two ways to connect" below), and taps **Pair a device**: a QR appears carrying a **single-use pairing code that expires in 10 minutes**. They scan it from the phone (the Nekko Agent app, the phone's camera app, which opens the Nekko Agent app, or any browser) and the phone shows up under **Paired devices** with a live connection dot. A phone browser gets the app against the home machine, limited to what a paired phone may do (`[updated 2026-10-14]`, see "What a paired phone may do"): chats, approvals and questions work; training runs, goals, the Agent board, terminals and most settings are refused by the computer. The native app is the focused version of the same thing (next section). Inference and tool calls execute locally under the machine's guardrails/sandbox.
 
 **Re-pair and name the computer.** `[implemented 2026-11-05, #1771]` Each paired phone has **Re-pair** to open a fresh QR without revoking it. iPhone and Android reuse the saved computer by its pinned identity key when routes or room credentials change. **Computer name** in the same settings card is editable and defaults to the system hostname, not “Mac”; phone-local nicknames are preserved. A true host-key reset stays a different identity. Details and verification limits: [relay-credential-and-re-pairing.md](relay-credential-and-re-pairing.md).

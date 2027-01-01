@@ -225,6 +225,7 @@ export const PHONE_CHANNELS = [
   'engine:settings',
   'engine:unloadAll',
   'model:load',
+  'model:recover',
   'model:unload',
   'models:list',
   'monitor:summary',
@@ -610,6 +611,7 @@ export const PHONE_OPEN_CHANNELS: readonly string[] = ['app:info'];
  */
 export const PHONE_PROVIDER_CHANGE_CHANNELS: readonly string[] = ['providers:saveSealed', 'providers:setEnabled'];
 export const PHONE_CHANGE_CHANNELS: readonly string[] = [
+  'model:recover',
   'engine:modelSetup',
   'chat:generateImage',
   // A voice turn on the computer (Narrate, Voice over, Edit, Convert, Transcribe): phone-access-voice.ts.
@@ -999,7 +1001,7 @@ export const PHONE_OPTION_VALUES = {
 export const PHONE_ENGINE_KEYS = ['autoStart', 'autoload', 'idleTtlSeconds', 'jitLoad', 'maxLoaded', 'overloadGuard'] as const;
 export const PHONE_MODEL_SERVER_VIEW = [...PHONE_ENGINE_KEYS, 'clientModelSettings', 'shareWithComputers', 'overloadReserveMB'] as const;
 /** Refused with `server-locked` while the Model Server sets its own. */
-export const PHONE_MODEL_SETTING_CHANNELS = ['engine:modelSetup', 'engine:saveModelPreset', 'engine:settings', 'engine:unloadAll', 'model:load'] as const;
+export const PHONE_MODEL_SETTING_CHANNELS = ['engine:modelSetup', 'engine:saveModelPreset', 'engine:settings', 'engine:unloadAll', 'model:load', 'model:recover'] as const;
 /** A preset's keys that name files on the machine, which stay there. */
 export const PHONE_PRESET_PATH_KEYS = ['clip_g', 'clip_l', 'llm', 'llm_vision', 't5xxl', 'taesd', 'vae'] as const satisfies readonly ImageCompanionRole[];
 // A new companion role fails to compile here until a phone is refused its path too.
@@ -1463,6 +1465,14 @@ export function screenPhoneCall(
       if (typeof args[1] !== 'string' || args[1] === '') throw new PhoneAccessError('value-invalid', 'message id');
       if (args.length > 2) throw new PhoneAccessError('option-denied', 'extra argument');
       return {};
+    case 'model:recover': {
+      const [id, action, value] = args;
+      if (typeof id !== 'string' || !id) throw new PhoneAccessError('value-invalid', 'model id');
+      if (args.length === 2 && (action === 'inspect' || action === 'apps')) return {};
+      if (args.length === 3 && action === 'retry' && typeof value === 'number' && Number.isInteger(value) && value >= 512 && value <= 1048576) return {};
+      if (args.length === 3 && action === 'confirm' && typeof value === 'string' && /^[a-f0-9]{32}$/i.test(value)) return {};
+      throw new PhoneAccessError('value-invalid', 'recovery choice');
+    }
     case 'model:load':
     case 'model:unload':
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'provider id');
@@ -1848,6 +1858,7 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
     case 'engine:status': {
       // With what a device may set, so reading the Model Server's choices needs no change proof.
       const view = phoneEngineView(result);
+      if (view && isObj(result) && typeof result.pressureModel === 'string') view.pressureModel = result.pressureModel;
       if (view && isObj(result) && isObj(result.settings)) view.settings = pick(result.settings, PHONE_MODEL_SERVER_VIEW);
       return view;
     }

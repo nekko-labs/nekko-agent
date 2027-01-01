@@ -83,6 +83,7 @@ data class EngineStatus(
     val memoryKind: String? = null,
     /** Null from a computer too old to send them. */
     val server: ModelServerSettings? = null,
+    val pressureModel: String? = null,
 ) {
     /** A model the Model Server holds in memory (`ResidentModel`). */
     data class Resident(
@@ -133,6 +134,7 @@ data class EngineStatus(
                 budgetBytes = memory?.long("budgetBytes"),
                 memoryKind = memory?.str("kind"),
                 server = ModelServerSettings.from(o["settings"]),
+                pressureModel = o.str("pressureModel"),
             )
         }
     }

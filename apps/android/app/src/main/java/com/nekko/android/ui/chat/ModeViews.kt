@@ -121,6 +121,14 @@ import com.nekko.protocol.ToolInfo
 import kotlin.math.min
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Slider
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -942,6 +950,60 @@ private fun Models(state: HardwareState, computer: String, modelName: (String) -
     }
 }
 
+@Composable
+private fun LoadRecovery(
+    id: String, name: String, computer: String, enabled: Boolean, server: ServerActions,
+    run: (suspend () -> Unit) -> Unit, report: (Pair<String, Boolean>?) -> Unit,
+) {
+    var plan by remember(id, computer) { mutableStateOf<JsonObject?>(null) }
+    var tokens by remember(id, computer) { mutableStateOf(0) }
+    var apps by remember(id, computer) { mutableStateOf<JsonArray?>(null) }
+    var selected by remember(id, computer) { mutableStateOf<JsonObject?>(null) }
+    Text("Not enough memory for $name", style = MaterialTheme.typography.titleMedium, color = Nekko.palette.ink)
+    Footnote("The load stopped on $computer. Unload an unused model above, close an app or try a smaller context.")
+    TextButton(enabled = enabled, onClick = { run {
+        val reply = server.recover(id, "inspect", null)
+        tokens = reply["recommended"]?.jsonPrimitive?.intOrNull ?: 0
+        plan = reply
+    } }) { Text("Reduce context") }
+    plan?.let { result ->
+        val max = (((result["current"]?.jsonPrimitive?.intOrNull ?: 0) - 1) / 256 * 256).coerceAtMost(1048576)
+        if (tokens in 512..max) {
+            Footnote("$tokens tokens · Recommended: ${result["recommended"]}")
+            if (result["estimatedFit"]?.jsonPrimitive?.booleanOrNull != true) Footnote("A smaller window alone may not be enough.")
+            if (max > 512) Slider(value = tokens.toFloat(), onValueChange = { tokens = (it.toInt() / 256) * 256 },
+                enabled = enabled, valueRange = 512f..max.toFloat(), modifier = Modifier.testTag("recovery.slider"))
+            TextButton(enabled = enabled, onClick = { run {
+                server.recover(id, "retry", JsonPrimitive(tokens))
+                report("Loaded $name with $tokens tokens." to true)
+            } }) { Text("Retry with $tokens tokens") }
+        } else Footnote("The context cannot be reduced further.")
+    }
+    TextButton(enabled = enabled, onClick = { run { apps = server.recover(id, "apps", null)["apps"] as? JsonArray } }) { Text("Review apps") }
+    apps?.let { rows ->
+        if (rows.isEmpty()) Footnote("No eligible apps. Check $computer for other ways to free memory.")
+        rows.filterIsInstance<JsonObject>().forEach { app ->
+            val label = app["name"]?.jsonPrimitive?.content ?: return@forEach
+            val size = MonitorFormat.bytes(app["bytes"]?.jsonPrimitive?.longOrNull ?: 0L)
+            TextButton(enabled = enabled, onClick = { selected = app }) { Text("$label · $size") }
+        }
+    }
+    selected?.let { app ->
+        val label = app.getValue("name").jsonPrimitive.content
+        AlertDialog(onDismissRequest = { selected = null }, title = { Text("Close $label on $computer?") },
+            text = { Text("Unsaved work may need your attention on the computer. Nekko won’t force quit.") },
+            dismissButton = { TextButton(onClick = { selected = null }) { Text("Cancel") } },
+            confirmButton = { TextButton(enabled = enabled, onClick = {
+                selected = null
+                apps = null
+                run {
+                    server.recover(id, "confirm", app.getValue("token").jsonPrimitive)
+                    report("Asked $label to close on $computer." to true)
+                }
+            }) { Text("Close $label") } })
+    }
+}
+
 /** Load a model, unload them all, and how the Model Server keeps models, while it lets devices choose. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -964,6 +1026,9 @@ private fun ModelServerControls(
         scope.launch {
             try { work() } catch (e: CancellationException) { throw e } catch (e: Exception) { report((e.message ?: "Couldn’t change that.") to false) } finally { busy = false }
         }
+    }
+    state.engine?.pressureModel?.takeIf { settings.devicesChoose }?.let { id ->
+        LoadRecovery(id, modelName(id), computer, enabled, server, ::run, report)
     }
     if (state.loadable.isNotEmpty()) {
         Text("Load a model", style = MaterialTheme.typography.bodyMedium, color = p.ink)

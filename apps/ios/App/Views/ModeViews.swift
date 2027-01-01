@@ -1067,6 +1067,10 @@ struct AgentPanel: View {
                 }
                 if let e = monitor.engine, e.installed, e.running, let server = e.server {
                     Section {
+                        if let id = e.pressureModel, server.devicesChoose {
+                            LoadRecovery(monitor: monitor, model: id, computer: computer) { notice = $0 }
+                                .id(computer + ":" + id)
+                        }
                         ModelServerControls(server: server, loadable: monitor.loadable, holdsModels: !e.resident.isEmpty,
                                             load: { try await monitor.load($0) }, unloadAll: { try await monitor.unloadAll() },
                                             set: { try await monitor.setServer($0) }) { notice = $0 }
@@ -1159,6 +1163,86 @@ struct AgentPanel: View {
             } catch {
                 notice = (store.readable(error).localizedDescription, false)
             }
+        }
+    }
+}
+
+private struct LoadRecovery: View {
+    let monitor: HardwareMonitorModel
+    let model: String
+    let computer: String
+    var report: ((text: String, ok: Bool)?) -> Void
+    @State private var busy = false
+    @State private var plan: JSONValue?
+    @State private var tokens = 512.0
+    @State private var apps: [JSONValue]?
+    @State private var selected: JSONValue?
+
+    var body: some View {
+        Group {
+            Text("Not enough memory for \(monitor.name(model))").font(.headline)
+            Text("The load stopped on \(computer). Unload an unused model above, close an app or try a smaller context.").font(.footnote)
+            Button("Reduce context") {
+                run {
+                    let reply = try await monitor.recover(model, "inspect")
+                    tokens = Double(reply.long("recommended") ?? 512)
+                    plan = reply
+                }
+            }
+            if let plan {
+                let limit = min(1_048_576, ((plan.long("current") ?? 0) - 1) / 256 * 256)
+                if let suggested = plan.long("recommended"), suggested >= 512, suggested <= limit {
+                    Text("\(Int(tokens)) tokens · Recommended: \(suggested)")
+                    if !plan.flag("estimatedFit") { Text("A smaller window alone may not be enough.").font(.footnote) }
+                    if limit > 512 {
+                        Slider(value: $tokens, in: 512...Double(limit), step: 256) { Text("Context window") }
+                            .accessibilityValue("\(Int(tokens)) tokens")
+                    }
+                    Button("Retry with \(Int(tokens)) tokens") {
+                        run {
+                            _ = try await monitor.recover(model, "retry", .int(Int64(tokens)))
+                            report(("Loaded \(monitor.name(model)) with \(Int(tokens)) tokens.", true))
+                        }
+                    }
+                } else { Text("The context cannot be reduced further.") }
+            }
+            Button("Review apps") {
+                run {
+                    let reply = try await monitor.recover(model, "apps")
+                    apps = reply["apps"]?.array ?? []
+                }
+            }
+            if let apps {
+                if apps.isEmpty { Text("No eligible apps. Check \(computer) for other ways to free memory.") }
+                ForEach(apps.indices, id: \.self) { i in
+                    let app = apps[i]
+                    if let label = app.str("name"), let bytes = app.long("bytes") {
+                        Button("\(label) · \(MonitorFormat.bytes(bytes))") { selected = app }
+                    }
+                }
+            }
+        }
+        .disabled(busy)
+        .alert("Close \(selected?.str("name") ?? "") on \(computer)?", isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }), presenting: selected) { app in
+            Button("Cancel", role: .cancel) {}
+            Button("Close app", role: .destructive) {
+                guard let token = app.str("token") else { return }
+                apps = nil
+                run {
+                    _ = try await monitor.recover(model, "confirm", .string(token))
+                    report(("Asked \(app.str("name") ?? "the app") to close on \(computer).", true))
+                }
+            }
+        } message: { _ in Text("Unsaved work may need your attention on the computer. Nekko won’t force quit.") }
+    }
+
+    private func run(_ work: @escaping () async throws -> Void) {
+        guard !busy else { return }
+        busy = true
+        report(nil)
+        Task {
+            defer { busy = false }
+            do { try await work() } catch { report((error.localizedDescription, false)) }
         }
     }
 }

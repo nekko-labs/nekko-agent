@@ -49,7 +49,7 @@ data class HardwareState(
         return library.filter { it.id !in held }
     }
     /** The Model Server holds at least one model: Simple then shows the monitors too. */
-    val localModelLoaded: Boolean get() = engine?.resident?.isNotEmpty() == true
+    val localModelLoaded: Boolean get() = engine?.resident?.isNotEmpty() == true || engine?.pressureModel != null
 }
 
 /**
@@ -160,8 +160,22 @@ class HardwareMonitorController(
 
     /** Load a model now. Like every model setting it needs the change proof, and it is refused while the server keeps its own settings. */
     suspend fun load(id: String) {
-        change(Channels.MODEL_LOAD, listOf(JsonPrimitive(ENGINE_PROVIDER_ID), JsonPrimitive(id)))
+        val reply = change(Channels.MODEL_LOAD, listOf(JsonPrimitive(ENGINE_PROVIDER_ID), JsonPrimitive(id)))
         refresh()
+        checkReply(reply)
+    }
+
+    private fun checkReply(reply: JsonElement) {
+        if (reply is JsonObject && (reply["ok"] as? JsonPrimitive)?.booleanOrNull == false) {
+            throw RelayException((reply["message"] as? JsonPrimitive)?.contentOrNull ?: "Couldn’t load this model.")
+        }
+    }
+
+    private suspend fun recover(id: String, action: String, value: JsonPrimitive?): JsonObject {
+        val result = change(Channels.MODEL_RECOVER, listOfNotNull(JsonPrimitive(id), JsonPrimitive(action), value))
+        if (action == "retry") refresh()
+        checkReply(result)
+        return result as? JsonObject ?: throw RelayException("Update the computer to recover a load.")
     }
 
     suspend fun unloadAll() {
@@ -175,7 +189,7 @@ class HardwareMonitorController(
         refresh()
     }
 
-    val actions = ServerActions(::load, ::unloadAll, ::setServer, ::loadLibrary)
+    val actions = ServerActions(::load, ::unloadAll, ::setServer, ::loadLibrary, ::recover)
 
     companion object {
         /** The desktop samples hardware every few seconds. */
@@ -192,4 +206,5 @@ class ServerActions(
     val unloadAll: suspend () -> Unit,
     val set: suspend (JsonObject) -> Unit,
     val loadLibrary: suspend () -> Unit,
+    val recover: suspend (String, String, JsonPrimitive?) -> JsonObject,
 )

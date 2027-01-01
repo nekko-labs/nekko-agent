@@ -555,6 +555,7 @@
   "engine:settings",
   "engine:unloadAll",
   "model:load",
+  "model:recover",
   "model:unload",
   "models:list",
   "monitor:summary",
@@ -756,6 +757,7 @@
   "security:challenge"
  ],
  "changeChannels": [
+  "model:recover",
   "engine:modelSetup",
   "chat:generateImage",
   "chat:voiceTurn",
@@ -1230,7 +1232,8 @@
   "engine:saveModelPreset",
   "engine:settings",
   "engine:unloadAll",
-  "model:load"
+  "model:load",
+  "model:recover"
  ],
  "presetPathKeys": [
   "clip_g",

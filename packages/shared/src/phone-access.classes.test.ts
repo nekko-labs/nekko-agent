@@ -23,6 +23,8 @@ import {
   phoneChannelClass,
   phoneDeviceAccess,
   phoneRaisesMode,
+  redactPhoneResult,
+  screenPhoneCall,
 } from './phone-access.js';
 import { PHONE_AUTOMATION_CHANNELS, PHONE_AUTOMATION_READ_CHANNELS } from './phone-automations.js';
 import { PUSH_TEST_CHANNEL } from './remote.js';
@@ -42,6 +44,20 @@ const code = (fn: () => unknown) => {
 const CLASSES = [PHONE_READ_CHANNELS, PHONE_CHANGE_CHANNELS, PHONE_AUTOMATION_CHANNELS, PHONE_AGENT_CHANNELS, PHONE_TOKEN_CHANNELS, PHONE_OPEN_CHANNELS];
 
 describe('phone access classes', () => {
+  it('limits signed model recovery to a review, a one-use choice or a bounded retry', () => {
+    const channel = 'model:recover';
+    expect(phoneChannelClass(channel)).toBe('change');
+    expect(code(() => checkPhoneAccess(channel, { read: true, change: false }))).toBe('change-off');
+    expect(phoneAlwaysDenied('memory:closeApp')).toBe(true);
+    for (const args of [['m', 'apps'], ['m', 'inspect'], ['m', 'confirm', 'a'.repeat(32)], ['m', 'retry', 4096]]) {
+      expect(() => screenPhoneCall(channel, args)).not.toThrow();
+    }
+    for (const args of [['m', 'confirm', 'Chrome'], ['m', 'apps', 12], ['m', 'retry', 0], ['m', 'retry', 1.5]]) {
+      expect(() => screenPhoneCall(channel, args)).toThrow('value-invalid');
+    }
+    expect(redactPhoneResult('engine:status', { pressureModel: 'm' })).toMatchObject({ pressureModel: 'm' });
+  });
+
   it('puts every channel a phone may call in exactly one class', () => {
     for (const c of PHONE_CHANNELS) {
       expect(CLASSES.filter((list) => list.includes(c)).length, c).toBe(1);

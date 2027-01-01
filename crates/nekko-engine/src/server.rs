@@ -22,7 +22,7 @@ use nekko_tools::path::native as path;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// GGUF architectures that flyx supports natively. Any GGUF outside this list
 /// falls back to llama.cpp even when flyx is the preferred GGUF runtime.
@@ -403,6 +403,8 @@ struct State {
     children: Vec<(String, Child)>,
     /// The translated reason each model's last load failed, until it loads.
     errors: Vec<(String, String)>,
+    // Only the most recent failed load is actionable. A new attempt invalidates it.
+    pressure: Option<(String, Instant, Value)>,
     loading: Vec<(String, Loading)>,
     log: Vec<String>,
     serving: bool,
@@ -415,6 +417,12 @@ struct State {
     /// their architecture). They load on llama.cpp from then on, without
     /// asking Bloomery again, until the daemon restarts.
     bloomery_refused: HashSet<String>,
+}
+
+impl State {
+    fn recent_pressure(&self) -> Option<&(String, Instant, Value)> {
+        self.pressure.as_ref().filter(|(_, at, _)| at.elapsed().as_secs() < 600)
+    }
 }
 
 /// How many loads per model `load_times` keeps.
@@ -669,7 +677,7 @@ pub struct ModelServer {
     daemon: Arc<dyn Daemon>,
     state: Mutex<State>,
     /// Loads one at a time: two at once make the VRAM measurement meaningless.
-    load_chain: tokio::sync::Mutex<()>,
+    load_chain: Arc<tokio::sync::Mutex<()>>,
     /// Run the idle sweep and the residency sync on timers (off in tests).
     timers: bool,
     me: Weak<ModelServer>,
@@ -681,7 +689,7 @@ impl ModelServer {
             env,
             daemon,
             state: Mutex::new(State::default()),
-            load_chain: tokio::sync::Mutex::new(()),
+            load_chain: Arc::new(tokio::sync::Mutex::new(())),
             timers,
             me: me.clone(),
         })
@@ -933,15 +941,48 @@ impl ModelServer {
 
     /// Load a model, serialized against other loads (`load`).
     pub async fn load(&self, id: &str, params: Value) -> Value {
+        self.queue_load(id);
+        let _turn = self.load_chain.lock().await;
+        self.state.lock().unwrap().pressure = None;
+        self.finish_load(id, params).await
+    }
+
+    /// Keep the failure current until the caller is done acting on it.
+    pub async fn lock_pressure(&self, id: &str, failure: Instant) -> Result<tokio::sync::OwnedMutexGuard<()>, String> {
+        let turn = self.load_chain.clone().lock_owned().await;
+        let state = self.state.lock().unwrap();
+        if state.recent_pressure().is_some_and(|(model, at, _)| model == id && *at == failure) {
+            Ok(turn)
+        } else {
+            Err("This load is no longer waiting for memory.".into())
+        }
+    }
+
+    pub async fn retry_pressure(&self, id: &str, failure: Instant, params: Value) -> Result<Value, String> {
+        let _turn = self.lock_pressure(id, failure).await?;
+        // Consume this failure before doing any work. A failed retry may record a new one.
+        self.state.lock().unwrap().pressure = None;
+        if !self.is_running() {
+            let started = self.start().await;
+            if started["ok"] != true {
+                return Ok(json!({ "ok": false, "message": started["message"] }));
+            }
+        }
+        self.queue_load(id);
+        Ok(self.finish_load(id, params).await)
+    }
+
+    fn queue_load(&self, id: &str) {
         let now = self.env.now();
         upsert(
             &mut self.state.lock().unwrap().loading,
             id,
             Loading { phase: "queued", started_at: now, progress: None, vram: None },
         );
-        let turn = self.load_chain.lock().await;
+    }
+
+    async fn finish_load(&self, id: &str, params: Value) -> Value {
         let res = self.do_load(id, params).await;
-        drop(turn);
         remove(&mut self.state.lock().unwrap().loading, id);
         res
     }
@@ -1487,6 +1528,7 @@ impl ModelServer {
         let ram_before = self.env.ram_headroom().await;
         if critical(ram_before) {
             let message = "Not loaded: less than 1 GiB of system memory or Windows commit available. Unload an unused model or close other apps first.";
+            self.note_pressure(id, &params);
             self.set_error(id, message);
             return reply(false, message.to_string());
         }
@@ -1564,6 +1606,7 @@ impl ModelServer {
                 let message = if what != Overload::Graphics && reserve <= SYSTEM_FLOOR {
                     format!("Stopped loading {name}: less than 1 GiB of system memory or Windows commit available. Unload an unused model or close other apps first.")
                 } else { overload_message(name, what, reserve) };
+                self.note_pressure(id, &params);
                 self.say(format!("Overload protection stopped loading {id}."));
                 self.set_error(id, &message);
                 return reply(false, message);
@@ -1593,6 +1636,9 @@ impl ModelServer {
                 return reply(false, message);
             }
             let explained = explain_load_error(&log);
+            if explained.starts_with("Not enough memory") {
+                self.note_pressure(id, &params);
+            }
             // A quantized cache that will not start (a llama.cpp build that
             // breaks it, a backend without the kernel) must not leave the
             // model unloadable: one more try with the f16 cache (#3325). Not
@@ -1708,8 +1754,17 @@ impl ModelServer {
         }
     }
 
+    fn note_pressure(&self, id: &str, params: &Value) {
+        self.state.lock().unwrap().pressure = Some((id.to_owned(), Instant::now(), params.clone()));
+    }
+
+    /// Host only. The original parameters can include paths; only the id goes on the wire.
+    pub fn recent_pressure(&self) -> Option<(String, Instant, Value)> {
+        self.state.lock().unwrap().recent_pressure().cloned()
+    }
+
     /// Free VRAM in bytes, when a GPU probe answers (`freeVramBytes`).
-    async fn free_vram(&self) -> Option<f64> {
+    pub async fn free_vram(&self) -> Option<f64> {
         self.vram().await.map(|(free, _)| free)
     }
 
@@ -2038,6 +2093,9 @@ impl ModelServer {
             })
             .collect();
         m.insert("loading".into(), json!(loading));
+        if let Some((id, _, _)) = s.recent_pressure() {
+            m.insert("pressureModel".into(), json!(id));
+        }
         m.insert("log".into(), json!(s.log[s.log.len().saturating_sub(40)..].to_vec()));
         m.insert("port".into(), self.env.settings().get("port").cloned().unwrap_or(Value::Null));
         Value::Object(m)

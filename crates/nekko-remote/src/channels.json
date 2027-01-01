@@ -178,6 +178,7 @@
  "model:next",
  "model:open",
  "model:pull",
+ "model:recover",
  "model:unload",
  "models:list",
  "models:listStatus",
