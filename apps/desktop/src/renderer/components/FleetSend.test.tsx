@@ -7,7 +7,7 @@ import { cancelQueued, drainQueue, sendThroughFleet } from './FleetSend.js';
 const idle = { chatActive: false, userActive: false, strain: [] };
 let activity: Record<string, unknown> = { box: { ...idle, chatActive: true } };
 const api = {
-  getSettings: async () => ({ experimental: { fleet: true }, fleetAllocation: { preference: 'Balanced', hosts: useFleet.getState().hosts } }),
+  getSettings: async () => ({ activeProfileId: 'p', experimental: { fleet: true }, fleetAllocation: { preference: 'Balanced', hosts: useFleet.getState().hosts } }),
   listComputers: async () => [{ id: 'box', read: true, change: true, state: 'online' }],
   engineStatus: async () => ({ running: false, resident: [] }),
   fleetActivity: async () => null,

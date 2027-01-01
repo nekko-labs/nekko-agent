@@ -155,3 +155,5 @@ Android keeps a single Allocation controller per active connection. Reopening jo
 Active settings reads retry once if the store, returned profile and current profile disagree. A second mismatch leaves work queued.
 
 Bound clients read their own store. A missing initial Allocation retries the seed only, then reads the winning settings. Android carries the offline notice across reconnects to the same computer.
+
+Placement waits for the local cache to match the settings profile. On iOS a pending write keeps the Allocation model available across navigation.

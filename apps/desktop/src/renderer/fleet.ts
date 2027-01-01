@@ -269,7 +269,7 @@ export async function allocationReady(placement = false): Promise<boolean> {
       void useStore.getState().refreshComputers();
       return false;
     }
-    if (!viewEnabled('fleet', current)) return false;
+    if (!viewEnabled('fleet', current) || useFleet.getState().profile !== (current.activeProfileId ?? 'default')) return false;
     if (!current.fleetAllocation) {
       // Only an explicit unsupported-channel response permits the legacy local choices.
       const supported = await window.nekko.fleetAllocationSupported?.();
@@ -318,7 +318,7 @@ export function useSharedAllocation(): void {
     if (!settings || activeProfile(settings).id !== profile) return;
     revision++;
     stale = false;
-    useFleet.getState().follow(fleetAllocation);
+    if (useFleet.getState().profile === (settings.activeProfileId ?? 'default')) useFleet.getState().follow(fleetAllocation);
     useStore.setState({ settings: { ...settings, fleetAllocation } });
   }), []);
 }

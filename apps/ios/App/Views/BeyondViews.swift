@@ -41,7 +41,7 @@ struct AutomationsView: View {
             if model == nil { model = AutomationsModel(store: store) }
             if waiting == nil { waiting = WaitingAutomationsModel(store: store) }
             if map == nil { map = AutomationMapModel(store: store) }
-            if allocation == nil { allocation = FleetAllocationModel(store: store) }
+            if allocation == nil { allocation = store.sharedAllocation() }
             waiting?.follow()
             async let questions: Void? = waiting?.load()
             async let list: Void? = model?.load()

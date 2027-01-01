@@ -70,6 +70,22 @@ final class FleetAllocationTests: XCTestCase {
                        ["hosts": ["box": ["when": "hours", "hours": ["days": [1, 5], "from": "01:05", "to": "00:00"]]]])
     }
 
+    func testReopeningJoinsPendingAllocationWrites() async throws {
+        reply = Self.fleet
+        _ = try await makeModel()
+        let store = try XCTUnwrap(keep)
+        var first: FleetAllocationModel? = store.sharedAllocation()
+        await first?.load()
+        first?.change(.when("box", .off))
+        weak var pending = first
+        first = nil
+        let reopened = store.sharedAllocation()
+        XCTAssertTrue(reopened === pending)
+        reopened.change(.when("box", .hours))
+        await settle()
+        XCTAssertEqual(connection.callsTo(Channels.fleetSetAllocation).count, 2)
+    }
+
     func testAChangeShowsAtOnceIsSentOnceAndIsReadBack() async throws {
         reply = Self.fleet
         let m = try await makeModel()

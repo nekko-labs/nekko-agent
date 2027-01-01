@@ -191,6 +191,16 @@ public func osName(_ platform: String?) -> String {
 @MainActor
 @Observable
 public final class ComputersStore {
+    // A pending write retains the model across navigation. Do not retain the store through its model.
+    @ObservationIgnored private weak var pendingAllocation: FleetAllocationModel?
+
+    public func sharedAllocation() -> FleetAllocationModel {
+        if let pendingAllocation { return pendingAllocation }
+        let model = FleetAllocationModel(store: self)
+        pendingAllocation = model
+        return model
+    }
+
     public static let indexKey = "nekko.computers"
     public static let activeKey = "nekko.activeComputer"
     public static let deviceKey = "nekko.deviceId"

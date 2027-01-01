@@ -115,12 +115,19 @@ describe('the setting every window and phone shares (#6197)', () => {
     expect(window.nekko.getSettings).not.toHaveBeenCalled();
     allocationMissed();
     expect(await allocationReady()).toBe(false);
-    window.nekko.getSettings = vi.fn().mockResolvedValue({ experimental: { fleet: true }, fleetAllocation: { preference: 'Balanced', hosts: {} } });
+    window.nekko.getSettings = vi.fn().mockResolvedValue({ activeProfileId: 'p', experimental: { fleet: true }, fleetAllocation: { preference: 'Balanced', hosts: {} } });
     expect(await allocationReady()).toBe(true);
     expect(useFleet.getState().preference).toBe('Balanced');
   });
+  it('rejects a new profile while the cache is still on the previous one', async () => {
+    const next = { activeProfileId: 'q', experimental: { fleet: true }, fleetAllocation: { preference: 'Balanced', hosts: {} } };
+    useStore.setState({ settings: next as never });
+    window.nekko.getSettings = vi.fn().mockResolvedValue(next);
+    expect(await allocationReady(true)).toBe(false);
+    expect(useFleet.getState().profile).toBe('p');
+  });
   it('retries only the seed and follows the authoritative read', async () => {
-    const current = { experimental: { fleet: true }, activeProfileId: 'p', profiles: [{ id: 'p', name: 'Work' }] };
+    const current = { activeProfileId: 'p', experimental: { fleet: true }, profiles: [{ id: 'p', name: 'Work' }] };
     useStore.setState({ settings: current as never });
     window.nekko.fleetAllocationSupported = vi.fn().mockResolvedValue(true);
     window.nekko.getSettings = vi.fn().mockResolvedValueOnce(current).mockResolvedValue({ ...current, fleetAllocation: { preference: 'Balanced', hosts: {} } });
@@ -130,7 +137,7 @@ describe('the setting every window and phone shares (#6197)', () => {
   });
   it('uses local choices only on a confirmed older daemon', async () => {
     useStore.setState({ settings: {} as never });
-    window.nekko.getSettings = vi.fn().mockResolvedValue({ experimental: { fleet: true } });
+    window.nekko.getSettings = vi.fn().mockResolvedValue({ activeProfileId: 'p', experimental: { fleet: true } });
     window.nekko.fleetAllocationSupported = vi.fn().mockResolvedValueOnce(true).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(false);
     expect(await allocationReady(true)).toBe(false);
     expect(await allocationReady(true)).toBe(false);
