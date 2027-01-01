@@ -1982,6 +1982,26 @@ async fn the_daemon_compacts_a_chat_and_owns_its_state() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn recovery_compaction_refuses_to_archive_the_interrupted_turn() {
+    let id = "s_compact_recovery";
+    let mut session = compaction_chat(id);
+    // The newest turns exceed 35% of the synthetic model's 128k window.
+    session["messages"][5]["content"] = json!("partial work ".repeat(16_000));
+    session["turnFailure"] = json!({ "message": "Stopped", "afterMessageId": "a3" });
+    let rig = turn_rig("compact-recovery", session);
+    let model = scripted_model(vec![]).await;
+    write_settings(&rig, scripted_settings(&rig, &model)).await;
+    let before = saved_session(&rig, id);
+
+    let (status, refused) =
+        post(rig.d.port, "chat:compact", json!([id, { "preserveLastTurn": true }]), Some(TOKEN)).await;
+    assert_ne!(status, 200, "{refused}");
+    assert!(refused["error"].as_str().unwrap().contains("without summarizing the last request"));
+    assert!(model.requests.lock().unwrap().is_empty());
+    assert_eq!(saved_session(&rig, id), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn compaction_usage_includes_every_chunk_and_merge_without_content() {
     let mut session = compaction_chat("s_compact_merge");
     // gpt-5 has a known window that uses the 60,000-character chunk cap.

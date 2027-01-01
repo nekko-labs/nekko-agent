@@ -2775,11 +2775,15 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Carry on without appending a new prompt. The alternate paths use the saved
   // route only and re-read the host before any model work and after compaction.
   const resumeRun = async (choice?: RecoveryChoice) => {
-    if (recoveryAttempts.has(sessionId) || streamingRef.current) return;
+    if (recoveryAttempts.has(sessionId) || streamingRef.current || getLiveRun(sessionId)) return;
     const initial = latestRecovery.current;
     if (choice && (!initial || (choice === 'compact' && !initial.compact))) return;
     recoveryAttempts.add(sessionId);
     if (choice) setRecovering(choice);
+    const finishSetup = () => {
+      recoveryAttempts.delete(sessionId);
+      if (choice) setRecovering(null);
+    };
     let began = false;
     let resumedNotice = errorNotice;
     try {
@@ -2802,7 +2806,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         };
         await readIdle(before);
         if (choice === 'compact') {
-          const landed = await window.nekko.compactSession(sessionId);
+          const landed = await window.nekko.compactSession(sessionId, { preserveLastTurn: true });
           const ids = new Set(before.messages.map(m => m.id));
           const prompt = [...before.messages].reverse().find(m => m.role === 'user');
           const added = landed?.messages.filter(m => !ids.has(m.id));
@@ -2828,6 +2832,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       beginResumedRun(sessionId, anchor);
       beginTurn();
       began = true;
+      // The active turn now guards against another resume and accepts queued follow-ups.
+      finishSetup();
       await window.nekko.sendChat({
         sessionId, ...brain, text: '', resume: true,
         ...(choice === 'lightweight' ? { lightweightRecovery: true } : {}),
@@ -2839,8 +2845,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       }
       useStore.getState().pushToast('error', tx('Could not carry on: {error}', { error: String(error) }));
     } finally {
-      recoveryAttempts.delete(sessionId);
-      if (choice) setRecovering(null);
+      if (!began) finishSetup();
     }
   };
 

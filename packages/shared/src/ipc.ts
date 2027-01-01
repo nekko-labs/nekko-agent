@@ -1478,7 +1478,7 @@ export interface NekkoApi {
   abortChat(sessionId: string): Promise<void>;
   stopTask(sessionId: string, toolUseId: string): Promise<void>;
   backgroundTask(sessionId: string, toolUseId: string): Promise<void>;
-  compactSession(sessionId: string, opts?: { newChat?: boolean }): Promise<Session>;
+  compactSession(sessionId: string, opts?: { newChat?: boolean; preserveLastTurn?: boolean }): Promise<Session>;
   cancelSessionCompaction(sessionId: string): Promise<void>;
   /** Append a prompt to a chat's run-queue (runs when the current turn ends). */
   queuePrompt(sessionId: string, input: string | import('./chat.js').QueuePayload): Promise<Session | null>;
