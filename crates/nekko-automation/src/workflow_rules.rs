@@ -310,6 +310,25 @@ fn strip_hash_trim(v: Option<&Value>) -> Option<String> {
     v.and_then(Value::as_str).map(|c| nekko_js::trim(c.strip_prefix('#').unwrap_or(c)).to_string())
 }
 
+/// A connector's envelope supplies its routing repo. The payload can repeat
+/// it, but cannot override it with a different repository.
+pub(crate) fn connector_repo(e: &Value) -> Result<Option<&str>, ()> {
+    fn read(v: Option<&Value>) -> Result<Option<&str>, ()> {
+        match v {
+            None | Some(Value::Null) => Ok(None),
+            Some(v) => Ok(Some(v.as_str().ok_or(())?.trim()).filter(|s| !s.is_empty())),
+        }
+    }
+    let top = read(e.get("repo"))?;
+    let payload = read(e.pointer("/payload/repo"))?;
+    if let (Some(top), Some(payload)) = (top, payload)
+        && !top.eq_ignore_ascii_case(payload)
+    {
+        return Err(());
+    }
+    Ok(top.or(payload))
+}
+
 /// `triggerAccepts(wf, t, e)`.
 pub fn trigger_accepts(wf: &Value, t: &Value, e: &Value) -> bool {
     if !trigger_enabled(t) || t.get("kind") != e.get("kind") {
@@ -366,8 +385,12 @@ pub fn trigger_accepts(wf: &Value, t: &Value, e: &Value) -> bool {
 
             // Repo and channel fail closed too: another repo's event must never start this workflow.
             // Any case, as GitHub treats names and Nekko Cloud offers match them.
-            let repo = s(t, "repo").map(nekko_js::trim).unwrap_or("").to_lowercase();
-            if !repo.is_empty() && js_lower(e.get("repo")).trim() != repo {
+            let Ok(event_repo) = connector_repo(e) else { return false };
+            let repo = s(t, "repo").map(nekko_js::trim).unwrap_or("");
+            if !repo.is_empty()
+                && (s(e, "repo").is_none_or(|r| r.trim().is_empty())
+                    || !event_repo.is_some_and(|r| r.eq_ignore_ascii_case(repo)))
+            {
                 return false;
             }
 

@@ -771,6 +771,28 @@ async fn a_trusted_pr_is_reviewed_in_its_own_checkout_which_is_removed_after() {
 }
 
 #[tokio::test]
+async fn a_connector_pr_uses_the_same_repo_for_routing_checkout_and_actions() {
+    let (engine, fake, dir) = engine_with("pr-repo-scope", mention_settings());
+    let mut wf = review_workflow(json!({ "steps": [{ "id": "comment", "name": "Comment", "kind": "action",
+        "run": "github.upsertPRComment", "params": { "repo": "{{trigger.repo}}", "number": "{{trigger.number}}", "body": "reviewed" } }] }));
+    wf["triggers"][0]["repo"] = json!("o/r");
+    engine.create(&wf).await.unwrap();
+    let mut event = pr_event("MEMBER", false);
+    event["payload"]["repo"] = json!("o/other");
+    assert!(engine.dispatch_event(&event).await.is_empty());
+    assert!(fake.checkouts.lock().unwrap().is_empty());
+    assert!(fake.actions.lock().unwrap().is_empty());
+
+    event["payload"]["repo"] = json!(" O/R ");
+    let runs = engine.dispatch_event(&event).await;
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0]["status"], "success", "{runs:?}");
+    assert_eq!(fake.checkouts.lock().unwrap()[0][1], "o/r");
+    assert_eq!(fake.actions.lock().unwrap()[0]["params"]["repo"], "o/r");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
 async fn an_untrusted_pr_never_gets_tools_that_run_its_code() {
     for (name, event, access) in [
         ("fork", pr_event("MEMBER", true), "allowlist"),

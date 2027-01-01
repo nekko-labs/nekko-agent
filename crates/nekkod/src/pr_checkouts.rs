@@ -9,13 +9,16 @@
 //! The run chat gets the checkout as its `gitWorktrees` record for the folder,
 //! the same record a worktree chat keeps, so its tools work in the checkout.
 
-use crate::worktrees::{git, run};
+use crate::worktrees::{git, run, run_with_env};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
 
 /// A first fetch of a PR on a large repository can take a while.
 const FETCH_TIMEOUT: Duration = Duration::from_secs(180);
+
+type FetchResult = Result<(i32, Vec<u8>, Vec<u8>), String>;
+type VerifiedOrigin = (String, Vec<(String, String)>);
 
 fn checkouts_dir(profile_dir: &Path) -> std::path::PathBuf {
     profile_dir.join("workflow-checkouts")
@@ -32,6 +35,19 @@ fn safe_id(id: &str) -> bool {
 /// Make the checkout for run `run_id` of `repo`'s PR `number` from the
 /// repository holding `folder`: the chat's `gitWorktrees` record.
 pub fn make(profile_dir: &Path, folder: &str, repo: &str, number: &str, run_id: &str) -> Result<Value, String> {
+    make_with_fetch(profile_dir, folder, repo, number, run_id, |root, spec, env| {
+        run_with_env("git", &["fetch", "--no-tags", "origin", spec], root, None, FETCH_TIMEOUT, env)
+    })
+}
+
+fn make_with_fetch(
+    profile_dir: &Path,
+    folder: &str,
+    repo: &str,
+    number: &str,
+    run_id: &str,
+    fetch: impl FnOnce(&str, &str, &[(String, String)]) -> FetchResult,
+) -> Result<Value, String> {
     if !safe_id(run_id) || number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
         return Err("invalid pull request or run".into());
     }
@@ -42,13 +58,12 @@ pub fn make(profile_dir: &Path, folder: &str, repo: &str, number: &str, run_id: 
     if repo.is_empty() {
         return Err("the event does not name its repository".into());
     }
-    if !is_github_repo(&origin, repo, |host| ssh_hostname(&root, host)) {
+    let Some((host, env)) = github_origin(&origin, repo, |remote| verified_ssh(&root, remote)) else {
         return Err(format!("the project folder's origin is not {repo} on GitHub. Pick a folder cloned from {repo}."));
-    }
+    };
 
-    let host = remote_host(&origin);
     nekko_net::check("github", &host)?;
-    let fetched = run("git", &["fetch", "--no-tags", "origin", &spec], &root, None, FETCH_TIMEOUT);
+    let fetched = fetch(&root, &spec, &env);
     let ev = nekko_net::Event::new("request").host(&host);
     let failure = match &fetched {
         Ok((0, _, _)) => None,
@@ -136,49 +151,101 @@ pub fn sweep(profile_dir: &Path) {
     }
 }
 
-/// Whether a git remote URL is `repo` (`owner/name`, any case) on github.com.
-/// `resolve` gives the real host behind an SSH alias (`git@github-work:o/r`).
-fn is_github_repo(url: &str, repo: &str, resolve: impl Fn(&str) -> Option<String>) -> bool {
-    let (ssh, host, path) = if url.contains("://") {
-        let Ok(u) = url::Url::parse(url) else { return false };
-        if !matches!(u.scheme(), "ssh" | "https" | "http") {
-            return false;
-        }
-        (u.scheme() == "ssh", u.host_str().unwrap_or("").to_string(), u.path().to_string())
-    } else {
-        // scp-like `git@github.com:owner/repo.git`
-        match url.split_once(':') {
-            Some((h, path)) if !h.contains('/') => (true, h.rsplit('@').next().unwrap_or(h).into(), path.into()),
-            _ => return false,
-        }
+struct SshRemote<'a> {
+    host: &'a str,
+    user: Option<&'a str>,
+    port: Option<u16>,
+}
+
+/// Check the owner and name before resolving an SSH destination. The returned
+/// host is also used for the network gate and request record.
+fn github_origin(
+    url: &str,
+    repo: &str,
+    verify_ssh: impl FnOnce(SshRemote<'_>) -> Option<VerifiedOrigin>,
+) -> Option<VerifiedOrigin> {
+    let matches_repo = |path: &str| {
+        let path = path.trim_matches('/');
+        repo.split('/').count() == 2 && path.strip_suffix(".git").unwrap_or(path).eq_ignore_ascii_case(repo)
     };
-
-    let path = path.trim_matches('/');
-    let path = path.strip_suffix(".git").unwrap_or(path);
-    if repo.split('/').count() != 2 || !path.eq_ignore_ascii_case(repo) {
-        return false;
+    let (authority, port, path) = if let Some(url) = url.strip_prefix("ssh://") {
+        let (authority, path) = url.split_once('/')?;
+        let (authority, port) = match authority.rsplit_once(':') {
+            Some((a, port)) => (a, Some(port.parse::<u16>().ok().filter(|p| *p != 0)?)),
+            None => (authority, None),
+        };
+        (authority, port, path)
+    } else if url.contains("://") {
+        let u = url::Url::parse(url).ok()?;
+        let host = u.host_str()?;
+        return (matches!(u.scheme(), "http" | "https") && host == "github.com" && matches_repo(u.path()))
+            .then(|| (host.into(), Vec::new()));
+    } else {
+        let (authority, path) = url.split_once(':')?;
+        (authority, None, path)
+    };
+    let (user, host) = authority.rsplit_once('@').map_or((None, authority), |(u, h)| (Some(u), h));
+    let valid = |s: &str| {
+        !s.is_empty() && !s.starts_with('-') && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+    };
+    if !matches_repo(path) || !valid(host) || user.is_some_and(|u| !valid(u)) {
+        return None;
     }
-
-    let github = |h: &str| h.eq_ignore_ascii_case("github.com") || (ssh && h.eq_ignore_ascii_case("ssh.github.com"));
-    github(&host) || (ssh && resolve(&host).is_some_and(|h| github(&h)))
+    verify_ssh(SshRemote { host, user, port })
 }
 
-/// The host name the user's SSH configuration gives `host`. Connects to nothing.
-fn ssh_hostname(cwd: &str, host: &str) -> Option<String> {
-    let (code, out, _) = run("ssh", &["-G", "--", host], cwd, None, Duration::from_secs(10)).ok()?;
-    let out = String::from_utf8_lossy(&out).into_owned();
-    (code == 0).then(|| out.lines().find_map(|l| l.strip_prefix("hostname ").map(|h| h.trim().to_string())))?
+fn verified_ssh(cwd: &str, remote: SshRemote<'_>) -> Option<VerifiedOrigin> {
+    // Wrappers and non-OpenSSH variants cannot be inspected with ssh -G.
+    if ["GIT_SSH_COMMAND", "GIT_SSH", "GIT_SSH_VARIANT"].iter().any(|k| std::env::var_os(k).is_some()) {
+        return None;
+    }
+    for key in ["core.sshCommand", "ssh.variant"] {
+        let (code, out, _) = run("git", &["config", "--get", key], cwd, None, Duration::from_secs(10)).ok()?;
+        if code != 1 || !out.is_empty() {
+            return None;
+        }
+    }
+    // Use the same executable for the probe and Git, including on Windows
+    // where Git's shell can have a different search path from the daemon.
+    let exe = if cfg!(windows) { "ssh.exe" } else { "ssh" };
+    let ssh = std::env::split_paths(&std::env::var_os("PATH")?)
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join(exe))
+        .find(|p| p.is_file())?;
+    let ssh = ssh.to_str()?;
+    let mut args = vec!["-G"];
+    let port = remote.port.map(|p| p.to_string());
+    if let Some(p) = port.as_deref() {
+        args.extend(["-p", p]);
+    }
+    let destination = remote.user.map_or_else(|| remote.host.to_string(), |u| format!("{u}@{}", remote.host));
+    args.extend(["--", &destination]);
+    let (code, out, _) = run(ssh, &args, cwd, None, Duration::from_secs(10)).ok()?;
+    (code == 0).then_some(())?;
+    let (host, port) = github_ssh_destination(std::str::from_utf8(&out).ok()?)?;
+
+    // Pin the checked destination for the fetch. Keep alias-specific identity
+    // settings, but do not reuse an unchecked connection or proxy.
+    let ssh = if cfg!(windows) { ssh.replace('\\', "/") } else { ssh.to_string() };
+    let ssh = ssh.replace('\'', "'\\''");
+    let command = format!(
+        "'{ssh}' -o HostName={host} -o User=git -o Port={port} -o CanonicalizeHostname=no -o ProxyCommand=none -o ProxyJump=none -o ControlPath=none"
+    );
+    Some((host.into(), vec![("GIT_SSH_COMMAND".into(), command), ("GIT_SSH_VARIANT".into(), "ssh".into())]))
 }
 
-/// Where a git remote URL goes: its host, or `localhost` for a path on this computer.
-fn remote_host(url: &str) -> String {
-    if let Ok(u) = url::Url::parse(url) {
-        return u.host_str().unwrap_or("localhost").to_string();
+fn github_ssh_destination(config: &str) -> Option<(&'static str, u16)> {
+    let setting = |key: &str| config.lines().find_map(|line| line.strip_prefix(key).map(str::trim));
+    if setting("user ") != Some("git")
+        || ["proxycommand ", "proxyjump "].iter().any(|key| setting(key).is_some_and(|value| value != "none"))
+    {
+        return None;
     }
-    // scp-like `git@github.com:owner/repo.git`
-    match url.split_once(':') {
-        Some((h, _)) if !h.is_empty() && !h.contains('/') => h.rsplit('@').next().unwrap_or(h).to_string(),
-        _ => "localhost".into(),
+    let host = setting("hostname ")?;
+    match setting("port ")? {
+        "22" if host.eq_ignore_ascii_case("github.com") => Some(("github.com", 22)),
+        "443" if host.eq_ignore_ascii_case("ssh.github.com") => Some(("ssh.github.com", 443)),
+        _ => None,
     }
 }
 
@@ -224,19 +291,21 @@ mod tests {
         sh(&remote, &["update-ref", "refs/pull/7/head", &pr_sha]);
         sh(&remote, &["checkout", "-q", "main"]);
         sh(&base, &["clone", "-q", &remote.to_string_lossy(), "user"]);
-        // The clone's origin is GitHub, its SSH the remote beside it.
-        sh(&user, &["remote", "set-url", "origin", "git@github.com:O/r.git"]);
-        let serve = format!("f() {{ git upload-pack '{}'; }}; f", remote.to_string_lossy().replace('\\', "/"));
-        sh(&user, &["config", "core.sshCommand", &serve]);
-        sh(&user, &["config", "ssh.variant", "simple"]);
+        sh(&user, &["remote", "set-url", "origin", "https://github.com/O/r.git"]);
         (base, user, pr_sha)
+    }
+
+    fn local_checkout(base: &Path, user: &Path, number: &str, run_id: &str) -> Result<Value, String> {
+        let remote = base.join("remote");
+        make_with_fetch(&base.join("data"), &user.to_string_lossy(), "o/r", number, run_id, |root, spec, _| {
+            run("git", &["fetch", "--no-tags", &remote.to_string_lossy(), spec], root, None, FETCH_TIMEOUT)
+        })
     }
 
     #[test]
     fn a_checkout_holds_the_pr_head_and_leaves_the_users_checkout_alone() {
         let (base, user, pr_sha) = repos("make");
-        let data = base.join("data");
-        let c = make(&data, &user.to_string_lossy(), "o/r", "7", "run-1").unwrap();
+        let c = local_checkout(&base, &user, "7", "run-1").unwrap();
         let path = c["path"].as_str().unwrap();
         assert_eq!(std::fs::read_to_string(Path::new(path).join("a.txt")).unwrap(), "pr");
         assert_eq!(c["sha"], json!(pr_sha));
@@ -255,7 +324,7 @@ mod tests {
     fn a_missing_pr_fails_cleanly() {
         let (base, user, _) = repos("missing");
         let data = base.join("data");
-        let err = make(&data, &user.to_string_lossy(), "o/r", "999", "run-2").unwrap_err();
+        let err = local_checkout(&base, &user, "999", "run-2").unwrap_err();
         assert!(err.contains("pull/999/head"), "{err}");
         assert!(make(&data, &user.to_string_lossy(), "o/r", "7; rm -rf /", "run-3").is_err());
         assert!(make(&data, &user.to_string_lossy(), "o/r", "7", "../escape").is_err());
@@ -286,11 +355,17 @@ mod tests {
 
     #[test]
     fn a_remote_is_compared_by_host_owner_and_name() {
-        let resolve = |h: &str| match h {
-            "github.com-work" | "gh" => Some("github.com".to_string()),
-            h => Some(h.to_string()),
+        let is = |url: &str| {
+            github_origin(url, "o/r", |r| {
+                let (host, port) = match r.host {
+                    "github.com-work" | "gh" => ("github.com", 22),
+                    h => (h, r.port.unwrap_or(22)),
+                };
+                let config = format!("hostname {host}\nuser {}\nport {port}\n", r.user.unwrap_or("git"));
+                github_ssh_destination(&config).map(|(h, _)| (h.into(), Vec::new()))
+            })
+            .is_some()
         };
-        let is = |url: &str| is_github_repo(url, "o/r", resolve);
         for url in [
             "https://github.com/o/r.git",
             "https://github.com/O/R/",
@@ -312,33 +387,54 @@ mod tests {
             "https://github.com@example.com/o/r",
             "https://example.com#@github.com/o/r",
             "git@github.example.com:o/r.git",
+            "ssh://alice@github.com:22/o/r.git",
+            "ssh://git@github.com:443/o/r.git",
             "file:///o/r",
             "/srv/o/r",
             "",
         ] {
             assert!(!is(url), "{url}");
         }
-        assert!(!is_github_repo("https://github.com/r", "r", resolve));
+    }
+
+    #[test]
+    fn a_literal_ssh_hostname_requires_a_verified_destination() {
+        for config in [
+            None,
+            Some("hostname other.example\nuser git\nport 22\n"),
+            Some("hostname github.com\nuser git\nport 22\nproxyjump relay.example\n"),
+        ] {
+            let origin = github_origin("git@github.com:o/r.git", "o/r", |remote| {
+                assert_eq!(remote.host, "github.com");
+                config.and_then(github_ssh_destination).map(|(h, _)| (h.into(), Vec::new()))
+            });
+            assert!(origin.is_none(), "{config:?}");
+        }
+    }
+
+    #[test]
+    fn a_configured_ssh_command_is_refused_before_fetch() {
+        let base = temp("ssh-command");
+        sh(&base, &["init", "-q"]);
+        sh(&base, &["remote", "add", "origin", "git@github.com:o/r.git"]);
+        sh(&base, &["config", "core.sshCommand", "custom-ssh"]);
+        let err = make_with_fetch(&base.join("data"), &base.to_string_lossy(), "o/r", "7", "run-6", |_, _, _| {
+            panic!("unverified SSH transport must not fetch")
+        })
+        .unwrap_err();
+        assert!(err.contains("origin is not o/r on GitHub"), "{err}");
+        let _ = std::fs::remove_dir_all(base);
     }
 
     #[test]
     fn a_left_over_checkout_is_swept() {
         let (base, user, _) = repos("sweep");
         let data = base.join("data");
-        let c = make(&data, &user.to_string_lossy(), "o/r", "7", "run-4").unwrap();
+        let c = local_checkout(&base, &user, "7", "run-4").unwrap();
         sweep(&data);
         assert!(!Path::new(c["root"].as_str().unwrap()).exists());
         assert!(!sh(&user, &["worktree", "list"]).contains("run-4"));
         assert!(sh(&user, &["for-each-ref", "refs/nekko-runs"]).is_empty());
         let _ = std::fs::remove_dir_all(base);
-    }
-
-    #[test]
-    fn remote_host_reads_every_remote_form() {
-        assert_eq!(remote_host("https://github.com/o/r.git"), "github.com");
-        assert_eq!(remote_host("ssh://git@gitlab.example.com/o/r"), "gitlab.example.com");
-        assert_eq!(remote_host("git@github.com:o/r.git"), "github.com");
-        assert_eq!(remote_host("/tmp/remote"), "localhost");
-        assert_eq!(remote_host(""), "localhost");
     }
 }

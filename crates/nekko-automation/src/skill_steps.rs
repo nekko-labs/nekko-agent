@@ -99,10 +99,13 @@ pub fn pr_number(event: Option<&Value>) -> Option<String> {
     Some(n)
 }
 
-/// The repo the run's steps see as `{{trigger.repo}}` (the payload's wins), so
+/// The repo the run's steps see as `{{trigger.repo}}`, so
 /// a checkout and the comment about it can never be for different repos.
 /// Empty when the event names none.
 pub fn pr_repo(event: Option<&Value>) -> String {
+    if let Some(e) = event.filter(|e| e["kind"] == "connector") {
+        return crate::workflow_rules::connector_repo(e).ok().flatten().unwrap_or("").into();
+    }
     let repo = event.and_then(|e| e.pointer("/payload/repo").or_else(|| e.get("repo")));
     repo.and_then(Value::as_str).unwrap_or("").trim().to_string()
 }
