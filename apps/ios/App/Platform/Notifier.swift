@@ -132,9 +132,15 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     /// Chats that ended since the app was last open, by computer.
     private var ended: [String: EndedChats] = [:]
 
-    /// The chats that wait for an answer, by computer, oldest first: one notification shows the newest and counts the rest.
+    /// Chats and automations awaiting an answer, by computer, oldest first.
     private var waiting: [String: [(tag: String, content: UNMutableNotificationContent)]] = [:]
     private var waitingIds: [String: String] = [:]
+
+    private func recordWaiting(_ content: UNMutableNotificationContent, tag: String, computerId: String, needsYouId: String?) {
+        waiting[computerId, default: []].removeAll { $0.tag == tag }
+        waiting[computerId, default: []].append((tag, content))
+        if let needsYouId { waitingIds[computerId] = needsYouId }
+    }
 
     private func showWaiting(_ computerId: String, quiet: Bool) {
         guard let all = waiting[computerId], let newest = all.last,
@@ -206,10 +212,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         lastPosted[key] = Date()
         guard kind == .finished || kind == .failed else {
             guard wants(kind) else { return }
-            let tag = E2E.activityTag(e.sessionId)
-            waiting[computerId, default: []].removeAll { $0.tag == tag }
-            waiting[computerId, default: []].append((tag, content))
-            waitingIds[computerId] = needsYouId
+            recordWaiting(content, tag: E2E.activityTag(e.sessionId), computerId: computerId, needsYouId: needsYouId)
             showWaiting(computerId, quiet: false)
             return
         }
@@ -266,21 +269,24 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// Automations that wait for a yes, while connected out of sight (#5806). It names neither the automation nor
     /// what it asks, and has no buttons: a yes is only given in the app, below the whole question.
-    func postWaiting(_ runs: [WaitingAutomation], computerId: String, now: Date = Date()) {
+    func postWaiting(_ runs: [WaitingAutomation], computerId: String, needsYouId: String? = nil, now: Date = Date()) {
+        guard wants(.needsYou) else { return }
+        var added = false
         for run in runs where !toldQuestions.contains(run.hash) {
             toldQuestions.insert(run.hash)
             // One from before the app was connected was told by the computer's push.
             guard now.timeIntervalSince1970 * 1000 - Double(run.askedAt) < 120_000 else { continue }
             let tag = E2E.activityTag("run:" + run.runId)
             let content = UNMutableNotificationContent()
-            content.threadIdentifier = "nekko.automations"
             content.title = String(localized: "An automation needs your yes")
             content.body = String(localized: "Open Nekko Agent to see what it asks.")
             content.sound = .default
             content.interruptionLevel = .timeSensitive
             content.userInfo = ["kind": PushKind.needsYou.rawValue, "tag": tag, "computerId": computerId]
-            submit(content, identifier: "nekko.automation.\(tag)")
+            recordWaiting(content, tag: tag, computerId: computerId, needsYouId: needsYouId)
+            added = true
         }
+        if added { showWaiting(computerId, quiet: false) }
     }
 
     /// *Send a test notification* when the relay can't push: shown by the app. False when iOS refused it.

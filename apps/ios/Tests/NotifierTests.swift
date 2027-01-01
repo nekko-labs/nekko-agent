@@ -108,6 +108,30 @@ final class NotifierTests: XCTestCase {
         XCTAssertNil(note.userInfo["sessionId"])
     }
 
+    func testAutomationAndChatWaitsShareOneNotificationAndRetargetQuietly() async throws {
+        let delivery = Delivery()
+        let notifier = Notifier(delivery: delivery)
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        func run(_ id: String, _ asked: Int64) throws -> WaitingAutomation {
+            try XCTUnwrap(WaitingAutomation.from(["runId": .string(id), "hash": .string("h-" + id), "askedAt": .int(asked)]))
+        }
+        notifier.postWaiting([try run("first", 999_990_000), try run("second", 999_995_000)],
+                             computerId: "mac", needsYouId: "entry", now: now)
+        try postQuestion("chat", using: notifier)
+        notifier.answered(tag: E2E.activityTag("chat"))
+        notifier.answered(tag: E2E.activityTag("run:second"))
+        await notifier.finishPosts()
+        XCTAssertEqual(delivery.requests.map(\.identifier), ["entry", "entry", "entry", "entry"])
+        XCTAssertEqual(delivery.requests.map(\.content.subtitle), ["1 more waiting", "2 more waiting", "1 more waiting", ""])
+        XCTAssertEqual(delivery.requests.map { $0.content.userInfo["tag"] as? String },
+                       ["run:second", "chat", "run:second", "run:first"].map { Optional(E2E.activityTag($0)) })
+        XCTAssertEqual(delivery.requests.map { $0.content.sound != nil }, [true, true, false, false])
+        XCTAssertEqual(Set(delivery.delivered.keys), ["entry"])
+        notifier.answered(tag: E2E.activityTag("run:first"))
+        await notifier.finishPosts()
+        XCTAssertTrue(delivery.delivered.isEmpty)
+    }
+
     func testPermissionsPrefsAndPrivacyApplyToLocalDeliveryWithoutCapturedBadges() async throws {
         let delivery = Delivery()
         let notifier = Notifier(delivery: delivery)

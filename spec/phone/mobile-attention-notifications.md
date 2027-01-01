@@ -71,9 +71,9 @@ User report (2027-01-01): many needs-you notifications, a tap that opened nothin
 - A sub-agent's approval or question still counts. Its parent chat is under Needs you, and a tap opens the sub-agent.
 - Every chat and automation that waits on a computer shares one notification (`apns-collapse-id` is a hash of the room). A new question updates it with a sound: "3 agents are waiting for you."
 - It always carries the tag of a chat that still waits, so a tap opens something to answer. When that one is answered elsewhere, the relay moves it on without a sound. The last answer takes it down.
-- Full Relay snapshots replace the notification’s waiting-chat set, so a missed dismissal cannot inflate the next notification or make it open an answered chat. Automation waits are tracked separately from that snapshot.
+- Full Relay snapshots replace the waiting-chat set and quietly correct or clear an existing push, even if no dismissal arrived. Reconnecting the phone does not forget that a push was sent. Automation waits are tracked separately from the chat snapshot.
 - Opening the app compares the notification with what waits on each computer and removes one that was answered, since iOS may hold back the silent push that says so.
-- The iPhone's own notifications use the same id. They show the newest question, with its buttons, and "2 more waiting". Local removals and replacements are ordered so a stale removal cannot take down a newer notification.
+- The iPhone's own notifications use the same id for chat, sub-agent and automation waits. They show the newest wait and "2 more waiting". Only eligible chat approvals have answer buttons; automation questions still open in the app. Local removals and replacements are ordered so a stale removal cannot take down a newer notification.
 - A chat that waits only for a secret no longer makes the badge unknown.
 
 Installed iPhone apps get the single notification from the relay. Opening a sub-agent, its parent under Needs you and the check on opening need the new app. Real pushes on an iPhone have not been seen yet.

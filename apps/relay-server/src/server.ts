@@ -200,8 +200,8 @@ interface PushRegistration {
   badgeRooms?: string[];
   /** What ended since this phone last connected: its one notification's counts. */
   ended?: Tally;
-  /** It was sent the room's needs-you notification since it last connected, so that one is kept true. */
-  needs?: { tag?: string };
+  /** The last needs-you notification sent to this target, kept across phone reconnects. */
+  needs?: { tag?: string; count: number };
 }
 
 /** Counts a chat's end once, as it last ended. An end without a tag (older agents) can only count as one chat. */
@@ -425,7 +425,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
       title: 'Nekko Agent', body: needsYouBody(r.asked.size), kind: 'needs-you', collapse: needsYouId(code),
       ...(tag ? { tag } : {}), ...(quiet ? { silent: 'passive' as const } : {}),
     };
-    t.needs = { tag };
+    t.needs = { tag, count: r.asked.size };
     if (t.platform !== 'ios') return void pushSender.send(t.token, t.platform, payload, t.app);
     sendIos(t, () => {
       const badge = badgeCount(t);
@@ -469,6 +469,29 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
   const deviceOnline = (r: Room, deviceId: string) =>
     [...r.welcomed].some(([cid, id]) => id === deviceId && r.clients.has(cid)) ||
     (!r.gated && r.clients.has(r.pushOwners.get(deviceId) ?? ''));
+
+  const reconcileNeedsYou = (code: string, r: Room, dismissedTag?: string) => {
+    const next = [...r.asked.keys()].at(-1);
+    const told = new Set<string>();
+    for (const [deviceId, t] of r.pushTokens) {
+      const previous = t.needs;
+      if (!previous) continue;
+      if (!next) {
+        delete t.needs;
+        const tag = previous.tag;
+        // Explicit dismissals already asked iOS to remove this tag.
+        if (tag && tag !== dismissedTag && t.platform === 'ios' && wantsAttention(t) && !told.has(targetKey(t))) {
+          told.add(targetKey(t));
+          sendIos(t, () => pushSender.sendDismiss?.(t.token, tag, t.app, badgeCount(t)));
+        }
+        continue;
+      }
+      if (previous.count === r.asked.size && previous.tag && r.asked.has(previous.tag)) continue;
+      if (!wantsAttention(t) || deviceOnline(r, deviceId) || told.has(targetKey(t))) continue;
+      told.add(targetKey(t));
+      sendNeedsYou(code, r, t, next, true);
+    }
+  };
 
   /** A Nekko Cloud Relay ticket good for `scope` (and for agents, this room); else null. */
   const ticketFor = (access: unknown, scope: Ticket['scope'], code?: string): Ticket | null => {
@@ -716,7 +739,6 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
                 r.welcomed.set(cid, ctrl.deviceId);
                 // It sees the chats themselves now: what ends next is counted afresh.
                 delete r.pushTokens.get(ctrl.deviceId)?.ended;
-                delete r.pushTokens.get(ctrl.deviceId)?.needs;
               }
               return;
             }
@@ -735,6 +757,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
               for (const tag of r.attention) r.asked.set(tag, 'chat');
               r.attentionKnown = true;
               updateBadges(r);
+              reconcileNeedsYou(code, r);
               return;
             }
             case 'attention-unknown': {
@@ -811,7 +834,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
             case 'dismiss': {
               if (typeof ctrl.tag !== 'string' || !TAG.test(ctrl.tag)) return;
               setAttention(r, ctrl.tag, false);
-              const answered = r.asked.delete(ctrl.tag);
+              r.asked.delete(ctrl.tag);
               for (const c of r.clients.values()) safeSend(c, { type: 'dismiss', tag: ctrl.tag });
               const seen = new Set<string>();
               for (const t of r.pushTokens.values()) {
@@ -819,20 +842,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
                 seen.add(targetKey(t));
                 sendIos(t, () => pushSender.sendDismiss?.(t.token, ctrl.tag, t.app, badgeCount(t)));
               }
-              // Others still wait: the notification counts them and opens one of them.
-              const next = [...r.asked.keys()].at(-1);
-              const told = new Set<string>();
-              for (const [deviceId, t] of r.pushTokens) {
-                // The snapshot can precede the dismiss and already have evicted this chat.
-                if (!t.needs || (!answered && t.needs.tag !== ctrl.tag)) continue;
-                if (!next) {
-                  delete t.needs;
-                  continue;
-                }
-                if (!wantsAttention(t) || deviceOnline(r, deviceId) || told.has(targetKey(t))) continue;
-                told.add(targetKey(t));
-                sendNeedsYou(code, r, t, next, true);
-              }
+              reconcileNeedsYou(code, r, ctrl.tag);
               return;
             }
             case 'push-remove': {
@@ -964,6 +974,9 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
                 ...(badgeRooms ? { badgeRooms } : {}),
               });
               const current = r.pushTokens.get(deviceId)!;
+              if (previous?.needs && previous.platform === current.platform && targetKey(previous) === targetKey(current)) {
+                current.needs = previous.needs;
+              }
               if (current.platform === 'ios') sendCurrentBadge(current);
               if (previous?.platform === 'ios' && targetKey(previous) !== targetKey(current)) sendCurrentBadge(previous);
               // No badge (not even zero) until snapshots and the full membership agree.
