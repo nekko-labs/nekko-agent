@@ -147,6 +147,13 @@ pub fn split_transcript(text: &str, max: usize) -> Vec<String> {
 
 /// `historyText` (context.ts): what one message costs when replayed.
 fn history_text(m: &Value) -> String {
+    let replayed;
+    let m = if m.get("attachments").is_some() {
+        replayed = nekko_loop::history::with_attachments(m);
+        &replayed
+    } else {
+        m
+    };
     let mut parts: Vec<String> = vec![str_of(m, "content").unwrap_or("").to_string()];
     for call in m.get("toolCalls").and_then(Value::as_array).into_iter().flatten() {
         parts.push(str_of(call, "name").unwrap_or("").to_string());

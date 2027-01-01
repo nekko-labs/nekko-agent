@@ -118,8 +118,8 @@ describe('an imported message with attached documents (#4097)', () => {
     expect(html.indexOf('notes.txt')).toBeLessThan(html.indexOf('Summarise this.'));
   });
 
-  it('shows the documents attached to a reply as well', () => {
-    const html = renderToStaticMarkup(<MessageBubble message={{ ...message, role: 'assistant' as const, attachments: [{ name: 'out.md', text: '# Out' }] }} />);
+  it.each([false, true])('shows documents attached to a reply (chronological=%s)', (chronological) => {
+    const html = renderToStaticMarkup(<MessageBubble message={{ ...message, role: 'assistant' as const, attachments: [{ name: 'out.md', text: '# Out' }] }} chronological={chronological} />);
 
     expect(html).toContain('out.md');
     expect(html).toContain('# Out');
@@ -138,8 +138,8 @@ describe('an imported message with attached documents (#4097)', () => {
     expect(attached).toContain('Copy');
   });
 
-  it('shows a message that is only an attachment', () => {
-    const html = renderToStaticMarkup(<MessageBubble message={{ ...message, content: '', attachments: [{ name: 'a.md', text: '# A' }] }} />);
+  it.each(['user', 'assistant'] as const)('shows an attachment-only %s message in chronological mode', (role) => {
+    const html = renderToStaticMarkup(<MessageBubble message={{ ...message, role, content: '', attachments: [{ name: 'a.md', text: '# A' }] }} chronological />);
 
     expect(html).toContain('<summary');
     expect(html).toContain('# A');
