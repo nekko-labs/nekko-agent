@@ -59,6 +59,8 @@ export interface ComputerStatus extends PairedComputer {
   change: boolean;
   /** It proved it is on this computer's own Nekko Cloud account, so its models can be managed from here. */
   owner?: boolean;
+  /** Its device id in this computer's own Nekko Cloud account, for one that was paired with a code too. */
+  deviceId?: string;
   /** Its `machineIcon`, when it has one. */
   icon?: string;
   /** The profile whose connected computer it is (decision 0131), once profiles have folders of their own. */

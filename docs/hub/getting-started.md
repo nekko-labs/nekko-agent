@@ -599,6 +599,8 @@ Right-click any item (or a group) and choose **Hide** to take it off the sidebar
 
 The first visit shows what Fleet does and walks you through it: connect your other computer, choose whether each one works **Always on**, **When free**, **Set hours** or **Never**, and send a first job. **Set up** at the top opens those steps again. **Set hours** takes days and times, such as 18:00 to 08:00 for nights.
 
+**Computers** lists your connected computers and the ones your organizations list, each once, with the organizations it is in. If you are in two or more organizations, choose **All**, one organization or **Just me** at the top to narrow the list. Organizations never see which others a computer is in.
+
 **Map** draws every computer as a laptop, desktop, server or VM. A lit screen is working, a green light is free, and a faded one is asleep or not taking work. Drag to move, pinch or hold Ctrl (Command on a Mac) and scroll to zoom, or use the arrow keys. Choose a computer to see its work, its automations and when it takes work.
 
 From your phone, open **Computers** and tap **Set up now on my computer** to open these steps on a computer you pick. If someone is using it, it shows a notification instead.
