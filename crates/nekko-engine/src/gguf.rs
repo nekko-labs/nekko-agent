@@ -150,7 +150,7 @@ pub fn is_stock_quant(label: &str) -> bool {
 
 /// llama.cpp's `GGML_TYPE_COUNT`: it refuses a file with a tensor of any type
 /// at or past it ("invalid ggml type"). 44 in `ggml/include/ggml.h` up to b13097,
-/// the release this app pinned before b13710, and 144 at b13710: upstream took
+/// the release this app pinned before b13710, and 144 at b13710 and b13712 (the enum, `type_traits` and `ggml-common.h` are identical between the two): upstream took
 /// `PTQ1_0` in at type 143, the number PrismML's fork already wrote to files
 /// (ggml-org/llama.cpp#29672, first in b13302), so the enum is no longer dense.
 /// Types 44 to 142 are inside the count but empty: their `type_traits` have a
@@ -174,7 +174,7 @@ const TYPE_REQUIREMENTS: &[(u32, u32)] = &[(143, 13302)];
 /// The llama.cpp release [`GGML_TYPE_COUNT`] and the sizes in [`ggml_block`] were
 /// last checked against. A test ties it to `builds::release_pin`, so the automated
 /// pin-bump PR fails until someone rechecks both at the new release and updates this.
-pub const GGML_TYPES_CHECKED_AT: &str = "b13710";
+pub const GGML_TYPES_CHECKED_AT: &str = "b13712";
 
 /// From this tensor type up, a type is a fork's own range and the managed engine
 /// refuses the file; between [`FIRST_SPARSE_GGML_TYPE`] and here it may only be a
