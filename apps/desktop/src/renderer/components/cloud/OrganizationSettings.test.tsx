@@ -88,7 +88,8 @@ describe('Organization section gating', () => {
 it('says how many of the fleet’s computers are on, and counts each model once', () => {
   const c = (deviceId: string, online: boolean, models: string[]) => ({ deviceId, name: deviceId, os: 'windows', arch: 'x64', appVersion: '1', online, seenAt: null, you: deviceId === 'a', verified: true, models: models.map((label) => ({ id: label, label })) });
   const out = html(props({ fleet: { computers: [c('a', true, ['Gemma 4']), c('b', true, ['Gemma 4', 'Qwen 3']), c('d', false, ['Llama 4'])] } as never }));
-  const banner = out.slice(out.indexOf('data-testid="fleet-banner"'), out.indexOf('</section>')).replace(/<[^>]+>/g, '');
+  const section = out.slice(out.indexOf('data-testid="fleet-banner"'), out.indexOf('</section>'));
+  const banner = Array.from(section.matchAll(/>([^<]+)/g), (m) => m[1]).join('');
   expect(banner).toContain('2 of 3 online');
   expect(banner).toContain('models to use2');
 });
