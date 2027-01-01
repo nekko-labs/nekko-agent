@@ -57,8 +57,13 @@ const bridge: any = {
   stopChat: async () => { stopped = true; },
   generateImageTurn: async (o: any) => {
     if (record.chatType !== 'image') { calls.push({ refused: true }); throw new Error('Choose an image chat before generating an image.'); }
+    // Before 8b69cb5e0a the host request allowlist rejected once before starting a turn.
+    if (o.once && (window as any).photoStage.old) {
+      calls.push({ rejectedOnce: true });
+      throw new Error('Invalid image request: once');
+    }
     calls.push({ turn: { ...o, images: o.images?.length ?? 0 } }); stopped = false;
-    if (!o.once || (window as any).photoStage.old) Object.assign(record, { imageParams: o.params, modelId: o.params.modelId });
+    if (!o.once) Object.assign(record, { imageParams: o.params, modelId: o.params.modelId });
     record.messages.push({ id: `u${now + record.messages.length}`, role: 'user', content: o.prompt, createdAt: Date.now(), ...(o.images ? { images: o.images } : {}) });
     const pace = (window as any).photoStage.pace ?? 60;
     say({ type: 'image_status', sessionId: chatId, stage: 'loading', label: 'Loading the image model' });
@@ -73,7 +78,11 @@ const bridge: any = {
 };
 Object.assign(window, { nekko: new Proxy(bridge, { get(t, k: string) { if (k in t) return t[k]; if (k.startsWith('on')) return () => () => {}; return () => Promise.resolve(null); } }) });
 for (const k of ['image', 'video']) localStorage.setItem(`nekko.media-intro.${k}.v1`, 'seen');
-(window as any).photoStage = { record, calls, pictures };
+import { stageWrite } from '../src/renderer/components/agent-console/photoStage.js';
+(window as any).photoStage = { record, calls, pictures, delayedPreset: () => stageWrite(record.id, async () => {
+  await wait(700);
+  record.imageParams = { ...record.imageParams, steps: 27 };
+}) };
 
 import('@nekko-agent/shared').then(async ({ summarizeSession }) => {
   const [{ createRoot }, React, { useStore }, { putCachedSession }, { ChatPane }] = await Promise.all([import('react-dom/client'), import('react'), import('../src/renderer/store'), import('../src/renderer/sessionCache'), import('../src/renderer/components/ChatPane')]);

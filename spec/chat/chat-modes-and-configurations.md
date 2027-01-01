@@ -275,3 +275,5 @@ Folded Video waits for first-frame measurement and the resulting settings save b
 On refusal, newer text and photos stay first, followed by the unsent Photo contents. Removed files stay removed. The open Video stage queues frame decoding and saving together.
 
 Length edits merge only their changed fields into the saved chat when their turn arrives. Saved configurations use the same queue as frame sizing and slider edits.
+
+Photo Send waits for pending stage writes and reads the committed settings. Hosts predating once reject the key before starting a turn. No client rollback is performed.

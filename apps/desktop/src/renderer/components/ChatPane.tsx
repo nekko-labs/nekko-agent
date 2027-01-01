@@ -2210,7 +2210,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       useStore.getState().pushToast('error', `${remoteBlock}.`);
       return false;
     }
-    const kept = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...session.imageParams };
+    await awaitStage(sessionId);
+    const committed = await window.nekko.getSession(sessionId);
+    if (!committed || committed.chatType !== 'image') throw new Error('Choose an image chat before generating an image.');
+    const kept = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...committed.imageParams };
     // Again repeats the picture's own settings with a fresh seed; the chat's come back after.
     let params = again?.meta
       ? { ...kept, modelId: again.meta.modelId, steps: again.meta.steps, cfgScale: again.meta.cfgScale, seed: -1, ...againSize(again.meta) }

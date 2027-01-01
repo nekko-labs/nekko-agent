@@ -83,6 +83,11 @@ app.whenReady().then(async () => {
       // Turning the offer down keeps the photo, as it says.
       await open({ edit: false }); await paste(0); await sleep(900); await press('Not now'); await sleep(200);
       await check('Not now keeps the photo', `!document.querySelector('[data-stage-no-edit]') && !!document.querySelector('.stage-photo img')`);
+      await open({}); await type('Use the saved configuration'); await run('void photoStage.delayedPreset()');
+      await click('[data-composer-action="send"]'); await sleep(200);
+      await check('Photo waits for the configuration', ' !photoStage.calls.some(c => c.turn)');
+      await until('photoStage.calls.some(c => c.turn)', 'Photo after configuration');
+      await check('Photo uses the committed steps', 'photoStage.calls.find(c => c.turn)?.turn.params.steps === 27');
       await open({}); await type('Stop before admission'); await run('photoStage.slow = 1800');
       await click('[data-composer-action="send"]'); await sleep(400);
       await click('[data-composer-action="stop"]'); await sleep(2200);
@@ -92,10 +97,10 @@ app.whenReady().then(async () => {
       await check('the mode is locked while Send checks', `document.querySelector('[data-chat-mode-trigger]').disabled`);
       await run(`photoStage.record.chatType = 'video'`); await sleep(1200);
       await check('a mode changed meanwhile keeps the draft', `photoStage.calls.some((c) => c.refused) && !photoStage.calls.some((c) => c.turn) && document.querySelector('.composer [contenteditable]').textContent.includes('A quiet valley')`);
-      // An engine from before one-off settings saves them as the chat's: both are put back.
+      // An older host rejects the unknown key before saving anything.
       await open({ pictures: 2, open: false }, 1400, 860); await run('photoStage.old = true; photoStage.record.modelId = "gpt-fixture"');
-      await press('Again'); await until(`photoStage.calls.some((c) => c.turn) && !document.querySelector('[data-live-picture]')`, 'Again on an older engine'); await sleep(500);
-      await check('an older engine leaves no one-off model on the chat', `photoStage.record.imageParams.modelId === 'qwen' && photoStage.record.modelId === 'gpt-fixture'`);
+      await press('Again'); await until(`photoStage.calls.some((c) => c.rejectedOnce) && !document.querySelector('[data-live-picture]')`, 'Again on an older engine'); await sleep(500);
+      await check('an older engine leaves no one-off model on the chat', `!photoStage.calls.some(c => c.turn) && photoStage.record.imageParams.modelId === 'qwen' && photoStage.record.modelId === 'gpt-fixture'`);
     }
     // A narrow pane keeps the picture in the reply; a wide one gives it a canvas.
     for (const [name, width] of [['narrow', 900], ['wide', 1400]]) {
