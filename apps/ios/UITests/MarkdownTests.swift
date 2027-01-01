@@ -296,6 +296,82 @@ final class MarkdownTests: XCTestCase {
         app.terminate()
     }
 
+    func testChatGalleryConsentAndRetry() {
+        let app = launchLab(theme: uiTestThemes[0], extra: ["-labGallery"])
+        defer { app.terminate() }
+        let picture = app.buttons["gallery.picture"].firstMatch
+        let consent = app.buttons["Load image"].firstMatch
+        XCTAssertTrue(consent.waitForExistence(timeout: 5), "GitHub PR media also requires consent")
+        XCTAssertTrue(app.staticTexts["github.com"].exists)
+        XCTAssertFalse(picture.exists)
+        attach(app, "gallery-github-consent")
+        consent.tap()
+        XCTAssertTrue(picture.waitForExistence(timeout: 15))
+        attach(app, "gallery-inline")
+        picture.tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        attach(app, "gallery-fullscreen")
+        picture.swipeLeft()
+        XCTAssertTrue(app.staticTexts["2 / 2"].waitForExistence(timeout: 5))
+        XCTAssertTrue(consent.waitForExistence(timeout: 5))
+        attach(app, "gallery-consent")
+        consent.tap()
+        let retry = app.buttons["Retry"].firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        retry.tap()
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        attach(app, "gallery-retry")
+        app.buttons["Done"].tap()
+    }
+
+    func testChatGallerySwipesBackWithoutReloading() {
+        let app = launchLab(theme: uiTestThemes[0], extra: ["-labGallery", "-labGalleryCache"])
+        defer { app.terminate() }
+        let pictures = app.buttons.matching(identifier: "gallery.picture")
+        let before = pictures.matching(NSPredicate(format: "label == %@", "Before")).firstMatch
+        let after = pictures.matching(NSPredicate(format: "label == %@", "After")).firstMatch
+        let consent = app.buttons["Load image"].firstMatch
+        XCTAssertTrue(consent.waitForExistence(timeout: 5))
+        consent.tap()
+        XCTAssertTrue(before.waitForExistence(timeout: 15))
+        before.tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+
+        before.swipeLeft()
+        XCTAssertTrue(app.staticTexts["2 / 2"].waitForExistence(timeout: 5))
+        XCTAssertTrue(consent.waitForExistence(timeout: 5), "consenting to Before did not also consent to After")
+        consent.tap()
+        XCTAssertTrue(after.waitForExistence(timeout: 5), "the second screenshot loaded")
+        after.swipeRight()
+        XCTAssertTrue(app.staticTexts["1 / 2"].waitForExistence(timeout: 5))
+        // The offline fixture serves each URL once; another load of Before fails.
+        XCTAssertTrue(before.waitForExistence(timeout: 5), "the first screenshot is still decoded")
+    }
+
+    func testChatGalleryKeepsSelectionAndCacheWhenReplyAppendsAnImage() {
+        let app = launchLab(theme: uiTestThemes[0], extra: ["-labGallery", "-labGalleryCache", "-labGalleryAppend"])
+        defer { app.terminate() }
+        let consent = app.buttons["Load image"].firstMatch
+        let pictures = app.buttons.matching(identifier: "gallery.picture")
+        let before = pictures.matching(NSPredicate(format: "label == %@", "Before")).firstMatch
+        let after = pictures.matching(NSPredicate(format: "label == %@", "After")).firstMatch
+        XCTAssertTrue(consent.waitForExistence(timeout: 5))
+        consent.tap()
+        XCTAssertTrue(before.waitForExistence(timeout: 5))
+        before.swipeLeft()
+        XCTAssertTrue(app.staticTexts["2 / 2"].waitForExistence(timeout: 5))
+        XCTAssertTrue(consent.waitForExistence(timeout: 5))
+        consent.tap()
+        XCTAssertTrue(after.waitForExistence(timeout: 5))
+
+        app.buttons["Append gallery image"].tap()
+        XCTAssertTrue(app.staticTexts["2 / 3"].waitForExistence(timeout: 5), "the current page stays selected")
+        XCTAssertTrue(after.exists, "the current image stays decoded and consented")
+        after.swipeRight()
+        XCTAssertTrue(app.staticTexts["1 / 3"].waitForExistence(timeout: 5))
+        XCTAssertTrue(before.waitForExistence(timeout: 5), "a cached image still works without consent or a reload")
+    }
+
     // MARK: Helpers
 
     func launchLab(theme: String, extra: [String] = []) -> XCUIApplication {

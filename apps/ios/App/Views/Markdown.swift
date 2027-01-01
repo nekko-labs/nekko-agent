@@ -7,7 +7,7 @@ import UIKit
 /// copyable), headings, real nested lists with markers by depth and task
 /// checkboxes, native table grids (sideways scroll, Expand, copy actions),
 /// quotes, rules, and inline styling via `AttributedString(markdown:)`.
-/// Links render but are never fetched.
+/// Ordinary links are never fetched. ChatPicture handles HTTPS image paragraphs.
 struct MarkdownText: View {
     let text: String
     /// Drawn inside the user's own bubble: secondary colours come from the bubble's ink.
@@ -129,9 +129,13 @@ struct MarkdownBlocks: View {
     var drawCards: (([ChatPreviewLink]) -> AnyView)?
 
     var body: some View {
+        let galleries = richPreviews ? ChatPicture.groups(blocks) : [:]
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { i, block in
-                if let drawCards, cards.indices.contains(i), !cards[i].isEmpty {
+                if let pages = galleries[i] {
+                    if let first = pages.first { ChatImageGallery(pictures: pages).id(first.url) }
+                    if let drawCards, cards.indices.contains(i), !cards[i].isEmpty { drawCards(cards[i]) }
+                } else if let drawCards, cards.indices.contains(i), !cards[i].isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
                         MarkdownBlockView(block: block, style: style, richPreviews: richPreviews)
                         drawCards(cards[i])

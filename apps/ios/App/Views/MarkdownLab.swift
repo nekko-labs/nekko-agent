@@ -17,11 +17,28 @@ struct MarkdownLab: View {
     private let diagramsFirst = ProcessInfo.processInfo.arguments.contains("-labDiagrams")
     @State private var timings = ""
     @State private var network = ""
+    @State private var appendedGalleryImage = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
+                    if ProcessInfo.processInfo.arguments.contains("-labGallery") {
+                        let after = ProcessInfo.processInfo.arguments.contains("-labGalleryCache")
+                            ? "https://github.com/nekko-labs/nekko-agent/releases/download/pr-media-13/pr-6112-fixture-after.png"
+                            : "https://example.invalid/after.png"
+                        let streamingGallery = ProcessInfo.processInfo.arguments.contains("-labGalleryAppend")
+                        let text = """
+                        ![Before](https://github.com/nekko-labs/nekko-agent/releases/download/pr-media-13/pr-6112-dea3a2-before.png)
+
+                        ![After](\(after))
+                        """
+                        let append = appendedGalleryImage ? "\n\n![Detail](https://example.invalid/detail.png)" : ""
+                        MarkdownText(text: text + append, richPreviews: true, streaming: streamingGallery)
+                        if streamingGallery {
+                            Button("Append gallery image") { appendedGalleryImage = true }
+                        }
+                    }
                     if diagramsFirst {
                         BlockView(block: .assistant(id: "lab-diagrams", text: Self.diagrams, reasoning: nil, streaming: false, interrupted: false))
                         Text("Renderer network: \(network)").font(.caption2).accessibilityIdentifier("lab.mermaidNetwork")
