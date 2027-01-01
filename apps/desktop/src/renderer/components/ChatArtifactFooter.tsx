@@ -30,8 +30,11 @@ export function OpenArtifactButton({ filename, onOpen, disabled, label = 'Open' 
     onClick={(event) => { event.stopPropagation(); onOpen(); }}>{label}<GfArrowUpRightIcon className="h-3.5 w-3.5" /></button>;
 }
 
-export function DownloadArtifactButton({ filename, path, remote, read, disabled }: {
-  filename: string; path: string; remote?: string; read: () => Promise<FileCopy>; disabled?: boolean;
+export function DownloadArtifactButton({ filename, path, remote, read, blob, disabled }: {
+  filename: string; path: string; remote?: string; disabled?: boolean;
+  read?: () => Promise<FileCopy>;
+  /** The file's bytes, for one too big for a single read (a recording). */
+  blob?: () => Promise<Blob>;
 }) {
   const busy = useDownloading(path, remote);
   const label = 'Download a copy of ' + filename;
@@ -42,7 +45,8 @@ export function DownloadArtifactButton({ filename, path, remote, read, disabled 
       if (busy) return;
       try {
         await saveArtifact(path, undefined, remote, async () => {
-          const file = await read();
+          if (blob) return new Blob([await blob()], { type: 'application/octet-stream' });
+          const file = await read!();
           if (file.truncated !== false || typeof file.bytesBase64 !== 'string') throw new Error('No complete copy');
           const bytes = Uint8Array.from(atob(file.bytesBase64), (ch) => ch.charCodeAt(0));
           // An opaque attachment, never a navigable preview or a destination path.

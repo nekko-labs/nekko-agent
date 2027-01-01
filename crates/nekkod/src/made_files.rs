@@ -15,6 +15,7 @@
 use nekko_cloud::state::LibraryFile;
 use nekko_remote::chat_links;
 use nekko_remote::phone_files::secret_path;
+use nekko_workspace::files::{is_local_video, names_local_video};
 use serde_json::Value;
 use std::path::Path;
 
@@ -119,6 +120,29 @@ pub fn of_turn(session: &Value, base: Option<&str>) -> Vec<LibraryFile> {
 /// The same files whoever may have them.
 fn linked(session: &Value, base: Option<&str>) -> Vec<LibraryFile> {
     shown(session, base).into_iter().map(|(_, file)| file).collect()
+}
+
+/// The recordings this turn's replies link, each with the path its link reads as. Only this computer
+/// keeps them (kept_files.rs): Library doesn't list videos, and a paired phone may not read them.
+pub fn recordings(session: &Value, base: Option<&str>) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for text in last_replies(session) {
+        let prose = chat_links::without_inline_code(&chat_links::without_fences(text));
+        for href in chat_links::markdown_hrefs(&prose) {
+            let Some(link) = chat_links::local_path(&href, base) else { continue };
+            if !names_local_video(&link) {
+                continue;
+            }
+            let Some(path) = on_disk(&link, base) else { continue };
+            let real = std::fs::canonicalize(&path).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+            // Only what really is a video: a name alone must not get any other file copied.
+            let fits = !real.is_empty() && !secret_path(&path) && !secret_path(&real) && is_local_video(&path);
+            if fits && !out.iter().any(|(l, _)| *l == link) {
+                out.push((link, path));
+            }
+        }
+    }
+    out
 }
 
 /// Each file with the path its link reads as, which is another one when the file was found one project down.

@@ -5,20 +5,16 @@ import { useFleet, useFleetProfile, type Placement, type Queued } from '../fleet
 import { cancelQueued } from '../components/FleetSend.js';
 import { useVisibleInterval } from '../visibleInterval.js';
 import { Group, QuietTabs, Row } from '../components/primitives/Quiet.js';
-import { StatusDot } from '../components/primitives/Badge.js';
 import { openSettingsPage } from '../settingsPage.js';
 import { AllocationMap } from '../components/fleet/AllocationMap.js';
 import { FleetGuide } from '../components/fleet/FleetGuide.js';
 import { goToGuide, useFleetGuide } from '../components/fleet/openFleetSetup.js';
 import { TeamFleet } from '../components/cloud/OrganizationSettings.js';
-import { ComputerArt } from '../components/fleet/ComputerArt.js';
 import { kindOf } from '../components/fleet/fleetArt.js';
+import { FleetComputers } from '../components/fleet/FleetComputers.js';
 import { FlowPage } from '../components/flow/FlowPage.js';
-import { ART, liveOf, liveWord, nameOf, partLine, useAnswers, useFleetBusy, type FleetRow, type Live } from '../components/fleet/fleetRows.js';
+import { ART, liveOf, liveWord, useAnswers, useFleetBusy, type FleetRow, type Live } from '../components/fleet/fleetRows.js';
 import type { FlowItem } from '../components/flow/flowModel.js';
-import { whenOf, WhenIcon } from '../components/fleet/WhenPicker.js';
-import { hoursLine } from '../fleetHours.js';
-import { UserIcon } from '../icons.js';
 import { tx, useTexts } from '../texts.js';
 import { here, loaded, seen, writable, type Activity, type Form } from './fleetRouting.js';
 
@@ -91,50 +87,12 @@ export function FleetView() {
       ]} />
       {tab === 'map' && <FlowPage page="fleet" looks={drawnAs} onEdit={editItem} onRunners={openRunners}
         extra={(id) => id && rows.some((r) => r.id === id) ? <button type="button" className="btn" onClick={() => openAllocation(id)}>{tx('Allocation')}</button> : null} />}
-      {tab === 'computers' && <Computers rows={rows} onOpen={openAllocation} />}
+      {tab === 'computers' && <FleetComputers rows={rows} links={computers} onOpen={openAllocation} />}
       {tab === 'allocation' && <AllocationMap rows={rows} focus={focus} onFocus={setFocus} models={models} />}
       {tab === 'team' && <TeamFleet />}
       {tab === 'tasks' && <Tasks placements={fleet.placements} queue={fleet.queue} />}
       </>}
     </div>
-  </div>;
-}
-
-/** What a computer is doing, in a word; its drawing beside it says the same. */
-function LiveWord({ live }: { live: Live }) {
-  return <span className="inline-flex items-center gap-1.5 text-xs text-ink-soft" data-fleet-live={live}>
-    {live === 'person' ? <UserIcon className="h-3 w-3" /> : live === 'strained' && <StatusDot tone="warning" />}
-    <span style={live === 'paused' ? { color: 'var(--warning-text)' } : undefined}>{liveWord(live)}</span>
-  </span>;
-}
-
-/** What it does for the fleet, and the hours it keeps. */
-function Role({ host: h }: { host: FleetRow['host'] }) {
-  if (!h?.model) return <>{tx('Choose a model for it first.')}</>;
-  const when = whenOf({ takes: !h.paused, dedicated: h.dedicated, hours: h.hours });
-  return <span className="inline-flex min-w-0 items-center gap-1.5"><WhenIcon when={when} className="h-3 w-3 shrink-0" /><span className="truncate">{partLine(h)}{when === 'hours' && ` · ${hoursLine(h.hours!)}`}</span></span>;
-}
-
-function Computers({ rows, onOpen }: { rows: FleetRow[]; onOpen: (id: string) => void }) {
-  const [q, setQ] = useState('');
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const setHost = useFleet((f) => f.setHost);
-  const shown = rows.filter((r) => r.name.toLowerCase().includes(q.trim().toLowerCase()));
-  const pause = (paused: boolean) => { for (const id of picked) setHost(id, { paused }); setPicked(new Set()); };
-  return <div className="relative pb-16">
-    <input className="quiet-field mb-3 max-w-xs" placeholder="Find a computer" aria-label="Find a computer" value={q} onChange={(e) => setQ(e.target.value)} />
-    {shown.map((r) => {
-      const on = picked.has(r.id);
-      return <Row key={r.id} selected={on} title={nameOf(r)} stacked detail={<Role host={r.host} />} meta={<LiveWord live={r.live} />}
-        leading={<span className="flex items-center gap-3"><input type="checkbox" aria-label={`Select ${r.name}`} checked={on} className="accent-(--accent)" onChange={() => setPicked((p) => { const n = new Set(p); if (on) n.delete(r.id); else n.add(r.id); return n; })} /><ComputerArt kind={r.kind} state={ART[r.live]} width={44} /></span>}
-        trailing={<button type="button" className="btn btn-quiet" onClick={() => onOpen(r.id)}>Allocation</button>} />;
-    })}
-    {shown.length === 0 && <p className="text-xs text-ink-faint">No computer matches. Add one in Settings › Phone and computers.</p>}
-    {picked.size > 0 && <div className="sticky bottom-4 mx-auto mt-4 flex w-fit items-center gap-3 rounded-xl bg-surface px-3 py-2 text-xs shadow-(--shadow-float)" data-fleet-bulk>
-      {picked.size} selected
-      <button type="button" className="btn text-xs" onClick={() => pause(true)}>Pause new tasks</button>
-      <button type="button" className="btn text-xs" onClick={() => pause(false)}>Resume</button>
-    </div>}
   </div>;
 }
 

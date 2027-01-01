@@ -43,7 +43,7 @@ pub struct GgufMetadata {
     pub kv_layout: Option<KvLayout>,
     /// Expert, feed-forward and lookup-table shares, when the tensor table was read.
     pub weight_layout: Option<WeightLayout>,
-    /// The highest tensor type past llama.cpp's own ([`GGML_TYPE_COUNT`]): a
+    /// The highest tensor type past llama.cpp's own ([`FIRST_SPARSE_GGML_TYPE`] and up, unsized): a
     /// fork's weight format, which stock llama.cpp refuses outright.
     pub unknown_weight_type: Option<u32>,
     /// The oldest llama.cpp build ([`ENGINE_REQUIREMENTS`]) that reads this file
@@ -149,23 +149,39 @@ pub fn is_stock_quant(label: &str) -> bool {
 }
 
 /// llama.cpp's `GGML_TYPE_COUNT`: it refuses a file with a tensor of any type
-/// at or past it ("invalid ggml type"). 44 in `ggml/include/ggml.h` at b12436
-/// and at b12464, b12470, b12478, b12499, b12556, b12670, b12751, b12757, b12811, b12969, b12992, b13002, b13043, b13045, b13074, b13077, b13083 and b13097, the release this app pins (the
-/// `ggml_type` enum and `type_traits` sizes are identical from b12670 to b13097). Recheck it, and the sizes in [`ggml_block`],
-/// whenever the pinned llama.cpp release changes (`builds::release_pin`).
-const GGML_TYPE_COUNT: u32 = 44;
+/// at or past it ("invalid ggml type"). 44 in `ggml/include/ggml.h` up to b13097,
+/// the release this app pinned before b13710, and 144 at b13710: upstream took
+/// `PTQ1_0` in at type 143, the number PrismML's fork already wrote to files
+/// (ggml-org/llama.cpp#29672, first in b13302), so the enum is no longer dense.
+/// Types 44 to 142 are inside the count but empty: their `type_traits` have a
+/// block size of 0 and `gguf.cpp` refuses them ("invalid block size"), so a type
+/// is llama.cpp's own at the pin only when [`ggml_block`] sizes it. Recheck the
+/// count, the enum and the sizes in [`ggml_block`] whenever the pinned llama.cpp
+/// release changes (`builds::release_pin`).
+const GGML_TYPE_COUNT: u32 = 144;
+
+/// The first type past the dense run of llama.cpp's own (0 to 43, with the removed
+/// ones as holes). From here up only a type [`ggml_block`] sizes (`PTQ1_0`, 143)
+/// is llama.cpp's; any other is a newer type or a fork's.
+const FIRST_SPARSE_GGML_TYPE: u32 = 44;
+
+/// Types that only a llama.cpp build of at least this number reads, whatever the
+/// header keys say: `(type, first build)`. `PTQ1_0` (143) was PrismML's alone
+/// until ggml-org/llama.cpp#29672; the first release tag that has it is b13302
+/// (a tag before it may, too: tags are not cut for every build).
+const TYPE_REQUIREMENTS: &[(u32, u32)] = &[(143, 13302)];
 
 /// The llama.cpp release [`GGML_TYPE_COUNT`] and the sizes in [`ggml_block`] were
 /// last checked against. A test ties it to `builds::release_pin`, so the automated
 /// pin-bump PR fails until someone rechecks both at the new release and updates this.
-pub const GGML_TYPES_CHECKED_AT: &str = "b13097";
+pub const GGML_TYPES_CHECKED_AT: &str = "b13710";
 
 /// From this tensor type up, a type is a fork's own range and the managed engine
-/// refuses the file; between [`GGML_TYPE_COUNT`] and here it may only be a type
-/// newer than this engine knows, so the file is let through with a warning and
-/// llama.cpp decides. Upstream has added 44 types in years, so it will not reach
-/// 128 soon; the forks' on-disk types start well above it (ik_llama.cpp's lowest,
-/// Q6_0, is 133; PrismML's PQ2_0 and PTQ1_0 are 142 and 143). Its Q8_0_X4 family
+/// refuses the file; between [`FIRST_SPARSE_GGML_TYPE`] and here it may only be a
+/// type newer than this engine knows, so the file is let through with a warning and
+/// llama.cpp decides. Upstream has added 44 types in years, and took one at 143
+/// (`PTQ1_0`, sized in [`ggml_block`]), so what is left of the forks' range starts
+/// here (ik_llama.cpp's lowest, Q6_0, is 133; PrismML's PQ2_0 is 142). Its Q8_0_X4 family
 /// (97-99) never reaches a file, and would only warn.
 pub const FORK_WEIGHT_TYPE_FLOOR: u32 = 128;
 
@@ -334,11 +350,15 @@ fn parse(buf: &[u8], last: bool) -> Parsed {
             meta.kv_layout = kv_layout(&kv, &arrays, &attn, tensors);
             meta.weight_layout = bytes.layout(&kv);
             meta.unknown_weight_type = bytes.foreign;
+            meta.min_engine_build = meta.min_engine_build.max(bytes.min_build);
         }
         Err(Stop::Eof) if !last => return Parsed::Truncated,
         // A table that cannot be read to its end (cut short at the most a header may take, or malformed) gives
         // no layout, but a tensor type past llama.cpp's own that was already read is still a fact about the file.
-        Err(_) => meta.unknown_weight_type = bytes.foreign,
+        Err(_) => {
+            meta.unknown_weight_type = bytes.foreign;
+            meta.min_engine_build = meta.min_engine_build.max(bytes.min_build);
+        }
     }
     meta.dependent_adapter |= adapter_marker || bytes.adapter_tensors;
     Parsed::Done(Some(Box::new(meta)))
@@ -386,6 +406,10 @@ fn ggml_block(kind: u32) -> Option<(f64, f64)> {
         41 => (128.0, 18.0), // Q1_0: QK1_0 128, block_q1_0 = half + 16 bytes
         42 => (64.0, 18.0),  // Q2_0: QK2_0 64, block_q2_0 = half + 16 bytes
         43 => (1.0, 1.0),    // F8_E4M3
+        // Type 143, from ggml-org/llama.cpp b13710 (`type_traits` in ggml/src/ggml.c, `block_ptq1_0` in
+        // ggml/src/ggml-common.h): QK_PTQ1_0 128; qs 24 bytes (120 trits, 5 per byte), qh 2 bytes (8 trits,
+        // 4 per byte) and one half scale.
+        143 => (128.0, 28.0), // PTQ1_0
         _ => return None,
     })
 }
@@ -406,14 +430,21 @@ struct WeightBytes {
     /// The highest tensor type llama.cpp itself does not know: the one that decides
     /// whether the file is a fork's ([`FORK_WEIGHT_TYPE_FLOOR`]) or merely newer.
     foreign: Option<u32>,
+    /// The oldest llama.cpp build that reads every type seen ([`TYPE_REQUIREMENTS`]).
+    min_build: Option<u32>,
 }
 
 impl WeightBytes {
     fn add(&mut self, name: &str, shape: &[f64], kind: u32) {
-        if kind >= GGML_TYPE_COUNT && self.foreign.is_none_or(|f| kind > f) {
+        let block = ggml_block(kind);
+        let refused = kind >= GGML_TYPE_COUNT || (kind >= FIRST_SPARSE_GGML_TYPE && block.is_none());
+        if refused && self.foreign.is_none_or(|f| kind > f) {
             self.foreign = Some(kind);
         }
-        let Some((block, size)) = ggml_block(kind) else {
+        if let Some(&(_, build)) = TYPE_REQUIREMENTS.iter().find(|(t, _)| *t == kind) {
+            self.min_build = self.min_build.max(Some(build));
+        }
+        let Some((block, size)) = block else {
             self.unknown_type = true;
             return;
         };

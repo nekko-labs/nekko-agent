@@ -15,7 +15,7 @@ COPY crates ./crates
 # The CI runner's provisioning scripts are compiled into nekkod (include_str!).
 COPY scripts/runner-image ./scripts/runner-image
 # nekko-messaging and nekko-usage embed the same model data as the app.
-COPY packages/shared/src/model-*.json ./packages/shared/src/
+COPY packages/shared/src/model-*.json packages/shared/src/complex-prompt.json ./packages/shared/src/
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build -p nekkod --release --locked \
