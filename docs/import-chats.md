@@ -14,7 +14,7 @@ Bring your chat history from another assistant into Nekko Agent from the data ex
 - **Chats**, with their titles, messages and dates. A chat with several branches keeps one: the one the export marks as current, or else the newest.
 - **Claude's saved memory**, only the entries you tick. Each one shows its text under **Read it** before you pick it. Grok's and ChatGPT's exports don't include saved memory.
 
-Left out and counted on the receipt: attachments and uploads, tool steps and reasoning, system messages, and other branches.
+Left out and counted on the receipt: attachments and uploads, tool steps and reasoning, system messages, and other branches. Grok's inline citation markers are removed from replies; the sources they point to are not brought over.
 
 ## What can I do with an imported chat?
 
