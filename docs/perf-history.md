@@ -15,6 +15,21 @@ Any PR that measures a performance change adds an entry here in the same PR (see
 AGENTS.md). Newest first, under the month. Keep to this shape:
 
 ```
+### #1998 Chat switches stop waiting on reads and a closed model menu (2027-01-01)
+Area: renderer, chat switch
+Result: improvement; a little over half of what was still lost since November
+Conditions: Apple M1 Max, macOS 27.2, headless Chrome 159.0.8154.6, production renderer on the Local Web UI, one release nekkod for every run. `node scripts/perf/run.mjs --only latency --attempts 1 --no-gpu --report-only`, base `a5e640b70`, and the build of 2026-11-21 (`4c6569ff7`) for reference. Order base/change/Nov/Nov/change/base three times, so six runs each of 33 cold and 40 warm switches. Not the Linux CI gate.
+
+| p50 / p95, mean of six runs | Before | After | 2026-11-21 |
+|---|---:|---:|---:|
+| Switch to a cold chat, frame painted | 15.1 / 19.0 ms | 13.7 / 17.1 ms | 12.6 / 15.2 ms |
+| Switch to a warm chat, to paint | 8.8 / 10.0 ms | 8.1 / 9.6 ms | 7.6 / 8.7 ms |
+| Keypress to paint while a reply streams | 4.4 / 6.2 ms | 4.6 / 6.6 ms | 3.2 / 4.6 ms |
+
+Why: opening a chat sent six requests before its frame (the host's draft, the next wake time, the chat's watches, whether the engine is running, Claude Code's background tasks, the sync state), none of which that frame shows. They now go out just after it (`afterPaint`). The closed model menu built its whole list on every render; it is built when it opens. A chat's context estimate has its own small store, as each change ran every subscriber of the app store. The transcript no longer measures its height twice in a row.
+
+The keypress difference is inside the spread of the runs, and an earlier batch without the estimate store showed none; typing has its own slowdown since November, not addressed here. Tried and dropped: removing all 72 `:has()` rules from the built CSS gained at most about half a millisecond cold, with the runs overlapping.
+
 ### #1998 Chat switches stop styling every element for highlights nobody sees (2027-01-01)
 Area: renderer, chat switch
 Result: improvement; part of what was lost since November, not all of it
