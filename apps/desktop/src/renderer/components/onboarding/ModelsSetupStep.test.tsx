@@ -16,12 +16,12 @@ it.each([['left alone', false], ['ticked', true]])('asks before a failed local m
   const { useStore } = await import('../../store.js');
   const pick = { key: 'test/gguf:Q4', repo: 'test/gguf', quant: 'Q4', files: ['test.gguf'], name: 'Test model', job: 'Everyday help' } as LocalPick;
   const updateSettings = vi.fn(async () => ({}));
-  useStore.getState().providers.push({ id: 'c1', kind: 'claude-code', account: { signedIn: true, email: 'a@example.com' } } as never);
+  useStore.getState().providers.push({ id: 'c1', kind: 'claude-code', account: { signedIn: true, email: 'a@example.com', name: 'Work', plan: 'team' } } as never);
   useStore.getState().providers.push({ id: 'other', kind: 'openai' } as never);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('nekko', {
     listProviders: async () => useStore.getState().providers,
-    getClaudeCodeStatus: vi.fn(async () => ({ installed: true, loggedIn: true, email: 'a@example.com' })),
+    getClaudeCodeStatus: vi.fn(async () => ({ installed: true, loggedIn: true, email: 'a@example.com', orgName: 'Work', subscriptionType: 'team' })),
     engineModels: async () => [], engineFolders: async () => null, machineRecommendations: async () => null, probeProviders: async () => [],
     engineStatus: async () => ({ install: { binPath: '/engine', recommended: { id: 'new' } } }),
     engineDownloads: async () => [], onDownloadsUpdated: () => () => {}, engineCatalogModel: async () => null,
@@ -43,10 +43,14 @@ it.each([['left alone', false], ['ticked', true]])('asks before a failed local m
       await act(async () => { expect(await commitRef.current?.()).toBe(false); });
       vi.mocked(window.nekko.getClaudeCodeStatus).mockResolvedValueOnce({ installed: true, loggedIn: true, email: 'other@example.com' } as never);
       await act(async () => { expect(await commitRef.current?.()).toBe(false); });
+      for (const fields of [{ orgName: 'Other', subscriptionType: 'team' }, { orgName: 'Work', subscriptionType: 'enterprise' }, {}]) {
+        vi.mocked(window.nekko.getClaudeCodeStatus).mockResolvedValueOnce({ installed: true, loggedIn: true, email: 'a@example.com', ...fields } as never);
+        await act(async () => { expect(await commitRef.current?.()).toBe(false); });
+      }
       const consent = useModelsSetup.getState().startOnCloud;
       vi.mocked(window.nekko.getClaudeCodeStatus).mockImplementationOnce(async () => {
         useModelsSetup.getState().setStartOn('local');
-        return { installed: true, loggedIn: true, email: 'a@example.com' } as never;
+        return { installed: true, loggedIn: true, email: 'a@example.com', orgName: 'Work', subscriptionType: 'team' } as never;
       });
       await act(async () => { expect(await commitRef.current?.()).toBe(false); });
       expect(updateSettings).not.toHaveBeenCalled();
@@ -89,11 +93,11 @@ it('stays on Ready when Local only could not be saved, and asks again for anothe
   const pick = { key: 'test/gguf:Q4', repo: 'test/gguf', quant: 'Q4', files: ['test.gguf'], name: 'Test model', job: 'Everyday help' } as LocalPick;
   const engineDownloadModel = vi.fn(async () => ({ ok: false, message: 'Not enough disk space.' }));
   const updateSettings = vi.fn(async () => { throw new Error('The disk is full.'); });
-  useStore.getState().providers.push({ id: 'c1', kind: 'claude-code', account: { signedIn: true, email: 'a@example.com' } } as never);
+  useStore.getState().providers.push({ id: 'c1', kind: 'claude-code', account: { signedIn: true, email: 'a@example.com', name: 'Work', plan: 'team' } } as never);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('nekko', {
     listProviders: async () => useStore.getState().providers,
-    getClaudeCodeStatus: vi.fn(async () => ({ installed: true, loggedIn: true, email: 'a@example.com' })),
+    getClaudeCodeStatus: vi.fn(async () => ({ installed: true, loggedIn: true, email: 'a@example.com', orgName: 'Work', subscriptionType: 'team' })),
     engineModels: async () => [], engineFolders: async () => null, machineRecommendations: async () => null, probeProviders: async () => [],
     engineStatus: async () => ({ install: { binPath: '/engine', recommended: { id: 'new' } } }),
     engineDownloads: async () => [], onDownloadsUpdated: () => () => {}, engineCatalogModel: async () => null,

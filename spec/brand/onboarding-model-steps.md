@@ -50,3 +50,5 @@ Consent belongs to the selected connection, including its non-secret token-store
 Local fallback clears both the previous provider and model. Found models wait for the engine. A pending installation refusal remains visible after Back and return.
 
 After Back and return, a superseded server check cannot start another probe or change the newer pass’s failure state.
+
+Without organization IDs, setup requires a matching live Claude plan and, for organization seats, a matching organization name. Missing identity information cannot authorize cloud use.

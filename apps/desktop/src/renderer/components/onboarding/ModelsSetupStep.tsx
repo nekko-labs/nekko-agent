@@ -258,7 +258,7 @@ export function failedNames(c: Chosen, failed: Record<string, string>): Array<{ 
 const cloudAccount = (c: Chosen | null, providers: ProviderConfig[]) => (c?.connected[0] ? providers.find(cloudOption(c.connected[0]).matches) : undefined);
 
 /** One login in one organization: another can sign in under the same provider, and under the same email. */
-export const accountKey = (p: ProviderConfig | undefined) => p && JSON.stringify([p.id, p.kind, p.tokenKey, p.accountId, p.claudeCode?.account, p.account?.email, p.account?.orgId, p.account?.name, p.label]);
+export const accountKey = (p: ProviderConfig | undefined) => p && JSON.stringify([p.id, p.kind, p.tokenKey, p.accountId, p.claudeCode?.account, p.account?.email, p.account?.orgId, p.account?.name, p.account?.plan, p.label]);
 
 // ----- the step -----
 
@@ -468,7 +468,10 @@ export function ModelsSetupStep({ commitRef, onBusy, savingPage = false }: {
           if (current.kind === 'claude-code') {
             const live = await window.nekko.getClaudeCodeStatus(current.id);
             if (!live.installed || !live.loggedIn || !live.email || live.email !== current.account?.email ||
-              (live.orgId ?? '') !== (current.account?.orgId ?? '')) {
+              (live.orgId ?? '') !== (current.account?.orgId ?? '') ||
+              (!live.orgId && (!live.subscriptionType || live.subscriptionType !== current.account?.plan ||
+                (current.account.scope !== 'personal' && (!live.orgName || live.orgName !== current.account.name))))) {
+              useStore.getState().pushToast?.('error', 'Could not verify the cloud account. Try again or choose Local.');
               await useStore.getState().refreshProviders();
               return false;
             }
