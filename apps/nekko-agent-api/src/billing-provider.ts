@@ -128,6 +128,8 @@ export interface BillingAccount {
   upcomingInvoice: UpcomingInvoicePreview | null;
   earlyCardBonusAvailable: boolean;
   earlyCardBonusDays: number;
+  /** False once an account has had its trial, or while it has a plan: a trial would be refused. Null, whatever the history, until the email is verified. */
+  trialAvailable: boolean | null;
   /** Days of trial when it starts with no payment method. From the catalog, never fixed here. */
   trialDays: number;
   /** Days of trial when a payment method is added at the start: the base days plus the early-card bonus. */
@@ -169,8 +171,10 @@ export interface ChangePreview {
   toInterval: Interval;
   /** Credit for the unused portion of the current period (negative means credit). */
   proratedCreditMinor: number;
-  /** Amount charged immediately (0 for month-to-year upgrades that are deferred). */
+  /** What is charged now, tax included: the total of the invoice the change makes. 0 when the change waits for the period to end. */
   immediateChargeMinor: number;
+  /** The tax within immediateChargeMinor. */
+  taxMinor: number;
   /** Date the change takes effect. null means immediately. */
   effectiveAt: string | null;
   currency: string;

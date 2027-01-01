@@ -12,14 +12,14 @@ import './ThemeGallery.css';
  * Plugins › Themes is where a theme is chosen (#5470, design
  * nekko-designs/theme-picker-in-plugins-design.html, option A): Nekko's own
  * themes, the ones from plugins, and the catalog's, on one page. Settings ›
- * Look and layout keeps one line that names the theme and opens this page.
+ * Look and layout has the themes that are here already, and a way to this page.
  */
 
 type Update = (patch: Partial<AppSettings>) => void;
 
 const prefersDark = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches;
 /** The theme in use. Settings from before Nekko's theme had its own id say only light or dark: that is Nekko's. */
-function themeInUse(settings: AppSettings) {
+export function themeInUse(settings: AppSettings) {
   const now = resolveThemeAppearance(settings, prefersDark());
   const plain = !now.presetId || now.presetId === 'light' || now.presetId === 'dark';
   return { ...now, presetId: plain ? (now.mode === 'dark' ? 'x-plum-dark' : 'x-plum-white') : now.presetId };
@@ -149,21 +149,4 @@ export function themeName(settings: AppSettings): string {
   const preset = findThemePreset(presetId) ?? findThemePreset(mode)!;
   const known = [...THEMES, ...SEASONAL].find((t) => themePaletteDefaults(findThemePreset(t.id)!, mode).id === presetId);
   return preset.plugin ? preset.label : tx(MODE_WORDS[mode], { theme: known?.label ?? preset.label });
-}
-
-/** Settings › Look and layout › Theme and text: the theme that is on, and the way to the page where it is chosen. */
-export function ThemeLine({ settings }: { settings: AppSettings }) {
-  useStore((s) => s.pluginThemes);
-  const { mode, presetId, accent } = themeInUse(settings);
-  const preset = findThemePreset(presetId) ?? findThemePreset(mode)!;
-  return (
-    <div id="appearance" className="my-(--q-inline) flex min-w-0 items-center gap-4" data-theme-line>
-      <span className="w-20 shrink-0"><ThemePreview preset={{ ...preset, mode }} accent={accent} /></span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{themeName(settings)}</span>
-        <span className="mt-(--q-tight) block text-xs text-ink-faint">{tx('Light and dark, colours and themes from plugins are in Plugins › Themes.')}</span>
-      </span>
-      <button type="button" className="btn shrink-0" onClick={() => useStore.getState().openPlugins('themes')} data-theme-change>{tx('Change theme')}</button>
-    </div>
-  );
 }

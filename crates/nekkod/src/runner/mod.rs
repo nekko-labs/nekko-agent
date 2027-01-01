@@ -546,8 +546,10 @@ impl<S: Sense, V: Vm, P: Provider> Runners<S, V, P> {
         records
             .iter()
             .map(|r| {
+                let provider = r.provider();
                 let mut v = old.iter().find(|v| v.config.id == r.config.id).cloned().unwrap_or_else(|| RunnerView {
                     config: r.config.clone(),
+                    provider,
                     state: RunnerState::Waiting,
                     slots: Vec::new(),
                     reasons: Vec::new(),
@@ -574,6 +576,7 @@ impl<S: Sense, V: Vm, P: Provider> Runners<S, V, P> {
                     v.suggested_size = None;
                 }
                 v.config = r.config.clone();
+                v.provider = provider;
                 v.repos = r.repos().to_vec();
                 v.fork_approval_open = r.fork_approval_open();
                 if reset.contains(&r.config.id) {

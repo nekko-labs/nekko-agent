@@ -61,6 +61,11 @@ describe('initial chat brain with no saved default', () => {
     expect(initialChatBrain(null, state)).toEqual({ providerId: 'ollama', modelId: null });
   });
 
+  it('discovers the installed engine after setup cleared an unavailable provider', () => {
+    const settings = { defaultProviderId: '', defaultModelId: '', defaultSavedModeId: 'local' } as AppSettings;
+    expect(initialChatBrain(null, { ...state, settings, models: [{ id: 'gguf' }] }).providerId).toBe('nekko-engine');
+  });
+
   it('keeps an active engine that has a model', () => {
     expect(initialChatBrain(null, { ...state, models: [{ id: 'gguf' }] }).providerId).toBe('nekko-engine');
   });

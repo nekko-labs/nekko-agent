@@ -159,6 +159,7 @@ public struct PhoneRefusal: Equatable, Sendable {
     /// What to tell the owner, or nil to show the computer's message as is.
     public func message(computer: String) -> String? {
         switch code {
+        case "profile-changed": return "Another profile is active on \(computer) now. Check its Allocation before trying again."
         case "read-off": return "Reading from this phone is turned off on \(computer). Turn it on in Remote access → What phones can do."
         case "change-off": return "Changes from this phone are turned off on \(computer). Turn them on in Remote access → What phones can do."
         case "key-mismatch": return "\(computer) knows a different key for this phone. Remove this phone on \(computer) and pair it again."

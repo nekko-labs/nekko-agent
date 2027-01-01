@@ -100,6 +100,11 @@ public enum E2E {
         toHex(Data(SHA256.hash(data: Data("nekko-finished:\(room.lowercased())".utf8)).prefix(16)))
     }
 
+    /// The one notification about a computer's chats that wait for an answer (`needsYouId` in apps/relay-server).
+    public static func needsYouId(room: String) -> String {
+        toHex(Data(SHA256.hash(data: Data("nekko-needs-you:\(room.lowercased())".utf8)).prefix(16)))
+    }
+
     public static func randomBytes(_ n: Int) -> Data {
         var g = SystemRandomNumberGenerator()
         return Data((0..<n).map { _ in UInt8.random(in: 0...255, using: &g) })

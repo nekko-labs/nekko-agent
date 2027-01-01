@@ -551,7 +551,7 @@ async function showChangePlan(root, active, billing, toPlan, toInterval) {
     if (waiverCheck && !waiverCheck.checked) { feedback(box, 'Please accept the withdrawal waiver.'); return; }
     clearFeedback(box);
     await api('/v1/billing/change', 'POST', {
-      plan: toPlan, interval: toInterval,
+      plan: toPlan, interval: toInterval, expectedChargeMinor: preview.immediateChargeMinor,
       ...(waiverCheck ? {withdrawalWaiver: true} : {}),
     });
     show('plan');

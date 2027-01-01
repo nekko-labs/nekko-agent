@@ -637,7 +637,7 @@ pub fn monitor(sources: &Map<String, Value>, now: f64, views: &Views) -> Value {
 
     let mut needs: Vec<Map<String, Value>> = Vec::new();
     for (id, p) in pending {
-        if !p.is_object() {
+        if !p.is_object() || crate::agent::api_run(p) {
             continue;
         }
         if let Some(a) = p.get("approval").filter(|a| a.is_object())

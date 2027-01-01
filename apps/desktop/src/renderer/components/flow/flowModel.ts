@@ -1,6 +1,6 @@
 import {
   automationShape, CONNECTOR_CATALOG, editedStep, findWorkflowAction, replacedByStart, runOutcome, triggerLabel,
-  type AutomationProposal, type AutomationTask, type ConnectorKind, type Workflow, type WorkflowRun, type WorkflowStep, type WorkflowTrigger,
+  scopeName, type AutomationProposal, type AutomationTask, type ConnectorKind, type RunnerView, type Workflow, type WorkflowRun, type WorkflowStep, type WorkflowTrigger,
 } from '@nekko-agent/shared';
 import { startWords } from '../../automationProposal.js';
 import { msg, tx } from '../../texts.js';
@@ -15,7 +15,7 @@ import type { ArtState, Kind } from '../fleet/fleetArt.js';
 export type FlowPage = 'fleet' | 'automations';
 export type FlowKind = 'scheduled' | 'event' | 'hand' | 'ci' | 'builtin' | 'agent';
 export type FlowState = 'needs' | 'running' | 'waiting' | 'off' | 'ready';
-export type StopRole = 'start' | 'agent' | 'app' | 'ask' | 'command' | 'automation';
+export type StopRole = 'start' | 'agent' | 'app' | 'ask' | 'command' | 'automation' | 'machine' | 'removed';
 
 export const KINDS: Record<FlowKind, string> = {
   scheduled: msg('Scheduled'), event: msg('On an event'), hand: msg('You start it'), ci: msg('CI'), builtin: msg('Built in'), agent: msg('Agents'),
@@ -24,7 +24,7 @@ export const STATES: Record<FlowState, string> = {
   needs: msg('Needs you'), running: msg('Running'), waiting: msg('Waiting'), off: msg('Off'), ready: msg('Ready'),
 };
 export const ROLES: Record<StopRole, string> = {
-  start: msg('Starts it'), agent: msg('Agent'), app: msg('App'), ask: msg('Asks you'), command: msg('Command'), automation: msg('Automation'),
+  start: msg('Starts it'), agent: msg('Agent'), app: msg('App'), ask: msg('Asks you'), command: msg('Command'), automation: msg('Automation'), machine: msg('Virtual machine'), removed: msg('Removed step'),
 };
 
 export interface FlowPerson { id: string; name: string; title?: string }
@@ -64,10 +64,15 @@ export interface FlowItem {
   /** Saved on this computer: everything about it can be shown and changed. */
   workflow?: Workflow;
   run?: WorkflowRun;
+  /** Every run kept of it, newest first. */
+  runs?: readonly WorkflowRun[];
   task?: AutomationTask;
   /** On another computer: only what it is made of is known here. */
   remote?: boolean;
   runner?: boolean;
+  /** This computer's own CI runner, and the repositories it listens to. */
+  ci?: RunnerView;
+  repos?: string[];
 }
 
 export const YOU = 'you';
@@ -119,6 +124,18 @@ export function stopsOf(wf: Pick<Workflow, 'triggers' | 'steps'>, run?: Workflow
       return did ? { ...stop, did } : stop;
     }),
   ];
+}
+
+/** Keep a stop for every step recorded in History, even if its definition is gone. */
+export function historyStops(wf: Workflow, run: WorkflowRun): Stop[] {
+  const stops = stopsOf(wf, run);
+  const seen = new Set(wf.steps.map((s) => s.id));
+  for (const { stepId } of run.steps) {
+    if (seen.has(stepId)) continue;
+    seen.add(stepId);
+    stops.push({ key: `s:${stepId}`, stepId, role: 'removed', name: stepId });
+  }
+  return stops;
 }
 
 const SHAPE_STARTS: Record<string, string> = {
@@ -179,7 +196,7 @@ export function itemOfWorkflow(wf: ListedWorkflow, at: { computer: string; perso
     // A list that says nothing of its starts, from an older computer: a time to run at is a schedule.
     key: `${at.computer}/${wf.id}`, id: wf.id, title: wf.name, kind: starts.length ? kindOfStops(starts) : wf.nextRunAt || wf.waitingSince ? 'scheduled' : 'hand',
     computer: at.computer, person: at.person, state, note, next, stops, apps: appsOf(stops), run,
-    ...(saved ? { workflow: saved } : {}), ...(at.remote ? { remote: true } : {}), ...(wf.chat?.sessionId && !at.remote ? { sessionId: wf.chat.sessionId } : {}),
+    ...(saved ? { workflow: saved, runs } : {}), ...(at.remote ? { remote: true } : {}), ...(wf.chat?.sessionId && !at.remote ? { sessionId: wf.chat.sessionId } : {}),
   };
 }
 
@@ -204,6 +221,21 @@ export function itemsOf(at: { computer: string; person: string; remote: boolean 
   const known = new Set(flows.map((w) => w.id));
   const rest = (Array.isArray(tasks) ? tasks as AutomationTask[] : []).filter((t) => t && typeof t.id === 'string' && typeof t.title === 'string' && !known.has(t.id));
   return [...flows.map((w) => itemOfWorkflow(w, at, byFlow.get(w.id) ?? [], now)), ...rest.map((t) => itemOfTask(t, at, now))];
+}
+
+/** A CI runner from its label to what it is for: the repositories it listens to and what it does with each job. */
+export function runnerLine(v: RunnerView, app: ConnectorKind | undefined): { title: string; repos: string[]; stops: Stop[] } {
+  const scope = scopeName(v.config.scope), repos = v.repos.length ? v.repos : [scope], one = repos.length === 1 ? repos[0] : undefined;
+  const busy = v.slots.some((s) => s.state === 'running' || s.state === 'draining');
+  return {
+    title: tx('CI jobs for {name}', { name: one ?? scope }), repos,
+    stops: [
+      { key: 't:job', role: 'start', app, name: one ? tx('A job is queued in {repo}', { repo: one }) : tx('A job is queued in one of {n} repositories', { n: repos.length }) },
+      { key: 's:vm', role: 'machine', name: tx('Start a clean machine') },
+      { key: 's:run', role: 'command', name: tx('Run the job in it'), ...(busy ? { did: 'running' as const } : {}) },
+      { key: 's:clean', role: 'machine', name: tx('Delete the machine') },
+    ],
+  };
 }
 
 /** The stops with a proposed change laid over them. A new automation's stops are all new. */

@@ -931,3 +931,21 @@ async fn a_phone_saves_stars_and_deletes_media_configurations_through_the_daemon
     drop(d);
     let _ = std::fs::remove_dir_all(&data);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn setup_cloud_pin_survives_chat_creation() {
+    let dir = std::env::temp_dir().join(format!("nekko-cloud-pin-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let d = start_with(&dir);
+    let patch = json!({"providers":[{"id":"one","kind":"openai"},{"id":"two","kind":"anthropic"}],
+        "defaultProviderId":"one", "defaultSavedModeId":"cloud",
+        "defaultSessionOptions":{"autoModel":true,"autoProviderSwitch":false,"cloudOnly":true,"offline":false}});
+    let (status, saved) = post(d.port, "settings:update", json!([patch]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    assert_eq!(saved["defaultProviderId"], "one");
+    assert_eq!(saved["providers"].as_array().unwrap().len(), 2);
+    let (status, chat) = post(d.port, "session:create", json!([]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    assert_eq!(chat["cloudOnly"], true);
+    assert_eq!(chat["autoProviderSwitch"], false);
+}

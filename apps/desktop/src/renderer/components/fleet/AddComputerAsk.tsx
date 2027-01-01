@@ -74,6 +74,20 @@ function useAskOrgs(): void {
   }, []);
 }
 
+/** Adds this computer to one organization and says what went wrong. False when it was not added. */
+export async function addThisComputer(orgId: string): Promise<boolean> {
+  try {
+    const { sharing, state } = await window.nekko.fleetSetSharing(orgId, true);
+    const { account, orgs } = useFleetAsk.getState();
+    setFleetAskOrgs(account, orgs.map((o) => (o.id === orgId ? { ...o, sharing } : o)));
+    if (state === 'error') useStore.getState().pushToast('info', tx('This computer is added, but its details haven’t reached the organization yet. Nekko Agent keeps trying.'));
+    return true;
+  } catch (e) {
+    useStore.getState().pushToast('error', orgErrorText(e));
+    return false;
+  }
+}
+
 /** Asks whether to add this computer to each organization of the account, after setup and the questions before it. */
 export function AddComputerDialog() {
   useAskOrgs();
@@ -90,17 +104,7 @@ export function AddComputerDialog() {
     declineFleetAsk(due.map((o) => o.id).filter((x) => !add.includes(x)));
     setBusy(true);
     try {
-      for (const orgId of add) {
-        try {
-          const { sharing, state } = await window.nekko.fleetSetSharing(orgId, true);
-          const { account, orgs } = useFleetAsk.getState();
-          setFleetAskOrgs(account, orgs.map((o) => (o.id === orgId ? { ...o, sharing } : o)));
-          if (state === 'error') useStore.getState().pushToast('info', tx('This computer is added, but its details haven’t reached the organization yet. Nekko Agent keeps trying.'));
-        } catch (e) {
-          postponeFleetAsk(orgId);
-          useStore.getState().pushToast('error', orgErrorText(e));
-        }
-      }
+      for (const orgId of add) if (!(await addThisComputer(orgId))) postponeFleetAsk(orgId);
     } finally {
       setBusy(false);
     }

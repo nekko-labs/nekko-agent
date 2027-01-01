@@ -135,7 +135,7 @@ class ConnectionTest {
     @Test
     fun `with the app lock on a notice does not name the chat`() {
         val n = EventNotice.of("s1", PhoneEvent.APPROVAL, "Rotate prod keys", "Mac", hideContent = true)
-        assertEquals("Open Nekko to see it.", n.text)
+        assertEquals("Open Nekko to see it", n.text)
         assertFalse(n.text.contains("Rotate"))
     }
 

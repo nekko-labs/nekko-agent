@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { OnboardingState } from '@nekko-agent/shared';
 import { ONBOARDING_TERMS_VERSION, ONBOARDING_VERSION } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
@@ -29,7 +29,10 @@ import { LanguagePicker } from '../components/LanguagePicker.js';
 import { useOnboardingT } from '../onboardingMessages.js';
 import { themeModePatch } from '../themeMode.js';
 
-export function OnboardingView() {
+export function OnboardingView({ onCovers }: {
+  /** Setup is on screen, over the rest of the app: the app keeps what is behind it out of reach until it goes. */
+  onCovers?: (covers: boolean) => void;
+}) {
   const t = useOnboardingT();
   const { settings, setOnboardingOpen } = useStore(useShallow((s) => ({ settings: s.settings, setOnboardingOpen: s.setOnboardingOpen })));
   const restored = !!settings?.onboarding?.restored;
@@ -45,6 +48,9 @@ export function OnboardingView() {
   const [restoring, setRestoring] = useState(false);
   // A page still loading (Models looking at this computer, Setting up getting ready) hides the buttons until it is done.
   const [pageBusy, setPageBusy] = useState(false);
+  // The last press could not be saved: setup stays on its page, answers kept, and says so until the next try.
+  const [savingPage, setSavingPage] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const cloudNextLabel = useModelsNextLabel();
   const index = stepIndex(steps, stepId);
   const stepsRef = useRef<Record<string, 'done' | 'skipped'>>({});
@@ -56,6 +62,11 @@ export function OnboardingView() {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
+  // Told from here, not from App's own flag: if setup itself fails to draw, the app behind it stays usable.
+  useLayoutEffect(() => {
+    onCovers?.(true);
+    return () => onCovers?.(false);
+  }, [onCovers]);
   // The current step's confirm action, if it registered one.
   const stepCommitRef = useRef<(() => Promise<void | boolean>) | null>(null);
 
@@ -72,7 +83,7 @@ export function OnboardingView() {
       void window.nekko.updateSettings(themeModePatch(current, 'dark', prefersDark)).then((next) => {
         useStore.setState({ settings: next });
         applyTheme();
-      });
+      }).catch(() => { /* the look can be picked again on Make it yours */ });
     }
   }, []);
 
@@ -106,38 +117,47 @@ export function OnboardingView() {
     [setOnboardingOpen],
   );
 
+  /** Going back only saves where to resume. If that fails nothing is lost: the next Next saves it all again. */
+  const rememberPage = useCallback((id: string) => {
+    persist(stepsRef.current, false, id).catch(() => {});
+  }, [persist]);
+
   const back = useCallback(() => {
     if (runningRef.current || index === 0) return;
     const { state } = wizardTransition({ index, steps: stepsRef.current }, { type: 'back' }, steps);
     const id = steps[state.index].id;
+    setSaveFailed(false);
     setStepId(id);
-    void persist(stepsRef.current, false, id);
-  }, [index, steps, persist]);
+    rememberPage(id);
+  }, [index, steps, rememberPage]);
 
   /** Dots only lead back to pages already passed. */
   const goTo = useCallback(
     (i: number) => {
       if (runningRef.current || i >= index) return;
       const id = steps[i].id;
+      setSaveFailed(false);
       setStepId(id);
-      void persist(stepsRef.current, false, id);
+      rememberPage(id);
     },
-    [index, steps, persist],
+    [index, steps, rememberPage],
   );
 
   const advance = useCallback(
     async (type: 'next' | 'skipStep') => {
       if (runningRef.current) return;
       runningRef.current = true;
+      setSaveFailed(false);
       try {
         // A page with something to apply on confirm (the You page saves the answers)
         // does it before setup moves on. A page answers false to stay put.
         if (type === 'next' && (await stepCommitRef.current?.()) === false) return;
         const prev: WizardState = { index, steps: stepsRef.current };
         const { state, complete } = wizardTransition(prev, { type }, steps);
-        stepsRef.current = state.steps;
         const nextId = steps[state.index].id;
+        setSavingPage(true);
         const saved = await persist(state.steps, complete, nextId);
+        stepsRef.current = state.steps;
         // Replaced by a replay while saving: the new setup owns the page and the close.
         if (!mountedRef.current) return;
         if (complete) {
@@ -147,7 +167,10 @@ export function OnboardingView() {
         } else {
           setStepId(nextId);
         }
+      } catch {
+        if (mountedRef.current) setSaveFailed(true);
       } finally {
+        setSavingPage(false);
         runningRef.current = false;
       }
     },
@@ -165,9 +188,9 @@ export function OnboardingView() {
     const prev = useStore.getState().settings?.onboarding ?? { version: ONBOARDING_VERSION };
     if (prev.terms?.version === ONBOARDING_TERMS_VERSION) { await next(); return; }
     runningRef.current = true;
+    setSaveFailed(false);
     try {
       const { state } = wizardTransition({ index, steps: stepsRef.current }, { type: 'next' }, steps);
-      stepsRef.current = state.steps;
       const nextId = steps[state.index].id;
       const { step: _step, ...rest } = prev;
       const onboarding: OnboardingState = {
@@ -178,7 +201,10 @@ export function OnboardingView() {
         terms: { version: ONBOARDING_TERMS_VERSION, at: Date.now() },
       };
       useStore.setState({ settings: await window.nekko.updateSettings({ onboarding }) });
+      stepsRef.current = state.steps;
       if (mountedRef.current) setStepId(nextId);
+    } catch {
+      if (mountedRef.current) setSaveFailed(true);
     } finally {
       runningRef.current = false;
     }
@@ -217,6 +243,7 @@ export function OnboardingView() {
         corner={step.id === 'welcome' ? <LanguagePicker id="setup-language" /> : undefined}
         legal={step.id === 'welcome' ? <TermsLine /> : undefined}
         wide={WIDE_STEP_IDS.has(step.id)}
+        error={saveFailed ? t('saveFailed') : undefined}
         navHidden={pageBusy || (step.id === 'you' && restoring)}
       >
         {step.id === 'welcome' && <WelcomeStep />}
@@ -230,7 +257,7 @@ export function OnboardingView() {
         {step.id === 'you' && !restoring && !restored && <YouStep commitRef={stepCommitRef} onSubmit={() => void next()} onSignIn={() => setSignIn('account')} />}
         {step.id === 'models' && <LocalModelsStep commitRef={stepCommitRef} uses={settings.uses} onBusy={setPageBusy} />}
         {step.id === 'cloud' && <CloudModelsStep commitRef={stepCommitRef} />}
-        {step.id === 'setup' && <ModelsSetupStep commitRef={stepCommitRef} onBusy={setPageBusy} />}
+        {step.id === 'setup' && <ModelsSetupStep savingPage={savingPage} commitRef={stepCommitRef} onBusy={setPageBusy} />}
         {step.id === 'import' && <ImportStep />}
         {step.id === 'look' && <MakeItYoursStep commitRef={stepCommitRef} />}
       </WizardShell>

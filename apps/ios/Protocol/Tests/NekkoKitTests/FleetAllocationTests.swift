@@ -70,6 +70,22 @@ final class FleetAllocationTests: XCTestCase {
                        ["hosts": ["box": ["when": "hours", "hours": ["days": [1, 5], "from": "01:05", "to": "00:00"]]]])
     }
 
+    func testReopeningJoinsPendingAllocationWrites() async throws {
+        reply = Self.fleet
+        _ = try await makeModel()
+        let store = try XCTUnwrap(keep)
+        var first: FleetAllocationModel? = store.sharedAllocation()
+        await first?.load()
+        first?.change(.when("box", .off))
+        weak var pending = first
+        first = nil
+        let reopened = store.sharedAllocation()
+        XCTAssertTrue(reopened === pending)
+        reopened.change(.when("box", .hours))
+        await settle()
+        XCTAssertEqual(connection.callsTo(Channels.fleetSetAllocation).count, 2)
+    }
+
     func testAChangeShowsAtOnceIsSentOnceAndIsReadBack() async throws {
         reply = Self.fleet
         let m = try await makeModel()
@@ -80,6 +96,18 @@ final class FleetAllocationTests: XCTestCase {
         XCTAssertEqual(connection.callsTo(Channels.fleetSetAllocation), [[["profile": "p_home", "hosts": ["box": ["when": "off"]]]]])
         XCTAssertEqual(m.allocation?.computers[1].when, .hours, "what the computer says is what stays")
         XCTAssertNil(m.notice)
+    }
+
+    func testPendingHoursExpireAcrossReconnect() async throws {
+        reply = Self.fleet
+        let m = try await makeModel()
+        await m.load()
+        m.change(.hours("box", .init(days: [1], from: 60, to: 0)))
+        connection.status(RelayStatus(.connecting))
+        connection.online()
+        await settle()
+        XCTAssertTrue(connection.callsTo(Channels.fleetSetAllocation).isEmpty)
+        XCTAssertEqual(m.notice, .offline)
     }
 
     func testTurningTheTimeWheelIsOneChange() async throws {
@@ -117,6 +145,37 @@ final class FleetAllocationTests: XCTestCase {
         await settle()
         XCTAssertEqual(m.allocation?.preference, .balanced)
         guard case .refused = m.notice else { return XCTFail("\(String(describing: m.notice))") }
+    }
+
+    func testAChangeThatWasNotSavedIsTakenBackEvenWhenNothingCanBeRead() async throws {
+        reply = Self.fleet
+        refusal = "The connection dropped."
+        let m = try await makeModel()
+        await m.load()
+        connection.replies[Channels.fleetAllocation] = { _ in throw RelayError("The connection dropped.", fromComputer: false) }
+        m.change(.preference(.personal))
+        m.change(.size("here", .heavy))
+        XCTAssertEqual(m.allocation?.preference, .personal)
+        await settle()
+        XCTAssertEqual(m.allocation?.preference, .balanced)
+        XCTAssertEqual(m.allocation?.computers[0].size, .standard)
+        XCTAssertEqual(m.notice, .notSaved)
+        refusal = nil
+        m.change(.preference(.dedicated))
+        await settle()
+        XCTAssertEqual(m.allocation?.preference, .dedicated, "one that was saved stays")
+    }
+
+    func testRefusalSurvivesAllocationDisappearing() async throws {
+        reply = Self.fleet
+        let m = try await makeModel()
+        await m.load()
+        refusal = "Not allowed from a paired phone (change-off): fleet:setAllocation"
+        reply = .null
+        m.change(.preference(.personal))
+        await settle()
+        XCTAssertNil(m.allocation)
+        guard case .refused = m.notice else { return XCTFail("Lost the refusal") }
     }
 
     func testAnOlderComputerHasNone() async throws {

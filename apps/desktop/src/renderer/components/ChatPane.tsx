@@ -7,6 +7,7 @@ import { usePlaceOf } from '../placements.js';
 import { PluginSlot } from '../mods/PluginSlot.js';
 import { PillList } from './PillList.js';
 import { queuedPayloadFor } from '../composerSkillSend.js';
+import { hasUnfinished, UNFINISHED_BUSY, UNFINISHED_ON_FLEET, withUnfinishedChats } from '../unfinishedReview.js';
 import { useChatEngine, useDropCodeModeOnClaudeAgent } from './codeModeLock.js';
 import { ContextChangeNotice, showContextChangeNotice } from './ContextChangeNotice.js';
 import { useClaudePlan } from '../providerAccounts.js';
@@ -2453,6 +2454,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     // Run on > Fleet (#5130): a blank chat's first prompt goes to a computer that can handle it, as a new chat there, or waits in Fleet's queue.
     const onFleet = !!useFleet.getState().chosen[sessionId];
     if (onFleet && override === undefined && canMoveChat(session) && viewEnabled('fleet', useStore.getState().settings)) {
+      if (hasUnfinished(activeSkills)) { useStore.getState().pushToast('info', tx(UNFINISHED_ON_FLEET)); return false; }
       const placed = await sendThroughFleet({
         sessionId, text: input,
         attachments: pendingImages.length + pendingVideos.length + freshPaths.length,
@@ -2462,7 +2464,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       return placed;
     }
     // Only the skills attached to this prompt join its text; the chat's saved skills are in the system prompt.
-    const skills = activeSkills;
+    // `attached` stays as picked: it is what gets cleared, or put back when a send is refused.
+    const attached = activeSkills;
+    const skills = await withUnfinishedChats(attached, session);
     const images = pendingImages;
     const videos = pendingVideos;
     // A file sent on its own still says what it is.
@@ -2475,6 +2479,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     // wake-up waiting on a background sub-agent sends no events for minutes,
     // and a prompt sent then would wait unseen behind it instead of queuing.
     if ((streamingRef.current || await checkEngineRun() === true) && !imageMode) {
+      if (hasUnfinished(attached)) { useStore.getState().pushToast('info', tx(UNFINISHED_BUSY)); return false; }
       if (override === undefined) await queueDraft(report);
       else {
         const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(applyWorkflow(input), images, skills, videos));
@@ -2546,7 +2551,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     };
     if (firstDraft && kept) {
       setReuseOffer(null);
-      if (!await sendFirstDraft(opts, kept, skills, finishStarting, report)) return false;
+      if (!await sendFirstDraft(opts, kept, attached, finishStarting, report)) return false;
     } else {
       finishStarting();
       const origin = draftSync.current;
@@ -2588,7 +2593,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         // The turn is over (or was refused): its prompt is saved or was never taken.
         unsubscribe?.();
         setSentPrompt((p) => (p === sent ? null : p));
-        if (kept && !origin?.finished) void putBackRefused({ ...sent, content: opts.text }, kept, skills, origin);
+        if (kept && !origin?.finished) void putBackRefused({ ...sent, content: opts.text }, kept, attached, origin);
       }
     }
 

@@ -185,8 +185,9 @@ mod tests {
         let mut c = Computer::new(json!([
             { "id": "top" }, { "id": "sub", "parentSessionId": "top" },
             { "id": "task", "taskId": "t" }, { "id": "training", "trainingRunId": "r" },
+            { "id": "api", "apiCreated": true },
         ]));
-        for hidden in ["sub", "task", "training"] {
+        for hidden in ["sub", "task", "training", "api"] {
             assert_eq!(c.heard(hidden, "done", 0.0), [], "{hidden}");
             assert_eq!(c.heard(hidden, "error", 1.0), [], "{hidden}");
         }

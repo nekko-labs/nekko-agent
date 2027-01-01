@@ -11,7 +11,7 @@ import { openChat } from './flowActions.js';
 import { hasDetails, ItemDetails, ItemHead, MapDetails } from './FlowDetails.js';
 import { FlowList } from './FlowList.js';
 import { layoutFlow, type Measure } from './flowLayout.js';
-import { appName, appsOf, hits, KINDS, STATES, stopsWith, TAG_ORDER, tagged, YOU, type FlowItem, type FlowKind, type FlowPage as Page, type FlowState, type Names, type Stop, type TagKind } from './flowModel.js';
+import { appName, appsOf, hits, KINDS, STATES, historyStops, stopsWith, TAG_ORDER, tagged, YOU, type FlowItem, type FlowKind, type FlowPage as Page, type FlowState, type Names, type Stop, type TagKind } from './flowModel.js';
 import { Bubble, ItemActions, problemOf, StateWord } from './flowParts.js';
 import { DRAFT_KEY, useFlowScope } from './flowScope.js';
 import { KittHead } from './KittHead.js';
@@ -67,7 +67,7 @@ export function FlowPage({ page, looks, snapshot, onNew, onEdit, onRunners, extr
   useTexts();
   const data = useFlowData(looks, snapshot);
   const scope = useFlowScope();
-  const { tags, open, step, saying, draft, camera, across, setAcross, enter, tap, openItem, pickStep, out, look, drop } = scope;
+  const { tags, open, step, run, saying, draft, camera, across, setAcross, enter, tap, openItem, pickStep, out, look, drop } = scope;
   const host = useRef<HTMLDivElement>(null);
   const measure = useMeasure(host);
   const [width, setWidth] = useState(0), narrow = width > 0 && width < NARROW;
@@ -94,14 +94,19 @@ export function FlowPage({ page, looks, snapshot, onNew, onEdit, onRunners, extr
 
   const items = useMemo(() => {
     const list = page === 'fleet' ? data.items : data.items.filter((i) => i.kind !== 'agent');
-    if (!draft) return list;
+    // A run picked from History keeps stops for steps that have since been removed.
+    if (!draft) return !run ? list : list.map((i) => {
+      if (i.key !== open || !i.workflow) return i;
+      const was = i.runs?.find((r) => r.id === run);
+      return was ? { ...i, run: was, stops: historyStops(i.workflow, was) } : i;
+    });
     if (draft.proposal.kind === 'new') {
       const stops = stopsWith(draft.proposal);
       const made: FlowItem = { key: DRAFT_KEY, id: DRAFT_KEY, kind: 'scheduled', title: draft.proposal.draft.name, computer: here, person: YOU, state: 'ready', note: tx('Not turned on yet'), stops, apps: appsOf(stops) };
       return [made, ...list];
     }
     return list.map((i) => { if (i.key !== open || !i.workflow) return i; const stops = stopsWith(draft.proposal, draft.before ?? i.workflow); return { ...i, stops, apps: appsOf(stops) }; });
-  }, [data.items, page, draft, open]);
+  }, [data.items, page, draft, open, run]);
   const people = useMemo(() => new Map(data.people.map((p) => [p.id, p])), [data.people]);
   const computers = useMemo(() => new Map(data.computers.map((c) => [c.id, c])), [data.computers]);
   const names: Names = useMemo(() => ({ people: data.people, computers: data.computers, items }), [data, items]);
@@ -111,10 +116,11 @@ export function FlowPage({ page, looks, snapshot, onNew, onEdit, onRunners, extr
   useEffect(() => { if (open && !opened && (open === DRAFT_KEY || data.gone(open))) openItem(null); }, [open, data, opened, openItem]);
   const scoped = !!opened || tagged(tags);
   const picked = opened?.stops.find((s) => s.key === step);
-  const problem = problemOf(opened);
+  const latest = data.items.find((i) => i.key === open), earlier = !draft && !!run && opened?.run?.id === run;
+  const problem = earlier ? null : problemOf(opened);
   // In one column, the details stand under the stop they are about.
   const noteAfter = !opened ? -1 : draft ? Math.max(0, opened.stops.reduce((at, s, n) => (s.change && s.change !== 'removed' ? n : at), 0))
-    : picked ? opened.stops.indexOf(picked) : problem ?? -1;
+    : picked ? opened.stops.indexOf(picked) : earlier || opened.ci?.error ? 0 : problem ?? (opened.workflow ? opened.stops.length - 1 : -1);
   const itemKey = useCallback((id: string) => `${here}/${id}`, []);
   const status = (i: FlowItem) => (i.state === 'ready' ? '' : tx(STATES[i.state]));
   const layout = useMemo(() => layoutFlow({
@@ -130,8 +136,9 @@ export function FlowPage({ page, looks, snapshot, onNew, onEdit, onRunners, extr
   };
   const onItem = (i: FlowItem) => { if (i.kind === 'agent') openChat(i.sessionId!); else openItem(i.key); };
   const onStep = (s: Stop) => pickStep(s.key);
-  const full = opened && hasDetails(opened) && <ItemDetails item={opened} picked={picked} draft={draft} itemKey={itemKey} onAsk={ask} brief={narrow} />;
-  const actions = opened && <ItemActions item={opened} onEdit={onEdit} onRunners={onRunners} />;
+  const full = opened && hasDetails(opened) && <ItemDetails item={opened} picked={picked} earlier={earlier} draft={draft} itemKey={itemKey} onAsk={ask} brief={narrow} />;
+  // Its buttons act on it as it is now, also while an earlier run is shown.
+  const actions = opened && <ItemActions item={latest ?? opened} onEdit={onEdit} onRunners={onRunners} itemKey={itemKey} />;
   const view: FlowViewProps = { page, layout, people, computers, tags, scoped, step, onItem, onStep, onOut: out, onTag: (kind, value) => tap(kind, value, items) };
   // Kitt names what it speaks about; pressing the name shows that in full.
   const told = opened?.stops.find((s) => s.key === saying?.at), about = opened && saying ? { name: told?.name ?? opened.title, stop: told } : undefined;

@@ -491,7 +491,7 @@ function WorkspaceCardImpl({
       {showMetadata && <>
       {prLine === 'title' && tagsLine}
       {prLine === 'model' && tagsLine}
-      {modelLine && <div className="mt-0.5 flex items-center gap-1 pl-3 text-2xs leading-[15px] text-ink-faint">
+      {modelLine && <div className="agent-chip-model mt-0.5 flex items-center gap-1 pl-3 text-2xs leading-[15px] text-ink-faint">
         {chatProfile && <ProfileMark profile={chatProfile} size={12} title={`Profile: ${chatProfile.name}`} />}
         {chatProfile && (computerShown || showModel) && <span aria-hidden>·</span>}
         {computerShown && <ComputerChip computer={computer ?? syncedHome} dim={!!computer && computer.state !== 'online'} showIcon={showComputerIcons} />}
@@ -504,7 +504,7 @@ function WorkspaceCardImpl({
         >
           {model}
         </Fact>}
-        {showPullRequests && terminal && terminalPrUrl(terminal) && <Fact title="PR link observed in terminal output; open the terminal to check its status">PR #{terminalPrUrl(terminal)!.split('/').pop()}</Fact>}
+        {showPullRequests && terminal && terminalPrUrl(terminal) && <span data-terminal-pr className="contents"><Fact title="PR link observed in terminal output; open the terminal to check its status">PR #{terminalPrUrl(terminal)!.split('/').pop()}</Fact></span>}
         {contextShown && compacting && (
           <span
             className="status-compacting inline-grid shrink-0 place-items-center"

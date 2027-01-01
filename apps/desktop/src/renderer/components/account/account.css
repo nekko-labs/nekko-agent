@@ -1,6 +1,23 @@
 /* Settings > Account (#5763, #5765): the membership card, milestones, the
    Nekko Cloud invites and the profile cards. The card's own colours are tokens in styles.css (--member-*). */
-.account-page { container-type: inline-size; max-width: 720px; margin-top: var(--q-group); display: flex; flex-direction: column; gap: 20px; }
+.account-page { container-type: inline-size; max-width: 720px; }
+.account-home { display: flex; flex-direction: column; gap: 32px; }
+.account-home > .settings-more { margin-top: 0; }
+
+/* Sync, Fleet and the plan, drawn as what they are. */
+.account-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 16px; margin-inline: -12px; }
+.account-tiles button { display: flex; flex-direction: column; min-width: 0; padding: 12px; border-radius: 14px; text-align: start; cursor: pointer; }
+.account-tile-art { display: flex; align-items: flex-end; gap: 4px; height: 52px; margin-bottom: 12px; }
+@media (hover: hover) { .account-tiles button:hover { background: var(--q-wash); } }
+
+.cat-choices { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; margin: 12px -8px 0; }
+.cat-choices button { display: grid; justify-items: center; gap: 4px; padding: 12px 0 8px; border-radius: 14px; font-size: var(--text-xs); color: var(--ink-soft); cursor: pointer; transition: background var(--dur-fast) var(--ease-out); }
+.cat-choices button > span { color: var(--cat-tint); line-height: 0; }
+.cat-choices [aria-checked='true'] { background: var(--surface); color: var(--accent); font-weight: 600; }
+@media (hover: hover) { .cat-choices button:hover { background: var(--q-wash); } }
+/* The cat you pick hops once. */
+.cat-choices [data-hop] > span { animation: cat-pick 260ms var(--ease-out); }
+@keyframes cat-pick { 40% { transform: translateY(-6px); } }
 
 .member-card { position: relative; display: flex; flex-direction: column; min-height: 200px; padding: 20px 24px; overflow: hidden; border-radius: 20px; background: var(--member-bg); color: var(--member-ink); }
 .member-card[data-plan='free'] { --member-bg: var(--surface); --member-cat: var(--surface-2); --member-ink: var(--ink); --member-soft: var(--ink-soft); }
@@ -53,6 +70,7 @@
 @container (max-width: 520px) {
   /* Behind the words here, so it stays faint enough to read over. */
   .member-cat { opacity: 0.45; }
+  .cat-choices { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .milestone-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .cloud-invite ul { grid-template-columns: 1fr; }
 }

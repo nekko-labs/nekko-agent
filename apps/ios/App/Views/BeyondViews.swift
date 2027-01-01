@@ -15,7 +15,8 @@ struct AutomationsView: View {
 
     private var canShowOffice: Bool {
         guard let model else { return false }
-        return model.loaded && !model.loading && model.error == nil && model.isEmpty
+        // A computer from before these automations has to be updated first, which only the map says.
+        return model.loaded && !model.loading && model.error == nil && model.isEmpty && map?.computerIsOlder != true
     }
 
     var body: some View {
@@ -40,7 +41,7 @@ struct AutomationsView: View {
             if model == nil { model = AutomationsModel(store: store) }
             if waiting == nil { waiting = WaitingAutomationsModel(store: store) }
             if map == nil { map = AutomationMapModel(store: store) }
-            if allocation == nil { allocation = FleetAllocationModel(store: store) }
+            if allocation == nil { allocation = store.sharedAllocation() }
             waiting?.follow()
             async let questions: Void? = waiting?.load()
             async let list: Void? = model?.load()

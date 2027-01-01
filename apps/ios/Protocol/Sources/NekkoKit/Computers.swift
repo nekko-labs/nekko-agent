@@ -191,6 +191,16 @@ public func osName(_ platform: String?) -> String {
 @MainActor
 @Observable
 public final class ComputersStore {
+    // A pending write retains the model across navigation. Do not retain the store through its model.
+    @ObservationIgnored private weak var pendingAllocation: FleetAllocationModel?
+
+    public func sharedAllocation() -> FleetAllocationModel {
+        if let pendingAllocation { return pendingAllocation }
+        let model = FleetAllocationModel(store: self)
+        pendingAllocation = model
+        return model
+    }
+
     public static let indexKey = "nekko.computers"
     public static let activeKey = "nekko.activeComputer"
     public static let deviceKey = "nekko.deviceId"
@@ -201,7 +211,13 @@ public final class ComputersStore {
     public private(set) var ready = false
     public internal(set) var computers: [Computer] = [] { didSet { fleetMemo = FleetMemo() } }
     public private(set) var activeId: String? { didSet { fleetMemo = FleetMemo() } }
-    public private(set) var conn: RelayState = .idle { didSet { fleetMemo = FleetMemo() } }
+    private(set) var linkEpoch = 0
+    public private(set) var conn: RelayState = .idle {
+        didSet {
+            if oldValue == .online && conn != .online { linkEpoch += 1 }
+            fleetMemo = FleetMemo()
+        }
+    }
     public private(set) var connDetail: String?
     public private(set) var denied: DenyReason?
     public private(set) var summaries: [SessionSummary] = [] { didSet { fleetMemo = FleetMemo() } }
@@ -266,6 +282,8 @@ public final class ComputersStore {
     /// An approval or a question was handled somewhere: remove the needs-you
     /// notification for the chat with this tag (`E2E.activityTag`).
     public var onDismiss: ((String) -> Void)?
+    /// A computer just said everything that waits for an answer on it.
+    public var onAttentionRead: ((String) -> Void)?
     public private(set) var lastError: String?
     /// The active computer's connection history (memory only, content-free), for the Connection screen.
     public private(set) var connectionLog = ConnectionLog()
@@ -2102,6 +2120,11 @@ public final class ComputersStore {
     /// What the relay calls this computer's one notification about finished chats.
     public func finishedNotificationId(_ id: String) -> String? {
         secret(id).map { E2E.finishedId(room: $0.room) }
+    }
+
+    /// What the relay calls this computer's one notification about chats that wait for an answer.
+    public func needsYouNotificationId(_ id: String) -> String? {
+        secret(id).map { E2E.needsYouId(room: $0.room) }
     }
 
     func secret(_ id: String) -> ComputerSecret? {

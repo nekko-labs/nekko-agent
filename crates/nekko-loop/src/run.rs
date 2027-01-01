@@ -155,6 +155,10 @@ pub trait ToolRunner: Sync {
     /// The title of the chat's first plan step still to do (active, else
     /// pending), if it has a plan with one. A reply that only announces its
     /// next move while this is set is asked to carry on (carry_on.rs).
+    fn task_checkpoint(&self) -> String {
+        String::new()
+    }
+
     fn open_plan_step(&self) -> Option<String> {
         None
     }
@@ -536,8 +540,8 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
         } else if let Some(text) = &self.single {
             vec![json!({"role":"user","content":text})]
         } else {
-            let compacted =
-                latest_compaction_index(self.opts.history).map(|_| from_latest_compaction(self.opts.history));
+            let compacted = latest_compaction_index(self.opts.history)
+                .map(|_| restored_plan(self.opts.history, &self.tools.task_checkpoint()));
             let sent: &[Value] = compacted.as_deref().unwrap_or(self.opts.history);
             window_history(sent, self.opts.max_history_turns).iter().map(|m| model_message(m, blind)).collect()
         };
@@ -841,7 +845,7 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
         // Loop detection (progress.rs): the first trip nudges, the second wraps up.
         let mut loops = LoopDetector::default();
         let mut loop_extra: Vec<Value> = Vec::new();
-        let mut nudged = false;
+        let mut recovery = crate::progress::Recovery::default();
         let mut steps: usize = 0;
         let mut first_pass = true;
         let mut repeats = Repeats::default();
@@ -1044,14 +1048,14 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                     loops.failure_strategy()
                 });
             if let Some((reason, prompt)) = trip {
-                if nudged {
+                if !recovery.allow(&reason) {
                     break reason;
                 }
-                nudged = true;
                 loops.reset();
-                loop_extra = vec![user_nudge(&prompt)];
+                let schedule = self.tools.task_checkpoint();
+                loop_extra = vec![user_nudge(&format!("{prompt}{schedule}"))];
             } else if steps > 0 && steps.is_multiple_of(CHECKPOINT_EVERY) && !turn.calls.is_empty() {
-                loop_extra = vec![user_nudge(&checkpoint_note(steps))];
+                loop_extra = vec![user_nudge(&format!("{}{}", checkpoint_note(steps), self.tools.task_checkpoint()))];
             } else if let Some(nudge) = carry_on {
                 continued = true;
                 loop_extra = vec![user_nudge(&nudge)];
@@ -1188,6 +1192,25 @@ async fn run<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send>(
     .await
 }
 
+fn restored_plan(history: &[Value], state: &str) -> Vec<Value> {
+    let mut restored = from_latest_compaction(history);
+    if !state.is_empty()
+        && let Some(first) = restored.first_mut()
+        && let Some(text) = first["content"].as_str()
+    {
+        first["content"] = json!(format!("{text}{state}"));
+    }
+    restored
+}
+#[test]
+fn checkpoint_survives_compaction_without_rewriting_history() {
+    let history =
+        [json!({"role":"assistant","compaction":true,"content":"summary"}), json!({"role":"user","content":"resume"})];
+    let restored = restored_plan(&history, "\nPending: typing latency");
+    let text = restored[0]["content"].as_str().unwrap();
+    assert!(text.contains("summary") && text.contains("resume") && text.contains("typing latency"));
+    assert_eq!(history[1]["content"], "resume");
+}
 #[cfg(test)]
 mod tests {
     use super::*;

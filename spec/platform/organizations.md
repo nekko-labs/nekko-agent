@@ -43,6 +43,21 @@ The Fleet page has the same fleet on its **Team** tab, and **My team or company*
 
 Code: `fleetAsk.ts` and `components/fleet/AddComputerAsk.tsx` in the renderer; it uses the same `fleet:setSharing` as the switch.
 
+## Every organization's computers at once (#6343)
+
+`[built; unit-tested and checked in the layout fixture with made-up data, not against Nekko Cloud or two real organizations]` Step 2 of [one computer, several organizations](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0208-work-belongs-to-one-organization-computers-to-many.md) ([screens](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/one-computer-many-organizations-design.html)). Fleet > Computers, on desktop and in the Local Web UI, lists the connected computers and then the ones only an organization lists. There is no organization to switch the app into.
+
+- A computer shows once, matched by account device id, and names every organization it is in. One that is also paired with a code is matched too: the engine compares its room with the account's `reach` records and gives its row a `deviceId`, kept in memory until sign-out.
+- **Filter:** All, each organization, and Just me (your own computers, shared or not). It is there only for someone in two or more organizations, only narrows the list, and is not kept.
+- *Only you* shows once every organization has answered, never while one is unread.
+- A computer only an organization lists has no Allocation and can't be picked for Pause: Fleet doesn't send work to it. It reads *Online*, *Working* (a CI job, decision 0064) or when it was last seen, never *Free*, because organizations aren't told.
+- Each organization is read by itself. One that fails says so with **Try again** and keeps its last computers; one that is slow holds up no other. They are read every 15 seconds while the tab shows, or every minute with more than four.
+- With an organization chosen that this computer isn't in, one line says so, and **Add it** asks the same question as above. One whose key this computer lacks says that instead.
+- **Privacy:** the lists are joined only in the window. Nothing new is published, and an organization's sealed descriptions still carry no other organization.
+- Not built: whom work is for and rules per organization (step 3), teammates' computers for members without the key (#5858), and the phones ([#6344](https://github.com/nekko-labs/nekko-agent/issues/6344)).
+
+Code: `components/fleet/orgComputers.ts` and `FleetComputers.tsx` in the renderer.
+
 ## Implemented: Cloud API slice (#2586)
 
 `apps/nekko-agent-api/src/orgs.ts` and migration `0015_orgs.sql`. Routes exist only with `NEKKO_ORGS_ENABLED=1` (always on in `npm run dev:local`), independent of `NEKKO_FLEET_ENABLED`. `NEKKO_ORGS_ALLOWED_EMAILS` (comma-separated, compared lower-case; unset allows everyone) limits who may create orgs, accept invites or call org fleet routes (`403 {"error":"orgs-not-available"}`). Withdrawing one's own computer is never blocked by the allowlist. Routes, wire shapes and tables are in the [API README](../../apps/nekko-agent-api/README.md).

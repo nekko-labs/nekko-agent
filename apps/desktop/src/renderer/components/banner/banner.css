@@ -1,0 +1,130 @@
+/* Banners at the top of Plan and billing, Fleet, Storage and Recovery key, and
+   the small pictures that move with them. Each change has its own motion, told
+   in docs/design-system.md. Colours are tokens in styles.css (--banner-*). */
+.settings-banner { container-type: inline-size; --member-cat: var(--member-pro-cat); --member-bg: var(--member-pro); --cat: var(--member-cat); --face: var(--member-bg); transition: background var(--dur-slow) var(--ease-out); }
+.settings-banner .banner-cat-head, .settings-banner .banner-cat-face { transition: fill var(--dur-slow) var(--ease-out); }
+.settings-banner > .banner-art.banner-art { position: absolute; top: 0; right: 0; width: 420px; height: 200px; }
+.settings-banner[data-tone='trial'] { --member-bg: var(--banner-trial); --member-cat: var(--banner-trial-cat); --member-soft: #cfc4e8; }
+.settings-banner[data-tone='alert'] { --member-bg: var(--banner-alert); --member-cat: var(--banner-alert-cat); --member-soft: #ecd2b4; }
+.settings-banner:is([data-tone='rest'], [data-tone='free']) { --member-bg: var(--banner-rest); --member-cat: var(--banner-rest-cat); --member-soft: #b9bac8; }
+.settings-banner[data-tone='fleet'] { --member-bg: var(--banner-fleet); --member-cat: var(--banner-fleet-cat); --member-soft: #b5d8cf; }
+.settings-banner[data-tone='disk'] { --member-bg: var(--banner-disk); --member-cat: var(--banner-disk-cat); --member-soft: #e6d0b2; }
+.settings-banner[data-tone='full'] { --member-bg: var(--banner-full); --member-cat: var(--banner-full-cat); --member-soft: #f2cbc2; }
+.settings-banner[data-tone='key'] { --member-bg: var(--banner-key); --member-cat: var(--banner-key-cat); --member-soft: #e0d8b0; }
+.banner-title { max-width: 62%; margin-top: 2px; font-size: var(--text-2xl); font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; text-wrap: balance; }
+.settings-banner .member-line { max-width: min(300px, 52%); text-wrap: pretty; }
+/* The key reaches further left than the other pictures. */
+.settings-banner[data-tone='key'] .member-line { max-width: 200px; }
+@container (max-width: 520px) {
+  .settings-banner .banner-art { opacity: 0.25; }
+  .banner-title, .settings-banner .member-line { max-width: 100%; }
+}
+/* One level further in than a nested page: the same way in. */
+.settings-sub { animation: settings-in var(--dur-med) var(--ease-out); }
+
+/* Fleet: a computer you share comes up onto the shelf, and goes down when you stop. */
+.fleet-machine { transition: transform 420ms var(--ease-out), opacity 250ms; animation: machine-up 420ms var(--ease-out) backwards; animation-delay: calc(var(--i) * 60ms); }
+.fleet-machine[data-out] { transform: translateY(90px); opacity: 0; }
+@keyframes machine-up { from { transform: translateY(90px); opacity: 0; } }
+.fleet-metal { fill: var(--banner-fleet-metal); }
+.fleet-screen { fill: var(--banner-fleet); }
+.fleet-lamp { fill: #3d6b61; transition: fill 200ms 250ms; }
+[data-on] > .fleet-lamp { fill: var(--banner-lamp); }
+/* A chat on its way: a parcel goes from this computer to the other, again until it is open. */
+.fleet-job { fill: var(--banner-job); offset-rotate: 0deg; animation: fleet-job 1.1s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
+@keyframes fleet-job { 0% { offset-distance: 0%; opacity: 0; } 12%, 88% { opacity: 1; } 100% { offset-distance: 100%; opacity: 0; } }
+/* A new row opens its own gap. */
+.row-in { animation: row-in var(--dur-slow) var(--ease-out); }
+@keyframes row-in { from { opacity: 0; transform: translateY(-8px); } }
+.cat-face { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--surface); --face: #1a1420; }
+
+/* Storage: the cat sits in a box, pushed up as the disk fills, and settles when there is room. */
+.disk-cat { transition: transform 500ms var(--ease-out); }
+.disk-box { fill: var(--banner-box); }
+.disk-box-lit { fill: var(--banner-box-lit); }
+.disk-box-tape { fill: var(--banner-tape); }
+.disk-bar { display: flex; height: 40px; margin-top: 16px; overflow: hidden; border-radius: 12px; background: var(--surface-2); }
+.disk-bar > span { height: 100%; box-shadow: inset 2px 0 0 var(--paper); transition: width 420ms var(--ease-out), opacity var(--dur-fast) var(--ease-out); animation: disk-grow 500ms var(--ease-out) backwards; animation-delay: calc(var(--i) * 40ms); }
+.disk-bar > span:first-child { box-shadow: none; }
+@keyframes disk-grow { from { width: 0; min-width: 0; } }
+.disk-bar[data-hot] > span:not([data-hot]) { opacity: 0.3; }
+.disk-key { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+/* A worktree that is gone: its words fade, then the gap closes. */
+.worktree-gone { overflow: hidden; animation: worktree-gone 520ms var(--ease-out) 700ms forwards; }
+@keyframes worktree-gone { 0% { max-height: 72px; } 45% { max-height: 72px; opacity: 0; } 99% { visibility: visible; } 100% { max-height: 0; min-height: 0; padding-block: 0; opacity: 0; visibility: hidden; } }
+
+/* Recovery key. */
+.banner-key { fill: var(--banner-key-dull); transition: fill 300ms, transform 420ms var(--ease-out); }
+[data-lit] .banner-key { fill: var(--banner-key-lit); transform: translate(-3px, -2px); }
+.key-groups { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 20px; }
+.key-groups > * { display: grid; place-items: center; width: 100%; height: 44px; border-radius: 10px; background: var(--surface); font: 600 15px/1 var(--font-mono); letter-spacing: 0.08em; text-align: center; text-transform: uppercase; transition: box-shadow 200ms, color 200ms; }
+.key-groups > span { animation: key-arrive 260ms var(--ease-out) backwards; animation-delay: calc(var(--i) * 40ms); }
+@keyframes key-arrive { from { opacity: 0; transform: translateY(8px); } }
+.key-groups[data-copied] > span { animation: key-copied 320ms ease-out; animation-delay: calc(var(--i) * 28ms); }
+@keyframes key-copied { 40% { background: color-mix(in srgb, var(--accent) 45%, var(--surface)); } }
+.key-groups > input:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.key-groups > [data-state='ok'] { box-shadow: inset 0 0 0 1.5px var(--success); color: var(--success-text); }
+.key-groups[data-pasted] > input { transition-delay: calc(var(--i) * 40ms); }
+.key-groups > [data-state='no'] { box-shadow: inset 0 0 0 1.5px var(--danger); animation: key-shake 280ms; }
+@keyframes key-shake { 20% { transform: translateX(-6px); } 45% { transform: translateX(5px); } 70% { transform: translateX(-3px); } }
+.key-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 20px; }
+.key-ways button { display: flex; align-items: center; gap: 16px; padding: 16px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); text-align: start; line-height: 1.45; cursor: pointer; }
+.key-ways button > span > span { line-height: inherit; }
+.key-ways svg { flex: none; }
+@media (hover: hover) { .key-ways button:hover { background: var(--q-wash); } }
+.key-ways button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* The kit comes out of the printer. */
+.kit-sheet[data-printed] { animation: kit-print 500ms var(--ease-out); }
+@keyframes kit-print { from { clip-path: inset(0 0 100% 0); transform: translateY(-8px); } to { clip-path: inset(0); } }
+
+/* Plan and billing. */
+.trial-days { display: flex; align-items: flex-end; gap: 5px; height: 40px; margin-top: 16px; }
+.trial-days > i { position: relative; flex: 1; height: 8px; border-radius: 3px; background: var(--surface-2); transition: background 300ms; transition-delay: calc(var(--i) * 30ms); }
+.trial-days > [data-day='spent'] { background: var(--accent); transform-origin: left; animation: day-fill 200ms var(--ease-out) backwards; animation-delay: calc(var(--i) * 60ms); }
+.trial-days > [data-day='bonus'] { background: color-mix(in srgb, var(--success) 45%, var(--surface-2)); }
+@keyframes day-fill { from { transform: scaleX(0); } }
+.trial-walker { position: absolute; right: -4px; bottom: 9px; width: 26px; --face: #1a1420; --cat: var(--accent); animation: day-walk 420ms steps(6) backwards; }
+@keyframes day-walk { from { opacity: 0; transform: translateX(-46px); } 20% { opacity: 1; } }
+.plan-have { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 12px; }
+.plan-have > div[data-off] { opacity: 0.55; }
+.plan-have-art { display: flex; align-items: flex-end; gap: 6px; height: 56px; margin-bottom: 10px; }
+.plan-have-art > .disk-bar { flex: 1; height: 14px; margin: 0 0 20px; border-radius: 7px; }
+/* A new price rolls in from below, like a counter. */
+.price-roll { display: inline-flex; font-size: var(--text-2xl); font-weight: 600; letter-spacing: -0.02em; height: 1.3em; overflow: hidden; line-height: 1.3; align-items: flex-start; }
+/* Only the price shown gives the roll its width. */
+.price-roll:not([data-second]) > span > :last-child, .price-roll[data-second] > span > :first-child { width: 0; white-space: nowrap; }
+.price-roll > span { display: flex; flex-direction: column; transition: transform 360ms var(--ease-out); }
+.price-roll[data-second] > span { transform: translateY(-50%); }
+/* What a choice means opens under it, and closes the way it came. */
+.fold-in { display: grid; grid-template-rows: 1fr; animation: fold-in 260ms var(--ease-out); }
+.fold-in > div { min-height: 0; overflow: hidden; }
+@keyframes fold-in { from { grid-template-rows: 0fr; opacity: 0; } }
+.pay-card { display: flex; flex-direction: column; justify-content: space-between; width: 100%; aspect-ratio: 1.72; min-height: 0; padding: 14px 16px; border-radius: 14px; background: linear-gradient(120deg, var(--surface-2), var(--surface)); font-variant-numeric: tabular-nums; text-align: start; }
+.pay-card > i { width: 30px; height: 22px; border-radius: 5px; background: var(--disk-5); opacity: 0.75; }
+.pay-card > b { font-weight: 500; letter-spacing: 0.1em; white-space: nowrap; }
+.pay-card > span { display: flex; justify-content: space-between; gap: 8px; font-size: var(--text-xs); color: var(--ink-soft); }
+/* A new card is dealt over the old one. */
+.pay-card[data-dealt] { animation: card-deal 340ms var(--ease-out); }
+@keyframes card-deal { from { opacity: 0; transform: translate(28px, -10px) rotate(4deg); } }
+.pay-row { display: grid; grid-template-columns: minmax(0, 240px) minmax(0, 1fr); align-items: start; gap: 24px; margin-top: 12px; }
+.pay-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 12px; }
+.pay-choices .pay-card { padding: 10px 12px; border-radius: 12px; font-size: var(--text-xs); cursor: pointer; }
+.pay-choices .pay-card > i { width: 20px; height: 15px; border-radius: 4px; }
+.pay-choices .pay-card[aria-checked='true'] { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.pay-choices .pay-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.pay-choices .pay-card[data-declined] { box-shadow: inset 0 0 0 1.5px var(--danger); animation: key-shake 280ms; }
+.pay-choices .pay-card:disabled { cursor: default; }
+.invoice-get[data-got] .invoice-arrow { animation: invoice-drop 300ms var(--ease-out); }
+@keyframes invoice-drop { 0% { opacity: 0; transform: translateY(-5px); } }
+@container (max-width: 520px) {
+  .key-groups { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .pay-row, .plan-have { grid-template-columns: minmax(0, 1fr); }
+  .pay-row > .pay-card { max-width: 240px; }
+  .pay-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.settings-banner, .disk-bar, .key-groups, .trial-days) *, .settings-sub, .row-in, .kit-sheet, .pay-card, .fold-in, .price-roll > span, .invoice-arrow { animation: none !important; transition: none !important; }
+  .worktree-gone { animation: none; display: none; }
+}
+:root[data-reduce-motion='always'] :is(.settings-banner *, .disk-bar *, .key-groups *, .trial-days *, .settings-sub, .row-in, .kit-sheet, .pay-card, .fold-in, .price-roll > span, .invoice-arrow) { animation: none !important; transition: none !important; }
+:root[data-reduce-motion='always'] .worktree-gone { animation: none; display: none; }

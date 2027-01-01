@@ -1394,6 +1394,35 @@ async fn a_daemon_turn_parks_approvals_and_answers_them_itself() {
     assert_ne!(status, 200);
 }
 
+/// A chat another program started is on no list, so its question says so to
+/// whoever passes it on (#5990), and its own caller still reads and answers it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_in_an_api_run_says_the_chat_is_not_listed() {
+    let session = json!({
+        "id": "s_api", "title": "Named", "mode": "yolo", "workspaceId": "w1", "messages": [], "createdAt": 1,
+        "updatedAt": 1, "apiCreated": true
+    });
+    let rig = turn_rig("api-question", session);
+    let model = scripted_model(vec![
+        call_tool("c_q", "ask_user", json!({ "questions": [{ "question": "Go on?", "options": ["Yes", "No"] }] })),
+        say_text("done"),
+    ])
+    .await;
+    let spec = turn_spec(&rig, &model, "turn_api", "s_api", json!({}));
+    post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    wait_pending(rig.d.port, "s_api", "question", "c_q").await;
+    let (_, pending) = post(rig.d.port, "chat:pending", json!([]), Some(TOKEN)).await;
+    assert_eq!(pending["s_api"]["apiCreated"], true, "{pending}");
+    // No list has the chat, so what it waits on says its name (#6333).
+    assert_eq!(pending["s_api"]["title"], "Named", "{pending}");
+    let answers = json!([{ "questionId": "q1", "labels": ["Yes"] }]);
+    post(rig.d.port, "chat:answer", json!(["s_api", "c_q", answers]), Some(TOKEN)).await;
+    let (events, end) = turn_record(&rig, "turn_api", "s_api").await;
+    assert_eq!(end["stop"], "complete", "{end}");
+    let question = events.iter().find(|e| e.to_string().contains(r#""type":"question""#)).expect("a question");
+    assert!(question.to_string().contains(r#""apiCreated":true"#), "{question}");
+}
+
 /// A command that controls another Mac app waits for the person in the chat,
 /// even in No restrictions, and macOS is asked only after a yes. The command
 /// never reaches the real `osascript` (`false &&`).

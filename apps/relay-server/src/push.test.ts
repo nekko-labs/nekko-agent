@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { generateKeyPairSync, verify as cryptoVerify, createVerify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { activityPayload, alertPayload, apnsCollapseId, badgePayload, capBytes, cardForLevel, cardPayload, cardPriority, createPushSender, dismissPayload, finishedId, makeApnsJwt, makeFcmAssertion } from './push.js';
+import { activityPayload, alertPayload, apnsCollapseId, badgePayload, capBytes, cardForLevel, cardPayload, cardPriority, createPushSender, dismissPayload, finishedId, makeApnsJwt, makeFcmAssertion, needsYouId } from './push.js';
 
 describe('alert and dismissal payloads', () => {
   it('carry the kind and the opaque chat tag, never content', () => {
-    expect(alertPayload({ title: 'Nekko needs you', body: 'A tool needs your approval.', kind: 'needs-you', tag: 'a'.repeat(32) })).toEqual({
-      aps: { alert: { title: 'Nekko needs you', body: 'A tool needs your approval.' }, sound: 'default', 'thread-id': 'a'.repeat(32) },
+    expect(alertPayload({ title: 'Nekko needs you', body: 'A tool needs your approval', kind: 'needs-you', tag: 'a'.repeat(32) })).toEqual({
+      aps: { alert: { title: 'Nekko needs you', body: 'A tool needs your approval' }, sound: 'default', 'thread-id': 'a'.repeat(32) },
       kind: 'needs-you',
       tag: 'a'.repeat(32),
     });
@@ -27,6 +27,7 @@ describe('alert and dismissal payloads', () => {
   it('names a room’s finished entry as the iPhone does', () => {
     // The same vector as `E2ETests.testFinishedId`.
     expect(finishedId('Room-1')).toBe('d23305248c71d638358c5cdd55e13c4a');
+    expect(needsYouId('Room-1')).toBe('bf6a961fbc726814cf60ff07926e2b4c');
     expect(finishedId('room-1')).toBe(finishedId('Room-1'));
   });
 
@@ -122,7 +123,7 @@ describe('activityPayload', () => {
         timestamp: 100,
         event: 'update',
         'content-state': { phase: 'approval', step: '', steps: 0, callId: 'tc1', severity: 'high' },
-        alert: { title: 'Nekko Agent', body: 'A tool needs your approval.' },
+        alert: { title: 'Nekko Agent', body: 'A tool needs your approval' },
       },
     });
     expect(activityPayload({ event: 'end', phase: 'done' }, 100)).toEqual({

@@ -501,12 +501,12 @@ describe('relay v2 routing', () => {
       agent.send({ type: 'notify', kind: 'idle' });
       await settle();
       expect(sent.map((p) => [p.body, p.silent])).toEqual([
-        ['1 chat finished.', 'passive'],
-        ['1 chat finished.', 'passive'],
-        ['2 chats finished.', 'passive'],
-        ['2 chats finished, 1 stopped with an error.', 'active'],
-        ['1 chat finished, 2 stopped with an error.', 'active'],
-        ['All done. 1 chat finished, 2 stopped with an error.', undefined],
+        ['1 chat finished', 'passive'],
+        ['1 chat finished', 'passive'],
+        ['2 chats finished', 'passive'],
+        ['2 chats finished, 1 stopped with an error', 'active'],
+        ['1 chat finished, 2 stopped with an error', 'active'],
+        ['All done. 1 chat finished, 2 stopped with an error', undefined],
       ]);
       expect(new Set(sent.map((p) => p.collapse))).toEqual(new Set([finishedId('one')]));
       expect(sent.every((p) => p.tag === undefined)).toBe(true);
@@ -527,7 +527,7 @@ describe('relay v2 routing', () => {
       agent.send({ type: 'notify', kind: 'idle' });
       agent.send({ type: 'notify', kind: 'finished', tag: chat(3), quiet: true });
       await settle();
-      expect(sent.map((p) => p.body)).toEqual(['1 chat finished.', '1 chat finished.']);
+      expect(sent.map((p) => p.body)).toEqual(['1 chat finished', '1 chat finished']);
     });
 
     it('keeps each computer’s entry apart, and the sound of a computer that never says all done', async () => {
@@ -549,7 +549,7 @@ describe('relay v2 routing', () => {
       agent.send({ type: 'notify', kind: 'failed', tag: chat(2), quiet: true });
       agent.send({ type: 'notify', kind: 'idle' });
       await settle();
-      expect(sent.map((p) => p.body)).toEqual(['1 chat stopped with an error.']);
+      expect(sent.map((p) => p.body)).toEqual(['1 chat stopped with an error']);
     });
 
     it('leaves a quiet finish to the card while one is up, and to the notification once Apple says it is gone', async () => {
@@ -587,8 +587,8 @@ describe('relay v2 routing', () => {
       agent.send({ type: 'notify', kind: 'idle' });
       await settle();
       expect(sent.map((p) => [p.body, p.silent])).toEqual([
-        ['1 chat finished, 1 stopped with an error.', 'active'],
-        ['All done. 1 chat finished, 1 stopped with an error.', undefined],
+        ['1 chat finished, 1 stopped with an error', 'active'],
+        ['All done. 1 chat finished, 1 stopped with an error', undefined],
       ]);
 
       // Swiped away: the finish only the card was told comes as the notification.
@@ -597,10 +597,10 @@ describe('relay v2 routing', () => {
       ended('finished', 3);
       card();
       await settle();
-      expect(sent.map((p) => [p.body, p.silent])).toEqual([['2 chats finished, 1 stopped with an error.', 'passive']]);
+      expect(sent.map((p) => [p.body, p.silent])).toEqual([['2 chats finished, 1 stopped with an error', 'passive']]);
       ended('finished', 4);
       await settle();
-      expect(sent.at(-1)!.body).toBe('3 chats finished, 1 stopped with an error.');
+      expect(sent.at(-1)!.body).toBe('3 chats finished, 1 stopped with an error');
       // And no new card until the phone registers again.
       cards.length = 0;
       card('card-start');
@@ -648,7 +648,7 @@ describe('relay v2 routing', () => {
     agent.send({ type: 'notify', kind: 'runner', tag, title: 'Office mini went offline', body: 'secret detail' });
     await new Promise((r) => setTimeout(r, 50));
     // The agent's words never reach the push.
-    expect(sent).toEqual([{ token: 'a'.repeat(64), title: 'CI runner alert', body: 'A Mac in your organization needs a look.', kind: 'runner', tag }]);
+    expect(sent).toEqual([{ token: 'a'.repeat(64), title: 'CI runner alert', body: 'A Mac in your organization needs a look', kind: 'runner', tag }]);
     expect(rooms.get('r9')!.attention.has(tag)).toBe(false);
   });
 

@@ -1,54 +1,63 @@
-import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+// @vitest-environment jsdom
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppSettings } from '@nekko-agent/shared';
-import { NotificationsSection, Toggle } from './SettingsView.js';
+import { liveStore } from '../tests/liveStore.js';
 
 vi.mock('../chrome.js', () => ({ hasAppChrome: false, windowChrome: null }));
-vi.mock('../store.js', () => ({ useStore: Object.assign(() => ({}), { getState: () => ({}) }) }));
+vi.mock('../store.js', (original) => liveStore(original as never));
 
-describe('Notifications settings', () => {
-  it.each([undefined, true, false])('retains default-on semantics for %s and writes only the existing setting', (desktopNotifications) => {
-    const settings = { desktopNotifications } as AppSettings;
-    const update = vi.fn();
-    const tree = NotificationsSection({ settings, update });
-    const html = renderToStaticMarkup(tree);
-    expect(html).toContain('id="notifications"');
-    expect(html).toContain('aria-labelledby="notifications-heading"');
-    expect(html).toContain('>Notifications</h2>');
-    expect(html).toContain('Desktop notifications');
-    expect(html).toContain(`aria-checked="${desktopNotifications !== false}"`);
-    const elements: React.ReactElement<Record<string, any>>[] = [];
-    const walk = (node: React.ReactNode) => React.Children.forEach(node, (child) => {
-      if (!React.isValidElement<Record<string, any>>(child)) return;
-      elements.push(child); Object.values(child.props).forEach((v) => { if (React.isValidElement(v) || Array.isArray(v)) walk(v as React.ReactNode); });
-    });
-    walk(tree);
-    const toggle = elements.find((e) => e.type === Toggle)!;
-    toggle.props.onChange(false);
-    expect(update).toHaveBeenCalledWith({ desktopNotifications: false });
-    toggle.props.onChange(true);
-    expect(update).toHaveBeenLastCalledWith({ desktopNotifications: true });
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let Page: typeof import('../components/look/NotificationsPage.js').NotificationsPage;
+beforeEach(async () => {
+  window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never;
+  // jsdom draws no SVG animation.
+  Object.assign(SVGElement.prototype, { pauseAnimations() {}, unpauseAnimations() {}, setCurrentTime() {} });
+  (window as unknown as { nekko: unknown }).nekko = {};
+  ({ NotificationsPage: Page } = await import('../components/look/NotificationsPage.js'));
+}, 60_000);
+
+const show = async (settings: Partial<AppSettings>, update = vi.fn()) => {
+  const host = document.body.appendChild(document.createElement('div'));
+  await act(async () => { createRoot(host).render(<Page settings={settings as AppSettings} update={update} onPhone={() => {}} />); });
+  const level = () => [...host.querySelectorAll<HTMLElement>('[role="radiogroup"][aria-label="Desktop notifications"] [role="radio"]')];
+  const shown = () => [...host.querySelectorAll('.notice[data-on="true"] b')].map((b) => b.textContent);
+  return { host, level, shown, update };
+};
+
+describe('Settings > Notifications', () => {
+  it.each([
+    [{}, 'Everything', ['Approval needed', 'Nekko Agent has a question', 'Reply finished']],
+    [{ notifyWhenNeeded: true }, 'When I’m needed', ['Approval needed', 'Nekko Agent has a question']],
+    [{ desktopNotifications: false, notifyWhenNeeded: true }, 'Off', []],
+  ] as const)('shows what %j lets through', async (settings, picked, titles) => {
+    const { host, level, shown } = await show(settings);
+    expect(level().find((r) => r.getAttribute('aria-checked') === 'true')?.textContent).toBe(picked);
+    expect(shown()).toEqual(titles);
+    expect(host.querySelector('[aria-label="Billing notifications"]') !== null).toBe(picked !== 'Off');
   });
-  it('mounts Notifications as an independent settings card', async () => {
-    vi.resetModules();
-    vi.doUnmock('../store.js');
-    await import('../tests/browserGlobals.js');
-    const { liveStore } = await import('../tests/liveStore.js');
-    vi.doMock('../store.js', (original) => liveStore(original as never));
-    vi.doMock('react-dom', async (original) => ({ ...(await original<typeof import('react-dom')>()), createPortal: (node: unknown) => node }));
-    const { useStore } = await import('../store.js');
-    const { SettingsView } = await import('./SettingsView.js');
-    const { UpdateProvider } = await import('../components/UpdateBanner.js');
-    // The engine's own defaults (nekko-settings), so every section has what it reads.
-    const { readFileSync } = await import('node:fs');
-    const defaults = JSON.parse(readFileSync(new URL('../../../../../crates/nekko-settings/src/defaults.json', import.meta.url), 'utf8')).defaults;
-    useStore.setState({ settings: defaults, settingsLoaded: true });
-    const html = renderToStaticMarkup(<UpdateProvider><SettingsView /></UpdateProvider>);
-    // Its own card, and the one place the setting appears.
-    const cards = html.split(/(?=<section )/);
-    const notifications = cards.filter((c) => c.includes('>Desktop notifications<'));
-    expect(notifications).toHaveLength(1);
-    expect(notifications[0]).toMatch(/^<section id="notifications"/);
+
+  it('saves each level', async () => {
+    const { level, update } = await show({});
+    for (const [i, patch] of [[1, { desktopNotifications: true, notifyWhenNeeded: true }], [2, { desktopNotifications: false }], [0, { desktopNotifications: true, notifyWhenNeeded: false }]] as const) {
+      await act(async () => level()[i].click());
+      expect(update).toHaveBeenLastCalledWith(patch);
+    }
+  });
+
+  it('counts paired phones again each time it is shown', async () => {
+    let devices = [{ revoked: false }];
+    (window as unknown as { nekko: unknown }).nekko = { getRemoteStatus: async () => ({ devices }) };
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const at = (active: boolean) => act(async () => { root.render(<Page settings={{} as AppSettings} update={vi.fn()} active={active} onPhone={() => {}} />); });
+    await at(true);
+    expect(host.textContent).toContain('1 phone');
+    await at(false);
+    devices = [{ revoked: false }, { revoked: false }];
+    await at(true);
+    expect(host.textContent).toContain('2 phones');
   });
 });

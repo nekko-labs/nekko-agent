@@ -1,83 +1,38 @@
 /**
- * Settings > Account > Plan and billing.
+ * Settings > Account > Plan and billing (decision 0210): how the plan stands on
+ * a banner, what it holds, how you pay, your invoices, and the way out.
  *
- * Shows all billing states:
- *   none         - no subscription, offer to start a free trial
- *   trialing     - trial in progress (with or without a card on file)
- *   active       - paid subscription, monthly or yearly
- *   canceled/end - active but cancels at period end
- *   past_due     - payment failed
+ *   none        no subscription: start a free trial
+ *   trialing    a trial, with or without a card on file
+ *   active      paid, monthly or yearly; `cancelAtPeriodEnd` when it is ending
+ *   past_due    the payment failed
+ *   canceled    it ended
  *
- * Routes consumed:
- *   GET  /v1/billing/account
- *   POST /v1/billing/trial            (one step: interval, optional method; see TrialStart.tsx)
- *   POST /v1/billing/payment-method   (simulated: pick from test methods)
- *   PUT  /v1/billing/details          (billing name, address, tax ID)
- *   POST /v1/billing/change/preview
- *   POST /v1/billing/change
- *   POST /v1/billing/cancel
- *   POST /v1/billing/resume
- *   GET  /v1/billing/invoices
- *   GET  /v1/billing/invoices/:id/link
- *
- * Prices are never committed; placeholder amounts are used for simulated billing.
- * Decision 10 of the private build plan: no real prices in the public repo.
+ * Every call goes through `useBillingApi`, so Settings > Developer can show
+ * these pages with a pretend account (fakeBilling.ts). Prices are never
+ * committed (Decision 10 of the private build plan): they come from the API.
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { cloudError } from '@nekko-agent/shared';
 import type { CloudStatus } from '@nekko-agent/shared';
 import { SettingsSection, SettingRow } from '../SettingsSection.js';
 import { Toggle } from '../primitives/Toggle.js';
+import { SlideToggle } from '../library/SlideToggle.js';
+import { BannerStats } from '../banner/SettingsBanner.js';
+import { howLong } from '../account/cloudGlance.js';
 import { InviteFriends } from './PlanAndBilling.js';
-import type { TrialLegalState } from './TrialLegal.js';
 import { TrialStart } from './TrialStart.js';
-import { TEST_CARDS, describeMethod } from '../../trialStart.js';
-import { cloudApi } from '../../cloudApiHelper.js';
-import { setBillingNotices, useBillingNotices, type BillingNotice as ApiNotice } from '../../billingNotices.js';
+import { describeMethod } from '../../trialStart.js';
+import { setBillingNotices, useBillingNotices, type BillingNotice } from '../../billingNotices.js';
 import { BillingNoticeList } from './BillingNoticeList.js';
 import { readOffer, saveOffer, clearOffer, normalizeOfferCode } from '../../offerCode.js';
 import { tx, useTexts } from '../../texts.js';
+import { useBillingApi, type BillingAccount, type BillingDetails, type BillingGlance, type ChangePreview, type Interval, type InvoiceSummary } from './billingApi.js';
+import { CardChoices, PayCard } from './PayCards.js';
+import { PlanBanner, PlanHave, TrialDays, cloudPlanName } from './PlanPicture.js';
 
-// ----- API types (mirror billing-provider.ts, kept local) -----
-
-interface PaymentMethodSummary { brand: string; last4: string; expMonth: number; expYear: number; wallet?: 'apple_pay' | 'google_pay' | null }
-interface BillingDetails {
-  invoiceName?: string | null; invoiceEmail?: string | null; isCompany?: boolean;
-  companyName?: string | null; taxIdType?: string | null; taxIdValue?: string | null;
-  addressLine1?: string | null; addressLine2?: string | null; addressCity?: string | null;
-  addressRegion?: string | null; addressPostal?: string | null; addressCountry?: string | null;
-}
-interface UpcomingInvoicePreview { subtotalMinor: number; taxMinor: number; totalMinor: number; currency: string; date: string }
-interface DisplayPrice { amountMinor: number; currency: string; taxIncluded: boolean; taxLabel: string }
-interface WithdrawalInfo { eligible: boolean; until: string | null }
-interface BillingAccount {
-  mode: 'simulated' | 'stripe';
-  plan: string; status: 'none' | 'trialing' | 'active' | 'past_due' | 'canceled';
-  interval: 'month' | 'year' | null;
-  trialEndsAt: string | null; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean;
-  paymentMethod: PaymentMethodSummary | null; billingDetails: BillingDetails | null;
-  upcomingInvoice: UpcomingInvoicePreview | null;
-  earlyCardBonusAvailable: boolean; earlyCardBonusDays: number;
-  trialDays?: number; trialDaysWithMethod?: number; wallets?: string[];
-  prices: { monthly: number; yearly: number; currency: string };
-  display: { monthly: DisplayPrice; yearly: DisplayPrice } | null;
-  requiresWithdrawalWaiver: boolean;
-  withdrawal: WithdrawalInfo | null;
-  /** What the account should be told right now, in the API's words. */
-  notices?: ApiNotice[];
-}
-interface ChangePreview {
-  fromPlan: string; toPlan: string; fromInterval: string; toInterval: string;
-  proratedCreditMinor: number; immediateChargeMinor: number;
-  effectiveAt: string | null; currency: string; note: string;
-}
-interface InvoiceSummary {
-  id: string; number: string | null; status: string;
-  totalMinor: number; currency: string; paidAt: string | null; createdAt: string;
-}
-
-// ----- helpers -----
+export type { BillingGlance } from './billingApi.js';
 
 function fmt(minor: number, currency: string) {
   const digits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
@@ -89,68 +44,344 @@ function fmtDate(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
 }
 
-/** Format a consumer-facing display price: "€20.00 incl. 20% VAT" or "$1.00" */
-function fmtDisplayPrice(dp: DisplayPrice): string {
-  const amount = fmt(dp.amountMinor, dp.currency);
-  return dp.taxLabel ? `${amount} ${dp.taxLabel}` : amount;
+/** The price of an interval as the buyer pays it, tax words included where the law asks for them. */
+function priceOf(ba: BillingAccount, interval: Interval): { amount: string; tax: string } {
+  const shown = ba.display?.[interval === 'year' ? 'yearly' : 'monthly'];
+  if (shown) return { amount: fmt(shown.amountMinor, shown.currency), tax: shown.taxLabel };
+  return { amount: fmt(interval === 'year' ? ba.prices.yearly : ba.prices.monthly, ba.prices.currency), tax: '' };
 }
 
-function statusLabel(ba: BillingAccount): string {
-  if (ba.status === 'none') return tx('Free plan');
-  if (ba.status === 'trialing') return ba.paymentMethod ? tx('Trial (card on file)') : tx('Free trial');
-  if (ba.status === 'past_due') return tx('Payment failed');
-  if (ba.status === 'canceled') return tx('Canceled');
-  if (ba.status === 'active' && ba.cancelAtPeriodEnd) return tx('Active (cancels at period end)');
-  return tx('Active');
-}
+const DAY = 86_400_000;
+/** What the banner already says; only the others show as rows. */
+const ON_BANNER = new Set(['trial-ending', 'payment-failed', 'payment-retries-ended', 'cancels-on']);
 
-// ----- main component -----
-
-/** What the Account page says about billing without opening it. */
-export type BillingGlance = Pick<BillingAccount, 'status' | 'trialEndsAt' | 'currentPeriodEnd' | 'cancelAtPeriodEnd'>;
-
-export function AccountBilling({ status, onBilling }: { status: CloudStatus; onBilling?: (b: BillingGlance) => void }) {
+export function AccountBilling({ status, onBilling, since }: { status: CloudStatus; onBilling?: (b: BillingGlance) => void; /** When the account was made. */ since?: string | null }) {
   useTexts();
+  const { request, pretend } = useBillingApi();
   const [billing, setBilling] = useState<BillingAccount | null>(null);
   const [billingError, setBillingError] = useState('');
   const [busy, setBusy] = useState('');
+  // Answers can land out of order, and a pretend account's after it ended.
+  const seq = useRef(0);
 
   const loadBilling = useCallback(async () => {
     if (!status.signedIn) return;
+    const mine = ++seq.current;
     try {
-      const ba = await cloudApi<BillingAccount>('GET', '/v1/billing/account');
+      const ba = await request<BillingAccount>('GET', '/v1/billing/account');
+      if (mine !== seq.current) return;
       setBilling(ba);
-      setBillingNotices(ba.notices);
+      // The app's own notices are the real account's.
+      if (!pretend) setBillingNotices(ba.notices);
       setBillingError('');
-    } catch (e) { setBillingError(cloudError(e)); }
-  }, [status.signedIn]);
+    } catch (e) { if (mine === seq.current) setBillingError(cloudError(e)); }
+  }, [status.signedIn, request, pretend]);
 
-  useEffect(() => { void loadBilling(); }, [loadBilling]);
+  useEffect(() => { void loadBilling(); return () => { seq.current++; }; }, [loadBilling]);
   useEffect(() => { if (billing) onBilling?.(billing); }, [billing, onBilling]);
-
-  if (billingError) {
-    return (
-      <SettingsSection bare id="account-billing" title={tx('Billing')} data-testid="account-billing">
-        <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{billingError}</p>
-        <button className="btn btn-ghost mt-(--q-inline) py-1 text-xs" onClick={() => void loadBilling()}>{tx('Try again')}</button>
-      </SettingsSection>
-    );
-  }
 
   if (!billing) {
     return (
       <SettingsSection bare id="account-billing" title={tx('Billing')} data-testid="account-billing">
-        <p className="mt-(--q-inline) text-xs text-ink-faint">{tx('Loading…')}</p>
+        <PlanBanner tone={status.account?.plan === 'free' ? 'free' : 'plan'} kicker={cloudPlanName(status)} title={billingError ? tx('Could not load your plan') : tx('Loading…')} line={billingError ? undefined : ' '} />
+        {billingError && <div className="mt-(--q-inline) flex flex-wrap items-center gap-3">
+          <p role="alert" className="text-xs text-danger-text">{billingError}</p>
+          <button type="button" className="btn" onClick={() => void loadBilling()}>{tx('Try again')}</button>
+        </div>}
+        <PlanHave status={status} />
       </SettingsSection>
     );
   }
 
+  const ending = billing.cancelAtPeriodEnd && (billing.status === 'active' || billing.status === 'trialing');
   return (
     <SettingsSection bare id="account-billing" title={tx('Billing')} data-testid="account-billing">
-      <BillingOverview billing={billing} email={status.account?.email} busy={busy} setBusy={setBusy} setBilling={setBilling} onReload={loadBilling} />
-      <BillingDetailsSection billing={billing} busy={busy} setBusy={setBusy} setBilling={setBilling} />
-      <InvoicesSection billing={billing} />
+      <div data-testid={`billing-status-${billing.status.replace('_', '-')}${ending ? '-cancels' : ''}`}>
+        {/* The plan is there, but what was just done may not show yet. */}
+        {billingError && <p role="alert" className="mb-(--q-inline) text-xs text-danger-text">{billingError}</p>}
+        <Plan billing={billing} status={status} since={since} ending={ending} busy={busy} setBusy={setBusy} onReload={loadBilling} />
+      </div>
     </SettingsSection>
+  );
+}
+
+type Shared = { billing: BillingAccount; busy: string; setBusy: (s: string) => void; onReload: () => Promise<void> };
+
+function Plan({ billing, status, since, ending, busy, setBusy, onReload }: Shared & { status: CloudStatus; since?: string | null; ending: boolean }) {
+  const { request, pretend } = useBillingApi();
+  const [choosing, setChoosing] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState('');
+  const pay = useRef<HTMLDivElement>(null);
+  const [saves, setSaves] = useState(0);
+  const appNotices = useBillingNotices();
+  const notices = (pretend ? billing.notices ?? [] : appNotices);
+  const told = (kind: string): BillingNotice | undefined => notices.find((n) => n.kind === kind);
+
+  const send = async (what: 'cancel' | 'resume') => {
+    setBusy(what);
+    setError('');
+    try { await request('POST', `/v1/billing/${what}`); setAsking(false); await onReload(); } catch (e) { setError(cloudError(e)); } finally { setBusy(''); }
+  };
+  const card = useCard({ billing, setBusy, onReload, onSaved: () => setChoosing(false) });
+  /** From the banner: the cards open where they are kept, in view. */
+  const chooseCard = () => {
+    if (billing.mode !== 'simulated') { void card.save(null); return; }
+    setChoosing(true);
+    requestAnimationFrame(() => { pay.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); pay.current?.querySelector<HTMLElement>('.pay-choices button')?.focus({ preventScroll: true }); });
+  };
+
+  const { trialEndsAt, currentPeriodEnd, paymentMethod, earlyCardBonusAvailable, earlyCardBonusDays } = billing;
+  const interval = billing.interval ?? 'month';
+  const trialing = billing.status === 'trialing';
+  const end = trialing ? trialEndsAt : currentPeriodEnd;
+  const bonus = trialing && earlyCardBonusAvailable ? earlyCardBonusDays : 0;
+  const action = (label: string, run: () => void, id: string) => <div className="member-action ml-0!"><button type="button" className="btn" disabled={!!busy} onClick={run} data-testid={id}>{label}</button></div>;
+  const pro = tx('Nekko Cloud Pro');
+  // A plan that ended has no subscription left, so the service answers `none`. Its one trial is spent: offering another would only be refused.
+  const given = billing.status === 'none' && billing.plan !== 'free';
+  const ended = billing.status === 'canceled' || (billing.status === 'none' && !given && (billing.trialAvailable == null ? !!told('payment-retries-ended') : !billing.trialAvailable));
+
+  const banner = () => {
+    if (ending) return <PlanBanner tone="rest" kicker={pro} title={end ? tx('Ends {date}', { date: fmtDate(end) }) : tx('Ending')} line={tx('You keep everything until then. Your chats stay on your computers.')}>{action(busy === 'resume' ? tx('One moment…') : tx('Keep my plan'), () => void send('resume'), 'billing-resume')}</PlanBanner>;
+    if (trialing) {
+      const left = end ? Math.max(0, Math.ceil((Date.parse(end) - Date.now()) / DAY)) : 0;
+      const until = end ? fmtDate(end) : '';
+      return (
+        <PlanBanner tone="trial" kicker={pro} title={left === 1 ? tx('1 day left to try') : tx('{n} days left to try', { n: left })}
+          line={paymentMethod ? interval === 'year' ? tx('Free until {date}, then yearly.', { date: until }) : tx('Free until {date}, then monthly.', { date: until }) : tx('Free until {date}. Without a card you then move to the Free plan, and your data is kept.', { date: until })}>
+          {!paymentMethod && action(bonus ? tx('Add a card, get {n} more days', { n: bonus }) : tx('Add a card'), chooseCard, 'billing-add-pm-btn')}
+        </PlanBanner>
+      );
+    }
+    if (billing.status === 'past_due') return <PlanBanner tone="alert" kicker={pro} title={tx('Payment failed')} line={told('payment-failed')?.text ?? tx('Your bank declined it. Try another card to keep syncing.')}>{action(tx('Try another card'), chooseCard, 'billing-update-pm')}</PlanBanner>;
+    if (ended) return <PlanBanner tone="rest" kicker={pro} title={tx('Your plan has ended')} line={told('payment-retries-ended') ? tx('We could not take your payment. Your data is kept, and your chats stay on your computers.') : tx('You are on the Free plan. Your data is kept, and your chats stay on your computers.')} />;
+    if (billing.status === 'none' && !given) return <PlanBanner tone="free" kicker={tx('Nekko Cloud')} title={tx('You are on the Free plan')} line={tx('Pro keeps your chats in sync and puts your computers to work together.')} />;
+    const months = since ? Date.parse(since) : NaN;
+    const stats = [
+      ...(Number.isFinite(months) ? [{ value: howLong(months), label: tx('with Nekko Cloud') }] : []),
+      ...(status.sync.chats > 0 ? [{ value: status.sync.chats.toLocaleString(), label: status.sync.chats === 1 ? tx('chat kept safe') : tx('chats kept safe') }] : []),
+    ];
+    return <PlanBanner tone="plan" kicker={given ? cloudPlanName({ ...status, account: { ...status.account!, plan: billing.plan as never } }) : pro} title={tx('Active')} line={end ? tx('Renews {date}', { date: fmtDate(end) }) : undefined}>{stats.length > 0 && <BannerStats items={stats} />}</PlanBanner>;
+  };
+
+  const rest = notices.filter((n) => !ON_BANNER.has(n.kind));
+  const has = trialing || billing.status === 'active' || billing.status === 'past_due';
+  return (
+    <>
+      {banner()}
+      {error && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{error}</p>}
+      {trialing && end && !ending && <TrialDays endsAt={end} bonus={bonus} days={(paymentMethod ? billing.trialDaysWithMethod : undefined) ?? billing.trialDays ?? 0} />}
+      {rest.length > 0 && <div className="mt-(--q-group)"><BillingNoticeList notices={rest} onAction={(a) => { if (a === 'resume') void send('resume'); else if (a !== 'view-plan') chooseCard(); }} /></div>}
+      {billing.status === 'none' && !ended && !given && <StartTrial billing={billing} email={status.account?.email} onReload={onReload} />}
+      <PlanHave status={status} />
+      {has && (
+        <section className="mt-(--q-section)" data-testid="billing-pay">
+          <HowYouPay billing={billing} saves={saves} ending={ending} busy={busy} setBusy={setBusy} onReload={onReload} />
+          <div ref={pay} className="@container">
+            <div className={paymentMethod ? 'pay-row' : 'mt-(--q-inline)'}>
+              {paymentMethod && <PayCard method={paymentMethod} dealt={card.changed} />}
+              <div className="min-w-0">
+                <SettingRow title={tx('Card')} data-testid="billing-payment-method"
+                  detail={paymentMethod ? tx('{method}, expires {date}', { method: describeMethod(paymentMethod), date: `${paymentMethod.expMonth}/${paymentMethod.expYear}` }) : tx('None yet')}
+                  control={<button type="button" className="btn" disabled={!!busy} aria-expanded={billing.mode === 'simulated' ? choosing : undefined} onClick={() => { if (billing.mode !== 'simulated') void card.save(null); else setChoosing((c) => !c); }} data-testid="billing-change-card">{choosing ? tx('Close') : paymentMethod ? tx('Change') : tx('Add a card')}</button>} />
+                <BillingDetailsRow billing={billing} busy={busy} setBusy={setBusy} onReload={onReload} onSent={() => setSaves((n) => n + 1)} />
+              </div>
+            </div>
+            {trialing && !paymentMethod && !ending && <p className="mt-(--q-inline) text-xs text-ink-faint">{tx('With a card, the trial becomes a paid plan when it ends and renews until you cancel, on this page.')}</p>}
+            {billing.mode === 'simulated' && !pretend && !choosing && <p className="mt-(--q-inline) text-xs text-ink-faint">{tx('Test mode. Nothing real is charged.')}</p>}
+            {choosing && (
+              <div className="fold-in"><div>
+                <p className="mt-(--q-inline) text-xs text-ink-faint">{tx('Test mode. Pick a test card. No real card is used and nothing is charged.')}</p>
+                <CardChoices value={card.picked} declined={card.declined} disabled={!!busy} onPick={(id) => void card.save(id)} />
+              </div></div>
+            )}
+            {card.message && <p role={card.declined || card.failed ? 'alert' : 'status'} className={`mt-(--q-inline) text-xs ${card.declined || card.failed ? 'text-danger-text' : 'text-ink-soft'}`}>{card.message}</p>}
+          </div>
+        </section>
+      )}
+      <Invoices billing={billing} />
+      {has && !pretend && (billing.plan === 'pro' || billing.plan === 'team') && <div className="mt-(--q-section)"><InviteFriends plan={billing.plan} /></div>}
+      {has && <WithdrawButton billing={billing} onReload={onReload} />}
+      {(billing.status === 'active' || trialing) && !ending && (asking ? (
+        <div className="fold-in mt-(--q-section)" data-testid="billing-cancel-confirm"><div className="flex flex-wrap items-center justify-end gap-2">
+          <p className="min-w-48 flex-1 text-sm text-ink-soft">{end ? tx('You keep everything until {date}, and can change your mind before then.', { date: fmtDate(end) }) : tx('You keep everything until the end of this period.')}</p>
+          <button type="button" className="btn" autoFocus disabled={!!busy} onClick={() => setAsking(false)}>{tx('Keep my plan')}</button>
+          <button type="button" className="btn btn-confirm-danger" disabled={!!busy} onClick={() => void send('cancel')} data-testid="billing-cancel-confirm-btn">{busy === 'cancel' ? tx('Canceling…') : tx('Cancel plan')}</button>
+        </div></div>
+      ) : (
+        <div className="mt-(--q-section) flex justify-end"><button type="button" className="btn btn-quiet-danger" disabled={!!busy} onClick={() => setAsking(true)} data-testid="billing-cancel">{trialing ? tx('Cancel trial') : tx('Cancel plan')}</button></div>
+      ))}
+    </>
+  );
+}
+
+/** Saving a card: a named test card while billing is simulated, Stripe's own page otherwise (`null`). */
+function useCard({ billing, setBusy, onReload, onSaved }: { billing: BillingAccount; setBusy: (s: string) => void; onReload: () => Promise<void>; onSaved: () => void }) {
+  const { request } = useBillingApi();
+  const [picked, setPicked] = useState<string | null>(null);
+  const [declined, setDeclined] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [message, setMessage] = useState('');
+  const [changed, setChanged] = useState(false);
+  const save = async (test: string | null) => {
+    setBusy('pm');
+    setPicked(test); setDeclined(null); setFailed(false); setMessage('');
+    try {
+      if (test) {
+        await request('POST', '/v1/billing/payment-method', { test });
+        setChanged(true);
+        await onReload();
+        setPicked(null);
+        if (billing.status === 'past_due') setMessage(tx('Card saved. Your payment is tried again with it.'));
+        onSaved();
+      } else {
+        const { url } = await request<{ url: string }>('POST', '/v1/billing/payment-method');
+        await window.nekko.openPath(url);
+        window.addEventListener('focus', () => { void onReload(); }, { once: true });
+      }
+    } catch (e) {
+      const text = cloudError(e);
+      setPicked(null);
+      if (text.includes('payment-method-declined')) { setDeclined(test); setMessage(tx('That card was declined. Try another one.')); } else { setFailed(true); setMessage(text); }
+    } finally { setBusy(''); }
+  };
+  return { save, picked, declined, failed, message, changed };
+}
+
+/** The price, and monthly or yearly. Picking the other one rolls its price in and says what it would mean; nothing changes until you confirm. */
+function HowYouPay({ billing, saves, ending, busy, setBusy, onReload }: Shared & { /** How many times billing details were sent from here. */ saves: number; ending: boolean }) {
+  const { request } = useBillingApi();
+  const interval = billing.interval ?? 'month';
+  const [want, setWant] = useState<Interval | null>(null);
+  const [quote, setQuote] = useState<{ for: BillingAccount; saves: number; preview: ChangePreview } | null>(null);
+  // New billing details can change the tax. Once any are sent, or the account is read again, the switch needs a new quote before it can be confirmed.
+  const preview = quote?.for === billing && quote.saves === saves ? quote.preview : null;
+  const [waiver, setWaiver] = useState(false);
+  const [error, setError] = useState('');
+  const asked = useRef(0);
+  const shown = want ?? interval;
+  const trialing = billing.status === 'trialing';
+  const canChange = billing.status === 'active' && !ending;
+
+  const pick = async (next: Interval) => {
+    const mine = ++asked.current;
+    setError(''); setQuote(null); setWaiver(false);
+    if (next === interval) { setWant(null); return false; }
+    setWant(next);
+    try {
+      const p = await request<ChangePreview>('POST', '/v1/billing/change/preview', { interval: next });
+      if (mine === asked.current) setQuote({ for: billing, saves, preview: p });
+      return mine === asked.current;
+    } catch (e) { if (mine === asked.current) setError(cloudError(e)); return false; }
+  };
+  const askAgain = useRef(pick);
+  askAgain.current = pick;
+  useEffect(() => { if (want) void askAgain.current(want); }, [billing, saves]); // eslint-disable-line react-hooks/exhaustive-deps -- picking asks for itself
+  const apply = async () => {
+    if (!want || !preview) return;
+    setBusy('change');
+    setError('');
+    try {
+      await request('POST', '/v1/billing/change', { interval: want, withdrawalWaiver: billing.requiresWithdrawalWaiver && waiver ? true : undefined, expectedChargeMinor: preview.immediateChargeMinor });
+      await onReload();
+      setWant(null); setQuote(null);
+    } catch (e) {
+      const text = cloudError(e);
+      if (!text.includes('quote-changed')) { setError(text); return; }
+      // The total moved since it was shown: nothing was charged. Show the new one, and why.
+      if (await pick(want)) setError(tx('The amount changed since you opened this, so nothing was charged. Check the new one.'));
+    } finally { setBusy(''); }
+  };
+
+  const month = priceOf(billing, 'month'), year = priceOf(billing, 'year');
+  const next = trialing ? billing.trialEndsAt : billing.currentPeriodEnd;
+  const when = next ? fmtDate(next) : '';
+  // Once billing details are sent, the next charge as it was last read may be wrong until the account is read again.
+  const read = useRef({ billing, saves });
+  if (read.current.billing !== billing) read.current = { billing, saves };
+  const upcoming = want || ending || read.current.saves !== saves ? null : billing.upcomingInvoice;
+  const each = want || upcoming ? (shown === 'year' ? tx('each year') : tx('each month'))
+    : ending || billing.status === 'past_due' || !next ? (interval === 'year' ? tx('each year') : tx('each month'))
+      : trialing && !billing.paymentMethod ? (interval === 'year' ? tx('each year, if you add a card') : tx('each month, if you add a card'))
+        : trialing ? (interval === 'year' ? tx('each year, from {date}', { date: when }) : tx('each month, from {date}', { date: when }))
+          : interval === 'year' ? tx('each year, next on {date}', { date: when }) : tx('each month, next on {date}', { date: when });
+  const tax = (shown === 'year' ? year : month).tax;
+  return (
+    <>
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-3">
+        <h4 className="text-sm font-semibold">{tx('How you pay')}</h4>
+        {canChange && <SlideToggle options={[{ id: 'month' as const, label: tx('Monthly') }, { id: 'year' as const, label: tx('Yearly') }]} value={shown} onChange={(v) => { if (!busy) void pick(v); }} label={tx('How often you pay')} />}
+      </div>
+      <p className="mt-(--q-inline) flex flex-wrap items-baseline gap-x-2" data-testid="billing-price-display">
+        <span className="sr-only">{(shown === 'year' ? year : month).amount}</span>
+        <span className="price-roll" data-second={shown === 'year' || undefined} aria-hidden="true"><span><span>{month.amount}</span><span>{year.amount}</span></span></span>
+        <span className="text-xs text-ink-faint">{tax ? `${tax} ` : ''}{each}</span>
+      </p>
+      {/* What will be charged, which the buyer's tax can make differ from the price. */}
+      {upcoming && <p className="mt-(--q-tight) text-xs text-ink-faint" data-testid="billing-upcoming">{tx('Next charge: {amount} on {date}', { amount: fmt(upcoming.totalMinor, upcoming.currency), date: fmtDate(upcoming.date) })}</p>}
+      {want && (
+        <div className="fold-in" data-testid="billing-change-preview"><div>
+          <div className="flex flex-wrap items-center gap-3 pt-(--q-inline)">
+            <p className="min-w-48 flex-1 text-sm text-ink-soft" role="status">
+              {!preview ? (error ? '' : tx('Working it out…'))
+                : want === 'year'
+                  ? `${preview.proratedCreditMinor > 0 ? tx('Starts today. {credit} for the unused part of this month comes off the first year.', { credit: fmt(preview.proratedCreditMinor, preview.currency) }) : tx('Starts today.')} ${preview.taxMinor ? tx('You pay {amount} now, tax included.', { amount: fmt(preview.immediateChargeMinor, preview.currency) }) : tx('You pay {amount} now.', { amount: fmt(preview.immediateChargeMinor, preview.currency) })}`
+                  : preview.effectiveAt ? tx('You stay on yearly until {date}, then pay monthly.', { date: fmtDate(preview.effectiveAt) }) : tx('You pay monthly from your next renewal.')}
+            </p>
+            <button type="button" className="btn" disabled={busy === 'change'} onClick={() => void pick(interval)} data-testid="billing-change-cancel">{interval === 'year' ? tx('Stay yearly') : tx('Stay monthly')}</button>
+            <button type="button" className="btn btn-primary" disabled={!!busy || !preview || (billing.requiresWithdrawalWaiver && !waiver)} onClick={() => void apply()} data-testid="billing-change-confirm">{busy === 'change' ? tx('Switching…') : want === 'year' ? tx('Switch to yearly') : tx('Switch to monthly')}</button>
+          </div>
+          {billing.requiresWithdrawalWaiver && (
+            <label className="mt-(--q-inline) flex items-start gap-2 text-xs" data-testid="change-withdrawal-waiver">
+              <input type="checkbox" className="mt-0.5 shrink-0" checked={waiver} onChange={(e) => setWaiver(e.target.checked)} />
+              <span>I understand that my new billing period begins immediately and waive my withdrawal right.</span>
+            </label>
+          )}
+          {error && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{error}</p>}
+          {error && !preview && <button type="button" className="btn mt-(--q-inline)" disabled={!!busy} onClick={() => void pick(want)} data-testid="billing-change-retry">{tx('Try again')}</button>}
+        </div></div>
+      )}
+    </>
+  );
+}
+
+/** No plan yet: the one-step trial, and an offer code. */
+function StartTrial({ billing, email, onReload }: { billing: BillingAccount; email?: string; onReload: () => Promise<void> }) {
+  const { pretend } = useBillingApi();
+  const [offerCode, setOfferCode] = useState(() => (pretend ? '' : readOffer() ?? ''));
+  const [offerInput, setOfferInput] = useState('');
+  const [showOfferInput, setShowOfferInput] = useState(false);
+  return (
+    <div className="mt-(--q-group)">
+      <TrialStart billing={billing} email={email} offerCode={offerCode || undefined} onDone={async () => { if (!pretend) clearOffer(); await onReload(); }} />
+      {/* Offer code: saved from nekko-agent://offer or typed in here */}
+      <div className="mt-(--q-tight)">
+        {offerCode ? (
+          <p className="text-xs text-ink-faint" data-testid="offer-code-saved">
+            {tx('Offer code {code} saved.').split('{code}')[0]}<strong className="text-ink">{offerCode}</strong>{tx('Offer code {code} saved.').split('{code}')[1]}{' '}
+            <button className="underline" type="button" onClick={() => { if (!pretend) clearOffer(); setOfferCode(''); }}>{tx('Remove')}</button>
+          </p>
+        ) : showOfferInput ? (
+          <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); const c = normalizeOfferCode(offerInput); if (c) { if (!pretend) saveOffer(c); setOfferCode(c); setShowOfferInput(false); setOfferInput(''); } }}>
+            <input
+              className="quiet-field w-32 py-0.5 text-xs"
+              placeholder={tx('Enter code')}
+              value={offerInput}
+              onChange={(e) => setOfferInput(e.target.value)}
+              autoFocus
+              data-testid="offer-code-input"
+            />
+            <button type="submit" className="btn btn-ghost py-0.5! text-xs!" disabled={!normalizeOfferCode(offerInput)}>{tx('Apply')}</button>
+            <button type="button" className="btn btn-ghost py-0.5! text-xs!" onClick={() => { setShowOfferInput(false); setOfferInput(''); }}>{tx('Cancel')}</button>
+          </form>
+        ) : (
+          <button className="text-xs text-ink-faint underline" type="button" onClick={() => setShowOfferInput(true)} data-testid="offer-code-toggle">
+            {tx('Have a code?')}
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -162,17 +393,18 @@ function WithdrawButton({ billing, onReload }: {
   onReload: () => Promise<void>;
 }) {
   const info = billing.withdrawal;
-  if (!info?.eligible) return null;
+  const { request } = useBillingApi();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
-  const [confirming, setConfirming] = React.useState(false);
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState('');
+  if (!info?.eligible) return null;
 
   const doWithdraw = async () => {
     setBusy(true);
     setError('');
     try {
-      await cloudApi('POST', '/v1/billing/withdraw');
+      await request('POST', '/v1/billing/withdraw');
       setConfirming(false);
       await onReload();
     } catch (e) { setError(cloudError(e)); } finally { setBusy(false); }
@@ -228,393 +460,10 @@ function WithdrawButton({ billing, onReload }: {
   );
 }
 
-// ----- Billing overview (status, trial start, card, interval, cancel/resume) -----
-
-function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }: {
-  billing: BillingAccount; email?: string; busy: string;
-  setBusy: (s: string) => void;
-  setBilling: (b: BillingAccount) => void;
-  onReload: () => Promise<void>;
-}) {
-  const [trialLegal, setTrialLegal] = useState<TrialLegalState>({ ageConfirmed: false, waiverAccepted: false });
-  const [offerCode, setOfferCode] = useState(() => readOffer() ?? '');
-  const [offerInput, setOfferInput] = useState('');
-  const [showOfferInput, setShowOfferInput] = useState(false);
-  const [changePreview, setChangePreview] = useState<ChangePreview | null>(null);
-  const [changeError, setChangeError] = useState('');
-  const [showCancel, setShowCancel] = useState(false);
-  const [cancelError, setCancelError] = useState('');
-
-  const loadPreview = async (toPlan: string, toInterval: string) => {
-    setChangeError('');
-    try {
-      const p = await cloudApi<ChangePreview>('POST', '/v1/billing/change/preview', { toPlan, toInterval });
-      setChangePreview(p);
-    } catch (e) { setChangeError(cloudError(e)); }
-  };
-
-  const applyChange = async () => {
-    if (!changePreview) return;
-    setBusy('change');
-    setChangeError('');
-    try {
-      await cloudApi('POST', '/v1/billing/change', {
-        toPlan: changePreview.toPlan, toInterval: changePreview.toInterval,
-        withdrawalWaiver: billing.requiresWithdrawalWaiver && trialLegal.waiverAccepted ? true : undefined,
-      });
-      setChangePreview(null);
-      await onReload();
-    } catch (e) { setChangeError(cloudError(e)); } finally { setBusy(''); }
-  };
-
-  const cancel = async () => {
-    setBusy('cancel');
-    setCancelError('');
-    try {
-      await cloudApi('POST', '/v1/billing/cancel');
-      setShowCancel(false);
-      await onReload();
-    } catch (e) { setCancelError(cloudError(e)); } finally { setBusy(''); }
-  };
-
-  const resume = async () => {
-    setBusy('resume');
-    try {
-      await cloudApi('POST', '/v1/billing/resume');
-      await onReload();
-    } catch (e) { setCancelError(cloudError(e)); } finally { setBusy(''); }
-  };
-
-  const { status, plan, interval, trialEndsAt, currentPeriodEnd, cancelAtPeriodEnd, paymentMethod } = billing;
-  const notices = useBillingNotices();
-  const noticeList = (
-    <BillingNoticeList
-      notices={notices}
-      onAction={(action) => {
-        if (action === 'resume') void resume();
-        else if (action === 'add-payment-method' || action === 'update-payment-method') {
-          const target = document.querySelector<HTMLElement>('[data-testid="billing-add-pm-btn"], [data-testid="billing-update-pm"]');
-          target?.scrollIntoView({ block: 'center' });
-          target?.focus();
-        }
-      }}
-    />
-  );
-
-  // --- none: the one-step trial start ---
-  if (status === 'none') {
-    return (
-      <div data-testid="billing-status-none">
-        {noticeList}
-        <SettingRow
-          title={tx('Current plan')}
-          detail={statusLabel(billing)}
-          data-testid="billing-plan-label"
-        />
-        <TrialStart billing={billing} email={email} offerCode={offerCode || undefined} onDone={async () => { clearOffer(); await onReload(); }} />
-        {/* Offer code: saved from nekko-agent://offer or typed in here */}
-        <div className="mt-(--q-tight)">
-          {offerCode ? (
-            <p className="text-xs text-ink-faint" data-testid="offer-code-saved">
-              {tx('Offer code {code} saved.').split('{code}')[0]}<strong className="text-ink">{offerCode}</strong>{tx('Offer code {code} saved.').split('{code}')[1]}{' '}
-              <button className="underline" type="button" onClick={() => { clearOffer(); setOfferCode(''); }}>{tx('Remove')}</button>
-            </p>
-          ) : showOfferInput ? (
-            <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); const c = normalizeOfferCode(offerInput); if (c) { saveOffer(c); setOfferCode(c); setShowOfferInput(false); setOfferInput(''); } }}>
-              <input
-                className="quiet-field w-32 py-0.5 text-xs"
-                placeholder={tx('Enter code')}
-                value={offerInput}
-                onChange={(e) => setOfferInput(e.target.value)}
-                autoFocus
-                data-testid="offer-code-input"
-              />
-              <button type="submit" className="btn btn-ghost py-0.5! text-xs!" disabled={!normalizeOfferCode(offerInput)}>{tx('Apply')}</button>
-              <button type="button" className="btn btn-ghost py-0.5! text-xs!" onClick={() => { setShowOfferInput(false); setOfferInput(''); }}>{tx('Cancel')}</button>
-            </form>
-          ) : (
-            <button className="text-xs text-ink-faint underline" type="button" onClick={() => setShowOfferInput(true)} data-testid="offer-code-toggle">
-              {tx('Have a code?')}
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // --- trialing ---
-  if (status === 'trialing') {
-    const monthlyDisplay = billing.display?.monthly;
-    return (
-      <div data-testid="billing-status-trialing">
-        {noticeList}
-        <SettingRow title={tx('Current plan')} detail={tx('Trial')} data-testid="billing-plan-label" />
-        {trialEndsAt && (
-          <SettingRow
-            title={tx('Trial ends')}
-            detail={fmtDate(trialEndsAt)}
-            data-testid="billing-trial-ends"
-          />
-        )}
-        {billing.earlyCardBonusAvailable && (
-          <div className="mt-(--q-inline) rounded-xl border border-(--border) bg-(--surface) px-(--q-pad) py-(--q-inline)" data-testid="billing-early-card-bonus">
-            <p className="text-sm font-medium text-ink">Add a card now for extra trial days</p>
-            <p className="mt-(--q-tight) text-xs text-ink-soft">
-              Add your payment card before the trial ends and get extra time free.
-              {monthlyDisplay && monthlyDisplay.taxLabel && (
-                <> After the trial: <span data-testid="billing-price-display">{fmtDisplayPrice(monthlyDisplay)}</span> per month.</>
-              )}
-            </p>
-            <AddPaymentMethod billing={billing} busy={busy} setBusy={setBusy} onReload={onReload} />
-          </div>
-        )}
-        {!paymentMethod && !billing.earlyCardBonusAvailable && (
-          <div className="mt-(--q-inline)">
-            <p className="text-xs text-ink-soft">
-              No payment method on file. Add one to subscribe when the trial ends.
-              {monthlyDisplay && monthlyDisplay.taxLabel && (
-                <> After the trial: <span data-testid="billing-price-display">{fmtDisplayPrice(monthlyDisplay)}</span> per month.</>
-              )}
-            </p>
-            <AddPaymentMethod billing={billing} busy={busy} setBusy={setBusy} onReload={onReload} />
-          </div>
-        )}
-        {paymentMethod && (
-          <SettingRow
-            title={tx('Payment method')}
-            detail={tx('{method}, expires {date}', { method: describeMethod(paymentMethod), date: `${paymentMethod.expMonth}/${paymentMethod.expYear}` })}
-            data-testid="billing-payment-method"
-          />
-        )}
-        {billing.upcomingInvoice && (
-          <SettingRow
-            title={tx('Next charge')}
-            detail={`${fmt(billing.upcomingInvoice.totalMinor, billing.upcomingInvoice.currency)} on ${fmtDate(billing.upcomingInvoice.date)}`}
-            data-testid="billing-upcoming"
-          />
-        )}
-        {(plan === 'pro' || plan === 'team') && <InviteFriends plan={plan} />}
-        <WithdrawButton billing={billing} onReload={onReload} />
-      </div>
-    );
-  }
-
-  // --- active ---
-  if (status === 'active') {
-    const activeDisplay = interval === 'year' ? billing.display?.yearly : billing.display?.monthly;
-    return (
-      <div data-testid={`billing-status-active${cancelAtPeriodEnd ? '-cancels' : ''}`}>
-        {noticeList}
-        <SettingRow title={tx('Current plan')} detail={statusLabel(billing)} data-testid="billing-plan-label" />
-        <SettingRow
-          title={tx('Billing interval')}
-          detail={
-            <>
-              {interval === 'year' ? tx('Yearly') : tx('Monthly')}
-              {activeDisplay && activeDisplay.taxLabel && (
-                <span className="ml-2 text-xs text-ink-faint" data-testid="billing-price-display">
-                  {fmtDisplayPrice(activeDisplay)}
-                </span>
-              )}
-            </>
-          }
-          control={
-            interval === 'month' ? (
-              <button
-                className="btn btn-ghost py-1! text-xs!"
-                disabled={!!busy}
-                onClick={() => void loadPreview('pro', 'year')}
-                data-testid="billing-switch-yearly"
-              >
-                {tx('Switch to yearly and save')}
-              </button>
-            ) : (
-              <button
-                className="btn btn-ghost py-1! text-xs!"
-                disabled={!!busy}
-                onClick={() => void loadPreview('pro', 'month')}
-                data-testid="billing-switch-monthly"
-              >
-                {tx('Switch to monthly')}
-              </button>
-            )
-          }
-          data-testid="billing-interval"
-        />
-        {currentPeriodEnd && (
-          <SettingRow
-            title={cancelAtPeriodEnd ? tx('Access until') : tx('Next renewal')}
-            detail={fmtDate(currentPeriodEnd)}
-            data-testid="billing-period-end"
-          />
-        )}
-        {billing.upcomingInvoice && !cancelAtPeriodEnd && (
-          <SettingRow
-            title={tx('Next charge')}
-            detail={`${fmt(billing.upcomingInvoice.totalMinor, billing.upcomingInvoice.currency)} on ${fmtDate(billing.upcomingInvoice.date)}`}
-            data-testid="billing-upcoming"
-          />
-        )}
-        {paymentMethod && (
-          <SettingRow
-            title={tx('Payment method')}
-            detail={tx('{method}, expires {date}', { method: describeMethod(paymentMethod), date: `${paymentMethod.expMonth}/${paymentMethod.expYear}` })}
-            control={<AddPaymentMethod billing={billing} busy={busy} setBusy={setBusy} onReload={onReload} inline />}
-            data-testid="billing-payment-method"
-          />
-        )}
-
-        {/* Change plan preview modal-like area */}
-        {changePreview && (
-          <div className="mt-(--q-inline) rounded-xl border border-(--border) bg-(--surface) px-(--q-pad) py-(--q-inline)" data-testid="billing-change-preview">
-            <p className="text-sm font-medium text-ink">{tx('Confirm plan change')}</p>
-            <p className="mt-(--q-tight) text-xs text-ink-soft">{changePreview.note}</p>
-            {changePreview.immediateChargeMinor > 0 && (
-              <p className="mt-(--q-tight) text-xs text-ink-soft" data-testid="billing-change-charge">
-                You will be charged {fmt(changePreview.immediateChargeMinor, changePreview.currency)} now.
-              </p>
-            )}
-            {changePreview.effectiveAt && (
-              <p className="mt-(--q-tight) text-xs text-ink-faint">Change takes effect {fmtDate(changePreview.effectiveAt)}.</p>
-            )}
-            {billing.requiresWithdrawalWaiver && (
-              <label className="mt-(--q-inline) flex items-start gap-2 text-xs" data-testid="change-withdrawal-waiver">
-                <input type="checkbox" className="mt-0.5 shrink-0" checked={trialLegal.waiverAccepted} onChange={(e) => setTrialLegal((s) => ({ ...s, waiverAccepted: e.target.checked }))} />
-                <span>I understand that my new billing period begins immediately and waive my withdrawal right.</span>
-              </label>
-            )}
-            {changeError && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{changeError}</p>}
-            <div className="mt-(--q-inline) flex gap-2">
-              <button className="btn btn-primary" disabled={!!busy || (billing.requiresWithdrawalWaiver && !trialLegal.waiverAccepted)} onClick={() => void applyChange()} data-testid="billing-change-confirm">
-                {busy === 'change' ? tx('Applying…') : tx('Confirm')}
-              </button>
-              <button className="btn btn-ghost" disabled={!!busy} onClick={() => setChangePreview(null)} data-testid="billing-change-cancel">{tx('Cancel')}</button>
-            </div>
-          </div>
-        )}
-
-        {(plan === 'pro' || plan === 'team') && <InviteFriends plan={plan} />}
-
-        <WithdrawButton billing={billing} onReload={onReload} />
-
-        {/* Cancel / Resume flow */}
-        <div className="mt-(--q-inline)">
-          {cancelAtPeriodEnd ? (
-            <>
-              <p className="text-xs text-ink-soft" data-testid="billing-cancels-note">
-                Your plan is active until {currentPeriodEnd ? fmtDate(currentPeriodEnd) : 'the end of this period'}, then it cancels. You can reactivate at any time.
-              </p>
-              {cancelError && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{cancelError}</p>}
-              <button className="btn btn-ghost mt-(--q-inline) py-1! text-xs!" disabled={!!busy} onClick={() => void resume()} data-testid="billing-resume">
-                {busy === 'resume' ? tx('Reactivating…') : tx('Reactivate subscription')}
-              </button>
-            </>
-          ) : showCancel ? (
-            <div data-testid="billing-cancel-confirm">
-              <p className="text-xs text-ink-soft">
-                Cancel at the end of this period ({currentPeriodEnd ? fmtDate(currentPeriodEnd) : 'next renewal'})? You keep access until then.
-              </p>
-              {cancelError && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{cancelError}</p>}
-              <div className="mt-(--q-inline) flex flex-wrap justify-end gap-2">
-                <button className="btn btn-ghost py-1! text-xs!" disabled={!!busy} onClick={() => setShowCancel(false)}>{tx('Keep subscription')}</button>
-                <button className="btn btn-confirm-danger" disabled={!!busy} onClick={() => void cancel()} data-testid="billing-cancel-confirm-btn">
-                  {busy === 'cancel' ? tx('Canceling…') : tx('Yes, cancel at period end')}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex justify-end">
-              <button className="btn btn-quiet-danger" onClick={() => setShowCancel(true)} data-testid="billing-cancel">{tx('Cancel subscription')}</button>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // --- past_due ---
-  if (status === 'past_due') {
-    return (
-      <div data-testid="billing-status-past-due">
-        {noticeList}
-        <SettingRow title={tx('Current plan')} detail={statusLabel(billing)} data-testid="billing-plan-label" />
-        <AddPaymentMethod billing={billing} busy={busy} setBusy={setBusy} onReload={onReload} />
-      </div>
-    );
-  }
-
-  // --- canceled ---
-  return (
-    <div data-testid="billing-status-canceled">
-        {noticeList}
-      <SettingRow title={tx('Current plan')} detail={statusLabel(billing)} data-testid="billing-plan-label" />
-      <p className="mt-(--q-inline) text-xs text-ink-soft">{tx('Your subscription has ended. Start a new trial to get back on Pro.')}</p>
-    </div>
-  );
-}
-
-// ----- Add / update payment method -----
-
-/** Simulated billing: show a picker of test card tokens. Real Stripe: open portal. */
-function AddPaymentMethod({ billing, busy, setBusy, onReload, inline = false }: {
-  billing: BillingAccount; busy: string;
-  setBusy: (s: string) => void;
-  onReload: () => Promise<void>;
-  inline?: boolean;
-}) {
-  const [pmError, setPmError] = useState('');
-  // Simulated billing uses named test methods; Stripe opens the portal.
-  const [simToken, setSimToken] = useState(TEST_CARDS[0].id);
-
-  const addCard = async () => {
-    setBusy('pm');
-    setPmError('');
-    try {
-      if (billing.mode === 'simulated') {
-        await cloudApi('POST', '/v1/billing/payment-method', { test: simToken });
-        await onReload();
-      } else {
-        // Stripe: open the portal; plan updates on window focus.
-        const { url } = await cloudApi<{ url: string }>('POST', '/v1/billing/payment-method');
-        await window.nekko.openPath(url);
-        window.addEventListener('focus', () => { void onReload(); }, { once: true });
-      }
-    } catch (e) { setPmError(cloudError(e)); } finally { setBusy(''); }
-  };
-
-  if (inline) {
-    return (
-      <button className="btn btn-ghost py-1! text-xs!" disabled={!!busy} onClick={() => void addCard()} data-testid="billing-update-pm">
-        {busy === 'pm' ? tx('Updating…') : tx('Update card')}
-      </button>
-    );
-  }
-
-  return (
-    <div className="mt-(--q-inline)" data-testid="billing-add-pm">
-      {billing.mode === 'simulated' && (
-        <div className="mb-(--q-tight) flex items-center gap-2">
-          <span className="text-2xs text-ink-faint">{tx('Test card:')}</span>
-          <select className="quiet-field py-0.5 text-2xs" value={simToken} onChange={(e) => setSimToken(e.target.value)} data-testid="billing-sim-token">
-            {TEST_CARDS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-          </select>
-        </div>
-      )}
-      {pmError && <p role="alert" className="mb-(--q-tight) text-xs text-danger-text">{pmError}</p>}
-      <button className="btn btn-primary py-1! text-xs!" disabled={!!busy} onClick={() => void addCard()} data-testid="billing-add-pm-btn">
-        {busy === 'pm' ? tx('Saving…') : tx('Add payment card')}
-      </button>
-    </div>
-  );
-}
-
 // ----- Billing details (name, address, tax ID) -----
 
-function BillingDetailsSection({ billing, busy, setBusy, setBilling }: {
-  billing: BillingAccount; busy: string;
-  setBusy: (s: string) => void;
-  setBilling: (b: BillingAccount) => void;
-}) {
+function BillingDetailsRow({ billing, busy, setBusy, onReload, onSent }: Shared & { /** Sent, whether or not the answer came back. */ onSent: () => void }) {
+  const { request } = useBillingApi();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<BillingDetails>({});
   const [saveError, setSaveError] = useState('');
@@ -625,39 +474,22 @@ function BillingDetailsSection({ billing, busy, setBusy, setBilling }: {
     setBusy('details');
     setSaveError('');
     try {
-      const updated = await cloudApi<BillingAccount>('PUT', '/v1/billing/details', draft);
-      setBilling(updated);
+      // The answer is about the tax ID check, not the account: read that again.
+      try { await request('PUT', '/v1/billing/details', draft); } finally { onSent(); }
+      await onReload();
       setEditing(false);
     } catch (e) { setSaveError(cloudError(e)); } finally { setBusy(''); }
   };
 
-  const { billingDetails: bd } = billing;
-  const hasSomething = bd && (bd.invoiceName || bd.companyName || bd.addressCity || bd.addressCountry);
-
+  const bd = billing.billingDetails;
+  const summary = [bd?.isCompany ? bd.companyName : null, bd?.invoiceName, bd?.invoiceEmail, [bd?.addressCity, bd?.addressRegion, bd?.addressPostal].filter(Boolean).join(' '), bd?.addressCountry, bd?.taxIdValue ? tx('Tax ID: {value}', { value: bd.taxIdValue }) : null].filter(Boolean).join(', ');
   return (
-    <SettingsSection id="account-billing-details" title={tx('Billing details')} data-testid="billing-details">
-      {!editing ? (
-        <>
-          <div className="mt-(--q-inline) text-xs text-ink-soft" data-testid="billing-details-preview">
-            {hasSomething ? (
-              <>
-                {bd?.isCompany && bd.companyName && <div className="font-medium">{bd.companyName}</div>}
-                {bd?.invoiceName && <div>{bd.invoiceName}</div>}
-                {bd?.invoiceEmail && <div>{bd.invoiceEmail}</div>}
-                {bd?.addressCity && <div>{[bd.addressCity, bd.addressRegion, bd.addressPostal].filter(Boolean).join(', ')}</div>}
-                {bd?.addressCountry && <div>{bd.addressCountry}</div>}
-                {bd?.taxIdValue && <div>{tx('Tax ID: {value}', { value: `${bd.taxIdType ?? ''} ${bd.taxIdValue}` })}</div>}
-              </>
-            ) : (
-              <span className="text-ink-faint">{tx('Not set. Used on invoices.')}</span>
-            )}
-          </div>
-          <button className="btn btn-ghost mt-(--q-inline) py-1! text-xs!" onClick={openEdit} data-testid="billing-details-edit">
-            {hasSomething ? tx('Edit details') : tx('Add billing details')}
-          </button>
-        </>
-      ) : (
-        <form className="mt-(--q-inline) space-y-2" onSubmit={(e) => { e.preventDefault(); void save(); }} data-testid="billing-details-form">
+    <div data-testid="billing-details">
+      <SettingRow title={tx('Billing details')} detail={summary || tx('Name, address and tax ID on invoices')}
+        control={<button type="button" className="btn" disabled={!!busy} aria-expanded={editing} onClick={() => (editing ? setEditing(false) : openEdit())} data-testid="billing-details-edit">{editing ? tx('Close') : bd && summary ? tx('Edit') : tx('Add')}</button>} />
+      {editing && (
+        <div className="fold-in"><div className="px-0.5">
+        <form className="space-y-2 py-(--q-inline)" onSubmit={(e) => { e.preventDefault(); void save(); }} data-testid="billing-details-form">
           <label className="block">
             <span className="text-xs text-ink-soft">{tx('Invoice name')}</span>
             <input className="quiet-field mt-(--q-tight) w-full py-1 text-sm" value={draft.invoiceName ?? ''} onChange={(e) => setDraft({ ...draft, invoiceName: e.target.value || null })} placeholder={tx('Your name')} data-testid="billing-details-name" />
@@ -722,63 +554,63 @@ function BillingDetailsSection({ billing, busy, setBusy, setBilling }: {
             <button type="button" className="btn btn-ghost py-1! text-xs!" disabled={!!busy} onClick={() => setEditing(false)}>{tx('Cancel')}</button>
           </div>
         </form>
+        </div></div>
       )}
-    </SettingsSection>
+    </div>
   );
 }
 
 // ----- Invoices -----
 
-function InvoicesSection({ billing }: { billing: BillingAccount }) {
+function Invoices({ billing }: { billing: BillingAccount }) {
+  const { request } = useBillingApi();
   const [invoices, setInvoices] = useState<InvoiceSummary[] | null>(null);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [got, setGot] = useState<{ id: string; n: number } | null>(null);
+  const none = billing.status === 'none';
+  // `billing` is read again after every change, and a change can bring an invoice.
+  useEffect(() => {
+    if (none) { setInvoices(null); return; }
+    let live = true;
+    request<{ invoices: InvoiceSummary[] }>('GET', '/v1/billing/invoices').then((r) => { if (live) { setInvoices(r.invoices); setError(''); } }).catch((e) => { if (live) setError(cloudError(e)); });
+    return () => { live = false; };
+  }, [billing, none, request]);
+  if (none) return null;
 
-  const load = async () => {
-    setLoading(true);
+  const download = async (i: InvoiceSummary) => {
+    setGot((g) => ({ id: i.id, n: (g?.n ?? 0) + 1 }));
     setError('');
     try {
-      const { invoices: list } = await cloudApi<{ invoices: InvoiceSummary[] }>('GET', '/v1/billing/invoices');
-      setInvoices(list);
-    } catch (e) { setError(cloudError(e)); } finally { setLoading(false); }
+      const { url } = await request<{ url: string }>('GET', `/v1/billing/invoices/${i.id}/link`);
+      if (!url.startsWith('data:')) { await window.nekko.openPath(url); return; }
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${i.number ?? i.id}.html`;
+      a.click();
+    } catch { setError(tx('Could not get that invoice. Try again in a moment.')); }
   };
-
-  const openInvoice = async (id: string) => {
-    try {
-      const { url } = await cloudApi<{ url: string }>('GET', `/v1/billing/invoices/${id}/link`);
-      void window.nekko.openPath(url);
-    } catch { /* silently fail - invoice may no longer exist */ }
-  };
-
-  if (billing.status === 'none') return null;
-
   return (
-    <SettingsSection id="account-billing-invoices" title={tx('Invoices')} data-testid="billing-invoices">
-      {!invoices && !loading && (
-        <button className="btn btn-ghost mt-(--q-inline) py-1! text-xs!" onClick={() => void load()} data-testid="billing-invoices-load">
-          {tx('Load invoices')}
-        </button>
-      )}
-      {loading && <p className="mt-(--q-inline) text-xs text-ink-faint">{tx('Loading…')}</p>}
-      {error && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{error}</p>}
-      {invoices && invoices.length === 0 && <p className="mt-(--q-inline) text-xs text-ink-faint">{tx('No invoices yet.')}</p>}
-      {invoices && invoices.length > 0 && (
-        <ul className="-mx-2 mt-(--q-inline)" data-testid="billing-invoices-list">
-          {invoices.map((inv) => (
-            <li key={inv.id} className="quiet-row min-h-(--q-row) justify-between gap-3 px-2!" data-quiet-row>
-              <div className="min-w-0">
-                <span className="text-sm">{inv.number ?? inv.id}</span>
-                <span className="ml-2 text-xs text-ink-faint">
-                  {fmt(inv.totalMinor, inv.currency)} · {inv.paidAt ? fmtDate(inv.paidAt) : inv.status}
-                </span>
-              </div>
-              <button className="btn btn-ghost quiet-row-action py-1! text-xs!" onClick={() => void openInvoice(inv.id)} data-testid={`billing-invoice-${inv.id}`}>
-                {tx('Open')}
-              </button>
-            </li>
-          ))}
+    <section className="mt-(--q-section)" data-testid="billing-invoices">
+      <h4 className="text-sm font-semibold">{tx('Invoices')}</h4>
+      {!invoices && !error && <p className="mt-(--q-inline) text-xs text-ink-faint">{tx('Loading…')}</p>}
+      {invoices?.length === 0 && <p className="mt-(--q-inline) text-xs text-ink-faint">{billing.status === 'trialing' ? tx('None yet. Your first comes when the trial ends.') : tx('No invoices yet.')}</p>}
+      {!!invoices?.length && (
+        <ul className="-mx-3 mt-(--q-tight)" data-testid="billing-invoices-list">
+          {invoices.map((i) => {
+            const date = fmtDate(i.paidAt ?? i.createdAt);
+            return (
+              <li key={i.id} className="quiet-row row-in flex min-h-(--q-row) items-center gap-4">
+                <span className="min-w-0 flex-1 truncate text-sm font-medium" title={i.number ?? undefined}>{date}</span>
+                <span className="text-xs text-ink-soft tabular-nums">{fmt(i.totalMinor, i.currency)}, {i.paidAt ? tx('paid') : i.status}</span>
+                <button key={got?.id === i.id ? got.n : 0} type="button" className="btn btn-ghost invoice-get p-1.5" data-got={got?.id === i.id || undefined} aria-label={tx('Download the invoice from {date}', { date })} onClick={() => void download(i)} data-testid={`billing-invoice-${i.id}`}>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path className="invoice-arrow" d="M12 4v11m-4.5-4.5L12 15l4.5-4.5" /><path d="M5 19.5h14" /></svg>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
-    </SettingsSection>
+      {error && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{error}</p>}
+    </section>
   );
 }
