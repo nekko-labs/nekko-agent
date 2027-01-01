@@ -204,8 +204,10 @@ green. macOS runners queue, so that can take an hour or more. Adding the label r
 
 Native iOS is the exception: `gate` waits for it on every PR that touches iOS, with or
 without `deploy:ios`, so no iOS change reaches main untested ([decision
-0109](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0109-every-ios-change-runs-native-ios.md)). It also runs on `main` after
-each merge that touches iOS, one run at a time; a red one comments on the PR that merged.
+0109](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0109-every-ios-change-runs-native-ios.md)). On `main` the
+must-pass tests run every four hours when iOS changed there, and everything runs at
+night; a red run opens or updates the `ios-nightly` issue and links what landed since
+the run before it.
 
 Native iOS runs in batches, not on every push: about a minute after a push, one run
 on `ci/ios-batch` takes every open, ready PR that touches iOS and merges
@@ -254,9 +256,9 @@ verify the remaining methods in that class still run. Never exclude a must-pass 
 
 Implemented in source, locally regression-tested; hosted Xcode execution and
 per-shard duration remain unverified. In the full suite the `protocol-and-build` matrix
-has six isolated jobs, each keeping the existing 85-minute timeout:
+has seven isolated jobs, each keeping the existing 85-minute timeout:
 
-- **fixtures-heavy, fixtures-chat, fixtures-pages:** the UI test classes listed for each
+- **fixtures-flows, fixtures-heavy, fixtures-chat, fixtures-pages:** the UI test classes listed for each
   in `FIXTURE_LEGS` (`scripts/ios-suite-shards.mjs`), split by measured time.
 - **fixtures:** the unit tests and every other UI test class except `LiveRelayTests`,
   so a new suite runs without a CI edit. When a leg passes 75 minutes, move a class to a

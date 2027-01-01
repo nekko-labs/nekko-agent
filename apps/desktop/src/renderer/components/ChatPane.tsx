@@ -65,6 +65,7 @@ import { PHONE_UPLOAD, computerIdOf, parseSystemPermissionAsk, parseWebTaskAsk }
 import type { AutoProviderPick, BootedSimulator, ProviderPool, ToolResult } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { approvalAfterResult } from './ChatPane.approval.js';
+import { setSessionCtxEstimate } from '../ctxEstimates.js';
 import { addCreatedSession, useStore, viewEnabled } from '../store.js';
 import { createChatIn, foldersLike, newChatFolders } from '../newChatFolders.js';
 import { notifyModelsChanged, useModelCatalogVersion } from '../modelCatalog.js';
@@ -680,7 +681,7 @@ const LiveReplyStatus = memo(function LiveReplyStatus({
   refreshWake.current = (live) => { void window.nekko.nextAgentWatchAt(sessionId).then((wake) => {
     if (live()) { setNextWakeAt(wake); setNow(Date.now()); }
   }).catch(() => { if (live()) setNextWakeAt(null); }); };
-  useVisibleInterval((live) => refreshWake.current(live), WATCH_FALLBACK_POLL_MS, { immediate: true, deps: [sessionId] });
+  useVisibleInterval((live) => refreshWake.current(live), WATCH_FALLBACK_POLL_MS, { immediate: 'after-paint', deps: [sessionId] });
   useEffect(() => {
     let live = true;
     const changes = watchEventFilter();
@@ -1454,7 +1455,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       const run = getLiveRun(sessionId);
       if (reported) {
         // The gauge's own sum (useLiveContextTokens): Claude Code's figure plus the running turn.
-        useStore.getState().setSessionCtxEstimate(sessionId, reported.used + (run ? producedTokens(run).context : 0));
+        setSessionCtxEstimate(sessionId, reported.used + (run ? producedTokens(run).context : 0));
         return;
       }
       const base = bundle
@@ -1462,7 +1463,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         : estimateTranscriptTokens(latestSessionRef.current?.messages ?? []);
       const produced = run ? producedTokens(run).context : marksRef.current.ctxTail;
       const live = Math.max(0, produced - marksRef.current.ctxMark);
-      useStore.getState().setSessionCtxEstimate(sessionId, base + live);
+      setSessionCtxEstimate(sessionId, base + live);
     };
     publish();
     publishCtx.current = publish;
@@ -1471,7 +1472,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   useVisibleInterval(() => publishCtx.current?.(), publishesContext && streaming ? 4_000 : null);
   useEffect(() => {
     if (!publishesContext) return;
-    return () => useStore.getState().setSessionCtxEstimate(sessionId, null);
+    return () => setSessionCtxEstimate(sessionId, null);
   }, [publishesContext, sessionId]);
 
   /**
@@ -1994,8 +1995,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
   useLayoutEffect(() => {
     if (!editableComposer) return;
-    draftSync.current?.allowedOnHost(hostDraftAllowed);
-    draftSync.current?.refresh();
+    draftSync.current?.allowedOnHost(hostDraftAllowed, false);
+    // The words on this computer are already in the box: asking the host for its copy waits for their frame (#1998).
+    return afterPaint(() => draftSync.current?.refresh());
   }, [sessionId, editableComposer, hostDraftAllowed]);
 
   // A response can be lost or arrive after this pane is closed. On reopen,
@@ -2012,10 +2014,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const onFocusIn = (event: FocusEvent) => {
       if (!(event.relatedTarget instanceof Node && pane?.contains(event.relatedTarget))) refresh();
     };
-    refresh();
+    const cancel = afterPaint(refresh);
     pane?.addEventListener('focusin', onFocusIn);
     window.addEventListener('focus', refresh);
     return () => {
+      cancel();
       pane?.removeEventListener('focusin', onFocusIn);
       window.removeEventListener('focus', refresh);
     };
@@ -2423,8 +2426,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   useEffect(() => {
     if (!canControlRun || !paneShown) return;
     let live = true;
-    void checkEngineRun(() => live);
-    return () => { live = false; };
+    const cancel = afterPaint(() => { void checkEngineRun(() => live); });
+    return () => { live = false; cancel(); };
   }, [sessionId, canControlRun, paneShown, streaming, session?.activeRun?.afterMessageId, session?.queue?.length]);
   useVisibleInterval((live) => { void checkEngineRun(live); }, probeWhileWaiting ? 5_000 : null, { deps: [sessionId] });
   const stopReply = async () => {
