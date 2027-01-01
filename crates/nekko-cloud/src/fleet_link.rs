@@ -257,6 +257,19 @@ impl Cloud {
         live.fleet_targets.get(&target_key(org_id, device_id)).cloned()
     }
 
+    /// The verified same-account organization connection records from fleet reads.
+    /// Only the fields needed to recognize a code pairing, not credentials to open it.
+    pub fn org_computer_rooms(&self) -> Vec<(String, String, String)> {
+        if !self.fleet_ready() {
+            return Vec::new();
+        }
+        lock(&self.live)
+            .fleet_targets
+            .values()
+            .map(|t| (t.connect.room.clone(), t.connect.host_key.clone(), t.device_id.clone()))
+            .collect()
+    }
+
     /// This device's id in the account (what a fleet link is named after), once unlocked.
     pub fn fleet_device(&self) -> Option<String> {
         lock(&self.state).device_id.clone()

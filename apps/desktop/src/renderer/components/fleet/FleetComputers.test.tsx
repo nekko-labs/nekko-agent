@@ -42,7 +42,7 @@ const detail = (sel: string) => document.querySelector(`${sel} [data-row-detail]
 beforeEach(() => {
   status = account;
   orgs = [org('n', 'Nekko Labs'), org('o', 'Opkalla', { sharing: false })];
-  lists = { n: ok('n', me, studio, pc(PAIRED, 'Build box')), o: ok('o', studio, dana) };
+  lists = { n: ok('n', me, studio, pc(PAIRED, 'Build box')), o: ok('o', studio, dana, pc(PAIRED, 'Build box')) };
   setSharing.mockClear();
   root = createRoot(document.body.appendChild(document.createElement('div')));
 });
@@ -65,7 +65,9 @@ it('narrows to one organization or to your own computers', async () => {
   await draw();
   expect(radios().map((r) => r.textContent)).toEqual(['All', 'Nekko Labs', 'Opkalla', 'Just me']);
   await pick('Opkalla');
-  expect(names()).toEqual(['Studio', 'Dana’s workstation']);
+  expect(names()).toEqual(['Studio', 'Build box', 'Dana’s workstation']);
+  expect(document.querySelector('[data-fleet-computer=ab12cd34]')).not.toBeNull();
+  expect(document.querySelector(`[data-fleet-listed="${PAIRED}"]`)).toBeNull();
   // Nothing in an organization's own list names another.
   expect(document.querySelector('[data-fleet-computer]')!.textContent).not.toContain('Nekko Labs');
   await pick('Just me');
@@ -102,6 +104,25 @@ it('keeps the others when one organization fails or never answers', async () => 
   await settle();
   expect(notes()).toBe('');
   expect(detail('[data-fleet-computer=fbbbbbbbbbbb]')).toContain('Nekko Labs · Opkalla');
+});
+
+it.each([
+  [false, 'Computers need the org key, ask an admin.'],
+  [true, "That organization wasn't found."],
+])('drops old fleet details on access denial (held key: %s)', async (hasKey, error) => {
+  orgs = [...orgs, org('s', 'Unavailable')];
+  lists.s = async () => { throw new Error('Offline'); };
+  await draw();
+  expect(detail('[data-fleet-listed=dddd]')).toContain('dana@example.com · Llama 70B');
+  // The org list still has the old membership/key state when the fleet read is denied.
+  lists.o = async () => ({ orgId: 'o', orgKeyId: 1, hasKey, computers: [], error: 'Offline', accessDenied: false });
+  await press('Try again');
+  expect(detail('[data-fleet-listed=dddd]')).toContain('dana@example.com · Llama 70B');
+  lists.o = async () => ({ orgId: 'o', orgKeyId: 1, hasKey, computers: [], error, accessDenied: true });
+  await press('Try again');
+  expect(document.body.textContent).not.toMatch(/Dana’s workstation|dana@example.com|Llama 70B/);
+  expect(detail('[data-fleet-computer=fbbbbbbbbbbb]')).toContain('Nekko Labs ·');
+  expect(document.body.textContent).toContain(error);
 });
 
 it('offers to add this computer, and shares nothing before a yes', async () => {

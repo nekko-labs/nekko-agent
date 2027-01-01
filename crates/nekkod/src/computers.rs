@@ -263,14 +263,6 @@ fn state_text(s: &State) -> &'static str {
     }
 }
 
-/// Each paired computer whose room is also an account computer's, with that account device id.
-fn twins_of<'a>(
-    paired_rooms: &HashMap<String, String>,
-    account: impl Iterator<Item = (&'a str, &'a str)>,
-) -> HashMap<String, String> {
-    account.filter_map(|(room, device)| Some((paired_rooms.get(room)?.clone(), device.to_string()))).collect()
-}
-
 fn status_value(p: &Paired, s: Option<Status>) -> Value {
     let mut v = serde_json::to_value(p).unwrap_or(Value::Null);
     let state = s.as_ref().map_or("offline", |s| state_text(&s.state));
@@ -1131,6 +1123,50 @@ impl Computers {
         Ok(status_value(&paired, None))
     }
 
+    /// By room: the code pairing and the host key it pinned.
+    fn paired_rooms(&self) -> HashMap<String, (String, String)> {
+        let list = lock(&self.list).clone();
+        list.iter()
+            .filter(|p| p.fleet.is_none())
+            .filter_map(|p| {
+                let secrets = serde_json::from_str::<Secrets>(&self.vault.get(&p.id)?).ok()?;
+                Some((secrets.room, (p.id.clone(), secrets.host_key)))
+            })
+            .collect()
+    }
+
+    fn update_account_twins(
+        &self,
+        paired_rooms: &HashMap<String, (String, String)>,
+        account: &[nekko_cloud::FleetTarget],
+        org_rooms: &[(String, String, String)],
+    ) -> bool {
+        let account_rooms = account.iter().map(|t| (&t.connect.room, &t.connect.host_key, &t.device_id));
+        let twins = org_rooms
+            .iter()
+            .map(|(room, host, device)| (room, host, device))
+            .chain(account_rooms)
+            .filter_map(|(room, host, device)| {
+                let (id, pinned) = paired_rooms.get(room)?;
+                (pinned == host).then(|| (id.clone(), device.clone()))
+            })
+            .collect();
+        let mut current = lock(&self.account_twins);
+        if *current == twins {
+            return false;
+        }
+        *current = twins;
+        true
+    }
+
+    /// Update the pairings as soon as Fleet reads an organization, without waiting for the account poll.
+    pub fn refresh_account_twins(&self, cloud: &nekko_cloud::Cloud) {
+        let rooms = self.paired_rooms();
+        if self.update_account_twins(&rooms, &cloud.account_computers(), &cloud.org_computer_rooms()) {
+            self.hub.publish(UPDATED, json!({}), false);
+        }
+    }
+
     /// Keep a link to every other computer of this account that publishes a
     /// `reach` record (decision 0128, #3795), with no pairing: a new one is
     /// linked and keeps dialling until it answers (an offline computer is
@@ -1149,19 +1185,8 @@ impl Computers {
             self.unlink(&id);
             self.drop_saved(&id);
         }
-        // By room: the paired computer there.
-        let paired_rooms: HashMap<String, String> = {
-            let list = lock(&self.list).clone();
-            list.iter()
-                .filter(|p| p.fleet.is_none())
-                .filter_map(|p| {
-                    let secrets = serde_json::from_str::<Secrets>(&self.vault.get(&p.id)?).ok()?;
-                    Some((secrets.room, p.id.clone()))
-                })
-                .collect()
-        };
-        let twins = twins_of(&paired_rooms, targets.iter().map(|t| (t.connect.room.as_str(), t.device_id.as_str())));
-        changed |= std::mem::replace(&mut *lock(&self.account_twins), twins.clone()) != twins;
+        let paired_rooms = self.paired_rooms();
+        changed |= self.update_account_twins(&paired_rooms, &targets, &cloud.org_computer_rooms());
         for target in targets {
             let id = fleet_link_id(&target.device_id);
             let known = lock(&self.list).iter().find(|p| p.id == id).cloned();
@@ -1937,18 +1962,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_paired_computer_of_this_account_names_its_device_until_signed_out() {
+    async fn a_paired_computer_with_only_an_org_record_names_its_device_until_signed_out() {
         let dir = tempfile::tempdir().unwrap();
         let c = computers(dir.path());
         lock(&c.list).push(paired("ab12cd34"));
         lock(&c.list).push(paired("ef56ab78"));
-        let rooms =
-            HashMap::from([("room-a".to_string(), "ab12cd34".to_string()), ("room-b".into(), "ef56ab78".into())]);
-        let twins = twins_of(&rooms, [("room-a", "7e1f0a9c-2b3d-4e5f"), ("room-z", "other")].into_iter());
-        *lock(&c.account_twins) = twins;
+        let rooms = HashMap::from([
+            ("room-a".into(), ("ab12cd34".into(), "host-a".into())),
+            ("room-b".into(), ("ef56ab78".into(), "host-b".into())),
+        ]);
+        // Code-free account access is off: the account has no reach record.
+        // Only the verified organization record with the pairing's pinned host matches.
+        assert!(c.update_account_twins(
+            &rooms,
+            &[],
+            &[
+                ("room-a".into(), "host-a".into(), "7e1f0a9c-2b3d-4e5f".into()),
+                ("room-b".into(), "wrong-host".into(), "other".into())
+            ],
+        ));
         let listed = c.list();
         assert_eq!(listed[0]["deviceId"], "7e1f0a9c-2b3d-4e5f");
-        assert!(listed[1].get("deviceId").is_none(), "a computer of another account is not named: {listed}");
+        assert!(listed[1].get("deviceId").is_none(), "a mismatched host is not named: {listed}");
         c.save().unwrap();
         assert!(!std::fs::read_to_string(dir.path().join("computers.json")).unwrap().contains("7e1f0a9c"));
         c.drop_fleet_unless_ready().await;
