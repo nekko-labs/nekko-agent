@@ -43,7 +43,7 @@ An iPhone registers the complete contributing-room manifest with its push token:
 
 `badgeRooms` is at most 64 unique, non-empty room IDs (at most 256 characters each), never a caller-supplied count. Omitted or malformed manifests withdraw authority. All registrations sharing the token and actual APNs topic must agree. Every listed room must be registered and known. Duplicate registrations/tags in one room count once; equal tags in different rooms are distinct chats. A room opting out of needs-you notifications cannot silently contribute a subtotal. An explicit empty manifest can clear zero.
 
-APNs alerts and dismissals carry an absolute `aps.badge` only when authoritative. Badge-only updates use an alert-class APNs envelope without a banner or sound; sends are serialized per target to preserve ordering. Explicit test notifications never alter badges. Ordinary title/body text is replaced with content-free generic text. Live Activity privacy settings are unchanged.
+APNs alerts and dismissals carry an absolute `aps.badge` only when authoritative. Badge-only updates use an alert-class APNs envelope without a banner or sound; sends are serialized per target to preserve ordering. Explicit test notifications never alter badges. Ordinary title/body text is replaced with content-free generic text. When one agent waits for an approval or an answer, the Relay push reads "Your computer has something for you to look at": it is a question or a review, so the words never suggest a problem. Phone notification text, pushed or local, has no period at the end. Live Activity privacy settings are unchanged.
 
 Ordinary alerts are suppressed per welcomed, connected device—not because another phone or an unidentified socket is connected. Dismissals and badge reconciliation still reach connected iPhones because a suspended socket may linger.
 
@@ -69,7 +69,7 @@ User report (2027-01-01): many needs-you notifications, a tap that opened nothin
 
 - A chat another program started never reaches a phone as a wait: no push, badge, card, Monitors row or event. The daemon marks its `chat:pending` entry and its question and approval events `apiCreated`. The program that started it still reads and answers it through the API. Nobody is told when such a run stalls on a question: that is the program's to handle.
 - A sub-agent's approval or question still counts. Its parent chat is under Needs you, and a tap opens the sub-agent.
-- Every chat and automation that waits on a computer shares one notification (`apns-collapse-id` is a hash of the room). A new question updates it with a sound: "3 agents are waiting for you."
+- Every chat and automation that waits on a computer shares one notification (`apns-collapse-id` is a hash of the room). A new question updates it with a sound: "3 agents are waiting for you"
 - It always carries the tag of a chat that still waits, so a tap opens something to answer. When that one is answered elsewhere, the relay moves it on without a sound. The last answer takes it down.
 - Full Relay snapshots replace the waiting-chat set and quietly correct or clear an existing push, even if no dismissal arrived. Reconnecting the phone does not forget that a push was sent. Automation waits are tracked separately from the chat snapshot.
 - Opening the app compares the notification with what waits on each computer and removes one that was answered, since iOS may hold back the silent push that says so.

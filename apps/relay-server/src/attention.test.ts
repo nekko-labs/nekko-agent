@@ -73,7 +73,7 @@ describe('relay authoritative attention badges', () => {
     await expect.poll(() => h.alerts.length).toBe(2);
     expect(h.alerts.map((p) => p.payload.badge)).toEqual([2, 2]);
     expect(JSON.stringify(h.alerts)).not.toContain('SECRET');
-    expect(h.alerts[0].payload).toMatchObject({ title: 'Nekko Agent', body: 'Your computer needs your attention.' });
+    expect(h.alerts[0].payload).toMatchObject({ title: 'Nekko Agent', body: 'Your computer has something for you to look at' });
     a.agent.send({ type: 'activity', phase: 'question', tag: tag(2) });
     await expect.poll(() => h.badges.at(-1)?.badge).toBe(3);
     expect(h.rooms.get('a')?.activities.size).toBe(0);
@@ -264,12 +264,12 @@ describe('relay authoritative attention badges', () => {
     for (const n of [1, 2, 3]) agent.send({ type: 'notify', kind: 'needs-you', tag: tag(n) });
     await expect.poll(() => h.alerts.length).toBe(3);
     expect(new Set(h.alerts.map((a) => a.payload.collapse))).toEqual(new Set([needsYouId('a')]));
-    expect(h.alerts.map((a) => a.payload.body)).toEqual(['Your computer needs your attention.', '2 agents are waiting for you.', '3 agents are waiting for you.']);
+    expect(h.alerts.map((a) => a.payload.body)).toEqual(['Your computer has something for you to look at', '2 agents are waiting for you', '3 agents are waiting for you']);
     expect(h.alerts.every((a) => !a.payload.silent)).toBe(true);
     // The newest is answered: the entry is corrected without a sound and opens the next one.
     agent.send({ type: 'dismiss', tag: tag(3) });
     await expect.poll(() => h.alerts.length).toBe(4);
-    expect(h.alerts[3].payload).toMatchObject({ body: '2 agents are waiting for you.', tag: tag(2), silent: 'passive', badge: 2 });
+    expect(h.alerts[3].payload).toMatchObject({ body: '2 agents are waiting for you', tag: tag(2), silent: 'passive', badge: 2 });
     // Dismissing what is not waiting says nothing; the last answer only takes the entry down.
     agent.send({ type: 'dismiss', tag: tag(3) });
     agent.send({ type: 'dismiss', tag: tag(2) });
@@ -277,7 +277,7 @@ describe('relay authoritative attention badges', () => {
     await expect.poll(() => h.dismissals.length).toBe(4);
     await tick();
     expect(h.alerts.length).toBe(5);
-    expect(h.alerts[4].payload).toMatchObject({ body: 'Your computer needs your attention.', tag: tag(1), silent: 'passive' });
+    expect(h.alerts[4].payload).toMatchObject({ body: 'Your computer has something for you to look at', tag: tag(1), silent: 'passive' });
   });
 
   it('evicts an answered chat after a missed dismiss without evicting an automation', async () => {
@@ -289,22 +289,22 @@ describe('relay authoritative attention badges', () => {
     agent.send({ type: 'notify', kind: 'needs-you', tag: tag(2), automation: true });
     agent.send({ type: 'notify', kind: 'needs-you', tag: tag(1) });
     await expect.poll(() => h.alerts.length).toBe(2);
-    expect(h.alerts[1].payload).toMatchObject({ body: '2 agents are waiting for you.', badge: 1 });
+    expect(h.alerts[1].payload).toMatchObject({ body: '2 agents are waiting for you', badge: 1 });
 
     // No dismiss for chat 1. The full snapshot is the only way to learn it was answered.
     agent.send({ type: 'attention-snapshot', tags: [] });
     await expect.poll(() => h.badges.at(-1)?.badge).toBe(0);
     await expect.poll(() => h.alerts.length).toBe(3);
-    expect(h.alerts[2].payload).toMatchObject({ body: 'Your computer needs your attention.', tag: tag(2), silent: 'passive', badge: 0 });
+    expect(h.alerts[2].payload).toMatchObject({ body: 'Your computer has something for you to look at', tag: tag(2), silent: 'passive', badge: 0 });
     agent.send({ type: 'notify', kind: 'needs-you', tag: tag(3) });
     await expect.poll(() => h.alerts.length).toBe(4);
-    expect(h.alerts[3].payload).toMatchObject({ body: '2 agents are waiting for you.', tag: tag(3), badge: 1 });
+    expect(h.alerts[3].payload).toMatchObject({ body: '2 agents are waiting for you', tag: tag(3), badge: 1 });
 
     // The host normally sends the new snapshot before its matching dismiss.
     agent.send({ type: 'attention-snapshot', tags: [] });
     agent.send({ type: 'dismiss', tag: tag(3) });
     await expect.poll(() => h.alerts.length).toBe(5);
-    expect(h.alerts[4].payload).toMatchObject({ body: 'Your computer needs your attention.', tag: tag(2), silent: 'passive', badge: 0 });
+    expect(h.alerts[4].payload).toMatchObject({ body: 'Your computer has something for you to look at', tag: tag(2), silent: 'passive', badge: 0 });
     agent.send({ type: 'dismiss', tag: tag(2) });
     await expect.poll(() => h.dismissals.length).toBe(2);
     expect(h.alerts).toHaveLength(5);

@@ -111,7 +111,7 @@ token (RS256 assertion) and sends via FCM HTTP v1.
 Without these the relay runs normally and just logs that push is disabled.
 
 The privacy model holds: the push body is the relay's own words and counts ("7 chats
-finished, 1 stopped with an error."); the relay only learns *that* a run completed, never
+finished, 1 stopped with an error"); the relay only learns *that* a run completed, never
 its contents or the chat's name.
 
 Finished and failed chats share one notification per room (`apns-collapse-id`), replaced

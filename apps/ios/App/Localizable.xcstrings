@@ -8081,42 +8081,42 @@
         }
       }
     },
-    "Open Nekko Agent to see what it asks.": {
+    "Open Nekko Agent to see what it asks": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Öffne Nekko Agent, um zu sehen, was sie fragt."
+            "value": "Öffne Nekko Agent, um zu sehen, was sie fragt"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abre Nekko Agent para ver qué pregunta."
+            "value": "Abre Nekko Agent para ver qué pregunta"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ouvrez Nekko Agent pour voir ce qu’elle demande."
+            "value": "Ouvrez Nekko Agent pour voir ce qu’elle demande"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nekko Agentを開いて質問を確認してください。"
+            "value": "Nekko Agentを開いて質問を確認してください"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abra o Nekko Agent para ver o que ela pergunta."
+            "value": "Abra o Nekko Agent para ver o que ela pergunta"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "打开 Nekko Agent 查看它在问什么。"
+            "value": "打开 Nekko Agent 查看它在问什么"
           }
         }
       }
@@ -19691,42 +19691,42 @@
         }
       }
     },
-    "A Mac in your organization needs a look.": {
+    "A Mac in your organization needs a look": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Mac in deiner Organisation braucht einen Blick."
+            "value": "Ein Mac in deiner Organisation braucht einen Blick"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un Mac de tu organización necesita que lo revises."
+            "value": "Un Mac de tu organización necesita que lo revises"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un Mac de votre organisation demande votre attention."
+            "value": "Un Mac de votre organisation demande votre attention"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "組織内のMacを確認してください。"
+            "value": "組織内のMacを確認してください"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Um Mac da sua organização precisa de atenção."
+            "value": "Um Mac da sua organização precisa de atenção"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你组织中的一台 Mac 需要查看。"
+            "value": "你组织中的一台 Mac 需要查看"
           }
         }
       }

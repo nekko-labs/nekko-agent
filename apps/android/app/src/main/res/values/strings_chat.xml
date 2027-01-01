@@ -193,9 +193,9 @@
     <string name="chat_unload_failed">Couldn’t unload it.</string>
     <string name="chat_notice_deny">Deny</string>
     <string name="chat_notice_runner_title">CI runner alert</string>
-    <string name="chat_notice_runner_text">A Mac in your organization needs a look.</string>
+    <string name="chat_notice_runner_text">A Mac in your organization needs a look</string>
     <string name="chat_notice_test_title">Test from Nekko Agent</string>
-    <string name="chat_notice_test_text">Notifications from %1$s will look like this.</string>
+    <string name="chat_notice_test_text">Notifications from %1$s will look like this</string>
     <string name="chat_notice_staying_connected">Staying connected</string>
     <string name="chat_notice_reply_ready">Reply ready</string>
     <string name="chat_notice_reply_failed">Reply failed</string>
@@ -205,7 +205,7 @@
     <string name="chat_notice_ended_both">%1$d chats finished, %2$d stopped with an error</string>
     <string name="chat_notice_question_waiting">Question waiting</string>
     <string name="chat_notice_approval_needed">Approval needed</string>
-    <string name="chat_notice_open_to_see">Open Nekko to see it.</string>
+    <string name="chat_notice_open_to_see">Open Nekko to see it</string>
     <string name="chat_notice_a_chat_on">A chat on %1$s</string>
     <string name="chat_notice_finishing_up">Finishing up</string>
     <string name="chat_notice_running_one">1 chat running on %1$s</string>

@@ -790,8 +790,8 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
                 }
               }
               // Never forward agent-supplied text into an ordinary notification.
-              const body = kind === 'runner' ? 'A Mac in your organization needs a look.'
-                : kind === 'test' ? 'Test notification: your computer can reach this phone.' : '';
+              const body = kind === 'runner' ? 'A Mac in your organization needs a look'
+                : kind === 'test' ? 'Test notification: your computer can reach this phone' : '';
               const title = kind === 'runner' ? 'CI runner alert' : 'Nekko Agent';
               const payload = { title, body, kind, ...(tag ? { tag } : {}) };
               if (kind === 'test') {

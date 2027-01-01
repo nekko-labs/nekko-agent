@@ -193,9 +193,9 @@
     <string name="chat_unload_failed">アンロードできませんでした。</string>
     <string name="chat_notice_deny">拒否</string>
     <string name="chat_notice_runner_title">CIランナーの通知</string>
-    <string name="chat_notice_runner_text">組織内のMacを確認してください。</string>
+    <string name="chat_notice_runner_text">組織内のMacを確認してください</string>
     <string name="chat_notice_test_title">Nekko Agent からのテスト</string>
-    <string name="chat_notice_test_text">%1$s からの通知はこのように表示されます。</string>
+    <string name="chat_notice_test_text">%1$s からの通知はこのように表示されます</string>
     <string name="chat_notice_staying_connected">接続を維持中</string>
     <string name="chat_notice_reply_ready">返信が完了しました</string>
     <string name="chat_notice_reply_failed">返信に失敗しました</string>
@@ -205,7 +205,7 @@
     <string name="chat_notice_ended_both">%1$d 件のチャットが完了、%2$d 件がエラーで停止</string>
     <string name="chat_notice_question_waiting">質問が待っています</string>
     <string name="chat_notice_approval_needed">承認が必要です</string>
-    <string name="chat_notice_open_to_see">Nekko を開いて確認してください。</string>
+    <string name="chat_notice_open_to_see">Nekko を開いて確認してください</string>
     <string name="chat_notice_a_chat_on">%1$s のチャット</string>
     <string name="chat_notice_finishing_up">終了処理中</string>
     <string name="chat_notice_running_one">%1$s で 1 件のチャットが実行中</string>
