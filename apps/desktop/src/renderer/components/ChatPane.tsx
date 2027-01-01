@@ -2465,13 +2465,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     // Only the skills attached to this prompt join its text; the chat's saved skills are in the system prompt.
     // `attached` stays as picked: it is what gets cleared, or put back when a send is refused.
     const attached = activeSkills;
-    const skills = await withUnfinishedChats(attached, session);
     const images = pendingImages;
     const videos = pendingVideos;
     // A file sent on its own still says what it is.
     const typed = input.trim() || (images.length || videos.length || override !== undefined ? '' : attachmentOnlyText(sendablePaths));
-    const text = skillsTurnText(skills.map((k) => k.template), typed);
-    if (!text.trim() && images.length === 0 && videos.length === 0 && !activeSkills.length) return false;
+    if (!typed && images.length === 0 && videos.length === 0 && !attached.length) return false;
     // A follow-up never interrupts work by accident. Queue the same payload the
     // turn would have sent so attachments and skills run when their turn arrives.
     // A turn this pane has heard nothing from yet counts too: a Claude Code
@@ -2480,7 +2478,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if ((streamingRef.current || await checkEngineRun() === true) && !imageMode) {
       if (override === undefined) await queueDraft(report);
       else {
-        const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(applyWorkflow(input), images, skills, videos));
+        const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(applyWorkflow(input), images, attached, videos));
         if (updated) {
           if (!updated.incognito) report?.();
           setSession(updated);
@@ -2489,6 +2487,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       }
       return;
     }
+
+    const skills = await withUnfinishedChats(attached, session);
+    const text = skillsTurnText(skills.map((k) => k.template), typed);
 
     // The `goal` skill: `/goal <condition>` starts a long-running background
     // agent that keeps working until the condition is met (not a one-off turn).
@@ -2695,10 +2696,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const queueDraft = async (report?: () => void) => {
     const images = pendingImages;
     const videos = pendingVideos;
-    const skills = await withUnfinishedChats(activeSkills, session);
     const text = draft.trim() || (images.length || videos.length ? '' : attachmentOnlyText(sendablePaths));
     if (!text && images.length === 0 && videos.length === 0 && !activeSkills.length) return;
-    const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(applyWorkflow(text), images, skills, videos));
+    const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(applyWorkflow(text), images, activeSkills, videos));
     if (!updated) return;
     if (!updated.incognito) report?.();
     clearSentDraft({ text: draft, images, videos, paths: freshPaths });

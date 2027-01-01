@@ -497,7 +497,7 @@ Automations the app sets up for you, such as the What I did summaries, are liste
 
 **Review unfinished work.** Next up counts the chats that stopped part-way, still have open steps or ended with a suggestion. Choose **Review with an agent** to have one agent go through them: it opens a new chat with `/unfinished` attached, where you can pick the model and press Send. The agent checks what is really left, merges chats about the same work, and answers with one list of to-dos. Tick the ones you want and it does only those. You can also type `/unfinished` in any chat on your computer.
 
-The message includes those chats' titles, first requests, open steps, latest replies and pull request links, so with a cloud model they go to that provider. Incognito chats are left out, and a chat with **Read other chats** off gets no list. **Show chats** lists them one by one; click a title to open the chat.
+The message includes those chats' titles, first requests, open steps, latest replies and pull request links, so with a cloud model they go to that provider. Incognito chats are left out, and a chat with **Read other chats** off gets no list. For a queued review, the setting is checked when it starts, not when you queue it. **Show chats** lists them one by one; click a title to open the chat.
 
 Choose **Mark done** when you’re finished with a thread, even if the agent offered more help. This completes and archives the chat, so it stays out of the brief and Next up after a refresh. You can restore it from **Show archived**. Your tickets and to-dos are unchanged.
 

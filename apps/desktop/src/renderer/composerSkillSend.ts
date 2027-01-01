@@ -11,5 +11,7 @@ export function queuedPayloadFor(text: string, images: string[], skills: readonl
   const trimmed = text.trim();
   if (!images.length && !videos.length && !skills.length) return trimmed;
   const { text: full, skill } = skillTurnFields(skills, trimmed);
-  return { text: full, ...(images.length ? { images } : {}), ...(videos.length ? { videos } : {}), ...(skill ? { skill } : {}) };
+  // Only the built-in review asks the daemon to read current summaries at dispatch.
+  const queuedSkill = skill && skills.some((s) => s.id === 'unfinished') ? { ...skill, reviewUnfinished: true } : skill;
+  return { text: full, ...(images.length ? { images } : {}), ...(videos.length ? { videos } : {}), ...(queuedSkill ? { skill: queuedSkill } : {}) };
 }

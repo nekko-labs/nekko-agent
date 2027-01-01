@@ -1452,7 +1452,7 @@ pub fn archive_orphaned_subagents(store: &nekko_store::SessionStore) -> usize {
 }
 
 /// The chats at work: a turn or image turn running, or waiting on an answer.
-fn busy_chats(ctx: &Ctx) -> HashSet<String> {
+pub(crate) fn busy_chats(ctx: &Ctx) -> HashSet<String> {
     let mut busy: HashSet<String> = running_chats(ctx).into_iter().collect();
     busy.extend(ctx.turns.pending.snapshot().as_object().into_iter().flat_map(|m| m.keys().cloned()));
     busy

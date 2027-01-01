@@ -519,7 +519,7 @@ pub async fn admit_queued(ctx: &Ctx, adm: &Arc<Admission>, payload: &Value) -> O
 async fn admit(
     ctx: &Ctx,
     adm: &Arc<Admission>,
-    opts: Value,
+    mut opts: Value,
     queued: Option<Value>,
     chained: bool,
     cancel: &Cancel,
@@ -899,6 +899,9 @@ async fn admit(
         spec_settings["hypergateEnabled"] = json!(true);
     }
     spec_settings["providers"] = Value::Array(providers);
+    if queued.is_some() {
+        crate::unfinished_review::expand(ctx, store, &session_id, &mut opts).await?;
+    }
     let mut spec = json!({
         "turnId": turn_id,
         "opts": opts,

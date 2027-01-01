@@ -28,6 +28,17 @@ describe('the send payload with several skills', () => {
     expect(queuedPayloadFor('go', ['data:image/png;base64,AA'], [])).toEqual({ text: 'go', images: ['data:image/png;base64,AA'] });
   });
 
+  it('queues the built-in unfinished command without a snapshot of other chats', () => {
+    const unfinished = SKILLS.find((s) => s.id === 'unfinished')!;
+    expect(queuedPayloadFor('focus on docs', [], [tidy, unfinished])).toEqual({
+      text: ['Tidy up.', unfinished.template, 'focus on docs'].join('\n\n'),
+      skill: { name: 'tidy', input: 'focus on docs', names: ['tidy', 'unfinished'], reviewUnfinished: true },
+    });
+    expect(queuedPayloadFor('', [], [{ ...unfinished, id: 'custom:unfinished', template: 'Custom' }])).toEqual({
+      text: 'Custom', skill: { name: 'unfinished', input: '' },
+    });
+  });
+
   it('queues a skill sent alone with no words', () => {
     expect(queuedPayloadFor('', [], [tidy])).toEqual({ text: 'Tidy up.', skill: { name: 'tidy', input: '' } });
   });
