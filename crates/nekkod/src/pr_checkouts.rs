@@ -17,6 +17,9 @@ use std::time::Duration;
 /// A first fetch of a PR on a large repository can take a while.
 const FETCH_TIMEOUT: Duration = Duration::from_secs(180);
 
+/// The remote a fetch uses: the URL that was checked, whatever `origin` has become since.
+const CHECKED: &str = "nekko-checked-origin";
+
 type FetchResult = Result<(i32, Vec<u8>, Vec<u8>), String>;
 type VerifiedOrigin = (String, Vec<(String, String)>);
 
@@ -36,7 +39,7 @@ fn safe_id(id: &str) -> bool {
 /// repository holding `folder`: the chat's `gitWorktrees` record.
 pub fn make(profile_dir: &Path, folder: &str, repo: &str, number: &str, run_id: &str) -> Result<Value, String> {
     make_with_fetch(profile_dir, folder, repo, number, run_id, |root, spec, env| {
-        run_with_env("git", &["fetch", "--no-tags", "origin", spec], root, None, FETCH_TIMEOUT, env)
+        run_with_env("git", &["fetch", "--no-tags", CHECKED, spec], root, None, FETCH_TIMEOUT, env)
     })
 }
 
@@ -58,7 +61,9 @@ fn make_with_fetch(
     if repo.is_empty() {
         return Err("the event does not name its repository".into());
     }
-    let Some((host, env)) = github_origin(&origin, repo, |remote| verified_ssh(&root, remote)) else {
+    let checked = github_origin(&origin, repo, |remote| verified_ssh(&root, remote))
+        .and_then(|(host, env)| Some((host, pin_url(&root, &origin, env)?)));
+    let Some((host, env)) = checked else {
         return Err(format!(
             "the project folder's origin is not {repo} on GitHub, or its SSH setup can't be checked (a custom SSH command, proxy or port). Pick a folder cloned from {repo}, or give it an HTTPS origin."
         ));
@@ -213,7 +218,8 @@ fn verified_ssh(cwd: &str, remote: SshRemote<'_>) -> Option<VerifiedOrigin> {
     let ssh = std::env::split_paths(&std::env::var_os("PATH")?)
         .filter(|p| p.is_absolute())
         .map(|p| p.join(exe))
-        .find(|p| p.is_file())?;
+        .find(|p| p.is_file())
+        .or_else(|| cfg!(windows).then(|| bundled_ssh(Path::new(&git(cwd, &["--exec-path"]).ok()?)))?)?;
     let ssh = ssh.to_str()?;
     let mut args = vec!["-G"];
     let port = remote.port.map(|p| p.to_string());
@@ -234,6 +240,25 @@ fn verified_ssh(cwd: &str, remote: SshRemote<'_>) -> Option<VerifiedOrigin> {
         "'{ssh}' -o HostName={host} -o User=git -o Port={port} -o CanonicalizeHostname=no -o ProxyCommand=none -o ProxyJump=none -o ControlPath=none"
     );
     Some((host.into(), vec![("GIT_SSH_COMMAND".into(), command), ("GIT_SSH_VARIANT".into(), "ssh".into())]))
+}
+
+/// `env` with [`CHECKED`] set to `url`. It goes in the environment, as a URL
+/// can hold a token and arguments show in the process list. None when a
+/// `url.<base>.insteadOf` setting would send it somewhere else.
+fn pin_url(cwd: &str, url: &str, mut env: Vec<(String, String)>) -> Option<Vec<(String, String)>> {
+    let at: usize = std::env::var("GIT_CONFIG_COUNT").ok().and_then(|n| n.trim().parse().ok()).unwrap_or(0);
+    env.push((format!("GIT_CONFIG_KEY_{at}"), format!("remote.{CHECKED}.url")));
+    env.push((format!("GIT_CONFIG_VALUE_{at}"), url.into()));
+    env.push(("GIT_CONFIG_COUNT".into(), (at + 1).to_string()));
+    let args = ["ls-remote", "--get-url", CHECKED];
+    let (code, out, _) = run_with_env("git", &args, cwd, None, Duration::from_secs(10), &env).ok()?;
+    (code == 0 && String::from_utf8_lossy(&out).trim() == url).then_some(env)
+}
+
+/// The SSH client Git for Windows brings, from its `git --exec-path`
+/// (`<Git>/mingw64/libexec/git-core`). Git finds it with only `git.exe` on PATH.
+fn bundled_ssh(exec_path: &Path) -> Option<std::path::PathBuf> {
+    exec_path.ancestors().map(|p| p.join("usr").join("bin").join("ssh.exe")).find(|p| p.is_file())
 }
 
 fn github_ssh_destination(config: &str) -> Option<(&'static str, u16)> {
@@ -425,6 +450,45 @@ mod tests {
         })
         .unwrap_err();
         assert!(err.contains("origin is not o/r on GitHub"), "{err}");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn the_fetch_uses_the_url_that_was_checked() {
+        let (base, user, _) = repos("pinned");
+        let folder = user.to_string_lossy();
+        let mut url = String::new();
+        let _ = make_with_fetch(&base.join("data"), &folder, "o/r", "7", "run-7", |root, _, env| {
+            sh(&user, &["remote", "set-url", "origin", "https://github.com/o/other.git"]);
+            let args = ["ls-remote", "--get-url", CHECKED];
+            let (_, out, _) = run_with_env("git", &args, root, None, FETCH_TIMEOUT, env).unwrap();
+            url = String::from_utf8(out).unwrap();
+            Err("stop here".into())
+        });
+        assert_eq!(url.trim(), "https://github.com/O/r.git");
+
+        // A second rewrite would send the checked URL somewhere else.
+        sh(&user, &["remote", "set-url", "origin", "gh:o/r"]);
+        sh(&user, &["config", "url.https://github.com/.insteadOf", "gh:"]);
+        sh(&user, &["config", "url.https://elsewhere.example/.insteadOf", "https://github.com/"]);
+        let err = make_with_fetch(&base.join("data"), &folder, "o/r", "7", "run-8", |_, _, _| {
+            panic!("a rewritten URL must not be fetched")
+        })
+        .unwrap_err();
+        assert!(err.contains("origin is not o/r on GitHub"), "{err}");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn git_for_windows_own_ssh_is_found_from_its_exec_path() {
+        let base = temp("bundled-ssh");
+        let exec = base.join("mingw64").join("libexec").join("git-core");
+        std::fs::create_dir_all(&exec).unwrap();
+        assert_eq!(bundled_ssh(&exec), None);
+        let ssh = base.join("usr").join("bin").join("ssh.exe");
+        std::fs::create_dir_all(ssh.parent().unwrap()).unwrap();
+        std::fs::write(&ssh, "").unwrap();
+        assert_eq!(bundled_ssh(&exec), Some(ssh));
         let _ = std::fs::remove_dir_all(base);
     }
 
