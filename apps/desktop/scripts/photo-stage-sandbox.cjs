@@ -95,6 +95,9 @@ app.whenReady().then(async () => {
       await check('Photo waits for the configuration', ' !photoStage.calls.some(c => c.turn)');
       await until('photoStage.calls.some(c => c.turn)', 'Photo after configuration');
       await check('Photo uses the committed steps', 'photoStage.calls.find(c => c.turn)?.turn.params.steps === 27');
+      await open({ legacy: true }); await type('Legacy Photo'); await click('[data-composer-action="send"]');
+      await until('photoStage.calls.some(c => c.turn)', 'ordinary Photo on a legacy host');
+      await check('legacy send omits receipts', 'photoStage.calls.some(c => c.turn && !("clientMessageId" in c.turn))');
       const accepted = 'accepted-' + Date.now();
       await open({ reopen: accepted }); await type('Already accepted'); await run('photoStage.hold = 1');
       await click('[data-composer-action="send"]'); await sleep(850);

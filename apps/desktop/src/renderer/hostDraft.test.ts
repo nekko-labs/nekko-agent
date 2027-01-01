@@ -67,6 +67,17 @@ describe('host composer draft lifecycle', () => {
     expect(draftSessionIds().has('first')).toBe(false);
   });
 
+  it('keeps unsent attachments when a parked Photo receipt arrives after switching modes', () => {
+    const first = mount('photo', false);
+    const draft = contents('edit', { images: [picture], videos: [clip], paths: ['/tmp/file'] });
+    first.composer.update(draft);
+    const id = first.composer.prepareFirstSend(draft, 'a'.repeat(32), true);
+    first.detach();
+    const reopened = mount('photo', false);
+    expect(reopened.composer.confirmFirstSend([id])).toBe(true);
+    expect(liveDraft('photo')).toEqual(contents('', { videos: [clip], paths: ['/tmp/file'] }));
+  });
+
   it('does not clear a newer edit when the old first send lands', async () => {
     const { composer } = mount('edited', false);
     const draft = contents('first');

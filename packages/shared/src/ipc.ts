@@ -261,6 +261,7 @@ export const IpcChannels = {
   sessionSetSupportingWorkspaces: 'session:setSupportingWorkspaces',
   chatSend: 'chat:send',
   chatPrepareDependencies: 'chat:prepareDependencies',
+  photoReceipts: 'chat:photoReceipts',
   chatGenerateImage: 'chat:generateImage',
   chatNarrate: 'chat:narrate',
   chatNarrateRedo: 'chat:narrateRedo',
@@ -1450,6 +1451,7 @@ export interface NekkoApi {
   setSessionAttachments(sessionId: string, paths: string[]): Promise<Session | null>;
   sendChat(opts: SendOptions): Promise<void>;
   /** One image-generation turn: the prompt and the picture are appended to the chat. */
+  photoReceipts?(): Promise<boolean>;
   generateImageTurn(opts: import('./chat.js').ImageTurnOptions): Promise<void>;
   /** Read a script aloud in a voice chat; the reply arrives as turn events. */
   narrateTurn(opts: import('./chat.js').NarrateTurnOptions): Promise<void>;

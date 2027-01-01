@@ -56,7 +56,9 @@ const bridge: any = {
   engineImageCompanions: async (id: string) => (can[id] ? { label: id, ready: true, files: [], missingBytes: 0, capabilities: can[id][0], defaults: { steps: can[id][1], cfgScale: can[id][2] } } : null),
   onAgentEvent: (f: any) => { hear.add(f); return () => hear.delete(f); },
   stopChat: async () => { stopped = true; },
+  photoReceipts: async () => !scene.legacy,
   generateImageTurn: async (o: any) => {
+    if (scene.legacy && o.clientMessageId) throw new Error('Invalid image request: clientMessageId');
     if (scene.disconnect) {
       const read = bridge.getSession;
       bridge.getSession = async () => { throw new Error('offline'); };

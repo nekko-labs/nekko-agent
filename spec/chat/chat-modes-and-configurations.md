@@ -285,3 +285,5 @@ A failed admission read retries against the live session while the window remain
 Photo Send flushes the intact draft before folding and only clears an unchanged draft after a successful turn. A reload or disconnect before confirmation keeps the prompt and photos.
 
 The local daemon saves the Photo receipt with the prompt. Reopening clears only the matching parked text and pictures. A host without receipt support rejects the request before generation.
+
+The desktop asks the connected host whether it accepts Photo receipts. Older hosts receive ordinary turns without a receipt. Parked drafts remember the send type independently of the current chat mode.

@@ -83,6 +83,7 @@ class HostDraft {
   pending?: Promise<void>;
   private revision?: string;
   private firstSendId?: string;
+  private photoSend = false;
   private dirty: boolean;
   private checked = false;
   private allowed?: boolean;
@@ -102,6 +103,7 @@ class HostDraft {
     this.current = parked ? { text: parked.text, images: parked.images, videos: parked.videos, paths: parked.paths } : empty;
     this.revision = parked?.sync?.revision;
     this.firstSendId = parked?.firstSendId;
+    this.photoSend = !!parked?.photoSend;
     this.dirty = parked?.sync?.dirty ?? false;
   }
 
@@ -145,19 +147,20 @@ class HostDraft {
   }
 
   /** Remember the same ID when retrying this unchanged draft after a lost answer. */
-  prepareFirstSend(draft: LiveDraft, id: string): string {
+  prepareFirstSend(draft: LiveDraft, id: string, photo = false): string {
     if (this.paused || this.finished || !same(this.current, draft) || !sameList(this.current.paths, draft.paths)) return id;
-    this.firstSendId ??= id;
+    if (!this.firstSendId || this.photoSend !== photo) this.firstSendId = id;
+    this.photoSend = photo;
     this.flush();
     return this.firstSendId;
   }
 
   /** The engine took this draft. Never clear newer text or another host revision. */
-  confirmFirstSend(receipts: readonly string[] | undefined, photo = false): boolean {
+  confirmFirstSend(receipts: readonly string[] | undefined): boolean {
     const entry = mounted.get(this.id) ?? this;
     if (entry.paused || entry.finished || !entry.firstSendId || !receipts?.includes(entry.firstSendId)) return false;
     if (!entry.apply && loadDraft(this.id)?.firstSendId !== entry.firstSendId) return false;
-    const next = photo ? { ...entry.current, text: '', images: [] } : empty;
+    const next = entry.photoSend ? { ...entry.current, text: '', images: [] } : empty;
     entry.update(next, entry.current);
     entry.apply?.(next);
     // A detached composer can still have a host copy to clear. Keep the same
@@ -195,7 +198,7 @@ class HostDraft {
   }
 
   private park(): void {
-    if (!this.finished && !this.paused) saveDraft(this.id, this.current, this.allowed === false ? null : { revision: this.revision, dirty: this.dirty }, this.firstSendId);
+    if (!this.finished && !this.paused) saveDraft(this.id, this.current, this.allowed === false ? null : { revision: this.revision, dirty: this.dirty }, this.firstSendId, !!this.firstSendId && this.photoSend);
   }
 
   private accept(revision: string, draft: ComposerDraft | null): void {

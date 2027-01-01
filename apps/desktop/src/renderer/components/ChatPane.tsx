@@ -1531,7 +1531,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       if (e.sessionId !== sessionId) return;
       if (e.type === 'image_status' && loadDraft(sessionId)?.firstSendId) {
         const origin = draftSync.current;
-        void loadSession(sessionId).then(s => origin?.confirmFirstSend(s?.clientMessageIds, true)).catch(() => {});
+        void loadSession(sessionId).then(s => origin?.confirmFirstSend(s?.clientMessageIds)).catch(() => {});
       }
       // A reply may start host-side (a queued follow-up, or a task-driven run):
       // reflect it as streaming even though this pane didn't call send().
@@ -2012,7 +2012,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // A response can be lost or arrive after this pane is closed. On reopen,
   // the saved receipt clears the still-parked copy, not a different draft.
   useLayoutEffect(() => {
-    if (session?.id === sessionId) draftSync.current?.confirmFirstSend(session.clientMessageIds, session.chatType === 'image');
+    if (session?.id === sessionId) draftSync.current?.confirmFirstSend(session.clientMessageIds);
   }, [sessionId, session?.id, session?.clientMessageIds, editableComposer]);
 
   const draftFocused = editableComposer && paneShown && selected !== false;
@@ -2285,7 +2285,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     }
     captureSendOrigin();
     // Park the full draft before any fold write. A renderer reload cannot run a catch handler.
-    const clientMessageId = fromDraft ? draftSync.current?.prepareFirstSend(sentDraft, newClientMessageId()) : undefined;
+    const receipts = fromDraft && await window.nekko.photoReceipts?.();
+    const clientMessageId = receipts ? draftSync.current?.prepareFirstSend(sentDraft, newClientMessageId(), true) : undefined;
+    if (fromDraft && !receipts) draftSync.current?.flush();
     setEditOffer(false);
     // The stage folds and its frame goes where the picture will be.
     const folds = fromDraft && configurationsOpen;
