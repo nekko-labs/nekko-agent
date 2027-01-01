@@ -369,6 +369,7 @@ class ComputersRepository(
 
     private val lock = Mutex()
     private val connectionSequence = AtomicLong()
+    val linkEpoch: Long get() = connectionSequence.get()
     private val refreshSequence = AtomicLong()
     private val folderSequence = AtomicLong()
     private val modelSequence = ConcurrentHashMap<String, AtomicLong>()
@@ -659,7 +660,10 @@ class ComputersRepository(
             launch {
                 c.status.collect { s ->
                     if (client !== c) return@collect
-                    if (s.state != RelayState.ONLINE) cancelAttention()
+                    if (s.state != RelayState.ONLINE) {
+                        if (_state.value.conn == RelayState.ONLINE) connectionSequence.incrementAndGet()
+                        cancelAttention()
+                    }
                     _state.update { it.copy(conn = s.state, connDetail = s.detail, denied = s.denied ?: it.denied, route = s.route,
                         attention = if (s.state == RelayState.ONLINE) it.attention else it.attention.invalidate()) }
                     logStatus(s.state, s.detail, s.denied)

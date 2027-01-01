@@ -82,6 +82,18 @@ final class FleetAllocationTests: XCTestCase {
         XCTAssertNil(m.notice)
     }
 
+    func testPendingHoursExpireAcrossReconnect() async throws {
+        reply = Self.fleet
+        let m = try await makeModel()
+        await m.load()
+        m.change(.hours("box", .init(days: [1], from: 60, to: 0)))
+        connection.status(RelayStatus(.connecting))
+        connection.online()
+        await settle()
+        XCTAssertTrue(connection.callsTo(Channels.fleetSetAllocation).isEmpty)
+        XCTAssertEqual(m.notice, .offline)
+    }
+
     func testTurningTheTimeWheelIsOneChange() async throws {
         reply = Self.fleet
         let m = try await makeModel()

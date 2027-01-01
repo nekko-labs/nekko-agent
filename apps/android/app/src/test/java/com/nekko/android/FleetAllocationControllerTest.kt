@@ -33,6 +33,7 @@ class FleetAllocationControllerTest {
     private fun json(s: String): JsonElement = Json.parseToJsonElement(s)
 
     private inner class Host : MapHost {
+        override var linkEpoch = 0L
         var online = true
         var refuse: String? = null
         var dropped = false
@@ -65,6 +66,19 @@ class FleetAllocationControllerTest {
         assertEquals(listOf(json("""{"profile":"p_home","hosts":{"box":{"when":"off"}}}""")), h.sent())
         assertEquals(When.HOURS, c.state.value.allocation!!.computers[0].takes)
         assertNull(c.state.value.notice)
+    }
+
+    @Test fun pendingWritesExpireAcrossReconnect() = runTest(UnconfinedTestDispatcher()) {
+        val h = Host()
+        val c = opened(h)
+        val answer = h.caller.handler
+        h.caller.handler = { call -> kotlinx.coroutines.delay(100); answer(call) }
+        c.change(Change.Takes("box", When.ALWAYS))
+        c.change(Change.Takes("box", When.OFF))
+        h.linkEpoch++
+        advanceTimeBy(200)
+        assertEquals(1, h.sent().size)
+        assertEquals(AllocationNotice.Offline, c.state.value.notice)
     }
 
     @Test fun rapidChangesWaitForThePreviousWrite() = runTest(UnconfinedTestDispatcher()) {

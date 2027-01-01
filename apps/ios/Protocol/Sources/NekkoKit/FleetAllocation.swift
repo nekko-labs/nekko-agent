@@ -64,23 +64,29 @@ public final class FleetAllocationModel {
         }
         unanswered.append((number, change))
         show()
-        let request = now.request(change)
+        let request = now.request(change), epoch = store.linkEpoch
         guard case .hours(let id, _) = change else {
-            enqueue(request, change, number, for: computer)
+            enqueue(request, change, number, epoch: epoch, for: computer)
             return
         }
         turning[id] = (number, Task { [settle, from = computer] in
             try? await Task.sleep(for: settle)
             guard !Task.isCancelled else { return }
             turning[id] = nil
-            enqueue(request, change, number, for: from)
+            enqueue(request, change, number, epoch: epoch, for: from)
         })
     }
 
-    private func enqueue(_ request: JSONValue, _ change: FleetAllocation.Change, _ number: Int, for from: String?) {
+    private func enqueue(_ request: JSONValue, _ change: FleetAllocation.Change, _ number: Int, epoch: Int, for from: String?) {
         writing = Task { [previous = writing] in
             await previous?.value
             guard unanswered.contains(where: { $0.number == number }) else { return }
+            guard store.conn == .online, store.linkEpoch == epoch else {
+                unanswered.removeAll { $0.number == number }
+                notice = .offline
+                show()
+                return
+            }
             await send(request, change, number, for: from)
         }
     }

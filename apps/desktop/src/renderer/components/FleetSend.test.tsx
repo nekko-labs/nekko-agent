@@ -29,6 +29,16 @@ beforeEach(() => {
   useFleet.getState().setHost('box', { model: 'm', tier: 'Heavy', dedicated: true });
 });
 
+it('leaves queued work with its original profile on a switch during routing', async () => {
+  activity = { box: idle };
+  useFleet.getState().enqueue({ sessionId: 's', text: 'private', effort: 'Quick' });
+  api.computerRead.mockImplementationOnce(async () => { useFleet.getState().load('other'); return idle; });
+  await drainQueue();
+  expect(api.sendChat).not.toHaveBeenCalled();
+  useFleet.getState().load('p');
+  expect(useFleet.getState().queue[0].text).toBe('private');
+});
+
 it('queues when no computer can handle it, then sends when one is available', async () => {
   const clear = vi.fn();
   expect(await sendThroughFleet({ sessionId: 's1', text: 'build it', attachments: 0, clear })).toBe(true);

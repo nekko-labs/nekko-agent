@@ -2370,6 +2370,7 @@ export interface NekkoApi {
   /** A running turn's events so far, for a chat just added to `subscribeAgentEvents`. */
   onAgentReplay?(cb: (r: AgentReplay) => void): () => void;
   /** The engine dropped events this window had not read yet (`ENGINE_LAGGED`). */
+  onEngineDisconnected?(cb: () => void): () => void;
   onEngineLagged?(cb: () => void): () => void;
   /** Desktop only: the engine exited on its own and is back (main/engine-process.ts `onRecovered`). */
   onEngineRecovered?(cb: (crash: EngineCrash) => void): () => void;

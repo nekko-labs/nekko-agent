@@ -138,6 +138,7 @@ export function createEngineSocket(getEndpoint: (operation?: string) => Promise<
       clearInterval(beat);
       if (socket !== ws) return;
       open = false;
+      listeners.get('daemon:disconnected')?.forEach((notify) => notify(undefined, undefined));
       socket = null;
       endpoint = null;
       queued = [];

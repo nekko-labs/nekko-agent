@@ -297,6 +297,11 @@ const api: NekkoApi = {
     bus.on(IpcEvents.engineRecovered, listener);
     return () => bus.removeListener(IpcEvents.engineRecovered, listener);
   },
+  onEngineDisconnected: (cb) => {
+    const listener = () => cb();
+    bus.on('daemon:disconnected', listener);
+    return () => bus.removeListener('daemon:disconnected', listener);
+  },
   onEngineLagged: (cb) => {
     const listener = () => cb();
     bus.on(ENGINE_LAGGED, listener);

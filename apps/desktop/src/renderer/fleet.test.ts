@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CloudStatus } from '@nekko-agent/shared';
 import { CLOUD_RELAY_URL } from '@nekko-agent/shared';
 import { useStore } from './store.js';
-import { allocationMissed, allocationReady, fleetGate, fleetHosts, readSaved, useFleet } from './fleet.js';
+import { allocationDisconnected, allocationMissed, allocationReady, fleetGate, fleetHosts, readSaved, useFleet } from './fleet.js';
 
 const cloud = (plan: string, staff = false) => ({ signedIn: true, account: { email: 'a@b.c', plan, canSync: true, staff } }) as unknown as CloudStatus;
 const store = (entries: Record<string, string>) => ({ getItem: (k: string) => entries[k] ?? null });
@@ -110,6 +110,9 @@ describe('the setting every window and phone shares (#6197)', () => {
     await allocationReady();
     expect(sent[1]).toMatchObject({ preference: 'Personal' });
     window.nekko.getSettings = vi.fn().mockRejectedValue(new Error('offline'));
+    allocationDisconnected();
+    expect(await allocationReady()).toBe(false);
+    expect(window.nekko.getSettings).not.toHaveBeenCalled();
     allocationMissed();
     expect(await allocationReady()).toBe(false);
     window.nekko.getSettings = vi.fn().mockResolvedValue({ experimental: { fleet: true }, fleetAllocation: { preference: 'Balanced', hosts: {} } });

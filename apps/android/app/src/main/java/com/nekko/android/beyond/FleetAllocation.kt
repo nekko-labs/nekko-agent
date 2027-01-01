@@ -69,6 +69,7 @@ class FleetAllocationController(
         val now = _state.value.allocation ?: return
         if (!host.online()) return _state.update { it.copy(notice = AllocationNotice.Offline) }
         val number = ++changes
+        val epoch = host.linkEpoch
         // Hours still being chosen would come back over a later choice of when it takes work.
         val id = (c as? Change.InHours)?.id ?: (c as? Change.Takes)?.id
         if (id != null) turning.remove(id)?.let { (before, job) -> job.cancel(); unanswered.remove(before) }
@@ -78,10 +79,10 @@ class FleetAllocationController(
             turning[c.id] = number to scope.launch {
                 delay(settleMs)
                 turning.remove(c.id)
-                send(now.request(c), c, number)
+                send(now.request(c), c, number, epoch)
             }
         } else {
-            scope.launch { send(now.request(c), c, number) }
+            scope.launch { send(now.request(c), c, number, epoch) }
         }
     }
 
@@ -90,7 +91,12 @@ class FleetAllocationController(
         _state.value = AllocationState(unanswered.values.fold(saved) { a, c -> a?.applying(c) }, notice)
     }
 
-    private suspend fun send(request: JsonObject, c: Change, number: Int) = writes.withLock {
+    private suspend fun send(request: JsonObject, c: Change, number: Int, epoch: Long) = writes.withLock {
+        if (!host.online() || epoch != host.linkEpoch) {
+            unanswered.remove(number)
+            show(saved, AllocationNotice.Offline)
+            return@withLock
+        }
         try {
             host.caller.call(Channels.FLEET_SET_ALLOCATION, request)
             unanswered.remove(number)

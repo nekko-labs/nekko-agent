@@ -234,10 +234,24 @@ export function useFleetProfile(): void {
 
 let revision = 0;
 let stale = false;
+let disconnected = false;
+export const allocationRevision = () => revision;
+export function allocationDisconnected(): void {
+  revision++;
+  disconnected = stale = true;
+}
+
+export function removePlaced(profile: string | null, id: string): void {
+  if (useFleet.getState().profile === profile) { useFleet.getState().dequeue(id); return; }
+  if (!profile) return;
+  const saved = readSaved(profile);
+  localStorage.setItem(keyFor(profile), JSON.stringify({ ...saved, queue: saved.queue.filter(q => q.id !== id) }));
+}
 
 /** A failed read keeps the queue waiting, never routing from a stale snapshot. */
 export async function allocationReady(): Promise<boolean> {
   while (writes) await writes;
+  if (disconnected) return false;
   if (!stale) return true;
   const at = revision;
   try {
@@ -253,6 +267,7 @@ export async function allocationReady(): Promise<boolean> {
 }
 
 export function allocationMissed(): void {
+  disconnected = false;
   revision++;
   stale = true;
   void allocationReady();
@@ -268,6 +283,7 @@ export function useSharedAllocation(): void {
     useFleet.getState().load(profile);
     useFleet.getState().follow(shared);
   }, [known, profile, shared, on]);
+  useEffect(() => window.nekko.onEngineDisconnected?.(allocationDisconnected), []);
   useEffect(() => window.nekko.onEngineLagged?.(allocationMissed), []);
   useEffect(() => window.nekko.onFleetAllocation?.(({ profile, allocation: fleetAllocation }) => {
     const settings = useStore.getState().settings;
