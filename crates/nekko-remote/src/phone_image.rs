@@ -108,6 +108,12 @@ fn request_problem_with(value: &Value, phone: bool) -> Option<String> {
     let Some(o) = value.as_object() else { return Some("image request".into()) };
     for (key, v) in o {
         // The computer's own windows make one picture with other settings than the chat's (`once`); a phone does not.
+        if !phone
+            && key == "clientMessageId"
+            && v.as_str().is_some_and(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            continue;
+        }
         if key == "once" && !phone && v.is_boolean() {
             continue;
         }

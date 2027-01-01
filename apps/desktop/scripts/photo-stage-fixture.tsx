@@ -29,6 +29,7 @@ const chatModel = { id: 'gpt-fixture', providerId: 'fixture', name: 'GPT fixture
 const chatId = scene.reopen ?? `photo-${now}`;
 const record: any = { id: chatId, title: 'Valley', createdAt: now, updatedAt: now, providerId: 'fixture', modelId: 'gpt-fixture', mode: 'agent', chatType: scene.type, messages, attachments: [], queuedPrompts: [], configurationsOpen: scene.open,
   imageParams: { modelId: scene.type === 'video' ? 'wan' : 'qwen', width: 1024, height: 576, steps: 20, cfgScale: 4, seed: -1 } };
+if (scene.receipt) record.clientMessageIds = [scene.receipt];
 const settings: any = { providers: [provider], workspaceFolders: [], workspaces: [], theme: 'dark', themePreset: 'x-plum-dark', experimental: {}, agent: {}, ui: { onboarded: true }, onboarded: true, firstPromptIntroSeen: true, showTips: false, commandWall: { zonesIntro: true } };
 const library = [
   { id: 'qwen', name: 'Qwen Image', path: '/models/qwen.gguf', modality: 'image', sizeBytes: 13.1 * GB, quantization: 'Q4_K_M' },
@@ -68,6 +69,7 @@ const bridge: any = {
       calls.push({ rejectedOnce: true });
       throw new Error('Invalid image request: once');
     }
+    if (o.clientMessageId) record.clientMessageIds = [o.clientMessageId];
     calls.push({ turn: { ...o, images: o.images?.length ?? 0 } }); stopped = false;
     if (!o.once) Object.assign(record, { imageParams: o.params, modelId: o.params.modelId });
     record.messages.push({ id: `u${now + record.messages.length}`, role: 'user', content: o.prompt, createdAt: Date.now(), ...(o.images ? { images: o.images } : {}) });

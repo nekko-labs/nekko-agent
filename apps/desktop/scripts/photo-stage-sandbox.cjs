@@ -95,6 +95,13 @@ app.whenReady().then(async () => {
       await check('Photo waits for the configuration', ' !photoStage.calls.some(c => c.turn)');
       await until('photoStage.calls.some(c => c.turn)', 'Photo after configuration');
       await check('Photo uses the committed steps', 'photoStage.calls.find(c => c.turn)?.turn.params.steps === 27');
+      const accepted = 'accepted-' + Date.now();
+      await open({ reopen: accepted }); await type('Already accepted'); await run('photoStage.hold = 1');
+      await click('[data-composer-action="send"]'); await sleep(850);
+      const receipt = await run('photoStage.record.clientMessageIds?.[0]');
+      await check('saved Photo clears while generation continues', '!!photoStage.record.clientMessageIds?.[0] && !document.querySelector(".composer [contenteditable]").textContent.includes("Already accepted")');
+      await open({ reopen: accepted, receipt });
+      await check('a saved Photo stays cleared on reopen', '!document.querySelector(".composer [contenteditable]").textContent.includes("Already accepted")');
       const reopen = 'fold-' + Date.now();
       await open({ reopen }); await type('Keep across reload'); await paste(0); await sleep(900);
       await run('photoStage.slow = 5000'); await click('[data-composer-action="send"]'); await sleep(500);

@@ -82,6 +82,15 @@ async fn image_boundary_host_api_refuses_invalid_requests_without_saving_or_load
         let (_, body) = post(d.port, "chat:generateImage", json!([opts]), Some(TOKEN)).await;
         assert_eq!(body["error"], error, "{opts}");
     }
+    for (id, error) in [
+        ("a".repeat(32), "Choose an installed local image-generation model."),
+        ("invalid".to_owned(), "Invalid image request: clientMessageId"),
+    ] {
+        let mut opts = valid.clone();
+        opts["clientMessageId"] = json!(id);
+        let (_, body) = post(d.port, "chat:generateImage", json!([opts]), Some(TOKEN)).await;
+        assert_eq!(body["error"], error);
+    }
     let mut wrong_chat = valid.clone();
     wrong_chat["sessionId"] = json!("s_text");
     let (_, wrong_chat) = post(d.port, "chat:generateImage", json!([wrong_chat]), Some(TOKEN)).await;

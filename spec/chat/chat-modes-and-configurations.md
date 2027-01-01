@@ -283,3 +283,5 @@ When recovery combines more than four photos, Send preserves the draft and tells
 A failed admission read retries against the live session while the window remains open. Animate decodes the picture before changing mode. Shape selection is remembered only after a successful write. Photo switches read committed settings.
 
 Photo Send flushes the intact draft before folding and only clears an unchanged draft after a successful turn. A reload or disconnect before confirmation keeps the prompt and photos.
+
+The local daemon saves the Photo receipt with the prompt. Reopening clears only the matching parked text and pictures. A host without receipt support rejects the request before generation.

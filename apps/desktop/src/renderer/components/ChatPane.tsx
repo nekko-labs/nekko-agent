@@ -1529,6 +1529,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   useEffect(() => {
     const off = window.nekko.onAgentEvent((e: AgentEvent) => {
       if (e.sessionId !== sessionId) return;
+      if (e.type === 'image_status' && loadDraft(sessionId)?.firstSendId) {
+        const origin = draftSync.current;
+        void loadSession(sessionId).then(s => origin?.confirmFirstSend(s?.clientMessageIds, true)).catch(() => {});
+      }
       // A reply may start host-side (a queued follow-up, or a task-driven run):
       // reflect it as streaming even though this pane didn't call send().
       if (e.type === 'text' || e.type === 'reasoning' || e.type === 'tool_call' || e.type === 'image_status') {
@@ -2008,7 +2012,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // A response can be lost or arrive after this pane is closed. On reopen,
   // the saved receipt clears the still-parked copy, not a different draft.
   useLayoutEffect(() => {
-    if (session?.id === sessionId) draftSync.current?.confirmFirstSend(session.clientMessageIds);
+    if (session?.id === sessionId) draftSync.current?.confirmFirstSend(session.clientMessageIds, session.chatType === 'image');
   }, [sessionId, session?.id, session?.clientMessageIds, editableComposer]);
 
   const draftFocused = editableComposer && paneShown && selected !== false;
@@ -2281,7 +2285,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     }
     captureSendOrigin();
     // Park the full draft before any fold write. A renderer reload cannot run a catch handler.
-    if (fromDraft) draftSync.current?.flush();
+    const clientMessageId = fromDraft ? draftSync.current?.prepareFirstSend(sentDraft, newClientMessageId()) : undefined;
     setEditOffer(false);
     // The stage folds and its frame goes where the picture will be.
     const folds = fromDraft && configurationsOpen;
@@ -2305,7 +2309,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     // A clip's length stays with the chat: a picture has none.
     const { videoFrames: _length, ...picture } = params;
     try {
-      await window.nekko.generateImageTurn({ sessionId, prompt, params: { ...picture, modelId: params.modelId as string }, ...(params !== kept ? { once: true } : {}), ...(images.length ? { images, size } : {}) });
+      await window.nekko.generateImageTurn({ sessionId, prompt, ...(clientMessageId ? { clientMessageId } : {}), params: { ...picture, modelId: params.modelId as string }, ...(params !== kept ? { once: true } : {}), ...(images.length ? { images, size } : {}) });
       if (fromDraft) clearSentDraft(sentDraft, { ...sentDraft, text: '', images: [] });
     } catch (e) {
       // No successful admission: leave the original draft and any newer edits intact.

@@ -113,7 +113,15 @@ impl ImageTurns {
         let Some((cancel, _running)) = self.claim(&session_id) else {
             return Err("This chat is already generating an image.".into());
         };
+        let receipt = nekko_store::client_ids::client_message_id_of(opts.get("clientMessageId"));
+        if nekko_store::client_ids::has_client_message_id(session.get("clientMessageIds"), receipt) {
+            return Ok(Value::Null);
+        }
         let started = v::start_image_turn(&mut session, opts, nekko_js::now_ms(), random_seed())?;
+        if let Some(id) = receipt {
+            session["clientMessageIds"] =
+                nekko_store::client_ids::remember_client_message_ids(session.get("clientMessageIds"), &[id.to_owned()]);
+        }
         let incognito = js::truthy(session.get("incognito"));
         // The chat's settings are the turn's now, which a merging save would undo.
         if !incognito {

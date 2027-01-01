@@ -735,6 +735,8 @@ export interface ImageTurnOptions {
   size?: { width: number; height: number };
   /** `params` are for this picture only: the chat keeps its own model and settings. */
   once?: boolean;
+  /** Local Photo admission receipt, saved together with the user message. */
+  clientMessageId?: string;
 }
 
 /** `Session.claudeCodeContext`. */

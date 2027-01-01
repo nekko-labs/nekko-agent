@@ -153,12 +153,13 @@ class HostDraft {
   }
 
   /** The engine took this draft. Never clear newer text or another host revision. */
-  confirmFirstSend(receipts: readonly string[] | undefined): boolean {
+  confirmFirstSend(receipts: readonly string[] | undefined, photo = false): boolean {
     const entry = mounted.get(this.id) ?? this;
     if (entry.paused || entry.finished || !entry.firstSendId || !receipts?.includes(entry.firstSendId)) return false;
     if (!entry.apply && loadDraft(this.id)?.firstSendId !== entry.firstSendId) return false;
-    entry.update(empty, entry.current);
-    entry.apply?.(empty);
+    const next = photo ? { ...entry.current, text: '', images: [] } : empty;
+    entry.update(next, entry.current);
+    entry.apply?.(next);
     // A detached composer can still have a host copy to clear. Keep the same
     // lane available if a different pane mounts while its write is pending.
     mounted.set(this.id, entry);
