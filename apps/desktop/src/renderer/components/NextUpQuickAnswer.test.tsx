@@ -47,7 +47,7 @@ afterEach(() => { act(() => root?.unmount()); host.remove(); });
 
 async function render(tab: NextUpTab, pending: Record<string, PendingInput>) {
   await act(async () => {
-    root!.render(<NextUpPanel prefs={{ ...DEFAULT_NEXT_UP, show: true, tab }} setPrefs={vi.fn()} pending={pending} sessions={[chat('a', 'Billing migration'), chat('b', 'Release')]} running={new Set()} onOpenChat={vi.fn()} onHandToAgent={vi.fn()} />);
+    root!.render(<NextUpPanel prefs={{ ...DEFAULT_NEXT_UP, show: true, tab }} setPrefs={vi.fn()} pending={pending} sessions={[chat('a', 'Billing migration'), chat('b', 'Release')]} running={new Set()} onOpenChat={vi.fn()} onHandToAgent={vi.fn()} onReviewUnfinished={() => {}} />);
   });
 }
 const button = (label: string) => [...host.querySelectorAll('button')].find((b) => b.textContent === label)!;

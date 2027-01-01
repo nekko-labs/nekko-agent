@@ -16,7 +16,7 @@ Object.assign(window, { nekko: {
   listTasks: async () => [{ id: 't1', title: 'Weekly notes', status: 'active', nextRunAt: soon }, { id: 't2', title: 'Old one', status: 'paused', nextRunAt: soon }],
   listWorkflows: async () => ({ workflows: [{ id: 'w1', name: 'Release notes', enabled: true, nextRunAt: soon }], runs: [] }),
   onTasksUpdated: () => () => {}, onWorkflowsUpdated: () => () => {}, onRunnersChanged: () => () => {},
-  listRunners: async () => [{ config: { id: 'r1' }, slots: [{ state: 'running', vm: 'v1', job: { job: 'desktop tests', repo: 'acme/app' } }, { state: 'ready', job: null }] }],
+  listRunners: async () => [{ config: { id: 'r1', scope: { kind: 'org', org: 'acme' }, label: 'mac' }, repos: ['acme/app'], slots: [{ state: 'running', vm: 'v1', job: { job: 'desktop tests', repo: 'acme/app' } }, { state: 'ready', job: null }] }],
   fleetRunners: async () => ({ orgs: [{ orgName: 'Acme', computers: [{ deviceId: 'bbbbbbbb-bbb0-4000-8000-000000000000', you: false, online: true, runners: [{ label: 'mac', state: 'running', busy: 2, slots: 2 }] }] }] }),
   computerRead: async (id: string, what: string) => what === 'workflows:list' ? id === 'busy' ? [{ id: 'w2', name: 'Review pull requests', enabled: true, lastStatus: 'running' }] : [] : what === 'tasks:list'
     ? [{ id: 't3', title: 'Nightly tests', status: 'active', nextRunAt: soon, waitingSince: Date.now() - 60e3 }]

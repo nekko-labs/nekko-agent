@@ -42,7 +42,7 @@ describe('to-dos kept by the engine', () => {
     document.body.appendChild(host);
     root = createRoot(host);
     await act(async () => {
-      root!.render(<NextUpPanel prefs={{ ...DEFAULT_NEXT_UP, show: true, tab: 'todos' }} setPrefs={vi.fn()} pending={{}} sessions={[]} running={new Set()} onOpenChat={vi.fn()} onHandToAgent={vi.fn()} />);
+      root!.render(<NextUpPanel prefs={{ ...DEFAULT_NEXT_UP, show: true, tab: 'todos' }} setPrefs={vi.fn()} pending={{}} sessions={[]} running={new Set()} onOpenChat={vi.fn()} onHandToAgent={vi.fn()} onReviewUnfinished={() => {}} />);
     });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(nekko.importTodos).toHaveBeenCalledWith({ rev: 0, todos: [{ id: 'l1', text: 'Kept in this window', done: false, createdAt: 2 }], notes: [] });

@@ -97,8 +97,12 @@ it('comes back to the button that opened a page, when that was not its row', asy
     </SettingsHub></SettingsPageId.Provider></div>,
   ); });
   const q = (s: string) => host.querySelector<HTMLElement>(s)!;
+  const frames: FrameRequestCallback[] = [];
+  const held = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((f) => frames.push(f));
   await act(async () => { q('[data-edit]').focus(); q('[data-edit]').click(); });
   await act(async () => q('[data-settings-back]').click());
+  // Opening the page focuses it a frame later, and here Back came first.
+  await act(async () => { frames.splice(0).forEach((f) => f(0)); });
   expect(document.activeElement).toBe(q('[data-edit]'));
   // From the row, back to the row.
   await act(async () => { q('[data-settings-open="profile"]').focus(); q('[data-settings-open="profile"]').click(); });
@@ -106,6 +110,7 @@ it('comes back to the button that opened a page, when that was not its row', asy
   expect(document.activeElement).toBe(q('[data-settings-open="profile"]'));
   useSettingsPanels.setState({}, true);
   boxes.mockRestore();
+  held.mockRestore();
 });
 
 it('a page below a nested page takes its head, and gives it and the focus back', async () => {

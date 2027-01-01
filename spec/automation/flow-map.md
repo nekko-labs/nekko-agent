@@ -22,7 +22,7 @@ area: automation
 - **Lines and names, not boxes.** The only raised surfaces are the message box, what Kitt says, the zoom buttons and, on Automations, one panel for each computer.
 - **One panel for each computer, on Automations** (2027-01-01, desktop and Local Web UI). A computer and everything that runs on it stand on one panel, with a hairline between one automation and the next. That is the only level: an automation, a step or an app never gets a surface of its own. Fleet's map, the folded people of a large company and an automation opened left to right have none.
 - **Fleet** is the broad map: scheduled automations, ones that start on an event, CI runners, the built-in ones, and chats at work, one line each. It is Fleet's **Map** tab.
-- **Automations** is the same map without chats, with more said about each: its steps, named, from left to right on one line that ends at its apps, its last result, and what starts it next. With more than six steps the last place counts the rest. In this direction every person stands on one side. **Map | List** switches to the list, which keeps history, categories and built-in ones.
+- **Automations** is the same map without chats, with more said about each: its steps, named, from left to right on one line that ends at its apps, its last result, and what starts it next. With more than six steps the last place counts the rest. In this direction every person stands on one side. It is the whole page: there is no list beside it (see [Only the map](#only-the-map)).
 - **Something that runs has dots travelling along its lines.** With reduced motion, or out of sight, nothing travels.
 - With many people, the ones where nothing needs a look are folded to a name, their computers and a count. On desktop and the Local Web UI, tapping a fold opens that person’s matching automations, even when there are too many matches to unfold automatically. In the Top to bottom Automations map, the view starts at the top of those rows at a readable zoom; pan down to see the rest.
 
@@ -45,9 +45,30 @@ area: automation
 - **The details are the page's own content**, under the line (beside it, top to bottom). They show every step in full: its whole instructions or command, action and its values, files, model, what it may do, when it runs, retries, time limit and what happens if it fails. Beside each is its **last run**: how it went, how long it took, everything it made, its error, and **Open chat**. Nothing is cut short; the panel scrolls.
 - Tapping a stop shows that one alone. In one column its details stand under it.
 - **Kitt speaks about the content and never carries it.** What it says stands by the message box, headed **About** and the name of the step or automation it means; pressing that shows it. Opening or tapping something does not make Kitt talk.
-- **Run now**, **Pause** and **Edit** are above the details. Edit opens the full editor.
+- **Run now**, **Pause**, **Edit**, **Duplicate** and **Delete** are above the details. Edit opens the full editor. Delete asks first.
+- **What starts it says what it listens to**: the repository, events, branches, channel, words or person it is limited to, or that it is not limited, how often it looks, and when it runs next.
+- **History** is under the steps: every run waiting its turn, each with Cancel, then the ten newest others. Pressing one puts that run on the line and beside each step, with what it needs; **Show the latest run** goes back. A notification about a run opens that run. The buttons above always act on the automation as it is now.
 - Where it stopped, the details begin with that, with [the same help as elsewhere](automations-made-by-asking.md#when-something-goes-wrong).
 - Tapping a stop also adds it as a tag.
+
+## A CI runner is opened the same way
+
+**User intent (Philip, 2027-01-01).** "specifically for the nekko-cloud-mac. I don't understand what it does. we should be able to expand specific steps to show more detail like which repo it's listening too, etc."
+
+- This computer's own runner is named for what it is for, **CI jobs for studio/app** (or its organization), not by its label, which said nothing. The label is in the details, as the `runs-on` line a job needs.
+- It has four stops, and each opens: **A job is queued in ...** (the repositories it listens to, the labels it answers, why it takes none right now, what waits), **Start a clean machine** (when it takes jobs, size, how many at once), **Run the job in it** (what runs now, when it gives up, today's count and the last five jobs) and **Delete the machine**.
+- **CI runner settings** opens the CI runners page, where logs, setup and settings stay. **CI runners** at the top of Automations opens it too, under the same rule as before ([Simple and Detailed](../desktop/desktop-simple-and-expert-modes.md)).
+- A runner on another computer still shows only its label and state: its repositories and jobs are not shared. The phone apps do not have these details yet.
+
+## Only the map
+
+**User intent (Philip, 2027-01-01).** "I want to remove this code and layout for the list view. let's only do the map view as the main one."
+
+`[implemented 2027-01-01, desktop and Local Web UI; renderer tests and hidden captures with made-up data; not yet with a real runner]`
+
+- Gone: the **Map | List** switch, the list with its side menu, search, grouping, categories and trigger filters, the "one list" note, and the first-task wizard with its video. The message box finds an automation by name; kinds and states are the filters.
+- Moved to the map: run history and cancelling a waiting run, the run a notification opens, duplicate, delete, and **Pause all automations**, above the map. What Nekko Agent set up is the **Built in** kind: opened, it says what it does and when, and can be run, paused or removed.
+- A category is still saved with an automation and set in the editor. Nothing on the map uses it.
 
 ## Changing one by saying so
 

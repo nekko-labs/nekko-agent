@@ -7,6 +7,7 @@ import { usePlaceOf } from '../placements.js';
 import { PluginSlot } from '../mods/PluginSlot.js';
 import { PillList } from './PillList.js';
 import { queuedPayloadFor } from '../composerSkillSend.js';
+import { withUnfinishedChats } from '../unfinishedReview.js';
 import { useChatEngine, useDropCodeModeOnClaudeAgent } from './codeModeLock.js';
 import { ContextChangeNotice, showContextChangeNotice } from './ContextChangeNotice.js';
 import { useClaudePlan } from '../providerAccounts.js';
@@ -2553,7 +2554,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       return placed;
     }
     // Only the skills attached to this prompt join its text; the chat's saved skills are in the system prompt.
-    const skills = activeSkills;
+    // `attached` stays as picked: it is what gets cleared, or put back when a send is refused.
+    const attached = activeSkills;
+    const skills = await withUnfinishedChats(attached, session);
     const images = pendingImages;
     const videos = pendingVideos;
     const localClipFrame = videoMode ? images[0] : undefined;
@@ -2646,7 +2649,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     };
     if (firstDraft && kept) {
       setReuseOffer(null);
-      if (!await sendFirstDraft(opts, kept, skills, finishStarting, report)) return false;
+      if (!await sendFirstDraft(opts, kept, attached, finishStarting, report)) return false;
     } else {
       finishStarting();
       const origin = draftSync.current;
@@ -2688,7 +2691,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         // The turn is over (or was refused): its prompt is saved or was never taken.
         unsubscribe?.();
         setSentPrompt((p) => (p === sent ? null : p));
-        if (kept && !origin?.finished) void putBackRefused({ ...sent, content: opts.text }, kept, skills, origin);
+        if (kept && !origin?.finished) void putBackRefused({ ...sent, content: opts.text }, kept, attached, origin);
       }
     }
 
@@ -2809,7 +2812,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     }
     const images = pendingImages;
     const videos = pendingVideos;
-    const skills = activeSkills;
+    const skills = await withUnfinishedChats(activeSkills, session);
     const text = draft.trim() || (images.length || videos.length ? '' : attachmentOnlyText(sendablePaths));
     if (!text && images.length === 0 && videos.length === 0 && !activeSkills.length) return;
     const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(applyWorkflow(text), images, skills, videos));
