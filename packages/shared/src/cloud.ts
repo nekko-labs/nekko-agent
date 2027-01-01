@@ -307,6 +307,8 @@ export interface FleetList {
   computers: FleetComputerView[];
   error?: string;
   rejected?: number;
+  /** An explicit access denial, not a transient read failure. */
+  accessDenied?: boolean;
 }
 
 export type FleetSharingState = 'off' | 'publishing' | 'online' | 'error';

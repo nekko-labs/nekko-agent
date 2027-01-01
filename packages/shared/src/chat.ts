@@ -120,6 +120,12 @@ export interface TurnRoute {
   reason?: string;
 }
 
+/** One attached document's text, as an import found it. */
+export interface ChatAttachment {
+  name: string;
+  text: string;
+}
+
 /** A recording held in a message, as a data URL. */
 export interface MessageAudio {
   src: string;
@@ -498,6 +504,12 @@ export interface ChatMessage {
    */
   images?: string[];
   /**
+   * Documents attached to a message in another provider's chat, brought in by an import: each
+   * one's file name and the text the provider extracted from it. Shown collapsed, as plain text,
+   * never rendered or run. A model is sent the text after the message (`with_attachments`).
+   */
+  attachments?: ChatAttachment[];
+  /**
    * Video data URLs attached by the user. Only models with video input receive
    * them; for every other model they are dropped from the request and a note
    * stands in, so the model knows what it was not shown.
@@ -836,6 +848,8 @@ export interface ImportReceipt {
   offBranchMessages: number;
   otherSenderMessages: number;
   missingAttachments: number;
+  /** Attachments whose text came in on their message. Absent from a daemon older than #4097's. */
+  attachmentTexts?: number;
   /** Messages with no text of their own (ChatGPT: reasoning and tool calls): left out. */
   noTextMessages: number;
   /** Archive entries refused for where they point or what they are. */

@@ -232,6 +232,7 @@ fn chat(entry: &Value) -> Option<Option<Chat>> {
         other_senders,
         missing_attachments,
         no_text,
+        attachment_texts: 0,
     }))
 }
 

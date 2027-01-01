@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use serde_json::{Value, json};
 
 use crate::history::{
-    COMPACTION_PREAMBLE, as_seen_by_chat_model, latest_compaction_index, window_history, with_turn_context,
-    without_images,
+    COMPACTION_PREAMBLE, as_seen_by_chat_model, latest_compaction_index, window_history, with_attachments,
+    with_turn_context, without_images,
 };
 use crate::resume::repair_interrupted_history;
 
@@ -43,7 +43,7 @@ fn prepend(m: &mut Value, note: &str) {
 }
 
 pub(crate) fn model_message(m: &Value, blind: bool) -> Value {
-    let m = with_turn_context(&as_seen_by_chat_model(m));
+    let m = with_attachments(&with_turn_context(&as_seen_by_chat_model(m)));
     if blind { without_images(&m) } else { m }
 }
 

@@ -601,7 +601,7 @@ Right-click any item (or a group) and choose **Hide** to take it off the sidebar
 
 The first visit shows what Fleet does and walks you through it: connect your other computer, choose whether each one works **Always on**, **When free**, **Set hours** or **Never**, and send a first job. **Set up** at the top opens those steps again. **Set hours** takes days and times, such as 18:00 to 08:00 for nights.
 
-**Computers** lists your connected computers and the ones your organizations list, each once, with the organizations it is in. If you are in two or more organizations, choose **All**, one organization or **Just me** at the top to narrow the list. Organizations never see which others a computer is in.
+**Computers** lists your connected computers and the ones your organizations list, each once, with the organizations it is in. If you are in two or more organizations, choose **All**, one organization or **Just me** at the top to narrow the list. A code-paired computer you share can still appear once with its allocation controls when code-free account access is off. Fleet hides an organization's computer details when you lose access to them. Organizations never see which others a computer is in.
 
 **Map** draws every computer as a laptop, desktop, server or VM. A lit screen is working, a green light is free, and a faded one is asleep or not taking work. Drag to move, pinch or hold Ctrl (Command on a Mac) and scroll to zoom, or use the arrow keys. Choose a computer to see its work, its automations and when it takes work.
 

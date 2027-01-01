@@ -100,6 +100,45 @@ describe('pictures of a synced chat that are not here (#3298)', () => {
   });
 });
 
+describe('an imported message with attached documents (#4097)', () => {
+  const message = {
+    id: 'm1', role: 'user' as const, content: 'Summarise this.', createdAt: 1,
+    attachments: [{ name: 'notes.txt', text: 'abc' }, { name: 'page.html', text: '<script>alert(1)</script>' }],
+  };
+
+  it('shows each one closed, by name, with its text as plain text inside', () => {
+    const html = renderToStaticMarkup(<MessageBubble message={message} />);
+
+    const shown = [...html.matchAll(/<details[^>]*>(.*?)<\/details>/g)].map((m) => m[1]);
+    expect(shown).toHaveLength(2);
+    expect(html).not.toMatch(/<details[^>]*\sopen/);
+    expect(shown[0]).toMatch(/<summary[^>]*>notes\.txt<span[^>]*> · 1 KB<\/span><\/summary><pre[^>]*>abc<\/pre>/);
+    expect(shown[1]).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).not.toContain('<script>');
+    expect(html.indexOf('notes.txt')).toBeLessThan(html.indexOf('Summarise this.'));
+  });
+
+  it('offers no Edit, Reset here or Split here, which would re-send it without its attachments', () => {
+    const actions = { onResend: vi.fn(), onReset: vi.fn(), onSplit: vi.fn() };
+
+    const attached = renderToStaticMarkup(<MessageBubble message={message} {...actions} />);
+    const plain = renderToStaticMarkup(<MessageBubble message={{ ...message, attachments: undefined }} {...actions} />);
+
+    for (const label of ['>Edit<', '>Reset here<', '>Split here<']) {
+      expect(attached).not.toContain(label);
+      expect(plain).toContain(label);
+    }
+    expect(attached).toContain('Copy');
+  });
+
+  it('shows a message that is only an attachment', () => {
+    const html = renderToStaticMarkup(<MessageBubble message={{ ...message, content: '', attachments: [{ name: 'a.md', text: '# A' }] }} />);
+
+    expect(html).toContain('<summary');
+    expect(html).toContain('# A');
+  });
+});
+
 describe('narration replies', () => {
   const spoken = { task: 'narrate' as const, engine: 'system' as const, voiceId: 'Samantha', speed: 1.1, format: 'm4a' as const, askedFormat: 'mp3' as const, parts: [{ title: 'Intro', text: 'Hello there.' }, { title: null, text: 'Bye.' }], ms: 900 };
   const message = { id: 'n1', role: 'assistant' as const, content: '', createdAt: 1, audio: [{ src: 'data:audio/mp4;base64,AA==', mime: 'audio/mp4', name: 'narration.m4a' }], spoken };
