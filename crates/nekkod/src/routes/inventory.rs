@@ -630,6 +630,7 @@ pub const MACHINE: &[&str] = &[
     "engine:loadTimes",
     "engine:loadedIds",
     "engine:memory",
+    "engine:modelSetup",
     "engine:models",
     "engine:resident",
     "engine:residentTtl",

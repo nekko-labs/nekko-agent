@@ -30,7 +30,7 @@ Rounds of the design: v1 had a light highlight sweeping plum text with a pulsing
 - While a reply streams, no half-written word is shown, and the text is its usual ink.
 - When the turn ends, the full text (including its last word) shows at once and nothing moves.
 - Under reduced motion, from the OS or the setting, nothing moves while streaming.
-- Streaming stays inside the speed contract's per-frame budgets (`stream_frame_work`, keypress-to-paint while streaming, the long-reply and concurrent probes): the fade's work grows only with the new text, not the reply's length.
+- Streaming stays inside the speed contract's per-frame budgets (`stream_frame_work`, keypress-to-paint while streaming, the long-reply and concurrent probes): the fade's work grows only with the new text, not the reply's length. Its highlight styles sit on the live reply alone (`.word-fade`), so no other element of the app pays for them (#1998).
 
 ## Status
 

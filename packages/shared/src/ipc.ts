@@ -147,6 +147,7 @@ export const IpcChannels = {
   engineInstallLatest: 'engine:installLatest',
   engineUninstall: 'engine:uninstall',
   engineSettingsSave: 'engine:settings',
+  engineModelSetup: 'engine:modelSetup',
   engineModels: 'engine:models',
   engineImportModel: 'engine:importModel',
   engineDeleteModel: 'engine:deleteModel',

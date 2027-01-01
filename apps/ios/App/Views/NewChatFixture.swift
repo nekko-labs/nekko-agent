@@ -127,6 +127,17 @@ struct ModelTabsFixture: View {
                 ready = true
                 return
             }
+            if ProcessInfo.processInfo.arguments.contains("-uiTestModelSetup") {
+                store.seedModelsForUITest(providers: [
+                    ["id": "anthropic", "kind": "anthropic", "label": "Claude API", "enabled": true],
+                    ["id": "nekko-engine", "kind": "llamacpp", "label": "Model Server", "enabled": true],
+                ], models: [
+                    "anthropic": [["id": "claude-opus-5-5", "name": "Claude Opus 5.5"]],
+                    "nekko-engine": [["id": "qwen3:8b", "providerId": "nekko-engine", "name": "Qwen3 8B", "loaded": true]],
+                ])
+                ready = true
+                return
+            }
             store.seedModelsForUITest(providers: [
                 ["id": "anthropic", "kind": "anthropic", "label": "Claude API", "enabled": true],
                 ["id": "ollama", "kind": "ollama", "label": "Ollama", "enabled": true],
