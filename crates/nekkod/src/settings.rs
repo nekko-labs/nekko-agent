@@ -136,6 +136,14 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
     tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())
 }
 
+pub async fn phone_allocation(s: &Arc<Settings>, patch: Value) -> Result<(), String> {
+    let store = s.store.clone();
+    let p = patch.clone();
+    let next = blocking(move || store.update_phone_allocation(&p)).await??;
+    s.changed(&next, &patch);
+    Ok(())
+}
+
 pub async fn route(s: &Arc<Settings>, channel: &str, args: &[Value]) -> Result<Value, String> {
     let store = s.store.clone();
     let patch = args.first().cloned().unwrap_or(Value::Null);

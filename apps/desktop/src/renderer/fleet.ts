@@ -4,7 +4,7 @@ import { isCloudRelay, type CloudStatus, type ComputerStatus, type FleetAllocati
 import type { Form, Host, Preference, Tier } from './views/fleetRouting.js';
 import { hasAppChrome } from './chrome.js';
 import { activeProfile } from './profiles.js';
-import { setHasFleet, useStore } from './store.js';
+import { setHasFleet, useStore, viewEnabled } from './store.js';
 
 /**
  * Fleet's saved state for one profile (#5130): each computer's part in the
@@ -269,7 +269,7 @@ export async function allocationReady(placement = false): Promise<boolean> {
       void useStore.getState().refreshComputers();
       return false;
     }
-    if (!current.experimental?.fleet) return false;
+    if (!viewEnabled('fleet', current)) return false;
     if (!current.fleetAllocation) {
       // Only an explicit unsupported-channel response permits the legacy local choices.
       const supported = await window.nekko.fleetAllocationSupported?.();

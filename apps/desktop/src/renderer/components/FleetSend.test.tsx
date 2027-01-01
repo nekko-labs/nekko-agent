@@ -30,6 +30,20 @@ beforeEach(() => {
   useFleet.getState().setHost('box', { model: 'm', tier: 'Heavy', dedicated: true });
 });
 
+it('routes work for an organization with the experimental switch off', async () => {
+  activity = { box: idle };
+  useStore.setState({ hasFleet: true });
+  const settings = vi.spyOn(api, 'getSettings').mockResolvedValueOnce({ ...(await api.getSettings()), experimental: { fleet: false } });
+  try {
+    useFleet.getState().enqueue({ sessionId: 's', text: 'organization', effort: 'Quick' });
+    await drainQueue();
+    expect(api.sendChat).toHaveBeenCalledOnce();
+  } finally {
+    settings.mockRestore();
+    useStore.setState({ hasFleet: false });
+  }
+});
+
 it('leaves queued work with its original profile on a switch during routing', async () => {
   activity = { box: idle };
   useFleet.getState().enqueue({ sessionId: 's', text: 'private', effort: 'Quick' });

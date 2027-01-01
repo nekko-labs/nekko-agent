@@ -147,3 +147,5 @@ Before routing a prompt, Fleet reads the active profile even with a healthy conn
 When a refused edit is followed by an empty Allocation, both phones keep its explanation on Fleet above the map.
 
 A daemon that explicitly lacks shared Allocation uses this profile’s local choices. An empty reply, disabled Fleet or a failed read never authorizes local fallback.
+
+Organization membership enables desktop Fleet independently of the experimental setting. Pending Android hours saves survive navigation but not a link change. Phone saves check the Fleet flag under the settings lock.

@@ -167,7 +167,7 @@ fun AutomationsScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val cache = listCache ?: remember(context) { runCatching { (context.applicationContext as com.nekko.android.NekkoApp).automationLists }.getOrNull() }
     val map = remember(repo, computerId, cache) { AutomationMapController(com.nekko.android.beyond.RepoMapHost(repo, computerId), cache, scope) }
-    val allocation = remember(map) { com.nekko.android.beyond.FleetAllocationController(com.nekko.android.beyond.RepoMapHost(repo, computerId), { repo.state.value.active?.name.orEmpty() }, scope) }
+    val allocation = remember(map) { com.nekko.android.beyond.FleetAllocationController(com.nekko.android.beyond.RepoMapHost(repo, computerId), { repo.state.value.active?.name.orEmpty() }, repo.appScope) }
     val online = c.conn == RelayState.ONLINE
     LaunchedEffect(allocation, online) { if (online) allocation.load() }
     // Offline too: what each computer listed last still shows.

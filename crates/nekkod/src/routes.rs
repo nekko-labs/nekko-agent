@@ -1221,6 +1221,8 @@ pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<V
     }
     if matches!(caller, Caller::Phone) && channel == "fleet:setAllocation" {
         crate::fleet_allocation::admit_phone(ctx).await?;
+        args.resize(1, Value::Null);
+        args.push(json!(true));
     }
     let bound = callers::admit(ctx, caller, channel, &mut args)?;
     if channel == "session:create" {

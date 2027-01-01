@@ -53,7 +53,12 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             };
             let next = changed(&from, &change)?;
             let settings = ctx.profiles.stores(&profile).settings.clone();
-            crate::settings::route(&settings, "settings:update", &[json!({ KEY: next })]).await?;
+            let patch = json!({ KEY: next });
+            if args.get(1) == Some(&Value::Bool(true)) {
+                crate::settings::phone_allocation(&settings, patch).await?;
+            } else {
+                crate::settings::route(&settings, "settings:update", &[patch]).await?;
+            }
             ctx.hub.publish(CHANGED, json!({ "profile": profile, "allocation": next }), false);
             Ok(next)
         }
