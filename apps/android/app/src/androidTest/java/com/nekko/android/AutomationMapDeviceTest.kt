@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
@@ -69,7 +70,7 @@ class AutomationMapDeviceTest {
     @Volatile private var flowUpdatedAt = 5L
     @Volatile private var many = 0
     @Volatile private var silent = false
-    @Volatile private var mapOn = true
+    @Volatile private var current = true
     @Volatile private var draftJson: String? = null
     private lateinit var repo: ComputersRepository
 
@@ -178,7 +179,7 @@ class AutomationMapDeviceTest {
         override fun reconnect() = Unit
         override suspend fun callWithTimeout(timeoutMs: Long, channel: String, vararg args: JsonElement) = call(channel, *args)
         override suspend fun call(channel: String, vararg args: JsonElement): JsonElement = when (channel) {
-            Channels.SETTINGS_GET -> WireJson.parseToJsonElement("""{"defaultProviderId":"anthropic","defaultModelId":"claude-opus-4-7","experimental":{"newAutomations":$mapOn}}""")
+            Channels.SETTINGS_GET -> WireJson.parseToJsonElement("""{"defaultProviderId":"anthropic","defaultModelId":"claude-opus-4-7","experimental":{"newAutomations":$current}}""")
             Channels.TASKS_LIST -> WireJson.parseToJsonElement("""[{"id":"day","title":"Daily wrap","status":"active","nextRunAt":${System.currentTimeMillis() + 86_400_000},"waitingSince":${System.currentTimeMillis() - 120_000}}]""")
             Channels.WORKFLOWS_LIST -> WireJson.parseToJsonElement(workflows())
             Channels.AUTOMATIONS_WAITING -> WireJson.parseToJsonElement("[]")
@@ -254,7 +255,6 @@ class AutomationMapDeviceTest {
                 }
             }
         }
-        if (!mapOn) return
         awaitTag("map.body")
         compose.onNodeWithTag("map.switch.automations").performClick()
         if (rows) awaitTag("map.row.report")
@@ -378,13 +378,11 @@ class AutomationMapDeviceTest {
         assertTrue(signed[0], signed[0].contains("\"enabled\":true"))
     }
 
-    /** The "before": the same computer with the switch off shows the screen as it was. */
-    @Test fun withTheSwitchOffTheScreenIsAsItWas() {
-        mapOn = false
+    @Test fun anOlderComputerStillShowsTheMapAndSaysToUpdate() {
+        current = false
         open()
-        awaitTag("automations.list")
-        compose.onNodeWithTag("map.body").assertDoesNotExist()
-        shots("map-switch-off")
+        compose.onNodeWithTag("map.note").assertTextContains("Update Nekko Agent on", substring = true)
+        shots("map-older-computer")
     }
 
     /** The tour for the pull request, recorded: list, the rail, an open automation, a stop, a draft, Keep. */

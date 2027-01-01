@@ -284,7 +284,7 @@ private final class MapConnection: RemoteConnection, ProofCaller, @unchecked Sen
     func call(_ channel: String, _ args: [JSONValue], timeout: TimeInterval?) async throws -> JSONValue {
         switch channel {
         case Channels.settingsGet:
-            return ["experimental": ["newAutomations": .bool(!Self.has("-uiTestAutomationMapOff"))], "defaultProviderId": "p", "defaultModelId": "m"]
+            return ["experimental": ["newAutomations": .bool(!Self.has("-uiTestAutomationMapOlder"))], "defaultProviderId": "p", "defaultModelId": "m"]
         case Channels.workflowsList: return workflows
         case Channels.tasksList: return tasks
         case Channels.automationsFlow: return try flow(args.first?.string ?? "")

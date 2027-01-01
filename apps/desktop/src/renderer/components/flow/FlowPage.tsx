@@ -197,6 +197,3 @@ function AskBox({ names, opened, picked, onAsk, onDrop }: { names: Names; opened
     </form>
   );
 }
-
-/** Whether the new map is on: with the rest of the new automations, until they ship (#5829). */
-export const useFlowMap = () => useStore((s) => s.settings?.experimental?.newAutomations === true);

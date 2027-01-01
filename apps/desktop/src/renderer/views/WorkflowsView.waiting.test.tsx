@@ -37,11 +37,13 @@ beforeEach(async () => {
       return async () => null;
     },
   }) as never;
-  useStore.setState({ settings: { providers: [], workspaces: [], mcpServers: [] }, workflowFocus: { workflowId: 'w', runId: 'live' } } as never);
+  useStore.setState({ settings: { providers: [], workspaces: [], mcpServers: [] }, workflowFocus: null } as never);
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
   await act(async () => { root.render(<WorkflowsView />); });
   await act(async () => {});
+  await act(async () => [...host.querySelectorAll<HTMLElement>('[role=tab]')].find((b) => b.textContent === 'List')!.click());
+  await act(async () => host.querySelector<HTMLElement>('[data-workflow-row="w"] button[aria-expanded]')!.click());
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.clearAllMocks(); });
 

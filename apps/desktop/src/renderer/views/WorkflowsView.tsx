@@ -45,7 +45,7 @@ import { hasAppChrome } from '../chrome.js';
 import { CiRunnersView, watchRunnerPresence, type RunnerPresence } from './CiRunnersView.js';
 import { useShown } from '../simpleMode.js';
 import { readWorkflows, readRunners } from '../components/flow/flowReads.js';
-import { FlowPage, useFlowMap } from '../components/flow/FlowPage.js';
+import { FlowPage } from '../components/flow/FlowPage.js';
 import { useFlowScope } from '../components/flow/flowScope.js';
 import { QuietTabs } from '../components/primitives/Quiet.js';
 import { forwardWheelToContent } from '../railWheel.js';
@@ -129,12 +129,9 @@ export function WorkflowsView() {
   const [section, setSection] = useState<'tasks' | 'ci' | 'system'>(ciRunnersFocus ? 'ci' : systemFocus ? 'system' : 'tasks');
   const [runners, setRunners] = useState<RunnerPresence>('none');
   const workflowFocus = useStore((s) => s.workflowFocus);
-  // The flow map comes first where the new automations are on (#5815); the list keeps history, categories and the rest.
-  const flow = useFlowMap();
+  // The flow map comes first (#5815); the list keeps history, categories and the rest.
   const [listed, setListed] = useState(ciRunnersFocus || systemFocus);
-  const mapped = flow && !listed;
-  /** A run a notification asked to show; its row opens on that run. */
-  const [focusRun, setFocusRun] = useState<{ workflowId: string; runId: string } | null>(null);
+  const mapped = !listed;
 
   useEffect(() => {
     let initial = true;
@@ -178,28 +175,12 @@ export function WorkflowsView() {
   useEffect(() => {
     if (!workflowFocus) return;
     if (workflowFocus.edit) setToEdit(workflowFocus.workflowId);
-    if (flow) {
-      setListed(false);
-      // The map takes its own page's place first, and that starts it afresh.
-      useFlowScope.getState().enter('automations');
-      useFlowScope.setState({ open: `here/${workflowFocus.workflowId}`, tags: {}, step: null, saying: null, draft: null, camera: null });
-      useStore.setState({ workflowFocus: null });
-      return;
-    }
-    setFocusRun(workflowFocus);
-    setExpanded(workflowFocus.workflowId);
-    setFilter({});
+    setListed(false);
+    // The map takes its own page's place first, and that starts it afresh.
+    useFlowScope.getState().enter('automations');
+    useFlowScope.setState({ open: `here/${workflowFocus.workflowId}`, tags: {}, step: null, saying: null, draft: null, camera: null });
     useStore.setState({ workflowFocus: null });
   }, [workflowFocus]);
-
-  // Scroll once, when the row exists (the snapshot may still be loading), then let go.
-  useEffect(() => {
-    if (!focusRun) return;
-    const row = document.querySelector(`[data-workflow-row="${CSS.escape(focusRun.workflowId)}"]`);
-    if (!row) return;
-    row.scrollIntoView({ block: 'nearest' });
-    setFocusRun(null);
-  }, [focusRun, snapshot]);
 
   const togglePaused = async (next: boolean) => {
     try {
@@ -279,7 +260,7 @@ export function WorkflowsView() {
   const page = section === 'system' ? 'system' : ciShown ? section : 'tasks';
   /** Open one that was just made, on whichever of the two is up. */
   const show = (id: string) => { setExpanded(id); if (mapped) useFlowScope.setState({ open: `here/${id}`, tags: {}, step: null, saying: null, draft: null, camera: null }); };
-  const tabs = flow && <QuietTabs<'map' | 'list'> label={tx('Automations')} value={mapped ? 'map' : 'list'} onChange={(v) => setListed(v === 'list')} items={[{ value: 'map', label: tx('Map') }, { value: 'list', label: tx('List') }]} />;
+  const tabs = <QuietTabs<'map' | 'list'> label={tx('Automations')} value={mapped ? 'map' : 'list'} onChange={(v) => setListed(v === 'list')} items={[{ value: 'map', label: tx('Map') }, { value: 'list', label: tx('List') }]} />;
   return (
     <div className={mapped ? 'flow-automations' : 'automations-layout'} onWheel={(e) => { if (!mapped) forwardWheelToContent(e, contentRef.current); }}>
       {mapped ? <>
@@ -291,7 +272,7 @@ export function WorkflowsView() {
       {/* Automations' sections, then the scheduled tasks list's filters */}
       <aside className="automations-rail">
         {!hasAppChrome && <h1 className="view-title">{tx('Automations')}</h1>}
-        {tabs && <div className="mb-3">{tabs}</div>}
+        <div className="mb-3">{tabs}</div>
         <nav aria-label={tx('Automations sections')} className="models-navigation" data-workflows-subnav>
           {([
             { id: 'tasks', label: tx('Scheduled tasks'), Icon: WorkflowIcon },
@@ -495,7 +476,6 @@ export function WorkflowsView() {
                 onDuplicate={duplicate}
                 onDelete={remove}
                 onToggle={toggleEnabled}
-                focusRun={focusRun}
               />
             ))}
           </div>
@@ -573,7 +553,7 @@ function CategoryRow({ label, count, active, onClick }: { label: string; count: 
 }
 
 function WorkflowGroupBlock({
-  label, workflows, runsByWorkflow, grouping, expanded, busyId, onExpand, onRun, onEdit, onDuplicate, onDelete, onToggle, focusRun,
+  label, workflows, runsByWorkflow, grouping, expanded, busyId, onExpand, onRun, onEdit, onDuplicate, onDelete, onToggle,
 }: {
   label: string;
   workflows: Workflow[];
@@ -587,7 +567,6 @@ function WorkflowGroupBlock({
   onDuplicate: (wf: Workflow) => void;
   onDelete: (wf: Workflow) => void;
   onToggle: (wf: Workflow) => void;
-  focusRun: { workflowId: string; runId: string } | null;
 }) {
   const [open, setOpen] = useState(true);
   const [showAll, setShowAll] = useState(false);
@@ -617,7 +596,6 @@ function WorkflowGroupBlock({
               onDuplicate={() => onDuplicate(wf)}
               onDelete={() => onDelete(wf)}
               onToggle={() => onToggle(wf)}
-              focusRunId={focusRun?.workflowId === wf.id ? focusRun.runId : undefined}
             />
           ))}
           {hidden > 0 && (
@@ -632,7 +610,7 @@ function WorkflowGroupBlock({
 }
 
 function WorkflowRow({
-  wf, runs, grouping, expanded, busy, onExpand, onRun, onEdit, onDuplicate, onDelete, onToggle, focusRunId,
+  wf, runs, grouping, expanded, busy, onExpand, onRun, onEdit, onDuplicate, onDelete, onToggle,
 }: {
   wf: Workflow;
   runs: WorkflowRun[];
@@ -645,7 +623,6 @@ function WorkflowRow({
   onDuplicate: () => void;
   onDelete: () => void;
   onToggle: () => void;
-  focusRunId?: string;
 }) {
   const openChatPane = useStore((s) => s.openChatPane);
   const setView = useStore((s) => s.setView);
@@ -743,14 +720,13 @@ function WorkflowRow({
         </span>
       </div>
 
-      {expanded && <WorkflowDetail wf={wf} runs={runs} live={live} focusRunId={focusRunId} onRun={onRun} />}
+      {expanded && <WorkflowDetail wf={wf} runs={runs} live={live} onRun={onRun} />}
     </div>
   );
 }
 
-function WorkflowDetail({ wf, runs, live, focusRunId, onRun }: { wf: Workflow; runs: WorkflowRun[]; live?: WorkflowRun; focusRunId?: string; onRun: () => void }) {
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(focusRunId ?? null);
-  useEffect(() => { if (focusRunId) setSelectedRunId(focusRunId); }, [focusRunId]);
+function WorkflowDetail({ wf, runs, live, onRun }: { wf: Workflow; runs: WorkflowRun[]; live?: WorkflowRun; onRun: () => void }) {
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   // Something may have been connected, or signed out, since it was last looked at.
   useEffect(() => { void window.nekko.checkWorkflowSetup(wf.id).catch(() => {}); }, [wf.id]);
   // Every open question is asked, whichever run is picked below.

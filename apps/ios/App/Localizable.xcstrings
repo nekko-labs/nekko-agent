@@ -8081,86 +8081,6 @@
         }
       }
     },
-    "Waiting for your yes": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wartet auf dein Ja"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Espera tu sí"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Attend votre oui"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "あなたの「はい」を待っています"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esperando o seu sim"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "等待你同意"
-          }
-        }
-      }
-    },
-    "Waiting for your yes. Answer it on %@.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wartet auf dein Ja. Antworte auf %@."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Espera tu sí. Responde en %@."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Attend votre oui. Répondez sur %@."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "あなたの「はい」を待っています。%@で回答してください。"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esperando o seu sim. Responda no %@."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "等待你同意。请在 %@ 上回答。"
-          }
-        }
-      }
-    },
     "Add someone, and choose what they can do.": {
       "localizations": {
         "de": {
@@ -17542,46 +17462,6 @@
         }
       }
     },
-    "%@ started": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ gestartet"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ iniciado"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ démarré"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ を開始しました"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ iniciado"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ 已开始"
-          }
-        }
-      }
-    },
     "%@ tokens in use": {
       "localizations": {
         "de": {
@@ -22971,6 +22851,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "自动化"
+          }
+        }
+      }
+    },
+    "Update Nekko Agent on %@ to change automations from this phone.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktualisiere Nekko Agent auf %@, um Automatisierungen von diesem Gerät aus zu ändern."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualiza Nekko Agent en %@ para cambiar las automatizaciones desde este teléfono."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mettez à jour Nekko Agent sur %@ pour modifier les automatisations depuis ce téléphone."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このスマートフォンからオートメーションを変更するには、%@ の Nekko Agent をアップデートしてください。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualize o Nekko Agent em %@ para alterar as automações neste telefone."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请更新 %@ 上的 Nekko Agent，以便在这部手机上更改自动化。"
           }
         }
       }
@@ -29961,46 +29881,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法读取日志"
-          }
-        }
-      }
-    },
-    "Couldn’t run it": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Konnte nicht ausgeführt werden"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo ejecutar"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Exécution impossible"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "実行できませんでした"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível executar"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法运行"
           }
         }
       }
@@ -39381,46 +39261,6 @@
         }
       }
     },
-    "No automations yet. Set them up on %@, and run them from here.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Noch keine Automatisierungen. Richte sie auf %@ ein und führe sie von hier aus."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aún no hay automatizaciones. Configúralas en %@ y ejecútalas desde aquí."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucune automatisation pour l’instant. Configurez-les sur %@ et lancez-les d’ici."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "オートメーションはまだありません。%@ で設定すると、ここから実行できます。"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nenhuma automação ainda. Configure em %@ e execute daqui."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "还没有自动化。请在 %@ 上设置，然后在这里运行。"
-          }
-        }
-      }
-    },
     "No changes": {
       "localizations": {
         "de": {
@@ -48195,46 +48035,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "规则"
-          }
-        }
-      }
-    },
-    "Run %@ now": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ jetzt ausführen"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ejecutar %@ ahora"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lancer %@ maintenant"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ を今すぐ実行"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Executar %@ agora"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "立即运行 %@"
           }
         }
       }

@@ -273,6 +273,9 @@ internal fun AutomationMapBody(
     mic: MicUi?,
     modifier: Modifier = Modifier,
     allocation: FleetAllocationController? = null,
+    /** Said above the rows: automations are paused, or the computer needs an update. */
+    notes: List<String> = emptyList(),
+    onExamples: (() -> Unit)? = null,
 ) {
     val s by c.state.collectAsStateWithLifecycle()
     val p = Nekko.palette
@@ -329,7 +332,7 @@ internal fun AutomationMapBody(
                     s, c, wide, openGroup, waiting, Modifier.weight(1f).fillMaxHeight(),
                     onGroup = { openGroup = if (openGroup == it) null else it },
                     onQuestion = onQuestion, onOpenChat = onOpenChat,
-                    onRemote = { connectTo = it },
+                    onRemote = { connectTo = it }, notes = notes, onExamples = onExamples,
                 )
                 if (wide && s.open != null) {
                     Column(Modifier.width(380.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(end = 16.dp, top = 8.dp).testTag("map.detail")) {
@@ -441,6 +444,8 @@ private fun MapPane(
     onQuestion: (String) -> Unit,
     onOpenChat: (String) -> Unit,
     onRemote: (FlowComputer) -> Unit,
+    notes: List<String>,
+    onExamples: (() -> Unit)?,
 ) {
     val p = Nekko.palette
     val rows = remember(s.computers, s.tags, s.page, s.open, s.draft?.callId, openGroup, wide, waiting.runs, s.loaded) { mapRows(s, wide, openGroup, waiting) }
@@ -480,6 +485,7 @@ private fun MapPane(
             Modifier.fillMaxSize().padding(end = if (railApps.isEmpty()) 0.dp else RAIL_WIDTH).testTag("automations.list"), state = listState,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = if (railApps.isEmpty()) 16.dp else GUTTER, top = 4.dp, bottom = 24.dp),
         ) {
+            notes.forEach { note -> item("note:$note") { Text(note, color = p.warning, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp).testTag("map.note")) } }
             if (!s.loaded) item("loading") { CircularProgressIndicator(color = p.accent, modifier = Modifier.padding(16.dp)) }
             if (s.error != null && s.loaded) item("error") { Text(s.error.orEmpty(), color = p.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp)) }
             rows.forEach { row ->
@@ -511,6 +517,7 @@ private fun MapPane(
                     }
                 }
             }
+            if (onExamples != null && s.loaded) item("examples") { TextButton(onClick = onExamples, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.automation_show_examples)) } }
         }
         if (railApps.isNotEmpty()) {
             // One canvas for every line of the rows on screen, never one view per line.
@@ -768,6 +775,9 @@ private fun OpenLine(s: MapState, c: AutomationMapController, item: FlowItem, co
         stops.forEachIndexed { i, stop ->
             StopRow(stop, first = i == 0, last = i == stops.lastIndex, selected = s.step == stop.key, flow = read, full = full, onOpenChat = onOpenChat, onClick = { c.pickStep(stop.key) })
             s.saying?.takeIf { it.atStop == stop.key }?.let { Box(Modifier.padding(start = 40.dp, bottom = 8.dp)) { SayingBubble(it, onOpenChat) { c.stop() } } }
+        }
+        s.results[item.id]?.takeIf { item.task && !item.remote }?.let {
+            Text(it, color = p.inkSoft, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 6.dp).testTag("map.result"))
         }
         if (s.draft == null && !item.remote && (item.enabled || item.state == FlowState.NEEDS || item.task)) {
             val started = item.key in s.started
