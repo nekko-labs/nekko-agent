@@ -3,6 +3,8 @@ import { RemoteOutput } from './RemoteOutput.js';
 import { useAwayChat } from '../chatPlace.js';
 import { computerIdOf, type FileContent } from '@nekko-agent/shared';
 import { LOCAL_IMAGE_EXT } from '../localImages.js';
+import { LOCAL_VIDEO_EXT } from '../videoFile.js';
+import { VideoCard } from './VideoCard.js';
 import { LocalImageCard } from './LocalImageCard.js';
 import type { ChatArtifact } from '../chatArtifacts.js';
 import { mainCheckoutPath } from '../artifactPaths.js';
@@ -159,6 +161,8 @@ export function ChatArtifacts({ artifacts: named, sessionId, knownPaths, working
   return <div className="chat-artifact-grid my-2 grid" aria-label="Response artifacts">
     {artifacts.map(artifact => artifact.live
       ? <LivePreviewCard key={artifact.path} artifact={artifact} sessionId={sessionId} knownPaths={knownPaths} working={working} basePath={basePath} />
+      : LOCAL_VIDEO_EXT.test(artifact.path)
+      ? <VideoCard key={artifact.path} path={artifact.path} title={artifact.title} sessionId={sessionId} away={remote} />
       : remote
       ? sandbox ? null : <RemoteOutput key={sessionId + ':' + artifact.path} path={artifact.path} sessionId={sessionId} card={artifact} />
       : LOCAL_IMAGE_EXT.test(artifact.path)

@@ -6,6 +6,8 @@ import { flushSync } from 'react-dom';
 import type { LineComment, PreviewTextEdit } from '@nekko-agent/shared';
 import { applyTextEdit } from './htmlTextEdit.js';
 import { Markdown } from './Markdown.js';
+import { LocalVideo } from './VideoCard.js';
+import { LOCAL_VIDEO_EXT } from '../videoFile.js';
 import { ArtifactPreview, MermaidDiagram } from './ArtifactPreview.js';
 import { FileTypeIcon } from '../fileIcons.js';
 import { ExternalIcon, CloseIcon, UndoIcon, RedoIcon, CopyIcon, PasteIcon, CheckIcon } from '../icons.js';
@@ -732,6 +734,8 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
             </p>
           ) : image ? (
             <img src={image} alt={name} className="mx-auto max-h-full max-w-full object-contain p-4" />
+          ) : LOCAL_VIDEO_EXT.test(path) && binary ? (
+            <LocalVideo path={path} title={name} fill />
           ) : binary ? (
             <p className="p-4 text-xs text-ink-faint">{tx("Binary file, can't display as text.")}</p>
           ) : isHtml && preview ? (

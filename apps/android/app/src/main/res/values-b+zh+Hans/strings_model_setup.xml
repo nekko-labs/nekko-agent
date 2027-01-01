@@ -27,4 +27,7 @@
     <string name="setup_lazytables">按需加载表</string>
     <string name="setup_ttlseconds">保持加载（秒）</string>
     <string name="setup_thinking">思考</string>
+    <string name="setup_incompatible_edits">部分更改不适用于此引擎。</string>
+    <string name="setup_discard_incompatible">放弃不兼容的更改</string>
+    <string name="setup_resolve_draft">请选择“无”或兼容的草稿模型。</string>
 </resources>

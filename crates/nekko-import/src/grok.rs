@@ -158,8 +158,9 @@ fn chat(entry: &Value, held: &dyn Fn(&str) -> bool) -> Option<Option<Chat>> {
         };
         let attachments = r.get("file_attachments").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
         missing_attachments += attachments.iter().filter(|a| !a.as_str().is_some_and(held)).count();
-        let text = r.get("message").and_then(Value::as_str).unwrap_or_default();
-        // A reply with no words of its own (a tool step) is left out and counted.
+        let text = strip_citations(r.get("message").and_then(Value::as_str).unwrap_or_default());
+
+        // A reply with no words of its own (a tool step, or only citations) is left out and counted.
         if text.trim().is_empty() {
             no_text += 1;
             continue;
@@ -187,6 +188,47 @@ fn chat(entry: &Value, held: &dyn Fn(&str) -> bool) -> Option<Option<Chat>> {
         missing_attachments,
         no_text,
     }))
+}
+
+const RENDER_OPEN: &str = "<grok:render";
+const RENDER_CLOSE: &str = "</grok:render>";
+
+/// Remove Grok's inline `<grok:render …>…</grok:render>` blocks (search citations that hold only an id), keeping
+/// the words around them. From a block that never closes, or opens another before closing, the text is left as it is.
+fn strip_citations(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+
+    while let Some(start) = rest.find(RENDER_OPEN) {
+        let after = start + RENDER_OPEN.len();
+
+        // `<grok:renderer` or the like is someone's words, not the markup.
+        if !rest[after..].starts_with(|c: char| c == '>' || c.is_whitespace()) {
+            out.push_str(&rest[..after]);
+            rest = &rest[after..];
+            continue;
+        }
+
+        let Some(len) = rest[after..].find(RENDER_CLOSE) else { break };
+        if rest[after..after + len].contains(RENDER_OPEN) {
+            break;
+        }
+
+        out.push_str(&rest[..start]);
+        rest = &rest[after + len + RENDER_CLOSE.len()..];
+
+        // A block written after a space would leave two, or a space before punctuation: keep none.
+        if rest
+            .chars()
+            .next()
+            .is_none_or(|c| c.is_whitespace() || matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']'))
+        {
+            out.truncate(out.trim_end_matches([' ', '\t']).len());
+        }
+    }
+
+    out.push_str(rest);
+    out
 }
 
 #[cfg(test)]
@@ -527,5 +569,103 @@ mod tests {
 
         assert_eq!(out.chats.iter().map(|c| c.external_id.as_str()).collect::<Vec<_>>(), ["conv-ok"]);
         assert_eq!(out.counts.unreadable, 2);
+    }
+
+    fn card(n: u32) -> String {
+        format!(
+            "<grok:render card_id=\"c{n}\" card_type=\"citation_card\" type=\"render_inline_citation\">\n<argument name=\"citation_id\">{n}</argument>\n</grok:render>"
+        )
+    }
+
+    fn bare(n: u32) -> String {
+        format!(
+            "<grok:render type=\"render_inline_citation\"><argument name=\"citation_id\">{n}</argument></grok:render>"
+        )
+    }
+
+    #[test]
+    fn citation_markup_in_a_reply_is_removed_and_the_words_stay() {
+        let one = format!("Rye needs more water.{}\nSo add 5 percent.", card(1));
+        let several = format!(
+            "Salt slows yeast.{}{} Sugar feeds it.{}\n- Fat {} softens it.",
+            card(2),
+            bare(3),
+            card(4),
+            bare(5)
+        );
+        let mut a = export(
+            vec![conversation(
+                "conv-c",
+                "Search",
+                vec![
+                    response("u1", "human", "Rye?", None, 0),
+                    response("r1", "assistant", &one, Some("u1"), 1),
+                    response("u2", "human", "Salt?", Some("r1"), 2),
+                    response("r2", "assistant", &several, Some("u2"), 3),
+                ],
+            )],
+            &[],
+        );
+
+        let out = read(&mut a).unwrap();
+
+        let kept: Vec<String> = roles_and_text(&out.chats[0]).into_iter().map(|(_, text)| text).collect();
+        assert_eq!(
+            kept,
+            [
+                "Rye?",
+                "Rye needs more water.\nSo add 5 percent.",
+                "Salt?",
+                "Salt slows yeast. Sugar feeds it.\n- Fat softens it."
+            ]
+        );
+        assert_eq!(out.counts, Counts::default());
+    }
+
+    #[test]
+    fn a_reply_that_is_only_citation_markup_counts_as_no_text() {
+        let only = format!("{} {}\n", card(1), bare(2));
+        let mut a = export(
+            vec![conversation(
+                "conv-o",
+                "Only",
+                vec![
+                    response("u1", "human", "Sources?", None, 0),
+                    response("r1", "assistant", &only, Some("u1"), 1),
+                    response("r2", "assistant", "Two sources.", Some("r1"), 2),
+                ],
+            )],
+            &[],
+        );
+
+        let out = read(&mut a).unwrap();
+
+        let kept: Vec<String> = roles_and_text(&out.chats[0]).into_iter().map(|(_, text)| text).collect();
+        assert_eq!(kept, ["Sources?", "Two sources."]);
+        assert_eq!((out.chats[0].no_text, out.counts.no_text), (1, 1));
+    }
+
+    #[test]
+    fn unclosed_or_cut_off_markup_leaves_the_rest_of_the_reply_as_it_is() {
+        let closed_then_open = format!("Proof slowly.{} Then bake.<grok:render type=\"x\">and the rest", card(1));
+
+        assert_eq!(strip_citations(&closed_then_open), "Proof slowly. Then bake.<grok:render type=\"x\">and the rest");
+        assert_eq!(
+            strip_citations("Bake hot.<grok:render type=\"x\" and more"),
+            "Bake hot.<grok:render type=\"x\" and more"
+        );
+        let open_then_closed = format!("Cool it.<grok:render type=\"x\"> then wait.{}", card(2));
+        assert_eq!(strip_citations(&open_then_closed), open_then_closed);
+        assert_eq!(strip_citations("A <grok:renderer> tag.</grok:render>"), "A <grok:renderer> tag.</grok:render>");
+        assert_eq!(strip_citations("No markup here."), "No markup here.");
+        assert_eq!(strip_citations("Keep <b>this</b> and a < sign."), "Keep <b>this</b> and a < sign.");
+    }
+
+    #[test]
+    fn a_citation_after_a_space_leaves_no_space_before_punctuation() {
+        assert_eq!(
+            strip_citations(&format!("Fold it {}, then {}(twice).", bare(1), bare(2))),
+            "Fold it, then (twice)."
+        );
     }
 }

@@ -27,4 +27,7 @@
     <string name="setup_lazytables">Tabellen bei Bedarf laden</string>
     <string name="setup_ttlseconds">Geladen lassen (Sekunden)</string>
     <string name="setup_thinking">Denken</string>
+    <string name="setup_incompatible_edits">Einige Änderungen passen nicht zu dieser Engine.</string>
+    <string name="setup_discard_incompatible">Unpassende Änderungen verwerfen</string>
+    <string name="setup_resolve_draft">Wähle „Keins“ oder ein passendes Entwurfsmodell.</string>
 </resources>
