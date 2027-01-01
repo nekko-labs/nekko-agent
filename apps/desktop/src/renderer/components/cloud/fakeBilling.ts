@@ -49,7 +49,7 @@ export function createFakeBilling(state: BillingState, now: () => number = Date.
     });
     if (state === 'billingFailed') Object.assign(account, { status: 'past_due', currentPeriodEnd: iso(now() - DAY) });
     if (state === 'billingEnding') account.cancelAtPeriodEnd = true;
-    if (state === 'billingEnded') Object.assign(account, { plan: 'free', status: 'canceled', interval: null, currentPeriodEnd: null });
+    if (state === 'billingEnded') Object.assign(account, { plan: 'free', status: 'none', trialAvailable: false, interval: null, currentPeriodEnd: null, paymentMethod: null });
   }
   const price = () => (account.interval === 'year' ? YEARLY : MONTHLY);
   const answer = (): BillingAccount => {
@@ -66,6 +66,7 @@ export function createFakeBilling(state: BillingState, now: () => number = Date.
       case 'GET /v1/billing/plans': return { display: null };
       case 'POST /v1/billing/trial': {
         if (account.status !== 'none') return fail('already-subscribed');
+        if (account.trialAvailable === false) return fail('trial-already-used');
         const card = typeof body.method === 'string' ? CARDS[body.method] ?? fail('payment-method-declined') : null;
         const days = card ? TRIAL + BONUS : TRIAL;
         Object.assign(account, {

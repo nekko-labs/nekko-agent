@@ -47,6 +47,26 @@ describe('the key as people type it', () => {
 });
 
 describe('Recovery key page', () => {
+  it('never says the kit was saved, and says when it could not be made', async () => {
+    const url = URL as unknown as { createObjectURL?: unknown; revokeObjectURL?: unknown };
+    url.createObjectURL = () => { throw new Error('no'); };
+    url.revokeObjectURL = () => {};
+    await show(KEY);
+    const kit = async (until: () => unknown) => {
+      await press('recovery-kit');
+      for (let n = 0; n < 200 && !until(); n++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    };
+    await kit(() => host.querySelector('[role=alert]'));
+    expect(host.querySelector('[role=alert]')!.textContent).toContain('Could not make the kit');
+    expect(q('recovery-kit').textContent).not.toContain('Check that');
+    url.createObjectURL = () => 'blob:kit';
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    await kit(() => q('recovery-kit').textContent!.includes('Check that'));
+    expect(click).toHaveBeenCalledOnce();
+    expect(q('recovery-kit').textContent).toContain('Check that the file is where you want it');
+    expect(host.textContent).not.toContain('kit saved');
+    click.mockRestore();
+  });
   it('shows a new key, checks it group by group, and only the wrong group is marked', async () => {
     await show(KEY);
     expect(q('recovery-key').textContent).toBe(KEY.replace(/-/g, ''));

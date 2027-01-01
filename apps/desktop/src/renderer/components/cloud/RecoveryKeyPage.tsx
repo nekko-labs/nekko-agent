@@ -51,6 +51,13 @@ export function RecoveryKeyPage({ recoveryKey, confirmed, email, onConfirmed, on
     setCopied((n) => n + 1);
     setJustCopied(true);
   };
+  // The app is not told whether the file was kept: the download can still be canceled.
+  const kit = async () => {
+    if (!recoveryKey) return;
+    try { await saveKit(recoveryKey, email); } catch { setError(tx('Could not make the kit. Copy the key instead.')); return; }
+    setError('');
+    setPrinted((n) => n + 1);
+  };
   useEffect(() => {
     if (!justCopied) return;
     const t = setTimeout(() => setJustCopied(false), 1600);
@@ -96,9 +103,9 @@ export function RecoveryKeyPage({ recoveryKey, confirmed, email, onConfirmed, on
       {step === 'save' && recoveryKey && <>
         <KeyShown recoveryKey={recoveryKey} copied={copied} />
         <div className="key-ways">
-          <button type="button" onClick={() => { setPrinted((n) => n + 1); void saveKit(recoveryKey, email); }} data-testid="recovery-kit">
+          <button type="button" onClick={() => void kit()} data-testid="recovery-kit">
             <KitPicture printed={printed} />
-            <span><b className="block text-sm font-medium">{printed ? tx('Recovery kit saved') : tx('Save recovery kit')}</b><span className="text-xs text-ink-faint">{tx('A page to print, with a code your phone can scan')}</span></span>
+            <span><b className="block text-sm font-medium">{tx('Save recovery kit')}</b><span className="text-xs text-ink-faint">{printed ? tx('Check that the file is where you want it before you go on.') : tx('A page to print, with a code your phone can scan')}</span></span>
           </button>
           <button type="button" onClick={() => void copy()} data-testid="recovery-copy">
             <svg width="62" height="80" viewBox="0 0 62 80" fill="none" stroke="var(--ink-faint)" strokeWidth="1.6" aria-hidden="true"><rect x="6" y="14" width="50" height="52" rx="8" fill="var(--surface)" /><circle cx="31" cy="35" r="8" /><path d="M31 43v11m0-4h5" strokeLinecap="round" /></svg>

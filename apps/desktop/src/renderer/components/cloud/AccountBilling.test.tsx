@@ -67,7 +67,8 @@ describe('Plan and billing', () => {
     await press(radio('Yearly'));
     await press(q('billing-change-confirm'));
     expect(radio('Yearly')!.getAttribute('aria-checked')).toBe('true');
-    expect(q('billing-price-display')!.textContent).toContain('each year, next on');
+    expect(q('billing-price-display')!.textContent).toContain('each year');
+    expect(q('billing-upcoming')!.textContent).toMatch(/^Next charge: \$10 on /);
     expect(host.querySelectorAll('[data-testid="billing-invoices-list"] li')).toHaveLength(4);
     // Back to monthly waits for the year to end.
     await press(radio('Monthly'));
@@ -123,6 +124,31 @@ describe('Plan and billing', () => {
     // One trial per account: the API refuses a second.
     expect(q('trial-start-step')).toBeNull();
     expect(q('billing-pay')).toBeNull();
+  });
+
+  it('shows the total the service will charge, tax included, beside the price', async () => {
+    await show('billingActive', (r) => (async (m: 'GET', p: string, b: unknown) => {
+      const a = await r<Record<string, unknown>>(m, p, b);
+      if (p.endsWith('/change/preview')) return { ...a, immediateChargeMinor: 1190, taxMinor: 190 };
+      return p.endsWith('/account') ? { ...a, upcomingInvoice: { subtotalMinor: 100, taxMinor: 19, totalMinor: 119, currency: 'usd', date: '2027-02-01T00:00:00Z' } } : a;
+    }) as BillingRequest);
+    expect(q('billing-upcoming')!.textContent).toContain('$1.19');
+    await press(radio('Yearly'));
+    expect(q('billing-change-preview')!.textContent).toContain('You pay $11.90 now, tax included.');
+    expect(q('billing-upcoming')).toBeNull();
+  });
+
+  it('calls a plan ended from the notice when an older service does not say the trial is used', async () => {
+    const notice = { id: 'payment-retries-ended:1', kind: 'payment-retries-ended', severity: 'urgent', text: '', date: null, action: 'view-plan', dismissible: false };
+    await show('billingFree', (r) => (async (m: 'GET', p: string, b: unknown) => ({ ...(await r<object>(m, p, b)), ...(p.endsWith('/account') ? { notices: [notice] } : {}) })) as BillingRequest);
+    expect(banner().textContent).toContain('We could not take your payment');
+    expect(q('trial-start-step')).toBeNull();
+  });
+
+  it('offers no trial to someone whose plan was given to them', async () => {
+    await show('billingFree', (r) => (async (m: 'GET', p: string, b: unknown) => ({ ...(await r<object>(m, p, b)), ...(p.endsWith('/account') ? { plan: 'pro', trialAvailable: false } : {}) })) as BillingRequest);
+    expect(banner().textContent).toContain('Active');
+    expect(q('trial-start-step')).toBeNull();
   });
 
   it('reads the account again after saving billing details, as the answer is not one', async () => {

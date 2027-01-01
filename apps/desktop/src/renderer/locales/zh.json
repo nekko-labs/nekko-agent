@@ -5099,7 +5099,6 @@
   "One moment…": "请稍候…",
   "Only you can open it": "只有你能打开",
   "Pro keeps your chats in sync and puts your computers to work together.": "Pro 让你的聊天保持同步，并让你的电脑协同工作。",
-  "Recovery kit saved": "恢复套件已保存",
   "Removing… See progress": "正在移除… 查看进度",
   "Renews {date}": "{date} 续订",
   "Save it": "保存它",
@@ -5156,5 +5155,9 @@
   "{n} days left to try": "试用还剩 {n} 天",
   "{size} free": "{size} 可用",
   "{size} used": "已用 {size}",
-  "{size}, encrypted": "{size}，已加密"
+  "{size}, encrypted": "{size}，已加密",
+  "Next charge: {amount} on {date}": "下次扣款：{date}，{amount}",
+  "You pay {amount} now, tax included.": "你现在支付 {amount}（含税）。",
+  "Could not make the kit. Copy the key instead.": "无法生成套件。请改为复制密钥。",
+  "Check that the file is where you want it before you go on.": "继续之前，请确认文件保存在你想要的位置。"
 }

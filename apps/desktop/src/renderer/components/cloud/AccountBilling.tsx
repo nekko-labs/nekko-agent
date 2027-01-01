@@ -137,6 +137,9 @@ function Plan({ billing, status, since, ending, busy, setBusy, onReload }: Share
   const bonus = trialing && earlyCardBonusAvailable ? earlyCardBonusDays : 0;
   const action = (label: string, run: () => void, id: string) => <div className="member-action ml-0!"><button type="button" className="btn" disabled={!!busy} onClick={run} data-testid={id}>{label}</button></div>;
   const pro = tx('Nekko Cloud Pro');
+  // A plan that ended has no subscription left, so the service answers `none`. Its one trial is spent: offering another would only be refused.
+  const given = billing.status === 'none' && billing.plan !== 'free';
+  const ended = billing.status === 'canceled' || (billing.status === 'none' && !given && (billing.trialAvailable === false || !!told('payment-retries-ended')));
 
   const banner = () => {
     if (ending) return <PlanBanner tone="rest" kicker={pro} title={end ? tx('Ends {date}', { date: fmtDate(end) }) : tx('Ending')} line={tx('You keep everything until then. Your chats stay on your computers.')}>{action(busy === 'resume' ? tx('One moment…') : tx('Keep my plan'), () => void send('resume'), 'billing-resume')}</PlanBanner>;
@@ -151,14 +154,14 @@ function Plan({ billing, status, since, ending, busy, setBusy, onReload }: Share
       );
     }
     if (billing.status === 'past_due') return <PlanBanner tone="alert" kicker={pro} title={tx('Payment failed')} line={told('payment-failed')?.text ?? tx('Your bank declined it. Try another card to keep syncing.')}>{action(tx('Try another card'), chooseCard, 'billing-update-pm')}</PlanBanner>;
-    if (billing.status === 'canceled') return <PlanBanner tone="rest" kicker={pro} title={tx('Your plan has ended')} line={told('payment-retries-ended') ? tx('We could not take your payment. Your data is kept, and your chats stay on your computers.') : tx('You are on the Free plan. Your data is kept, and your chats stay on your computers.')} />;
-    if (billing.status === 'none') return <PlanBanner tone="free" kicker={tx('Nekko Cloud')} title={tx('You are on the Free plan')} line={tx('Pro keeps your chats in sync and puts your computers to work together.')} />;
+    if (ended) return <PlanBanner tone="rest" kicker={pro} title={tx('Your plan has ended')} line={told('payment-retries-ended') ? tx('We could not take your payment. Your data is kept, and your chats stay on your computers.') : tx('You are on the Free plan. Your data is kept, and your chats stay on your computers.')} />;
+    if (billing.status === 'none' && !given) return <PlanBanner tone="free" kicker={tx('Nekko Cloud')} title={tx('You are on the Free plan')} line={tx('Pro keeps your chats in sync and puts your computers to work together.')} />;
     const months = since ? Date.parse(since) : NaN;
     const stats = [
       ...(Number.isFinite(months) ? [{ value: howLong(months), label: tx('with Nekko Cloud') }] : []),
       ...(status.sync.chats > 0 ? [{ value: status.sync.chats.toLocaleString(), label: status.sync.chats === 1 ? tx('chat kept safe') : tx('chats kept safe') }] : []),
     ];
-    return <PlanBanner tone="plan" kicker={pro} title={tx('Active')} line={end ? tx('Renews {date}', { date: fmtDate(end) }) : undefined}>{stats.length > 0 && <BannerStats items={stats} />}</PlanBanner>;
+    return <PlanBanner tone="plan" kicker={given ? cloudPlanName(status) : pro} title={tx('Active')} line={end ? tx('Renews {date}', { date: fmtDate(end) }) : undefined}>{stats.length > 0 && <BannerStats items={stats} />}</PlanBanner>;
   };
 
   const rest = notices.filter((n) => !ON_BANNER.has(n.kind));
@@ -169,7 +172,7 @@ function Plan({ billing, status, since, ending, busy, setBusy, onReload }: Share
       {error && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{error}</p>}
       {trialing && end && !ending && <TrialDays endsAt={end} bonus={bonus} days={(paymentMethod ? billing.trialDaysWithMethod : undefined) ?? billing.trialDays ?? 0} />}
       {rest.length > 0 && <div className="mt-(--q-group)"><BillingNoticeList notices={rest} onAction={(a) => { if (a === 'resume') void send('resume'); else if (a !== 'view-plan') chooseCard(); }} /></div>}
-      {billing.status === 'none' && <StartTrial billing={billing} email={status.account?.email} onReload={onReload} />}
+      {billing.status === 'none' && !ended && !given && <StartTrial billing={billing} email={status.account?.email} onReload={onReload} />}
       <PlanHave status={status} />
       {has && (
         <section className="mt-(--q-section)" data-testid="billing-pay">
@@ -282,7 +285,8 @@ function HowYouPay({ billing, ending, busy, setBusy, onReload }: Shared & { endi
   const month = priceOf(billing, 'month'), year = priceOf(billing, 'year');
   const next = trialing ? billing.trialEndsAt : billing.currentPeriodEnd;
   const when = next ? fmtDate(next) : '';
-  const each = want ? (want === 'year' ? tx('each year') : tx('each month'))
+  const upcoming = want || ending ? null : billing.upcomingInvoice;
+  const each = want || upcoming ? (shown === 'year' ? tx('each year') : tx('each month'))
     : ending || billing.status === 'past_due' || !next ? (interval === 'year' ? tx('each year') : tx('each month'))
       : trialing && !billing.paymentMethod ? (interval === 'year' ? tx('each year, if you add a card') : tx('each month, if you add a card'))
         : trialing ? (interval === 'year' ? tx('each year, from {date}', { date: when }) : tx('each month, from {date}', { date: when }))
@@ -299,13 +303,15 @@ function HowYouPay({ billing, ending, busy, setBusy, onReload }: Shared & { endi
         <span className="price-roll" data-second={shown === 'year' || undefined} aria-hidden="true"><span><span>{month.amount}</span><span>{year.amount}</span></span></span>
         <span className="text-xs text-ink-faint">{tax ? `${tax} ` : ''}{each}</span>
       </p>
+      {/* What will be charged, which the buyer's tax can make differ from the price. */}
+      {upcoming && <p className="mt-(--q-tight) text-xs text-ink-faint" data-testid="billing-upcoming">{tx('Next charge: {amount} on {date}', { amount: fmt(upcoming.totalMinor, upcoming.currency), date: fmtDate(upcoming.date) })}</p>}
       {want && (
         <div className="fold-in" data-testid="billing-change-preview"><div>
           <div className="flex flex-wrap items-center gap-3 pt-(--q-inline)">
             <p className="min-w-48 flex-1 text-sm text-ink-soft" role="status">
               {!preview ? (error ? '' : tx('Working it out…'))
                 : want === 'year'
-                  ? `${preview.proratedCreditMinor > 0 ? tx('Starts today. {credit} for the unused part of this month comes off the first year.', { credit: fmt(preview.proratedCreditMinor, preview.currency) }) : tx('Starts today.')} ${tx('You pay {amount} now.', { amount: fmt(preview.immediateChargeMinor, preview.currency) })}`
+                  ? `${preview.proratedCreditMinor > 0 ? tx('Starts today. {credit} for the unused part of this month comes off the first year.', { credit: fmt(preview.proratedCreditMinor, preview.currency) }) : tx('Starts today.')} ${preview.taxMinor ? tx('You pay {amount} now, tax included.', { amount: fmt(preview.immediateChargeMinor, preview.currency) }) : tx('You pay {amount} now.', { amount: fmt(preview.immediateChargeMinor, preview.currency) })}`
                   : preview.effectiveAt ? tx('You stay on yearly until {date}, then pay monthly.', { date: fmtDate(preview.effectiveAt) }) : tx('You pay monthly from your next renewal.')}
             </p>
             <button type="button" className="btn" disabled={busy === 'change'} onClick={() => void pick(interval)} data-testid="billing-change-cancel">{interval === 'year' ? tx('Stay yearly') : tx('Stay monthly')}</button>

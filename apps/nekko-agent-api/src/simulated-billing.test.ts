@@ -599,6 +599,31 @@ describe("plan change", () => {
     expect(body.note).not.toMatch(/[A-Z]{3}\s+[\d.]+/);  // no "USD 12.34"
   });
 
+  // DE prices are tax-exclusive in the test catalog, so tax comes on top; US has none.
+  it.each(["DE", "US"])("quotes for %s exactly what the invoice then charges", async (buyerCountry) => {
+    await withActiveSubscription();
+    const u = await user(`quote-${buyerCountry}@example.com`);
+    const started = await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry, withdrawalWaiver: true, method: "visa-success" });
+    expect(started.statusCode).toBeLessThan(300);
+    const quote = (await call(u.token, "POST", "/v1/billing/change/preview", { interval: "year" })).json();
+    expect(quote.taxMinor > 0).toBe(buyerCountry === "DE");
+    expect((await call(u.token, "POST", "/v1/billing/change", { interval: "year", withdrawalWaiver: true })).statusCode).toBe(200);
+    const { rows } = await db.query<{ total_minor: number; tax_minor: number }>("select total_minor, tax_minor from sim_invoices where user_id = $1", [u.id]);
+    expect(rows.map((r) => [r.total_minor, r.tax_minor])).toEqual([[quote.immediateChargeMinor, quote.taxMinor]]);
+  });
+
+  it("says a trial is available only until the account has had one", async () => {
+    const before = await withActiveSubscription();
+    const fresh = await user("fresh@example.com");
+    expect((await call(fresh.token, "GET", "/v1/billing/account")).json().trialAvailable).toBe(true);
+    // Long after it ended for payment the notice is gone; this is what still tells the two apart.
+    await db.query("update sim_subscriptions set status = 'canceled', retry_count = 3, canceled_at = now() - interval '90 days' where user_id = $1", [before.id]);
+    await db.query("update users set plan = 'free' where id = $1", [before.id]);
+    const ended = (await call(before.token, "GET", "/v1/billing/account")).json();
+    expect(ended).toMatchObject({ status: "none", trialAvailable: false, notices: [] });
+    expect((await call(before.token, "POST", "/v1/billing/trial", { ageConfirmed: true, buyerCountry: "US" })).json().error).toBe("trial-already-used");
+  });
+
   it("changes interval and returns effective date", async () => {
     const u = await withActiveSubscription();
     const r = await call(u.token, "POST", "/v1/billing/change", { interval: "year" });
