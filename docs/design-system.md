@@ -144,6 +144,7 @@ Every action answers with motion: short, decelerating, never bouncing. One curve
 | A worktree removed | Its words fade, then the gap closes | 520ms |
 | Recovery key | Groups arrive one after another; copying runs a wash along them; a wrong group shakes, and the key on the banner lights when all match | 260, 320, 280 and 300ms |
 | Switching monthly and yearly | The price rolls like a counter, and what the switch means opens under it | 360ms, 260ms |
+| Expand a video in a chat | It grows from its place in the chat to fill the window, still playing, as the chat fades behind it; back the same way. Reduced motion only fades | 260ms, 200ms back |
 | A new card on file | Dealt over the old one; a declined one shakes | 340ms, 280ms |
 
 Move 8px at most (the example notifications, which copy the system's, move 24; pictures inside a settings banner move as far as their scene needs). Animate `opacity` and `transform`, never blur, bounce or overshoot; a refusal's shake is the one side-to-side motion. Nothing over 300ms for anything used often; nothing on key repeat or while typing. Exits are about 25% faster than entrances. An entrance that starts at opacity 0 must be exempt from the hold on loops in an unfocused window (`data-app-inactive`, styles.css), or it stays blank behind another app. Reduced motion keeps only the fades.

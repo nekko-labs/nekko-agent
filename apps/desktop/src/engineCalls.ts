@@ -328,6 +328,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     readFile: (path, opts?: { copy: true } | { kept: true }) => opts ? call(IpcChannels.fileRead, path, opts) : call(IpcChannels.fileRead, path),
     readImageThumbnail: (path) => call(IpcChannels.fileImageThumbnail, path),
     readImageThumbnails: (items) => call(IpcChannels.fileImageThumbnails, items),
+    readVideoPart: (path, from) => call(IpcChannels.fileVideoPart, path, from),
 
     writeFile: (path, content) => call(IpcChannels.fileWrite, path, content),
     listDir: (path) => call(IpcChannels.dirList, path),

@@ -121,6 +121,27 @@ fn linked(session: &Value, base: Option<&str>) -> Vec<LibraryFile> {
     shown(session, base).into_iter().map(|(_, file)| file).collect()
 }
 
+/// The recordings this turn's replies link, each with the path its link reads as. Only this computer
+/// keeps them (kept_files.rs): Library doesn't list videos, and a paired phone may not read them.
+pub fn recordings(session: &Value, base: Option<&str>) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for text in last_replies(session) {
+        let prose = chat_links::without_inline_code(&chat_links::without_fences(text));
+        for href in chat_links::markdown_hrefs(&prose) {
+            let Some(link) = chat_links::local_path(&href, base) else { continue };
+            if !matches!(chat_links::path_ext(&link).as_str(), "webm" | "mp4" | "m4v" | "mov" | "ogv") {
+                continue;
+            }
+            let Some(path) = on_disk(&link, base) else { continue };
+            let real = std::fs::canonicalize(&path).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+            if !real.is_empty() && !secret_path(&path) && !secret_path(&real) && !out.iter().any(|(l, _)| *l == link) {
+                out.push((link, path));
+            }
+        }
+    }
+    out
+}
+
 /// Each file with the path its link reads as, which is another one when the file was found one project down.
 pub fn shown(session: &Value, base: Option<&str>) -> Vec<(String, LibraryFile)> {
     let chat: String = session.get("title").and_then(Value::as_str).unwrap_or("").chars().take(300).collect();

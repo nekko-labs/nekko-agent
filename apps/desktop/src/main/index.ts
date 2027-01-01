@@ -31,6 +31,7 @@ import { createTrayCompanion } from './trayCompanion.js';
 import { createMemoryWatch } from './memoryWatch.js';
 import { createForegroundGuard, holdNotices, type ForegroundGuard } from './foregroundGuard.js';
 import { startAgentBrowser } from './agentBrowser.js';
+import { nameAppToPlayers } from './embedReferrer.js';
 import { guardSession } from './connectionsGuard.js';
 import { registerArtifactPreview } from './artifactPreview.js';
 import { guardPreviewFrames, registerHtmlPreview, type HtmlPreviewPages } from './htmlPreview.js';
@@ -844,6 +845,7 @@ app.whenReady().then(async () => {
   // Plugin frames load their files through the engine, which serves only an active plugin's own (#4333).
   const engineForMods = engine;
   handleModProtocol((channel, ...args) => engineForMods.call(channel, ...args));
+  nameAppToPlayers(session.defaultSession);
   guardPermissions(session.defaultSession, (contents, url) => applicationWindows.has(contents.id) && isRendererUrl(url));
   // The Model Server Monitor's feed (`nekko-agent monitor`, the tray's "Open
   // Model Server Monitor", `npm run dev`): written only while a monitor
