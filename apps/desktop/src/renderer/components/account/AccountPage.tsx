@@ -16,6 +16,9 @@ import { GitHubStarSupport } from '../GitHubStarSupport.js';
 import { ProfilesSection } from '../profiles/ProfilesSection.js';
 import { AboutYouSection } from '../../views/AboutYouSettings.js';
 import { AccountBilling, type BillingGlance } from '../cloud/AccountBilling.js';
+import { BillingApi } from '../cloud/billingApi.js';
+import { createFakeBilling, fakeBillingStatus, isBillingState } from '../cloud/fakeBilling.js';
+import { PlanBanner, PlanHave, cloudPlanName } from '../cloud/PlanPicture.js';
 import { AccountCloseSection, AccountDataSection, AccountOverviewSection, type AccountProfile } from '../cloud/AccountSettings.js';
 import { CloudSignIn, CODE_LIFETIME_MS, hasBeenWelcomed, type PendingCode } from '../cloud/CloudSignIn.js';
 import { OrganizationSettings } from '../cloud/OrganizationSettings.js';
@@ -40,6 +43,9 @@ import './account.css';
 
 /** The pages only someone signed in has. */
 const SIGNED_IN_PAGES = ['plan', 'data'];
+const PRETEND_UNAVAILABLE = ['data'];
+
+const PRETEND_SINCE = new Date(Date.now() - 305 * 86_400_000).toISOString();
 
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
 
@@ -63,19 +69,6 @@ function Tile({ id, title, line, attention = false, children }: { id: string; ti
   );
 }
 
-function PlanIncludes({ status }: { status: CloudStatus }) {
-  const paid = status.account?.plan === 'pro' || status.account?.plan === 'team' || status.account?.staff === true;
-  const word = (on: boolean, yes: string, no: string) => <span className="inline-flex items-center gap-1.5 text-xs text-ink-soft"><StatusDot tone={on ? 'success' : 'neutral'} size={7} />{on ? yes : no}</span>;
-  const limit = status.sync.usage?.limit ?? 0;
-  return (
-    <SettingsSection bare id="plan-includes" title={tx('What you have')}>
-      <SettingRow title={tx('Sync')} detail={tx('Your chats, on every device')} control={word(!!status.account?.canSync, tx('Included'), tx('Not included'))} />
-      <SettingRow title={tx('Fleet')} detail={tx('Send work to any of your computers')} control={word(paid, tx('Included'), tx('Not included'))} />
-      {limit > 0 && <SettingRow title={tx('Encrypted storage')} control={<span className="text-xs text-ink-soft">{formatBytes(limit, true)}</span>} />}
-    </SettingsSection>
-  );
-}
-
 /**
  * Settings > Account (#5763): your membership, sync, fleet and plan as tiles,
  * your milestones and your cat, then a page each for the server, profile,
@@ -89,7 +82,7 @@ export function AccountPage({ settings, update, active, goTo }: {
   useTexts();
   const [status, setStatus] = useCloudStatus(true);
   const [profile, setProfile] = useState<AccountProfile | null>(null);
-  const [billing, setBilling] = useState<BillingGlance | null>(null);
+  const [realBilling, setRealBilling] = useState<BillingGlance | null>(null);
   const [remote, setRemote] = useRemoteStatus();
   const [signIn, setSignIn] = useState<'welcome' | 'account' | null>(null);
   const [pendingCode, setPendingCode] = useState<PendingCode | null>(null);
@@ -105,7 +98,7 @@ export function AccountPage({ settings, update, active, goTo }: {
   const signedIn = !!status?.signedIn;
   const email = status?.account?.email;
   useEffect(() => {
-    if (!signedIn) { setProfile(null); setBilling(null); setError(''); return; }
+    if (!signedIn) { setProfile(null); setRealBilling(null); setError(''); return; }
     setPendingCode(null);
     let live = true;
     // The card does without the name and date when the service can't be reached.
@@ -113,11 +106,23 @@ export function AccountPage({ settings, update, active, goTo }: {
     return () => { live = false; };
   }, [signedIn, email]);
 
+  // Settings > Developer can show Plan and billing with a pretend account. Only that page and its tile see it.
+  const devState = useStore((s) => s.devState);
+  const pretend = isBillingState(devState) ? devState : null;
+  const [fakeGlance, setFakeGlance] = useState<BillingGlance | null>(null);
+  useEffect(() => setFakeGlance(null), [pretend]);
+  const billingApi = useMemo(() => (pretend ? { request: createFakeBilling(pretend), pretend: true } : null), [pretend]);
+  const fakePaid = fakeGlance ? ['trialing', 'active', 'past_due'].includes(fakeGlance.status) : pretend !== 'billingFree' && pretend !== 'billingEnded';
+  const fakeStatus = useMemo(() => (pretend ? fakeBillingStatus(fakePaid) : null), [pretend, fakePaid]);
+  const planStatus = fakeStatus ?? (signedIn ? status : null);
+  const billing = pretend ? fakeGlance : realBilling;
+
   // Closing the account takes its pages away: forget the open one, so signing in again starts at the overview.
   const signedOut = !!status && !signedIn;
   useEffect(() => {
-    if (signedOut && SIGNED_IN_PAGES.includes(useSettingsPanels.getState().account ?? '')) useSettingsPanels.setState({ account: null });
-  }, [signedOut]);
+    const open = useSettingsPanels.getState().account ?? '';
+    if (signedOut && SIGNED_IN_PAGES.includes(open) && !(pretend && open === 'plan')) useSettingsPanels.setState({ account: null });
+  }, [signedOut, pretend]);
 
   const startSignIn = (create: boolean) => {
     if (pendingCode && Date.now() - pendingCode.sentAt > CODE_LIFETIME_MS) setPendingCode(null);
@@ -149,9 +154,9 @@ export function AccountPage({ settings, update, active, goTo }: {
 
   return (
     <div className="account-page" data-testid="account-page">
-      <SettingsHub name={tx('Account')} unavailable={signedIn ? undefined : SIGNED_IN_PAGES}>
+      <SettingsHub name={tx('Account')} unavailable={signedIn ? undefined : pretend ? PRETEND_UNAVAILABLE : SIGNED_IN_PAGES}>
       <SettingsHubHome className="account-home">
-      <MembershipCard status={status} name={name} memberSince={profile?.createdAt} trialEndsAt={billing?.status === 'trialing' ? billing.trialEndsAt : null}
+      <MembershipCard status={status} name={name} memberSince={profile?.createdAt} trialEndsAt={realBilling?.status === 'trialing' ? realBilling.trialEndsAt : null}
         fleet={fleet} firstChatAt={firstChatAt} chats={mine.length}
         action={signedIn
           ? <button type="button" className="btn" onClick={editName}>{tx('Edit')}</button>
@@ -163,7 +168,7 @@ export function AccountPage({ settings, update, active, goTo }: {
         <Tile id="fleet" title={tx('Fleet')} line={fleetLine}>
           <ComputerArt kind="server" state={fleet?.online ? 'free' : 'paused'} width={56} /><ComputerArt kind="pc" state={fleet?.online ? 'free' : 'paused'} width={56} />
         </Tile>
-        {signedIn && status && <Tile id="plan" title={tx('Plan and billing')} line={planLine(status, billing)} attention={billing?.status === 'past_due'}><NekkoCloudMark size={60} hop={false} /></Tile>}
+        {planStatus && <Tile id="plan" title={tx('Plan and billing')} line={planLine(planStatus, billing)} attention={billing?.status === 'past_due'}><NekkoCloudMark size={60} hop={false} /></Tile>}
       </div>
       {/* Someone with nothing set up sees what Sync is for before they go looking. */}
       {status && !signedIn && <CloudInvite kind="sync" {...invite} />}
@@ -172,12 +177,21 @@ export function AccountPage({ settings, update, active, goTo }: {
       <h3 className="settings-more">{tx('More')}</h3>
       </SettingsHubHome>
 
-      {signedIn && status && (
-        <SettingsPanel id="plan" title={tx('Plan and billing')} line={planLine(status, billing)} attention={billing?.status === 'past_due'} Icon={StarIcon} row={false}>
-          <PlanIncludes status={status} />
-          {sells && <ErrorBoundary label={msg('Plan and billing')}><AccountBilling status={status} onBilling={setBilling} /></ErrorBoundary>}
+      {planStatus && (
+        <SettingsPanel id="plan" title={tx('Plan and billing')} line={planLine(planStatus, billing)} attention={billing?.status === 'past_due'} Icon={StarIcon} row={false}>
+          {billingApi ? (
+            <BillingApi.Provider value={billingApi}>
+              <AccountBilling key={pretend} status={planStatus} onBilling={setFakeGlance} since={PRETEND_SINCE} />
+              <p className="mt-(--q-section) text-xs text-ink-faint">{tx('A pretend account with made-up prices. Nothing here is charged, sent or kept.')}</p>
+            </BillingApi.Provider>
+          ) : sells
+            ? <ErrorBoundary label={msg('Plan and billing')}><AccountBilling status={planStatus} onBilling={setRealBilling} since={profile?.createdAt} /></ErrorBoundary>
+            : <>
+              <PlanBanner tone={planStatus.account?.plan === 'free' ? 'free' : 'plan'} kicker={cloudPlanName(planStatus)} title={planStatus.account?.plan === 'free' ? tx('You are on the Free plan') : tx('Active')} line={planStatus.account?.plan === 'free' ? tx('Pro keeps your chats in sync and puts your computers to work together.') : undefined} />
+              <PlanHave status={planStatus} />
+            </>}
           {/* Decision 0092: how Nekko staff turn billing features on (team accounts only). */}
-          {status.account?.plan === 'team' && <TeamSwitches />}
+          {!pretend && planStatus.account?.plan === 'team' && <TeamSwitches />}
         </SettingsPanel>
       )}
 

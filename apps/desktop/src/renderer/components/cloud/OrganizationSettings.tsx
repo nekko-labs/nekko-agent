@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { CloudStatus, FleetComputerView, FleetList, OrgDetail, OrgMember, OrgSummary, PendingOrgInvite } from '@nekko-agent/shared';
-import { ComputerIcon, LaptopIcon, TerminalIcon } from '../../icons.js';
+import { ComputerArt } from '../fleet/ComputerArt.js';
+import { SettingsBanner } from '../banner/SettingsBanner.js';
+import { BannerCat } from '../look/BannerCat.js';
+import { SlideToggle } from '../library/SlideToggle.js';
+import { FleetArt, FleetBanner, bannerComputers } from './FleetBanner.js';
 import { SettingRow, SettingsSection } from '../SettingsSection.js';
 import { StatusDot } from '../primitives/index.js';
 import { Toggle } from '../primitives/Toggle.js';
@@ -62,6 +66,8 @@ export interface OrgViewProps extends OrgHandlers {
   onCreating?: (open: boolean) => void;
   /** Whether Fleet shows in the sidebar; absent leaves the row out. */
   sidebar?: { on: boolean; set: (on: boolean) => void };
+  /** The computer a chat is on its way to. */
+  sending?: string | null;
   /** For "Last seen" wording; tests pin it. */
   now?: number;
 }
@@ -73,13 +79,14 @@ export function OrganizationView(p: OrgViewProps) {
   const org = p.detail;
   const hasOrgs = p.orgs.length > 0;
   const ready = p.gate === 'ready' && !p.loading && !p.unavailable;
-  const actions = ready && !p.creating ? <>
-    <button type="button" className={`btn ${hasOrgs || p.invites.length ? '' : 'btn-primary'}`} disabled={!!p.busy} onClick={() => p.onCreating?.(true)} data-testid="org-create-open">{hasOrgs ? tx('New fleet') : tx('Create a fleet')}</button>
-    {hasOrgs && p.onOpenFleet && <button type="button" className="btn btn-primary" onClick={p.onOpenFleet} data-testid="org-open-fleet">{tx('Open Fleet')}</button>}
-  </> : undefined;
+  // Nothing yet and nobody asking: the page is the name form.
+  const first = ready && !hasOrgs && !p.invites.length;
   return (
-    <SettingsSection bare id="organization" title={tx('Fleet')} aria-label={tx('Fleet')} data-testid="org-settings" actions={actions}
-      help={ready && !hasOrgs ? tx('Name one to see the computers you choose to share.') : tx('Your computers, working as one. Your chats are never shared.')}>
+    <SettingsSection bare id="organization" title={tx('Fleet')} aria-label={tx('Fleet')} data-testid="org-settings">
+      {first && (
+        <SettingsBanner tone="fleet" kicker={tx('Your computers, working as one')} title={tx('No fleet yet')} line={tx('Name one, then choose which computers to share.')}
+          art={<FleetArt happy={false} computers={[{ id: 'a', kind: 'laptop', online: false }, { id: 'b', kind: 'pc', online: false }]} />} data-testid="fleet-none" />
+      )}
       {p.gate === 'needs-plan' && (
         <div className="sync-row mt-(--q-inline)" data-testid="org-needs-plan">
           <p className="text-sm text-ink-soft">{tx('Organizations are part of Nekko Cloud Pro and Enterprise.')}</p>
@@ -98,7 +105,10 @@ export function OrganizationView(p: OrgViewProps) {
           <button className="btn btn-ghost shrink-0 py-1! text-xs!" onClick={p.onGoToSync}>{tx('Go to Sync')}</button>
         </div>
       )}
-      {ready && p.creating && <CreateOrg busy={!!p.busy} onCreate={p.onCreate} onClose={() => p.onCreating?.(false)} />}
+      {first && <>
+        <CreateOrg busy={!!p.busy} onCreate={p.onCreate} onClose={() => p.onCreating?.(false)} cancel={false} suggest={tx('Home')} />
+        <p className="mt-(--q-inline) text-xs text-ink-faint">{tx('Your chats are never shared.')}</p>
+      </>}
       {p.gate === 'ready' && <Ready {...p} org={org} />}
       {p.gate === 'ready' && p.error && (
         <div className="mt-(--q-inline) flex flex-wrap items-center gap-2">
@@ -114,18 +124,46 @@ function Ready(p: OrgViewProps & { org: OrgDetail | null }) {
   const { org } = p;
   if (p.loading) return <p className="mt-(--q-inline) text-sm text-ink-faint" data-testid="org-loading">{tx('Loading…')}</p>;
   const hasOrgs = p.orgs.length > 0;
+  // Without a fleet, the first invitation is the page; the rest, and any beside a fleet, are rows.
+  const [first, ...others] = p.invites;
+  const rows = hasOrgs ? p.invites : others;
   return (
     <>
-      {p.invites.length > 0 && <Invites invites={p.invites} busy={p.busy} onAccept={p.onAccept} primary={!hasOrgs} />}
+      {!hasOrgs && first && <InviteBanner invite={first} busy={p.busy} onAccept={p.onAccept} />}
       {hasOrgs && p.orgs.length > 1 && (
-        <div className="mt-(--q-group) flex flex-wrap gap-1" role="tablist" aria-label={tx('Your organizations')}>
+        <div className="flex flex-wrap gap-1" role="tablist" aria-label={tx('Your organizations')}>
           {p.orgs.map((o) => (
             <button key={o.id} type="button" role="tab" aria-selected={o.id === (p.selectedId ?? org?.id)} className="quiet-tab" onClick={() => p.onSelect(o.id)}>{o.name}</button>
           ))}
         </div>
       )}
-      {org && <OrgBody {...p} org={org} />}
+      {org && <OrgBody key={org.id} {...p} org={org} />}
+      {rows.length > 0 && <Invites invites={rows} busy={p.busy} onAccept={p.onAccept} primary={false} />}
+      {(hasOrgs || p.invites.length > 0) && !p.unavailable && (p.creating
+        ? <CreateOrg busy={!!p.busy} onCreate={p.onCreate} onClose={() => p.onCreating?.(false)} />
+        : <FleetActions {...p} org={org} hasOrgs={hasOrgs} />)}
     </>
+  );
+}
+
+/** The fleet's last line: another one, and the end of this one. */
+function FleetActions(p: OrgViewProps & { org: OrgDetail | null; hasOrgs: boolean }) {
+  return (
+    <div className="mt-(--q-section) flex flex-wrap justify-end gap-2">
+      <button type="button" className="btn btn-ghost" disabled={!!p.busy} onClick={() => p.onCreating?.(true)} data-testid="org-create-open">{p.hasOrgs ? tx('New fleet') : tx('Create a fleet')}</button>
+      {p.org?.role === 'owner' && p.onDelete && <button type="button" className="btn btn-quiet-danger" disabled={!!p.busy} onClick={p.onDelete} data-testid="org-delete">{tx('Delete fleet')}</button>}
+    </div>
+  );
+}
+
+const invitedLine = (i: PendingOrgInvite) => (i.role === 'admin' ? tx('{name} invited you as an admin', { name: i.invitedBy }) : tx('{name} invited you as a member', { name: i.invitedBy }));
+
+function InviteBanner({ invite, busy, onAccept }: { invite: PendingOrgInvite; busy: string; onAccept: (id: string) => void }) {
+  return (
+    <SettingsBanner tone="fleet" kicker={tx('Invitation')} title={tx('Join {name}', { name: invite.orgName })} line={invitedLine(invite)} data-testid="org-invites"
+      art={<FleetArt computers={[{ id: 'a', kind: 'server', online: true }, { id: 'b', kind: 'pc', online: true }, { id: 'c', kind: 'laptop', online: false }]} />}>
+      <div className="member-action ml-0!"><button type="button" className="btn" disabled={!!busy} onClick={() => onAccept(invite.id)} data-testid="org-accept">{busy === `accept:${invite.id}` ? tx('Joining…') : tx('Accept')}</button></div>
+    </SettingsBanner>
   );
 }
 
@@ -138,7 +176,7 @@ export function Invites({ invites, busy, onAccept, primary }: { invites: Pending
           <li key={i.id} className="flex min-h-(--q-row) items-center justify-between gap-4 py-(--q-inline)">
             <div className="min-w-0 text-sm">
               <div className="truncate font-medium text-ink">{tx('Join {name}', { name: i.orgName })}</div>
-              <div className="mt-(--q-tight) truncate text-xs text-ink-faint">{i.role === 'admin' ? tx('{name} invited you as an admin', { name: i.invitedBy }) : tx('{name} invited you as a member', { name: i.invitedBy })}</div>
+              <div className="mt-(--q-tight) truncate text-xs text-ink-faint">{invitedLine(i)}</div>
             </div>
             <button className={`btn ${primary ? 'btn-primary' : 'btn-ghost'} shrink-0 py-1! text-xs!`} disabled={!!busy} onClick={() => onAccept(i.id)} data-testid="org-accept">
               {busy === `accept:${i.id}` ? tx('Joining…') : tx('Accept')}
@@ -151,8 +189,8 @@ export function Invites({ invites, busy, onAccept, primary }: { invites: Pending
 }
 
 /** `onClose` runs once it is made, and on Cancel; `cancel={false}` leaves that button out. */
-export function CreateOrg({ busy, onCreate, onClose, cancel = true }: { busy: boolean; onCreate: (name: string) => Promise<void>; onClose: () => void; cancel?: boolean }) {
-  const [name, setName] = useState('');
+export function CreateOrg({ busy, onCreate, onClose, cancel = true, suggest = '' }: { busy: boolean; onCreate: (name: string) => Promise<void>; onClose: () => void; cancel?: boolean; /** A name to start from; the page then opens without taking the focus. */ suggest?: string }) {
+  const [name, setName] = useState(suggest);
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
   return (
@@ -166,7 +204,7 @@ export function CreateOrg({ busy, onCreate, onClose, cancel = true }: { busy: bo
     }}>
       <label htmlFor="org-create-name" className="text-sm font-medium text-ink">{tx('Fleet name')}</label>
       <div className="mt-(--q-inline) flex flex-wrap items-center gap-2">
-        <input id="org-create-name" autoFocus className="quiet-field min-w-28 flex-1 py-1.5" value={name} maxLength={80} placeholder={tx('Fleet name')} readOnly={creating}
+        <input id="org-create-name" autoFocus={!suggest} className="quiet-field min-w-28 flex-1 py-1.5" value={name} maxLength={80} placeholder={tx('Fleet name')} readOnly={creating}
           onChange={(e) => setName(e.target.value)} data-testid="org-create-name" />
         <button type="submit" className="btn btn-primary" disabled={!name.trim() || busy || creating} data-testid="org-create-submit">{creating ? tx('Creating…') : tx('Create fleet')}</button>
         {cancel && <button type="button" className="btn btn-ghost" disabled={creating} onClick={onClose}>{tx('Cancel')}</button>}
@@ -179,22 +217,18 @@ export function CreateOrg({ busy, onCreate, onClose, cancel = true }: { busy: bo
 function OrgBody(p: OrgViewProps & { org: OrgDetail }) {
   const { org } = p;
   const manager = canManage(org.role);
+  const computers = p.fleet?.computers ?? [];
+  const role = org.role === 'owner' ? tx('You are an owner') : org.role === 'admin' ? tx('You are an admin') : tx('You are a member');
   return (
     <div data-testid="org-body" data-org-id={org.id}>
-      <div className="mt-(--q-group) flex min-w-0 items-baseline gap-2">
-        <h3 className="min-w-0 truncate text-sm font-semibold text-ink" data-testid="org-name">{org.name}</h3>
-        <span className="shrink-0 text-xs text-ink-faint" data-testid="org-role">{org.role === 'owner' ? tx('You are an owner') : org.role === 'admin' ? tx('You are an admin') : tx('You are a member')}</span>
+      <FleetBanner name={org.name} line={role} computers={bannerComputers(computers)} people={org.members.length} sending={p.sending}
+        models={new Set(computers.filter((c) => c.online).flatMap((c) => c.models.map((m) => m.label))).size} />
+      <div className="mt-(--q-group)">
+        <ShareRow org={org} busy={p.busy} onSetSharing={p.onSetSharing} />
+        {p.sidebar && <SettingRow title={tx('Show Fleet in the sidebar')} control={<Toggle label={tx('Show Fleet in the sidebar')} value={p.sidebar.on} onChange={p.sidebar.set} />} />}
       </div>
-
-      <ShareRow org={org} busy={p.busy} onSetSharing={p.onSetSharing} />
-
-      {p.sidebar && <SettingRow title={tx('Show Fleet in the sidebar')} control={<Toggle label={tx('Show Fleet in the sidebar')} value={p.sidebar.on} onChange={p.sidebar.set} />} />}
-
       <Computers {...p} />
       <Members {...p} manager={manager} />
-      {org.role === 'owner' && p.onDelete && (
-        <div className="mt-(--q-group) flex justify-end"><button type="button" className="btn btn-quiet-danger" disabled={!!p.busy} onClick={p.onDelete} data-testid="org-delete">{tx('Delete fleet')}</button></div>
-      )}
     </div>
   );
 }
@@ -208,10 +242,9 @@ export function ShareRow({ org, busy, onSetSharing }: { org: OrgDetail; busy: st
     data-testid="org-share" />;
 }
 
-function OsIcon({ os }: { os: string }) {
-  const cls = 'h-4 w-4';
-  const Glyph = os === 'macos' ? LaptopIcon : os === 'linux' ? TerminalIcon : ComputerIcon;
-  return <span aria-hidden className="flex shrink-0 text-ink-soft" data-os={os} title={osLabel(os)}><Glyph className={cls} /></span>;
+/** A computer as what it is, by its system. */
+function OsArt({ os, on }: { os: string; on: boolean }) {
+  return <span aria-hidden className="flex w-12 shrink-0 justify-center" data-os={os} title={osLabel(os)}><ComputerArt kind={os === 'linux' ? 'server' : os === 'macos' ? 'laptop' : 'pc'} state={on ? 'free' : 'off'} width={48} /></span>;
 }
 
 export function Computers(p: OrgViewProps & { org: OrgDetail }) {
@@ -219,7 +252,10 @@ export function Computers(p: OrgViewProps & { org: OrgDetail }) {
   const list = sortComputers(p.fleet?.computers ?? []);
   return (
     <div className="mt-(--q-group)" data-testid="org-computers">
-      <div className="quiet-group-label mb-(--q-heading)">{tx('Computers')}</div>
+      <div className="mb-(--q-heading) flex items-center justify-between gap-3">
+        <h4 className="text-sm font-semibold">{tx('Computers')}</h4>
+        {p.onOpenFleet && <button type="button" className="btn" onClick={p.onOpenFleet} data-testid="org-open-fleet">{tx('Open Fleet')}</button>}
+      </div>
       {!org.hasKey ? (
         <p className="text-sm text-ink-soft" data-testid="org-missing-key">{`This device does not have ${org.name}'s key yet. Ask an owner or admin to share it.`}</p>
       ) : list.length === 0 ? (
@@ -253,11 +289,11 @@ function ComputerRow({ c, now, onOpenChat }: { c: FleetComputerView; now?: numbe
     }
   };
   return (
-    <li className="flex min-h-(--q-row) items-start justify-between gap-4 py-(--q-inline)" data-testid="org-computer" data-online={c.online} data-you={c.you}
+    <li className="row-in flex min-h-(--q-row) items-center justify-between gap-x-4 gap-y-2 py-(--q-inline) max-sm:flex-wrap" data-testid="org-computer" data-online={c.online} data-you={c.you}
       data-reach={c.reach ?? ''} data-quiet-row={openable ? '' : undefined}
       title={c.ownerEmail ? `${c.name}, ${c.ownerEmail}` : undefined}>
-      <div className="flex min-w-0 items-start gap-2">
-        <span className="mt-0.5"><OsIcon os={c.os} /></span>
+      <div className="flex min-w-0 items-center gap-4 max-sm:w-full">
+        <OsArt os={c.os} on={c.online} />
         <div className="min-w-0 text-sm">
           <div className="flex min-w-0 items-baseline gap-2">
             <span className="truncate font-medium text-ink">{c.name}</span>
@@ -272,13 +308,13 @@ function ComputerRow({ c, now, onOpenChat }: { c: FleetComputerView; now?: numbe
           {note && <div role={failed ? 'alert' : undefined} className={`mt-(--q-tight) text-xs ${failed ? 'text-danger-text' : 'text-ink-faint'}`} data-testid="org-reach-note">{note}</div>}
         </div>
       </div>
-      <div className="mt-0.5 flex shrink-0 items-center gap-3">
+      <div className="flex shrink-0 items-center gap-3 max-sm:w-full max-sm:justify-between max-sm:pl-16">
         <span className={`inline-flex items-center gap-1.5 text-xs ${c.online ? 'text-ink-soft' : 'text-ink-faint'}`} data-testid="org-presence">
           <StatusDot tone={c.online ? 'success' : 'neutral'} size={7} />
           {c.online ? tx('Online') : lastSeen(c.seenAt, now)}
         </span>
         {openable && (
-          <button type="button" className="btn btn-ghost quiet-row-action -my-1 py-1! text-xs!" disabled={opening} aria-busy={opening}
+          <button type="button" className="btn" disabled={opening} aria-busy={opening}
             aria-label={tx('Open a chat on {name}', { name: c.name })} onClick={() => void start()} data-testid="org-open-chat">
             {opening ? tx('Connecting…') : tx('Open chat')}
           </button>
@@ -292,17 +328,18 @@ export function Members(p: OrgViewProps & { org: OrgDetail; manager: boolean }) 
   const { org, manager } = p;
   return (
     <div className="mt-(--q-group)" data-testid="org-members">
-      <div className="quiet-group-label mb-(--q-heading)">{tx('Members')}</div>
+      <h4 className="mb-(--q-heading) text-sm font-semibold">{tx('Members')}</h4>
       <LongList key={org.id} items={org.members} find={tx('Find a member')} text={(m) => `${m.email} ${roleLabel(m.role)}`}
         row={(m) => (
           <li key={m.userId} className="flex min-h-(--q-row) items-center justify-between gap-4 py-(--q-inline)" data-quiet-row>
-            <div className="flex min-w-0 items-baseline text-sm">
-              <span className="truncate font-medium text-ink" title={m.email}>{m.email}</span>
+            <div className="flex min-w-0 items-center text-sm">
+              <PersonCat id={m.userId} />
+              <span className="ml-3 truncate font-medium text-ink" title={m.email}>{m.email}</span>
               {m.you && <span className="ml-2 shrink-0 text-xs text-ink-faint">{tx('You')}</span>}
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              <span className="w-16 text-right text-xs text-ink-faint">{roleLabel(m.role)}</span>
-              <span className="flex w-20 justify-end">{((manager && !m.you && m.role !== 'owner') || (m.you && m.role !== 'owner')) && (
+              <span className="text-right text-xs sm:w-16 text-ink-faint">{roleLabel(m.role)}</span>
+              <span className="flex justify-end sm:w-20">{((manager && !m.you && m.role !== 'owner') || (m.you && m.role !== 'owner')) && (
                 <button className="btn btn-quiet-danger" disabled={!!p.busy} onClick={() => p.onRemoveMember(m)} data-testid="org-remove-member">
                   {m.you ? tx('Leave') : tx('Remove')}
                 </button>
@@ -313,7 +350,7 @@ export function Members(p: OrgViewProps & { org: OrgDetail; manager: boolean }) 
       {manager && org.invites.length > 0 && (
         <LongList key={`${org.id}:invites`} className="mt-(--q-inline)" testId="org-sent-invites" items={org.invites} find={tx('Find an invitation')} text={(i) => i.email}
           row={(i) => (
-            <li key={i.id} className="flex min-h-(--q-row) items-center justify-between gap-4 py-(--q-inline)" data-quiet-row>
+            <li key={i.id} className="row-in flex min-h-(--q-row) items-center justify-between gap-4 py-(--q-inline)" data-quiet-row>
               <div className="min-w-0 truncate text-sm text-ink-soft">{i.email}<span className="ml-2 text-xs text-ink-faint">{i.role === 'admin' ? tx('Invited as admin') : tx('Invited as member')}</span></div>
               <button className="btn btn-ghost quiet-row-action shrink-0 py-1! text-xs!" disabled={!!p.busy} onClick={() => p.onRevokeInvite(i.id)}>{tx('Cancel invite')}</button>
             </li>
@@ -324,20 +361,24 @@ export function Members(p: OrgViewProps & { org: OrgDetail; manager: boolean }) 
   );
 }
 
+const CATS = ['var(--disk-4)', 'var(--disk-2)', 'var(--disk-3)', 'var(--disk-1)', 'var(--disk-5)', 'var(--disk-6)'];
+/** Everyone in a fleet has a cat; theirs keeps its colour. */
+function PersonCat({ id }: { id: string }) {
+  const n = [...id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 0);
+  return <span className="cat-face" style={{ '--cat': CATS[n % CATS.length] } as React.CSSProperties}><svg width="26" height="26" viewBox="2 3 28 25"><svg width="32" height="32" viewBox="0 0 32 32"><BannerCat eyes="happy" /></svg></svg></span>;
+}
+
 function InviteForm({ busy, onInvite }: { busy: boolean; onInvite: (email: string, role: 'admin' | 'member') => void }) {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<'admin' | 'member'>('member');
   const ok = validEmail(email);
   return (
     <form className="mt-(--q-group)" data-testid="org-invite-form" onSubmit={(e) => { e.preventDefault(); if (ok && !busy) { onInvite(email.trim(), role); setEmail(''); } }}>
-      <div className="flex items-center gap-2">
-        <input className="quiet-field min-w-0 flex-1 py-1.5" type="email" value={email} placeholder={tx('Invite by email')} aria-label={tx('Email to invite')}
+      <div className="flex flex-wrap items-center gap-2">
+        <input className="quiet-field min-w-44 flex-1 py-1.5" type="email" value={email} placeholder={tx('Invite by email')} aria-label={tx('Email to invite')}
           onChange={(e) => setEmail(e.target.value)} data-testid="org-invite-email" />
-        <select className="quiet-field w-auto py-1.5" value={role} aria-label={tx('Role for the new member')} onChange={(e) => setRole(e.target.value as 'admin' | 'member')}>
-          <option value="member">{tx('Member')}</option>
-          <option value="admin">{tx('Admin')}</option>
-        </select>
-        <button type="submit" className="btn btn-ghost shrink-0 py-1! text-xs!" disabled={!ok || busy} data-testid="org-invite-submit">{busy ? tx('Inviting…') : tx('Invite')}</button>
+        <SlideToggle options={[{ id: 'member' as const, label: tx('Member') }, { id: 'admin' as const, label: tx('Admin') }]} value={role} onChange={setRole} label={tx('Role for the new member')} />
+        <button type="submit" className="btn shrink-0" disabled={!ok || busy} data-testid="org-invite-submit">{busy ? tx('Inviting…') : tx('Invite')}</button>
       </div>
       <p className="mt-(--q-tight) text-xs text-ink-faint">{tx('They see the invitation when they sign in to Nekko Cloud with that email.')}</p>
     </form>
@@ -369,6 +410,7 @@ export function useOrganization(root: RefObject<HTMLDivElement | null>): OrgView
   const [busy, setBusy] = useState('');
   const [visible, setVisible] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [sending, setSending] = useState<string | null>(null);
   const wanted = useRef<string | null>(null);
   const seq = useRef(0);
   const lastLoad = useRef(0);
@@ -496,7 +538,8 @@ export function useOrganization(root: RefObject<HTMLDivElement | null>): OrgView
       return setSharing(window.nekko, detail!.id, on);
     }),
     onOpenChat: async (c) => {
-      const s = await openOnComputer(window.nekko, detail!.id, c.deviceId);
+      setSending(c.deviceId);
+      const s = await openOnComputer(window.nekko, detail!.id, c.deviceId).finally(() => setSending(null));
       // As a new chat from the toolbar: cached and listed before its window opens, safe from a stale refresh.
       putCachedSession(s);
       addCreatedSession(s);
@@ -514,7 +557,7 @@ export function useOrganization(root: RefObject<HTMLDivElement | null>): OrgView
   };
 
   return {
-    ...handlers, gate, loading: gate === 'ready' && !snap && !listError,
+    ...handlers, sending, gate, loading: gate === 'ready' && !snap && !listError,
     creating, onCreating: (open) => {
       setCreating(open);
       if (!open) requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[data-testid="org-create-open"]')?.focus());

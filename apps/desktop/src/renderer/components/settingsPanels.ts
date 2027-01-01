@@ -15,6 +15,8 @@ export const isHubPage = (page: string): boolean => HUB_PAGES.has(page);
 
 /** Where each hub page was scrolled to when you left it, for the way back. */
 const hubScroll = new Map<string, number>();
+/** What opened each hub page's nested page, when it was not its row or tile: Edit on the membership card. */
+const hubOpener = new Map<string, { id: string; from: HTMLElement }>();
 
 /** Back from a nested page: the list where you left it, with the row or tile you pressed focused. */
 export function leaveSettingsPanel(page: string): void {
@@ -23,14 +25,20 @@ export function leaveSettingsPanel(page: string): void {
   const group = document.getElementById(`settings-${page}`);
   const scroller = group?.closest<HTMLElement>('.settings-content');
   if (scroller) scroller.scrollTop = hubScroll.get(page) ?? 0;
-  const openers = [...(group?.querySelectorAll<HTMLElement>(`[data-settings-open="${id}"]`) ?? [])];
+  const opener = hubOpener.get(page);
+  const openers = [...(opener?.id === id && opener.from.isConnected ? [opener.from] : []), ...(group?.querySelectorAll<HTMLElement>(`[data-settings-open="${id}"]`) ?? [])];
   openers.find((o) => o.getClientRects().length)?.focus({ preventScroll: true });
 }
 
 /** From inside Settings: open a panel and bring it into view, with the focus the closed one may have held. */
 export function goToSettingsPanel(id: string, page = settingsPageOf(id)): void {
   const scroller = document.getElementById(`settings-${page}`)?.closest<HTMLElement>('.settings-content');
-  if (isHubPage(page) && scroller && !useSettingsPanels.getState()[page]) hubScroll.set(page, scroller.scrollTop);
+  if (isHubPage(page) && !useSettingsPanels.getState()[page]) {
+    if (scroller) hubScroll.set(page, scroller.scrollTop);
+    const from = document.activeElement;
+    if (from instanceof HTMLElement && document.getElementById(`settings-${page}`)?.contains(from)) hubOpener.set(page, { id, from });
+    else hubOpener.delete(page);
+  }
   openSettingsPanel(id, page);
   requestAnimationFrame(() => {
     const panel = document.getElementById(`settings-${id}`);

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronIcon } from '../icons.js';
 import { PanelTitle } from './SettingsSection.js';
 import { goToSettingsPanel, keepInPlace, leaveSettingsPanel, useSettingsPanels } from './settingsPanels.js';
@@ -16,6 +16,64 @@ const HubName = createContext<string | null>(null);
 /** Pages a hub page cannot show now (Privacy and data, signed out). One left open counts as closed. */
 const Unavailable = createContext<readonly string[]>([]);
 const NONE: readonly string[] = [];
+
+interface SubHead { title: string; back: () => void }
+/** Set inside a nested page: how a page below it takes over the head. */
+const SubPageHead = createContext<((head: SubHead | null) => void) | null>(null);
+
+/**
+ * One level further in: a page a nested page opens in its own place (Storage's
+ * idle worktrees, Sync's recovery key). The nested page's head then names it and
+ * leads back to `from`. Keep what it covers mounted and hidden, so the button
+ * that opened it gets the focus back. `shown={false}` keeps its work going out
+ * of sight.
+ */
+export function SettingsSubPage({ title, from, onBack, shown = true, children }: { title: string; from: string; onBack: () => void; shown?: boolean; children: React.ReactNode }) {
+  const setHead = useContext(SubPageHead);
+  const root = useRef<HTMLDivElement>(null);
+  const back = useRef(onBack);
+  useLayoutEffect(() => { back.current = onBack; });
+  useLayoutEffect(() => {
+    if (!shown || !setHead) return;
+    setHead({ title, back: () => back.current() });
+    return () => setHead(null);
+  }, [shown, setHead, title]);
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const scroller = root.current?.closest<HTMLElement>('.settings-content');
+    const top = scroller?.scrollTop ?? 0;
+    const frame = requestAnimationFrame(() => {
+      if (scroller) scroller.scrollTop = 0;
+      // Something inside may want the focus more (the first group of a key).
+      if (!root.current?.contains(document.activeElement)) (root.current?.closest('[data-settings-panel]') ?? root.current)?.querySelector<HTMLElement>('[data-settings-back]')?.focus({ preventScroll: true });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      requestAnimationFrame(() => {
+        // Left for another page altogether: nothing to return to here.
+        if (!opener?.isConnected || !opener.getClientRects().length) return;
+        if (scroller) scroller.scrollTop = top;
+        opener.focus({ preventScroll: true });
+      });
+    };
+  }, [shown]);
+  return (
+    <div ref={root} className={shown ? 'settings-sub' : undefined} hidden={!shown} data-settings-sub>
+      {!setHead && shown && <Head back={from} title={title} onBack={onBack} />}
+      <PanelTitle.Provider value={title}>{children}</PanelTitle.Provider>
+    </div>
+  );
+}
+
+function Head({ back, title, onBack }: { back: string; title: string; onBack: () => void }) {
+  return (
+    <div className="settings-nested-head">
+      <button type="button" className="btn btn-ghost" aria-label={tx('Back to {page}', { page: back })} onClick={onBack} data-settings-back><span aria-hidden="true">←</span>{back}</button>
+      <h3 className="settings-group-title">{title}</h3>
+    </div>
+  );
+}
 
 /**
  * A page whose panels are pages of their own (decision 0210): it shows its
@@ -65,14 +123,13 @@ export function SettingsPanel({ id, title, line, attention = false, Icon, openBy
   const unavailable = useContext(Unavailable);
   const other = useSettingsPanels((s) => !!s[page] && s[page] !== id && !unavailable.includes(s[page]));
   const open = searching || shown;
+  const [sub, setSub] = useState<SubHead | null>(null);
+  const setHead = useCallback((head: SubHead | null) => setSub(head), []);
   if (hub !== null && !searching) {
     return (
       <section id={`settings-${id}`} className={shown ? 'settings-nested' : undefined} data-settings-panel={id} data-nested={shown || undefined} hidden={!shown && (other || !row)}>
         {shown ? (
-          <div className="settings-nested-head">
-            <button type="button" className="btn btn-ghost" aria-label={tx('Back to {page}', { page: hub })} onClick={() => leaveSettingsPanel(page)} data-settings-back><span aria-hidden="true">←</span>{hub}</button>
-            <h3 className="settings-group-title">{title}</h3>
-          </div>
+          sub ? <Head back={title} title={sub.title} onBack={sub.back} /> : <Head back={hub} title={title} onBack={() => leaveSettingsPanel(page)} />
         ) : (
           <button type="button" className="settings-go" onClick={() => goToSettingsPanel(id, page)} data-settings-open={id}>
             <span className="font-medium">{title}</span>
@@ -80,7 +137,7 @@ export function SettingsPanel({ id, title, line, attention = false, Icon, openBy
             <ChevronIcon className={`settings-fold-chevron ${line ? '' : 'ml-auto'}`} />
           </button>
         )}
-        <div id={`settings-${id}-body`} hidden={!shown}><PanelTitle.Provider value={title}>{children}</PanelTitle.Provider></div>
+        <div id={`settings-${id}-body`} hidden={!shown}><SubPageHead.Provider value={setHead}><PanelTitle.Provider value={title}>{children}</PanelTitle.Provider></SubPageHead.Provider></div>
       </section>
     );
   }

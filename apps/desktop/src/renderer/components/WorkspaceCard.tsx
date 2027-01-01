@@ -504,7 +504,7 @@ function WorkspaceCardImpl({
         >
           {model}
         </Fact>}
-        {showPullRequests && terminal && terminalPrUrl(terminal) && <Fact title="PR link observed in terminal output; open the terminal to check its status">PR #{terminalPrUrl(terminal)!.split('/').pop()}</Fact>}
+        {showPullRequests && terminal && terminalPrUrl(terminal) && <span data-terminal-pr className="contents"><Fact title="PR link observed in terminal output; open the terminal to check its status">PR #{terminalPrUrl(terminal)!.split('/').pop()}</Fact></span>}
         {contextShown && compacting && (
           <span
             className="status-compacting inline-grid shrink-0 place-items-center"
