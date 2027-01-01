@@ -95,6 +95,14 @@ app.whenReady().then(async () => {
       await check('Photo waits for the configuration', ' !photoStage.calls.some(c => c.turn)');
       await until('photoStage.calls.some(c => c.turn)', 'Photo after configuration');
       await check('Photo uses the committed steps', 'photoStage.calls.find(c => c.turn)?.turn.params.steps === 27');
+      const reopen = 'fold-' + Date.now();
+      await open({ reopen }); await type('Keep across reload'); await paste(0); await sleep(900);
+      await run('photoStage.slow = 5000'); await click('[data-composer-action="send"]'); await sleep(500);
+      await check('fold still pending at reload', 'photoStage.calls.some(c => c.configurationsOpen === false) && !photoStage.calls.some(c => c.turn)');
+      await open({ reopen });
+      await check('reload during folding keeps words and photo', 'document.querySelector(".composer [contenteditable]").textContent.includes("Keep across reload") && !!document.querySelector(".stage-photo img")');
+      await open({ disconnect: true }); await type('Keep through reconnect'); await click('[data-composer-action="send"]'); await sleep(6100);
+      await check('disconnect before admission keeps draft', 'document.querySelector(".composer [contenteditable]").textContent.includes("Keep through reconnect")');
       await open({}); await type('Stop before admission'); await run('photoStage.slow = 1800');
       await click('[data-composer-action="send"]'); await sleep(400);
       await click('[data-composer-action="stop"]'); await sleep(2200);

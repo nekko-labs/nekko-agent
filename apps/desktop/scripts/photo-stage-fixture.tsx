@@ -26,7 +26,7 @@ const messages = pictures.slice(0, scene.pictures).flatMap((src, i) => [
 const provider = { id: 'fixture', kind: 'openai', enabled: true, label: 'ChatGPT (subscription)', auth: 'subscription', tokenKey: 'fixture' };
 const chatModel = { id: 'gpt-fixture', providerId: 'fixture', name: 'GPT fixture', contextWindow: 500000 };
 // A new chat each load, so no draft carries over.
-const chatId = `photo-${now}`;
+const chatId = scene.reopen ?? `photo-${now}`;
 const record: any = { id: chatId, title: 'Valley', createdAt: now, updatedAt: now, providerId: 'fixture', modelId: 'gpt-fixture', mode: 'agent', chatType: scene.type, messages, attachments: [], queuedPrompts: [], configurationsOpen: scene.open,
   imageParams: { modelId: scene.type === 'video' ? 'wan' : 'qwen', width: 1024, height: 576, steps: 20, cfgScale: 4, seed: -1 } };
 const settings: any = { providers: [provider], workspaceFolders: [], workspaces: [], theme: 'dark', themePreset: 'x-plum-dark', experimental: {}, agent: {}, ui: { onboarded: true }, onboarded: true, firstPromptIntroSeen: true, showTips: false, commandWall: { zonesIntro: true } };
@@ -56,6 +56,12 @@ const bridge: any = {
   onAgentEvent: (f: any) => { hear.add(f); return () => hear.delete(f); },
   stopChat: async () => { stopped = true; },
   generateImageTurn: async (o: any) => {
+    if (scene.disconnect) {
+      const read = bridge.getSession;
+      bridge.getSession = async () => { throw new Error('offline'); };
+      setTimeout(() => { bridge.getSession = read; }, 900);
+      throw new Error('offline');
+    }
     if (record.chatType !== 'image') { calls.push({ refused: true }); throw new Error('Choose an image chat before generating an image.'); }
     // Before 8b69cb5e0a the host request allowlist rejected once before starting a turn.
     if (o.once && (window as any).photoStage.old) {

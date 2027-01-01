@@ -2280,8 +2280,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       setCheckingImage(false);
     }
     captureSendOrigin();
-    const origin = draftSync.current;
-    if (fromDraft) clearSentDraft(sentDraft, { ...sentDraft, text: '', images: [] });
+    // Park the full draft before any fold write. A renderer reload cannot run a catch handler.
+    if (fromDraft) draftSync.current?.flush();
     setEditOffer(false);
     // The stage folds and its frame goes where the picture will be.
     const folds = fromDraft && configurationsOpen;
@@ -2299,7 +2299,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       foldingPhoto.current = null;
       if (fold.signal.aborted) {
         endTurn();
-        await putBackRefused({ id: 'tmp', role: 'user', content: prompt, createdAt: Date.now(), images }, sentDraft, [], origin, new Set(session.messages.map(m => m.id)));
         return false;
       }
     }
@@ -2307,9 +2306,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const { videoFrames: _length, ...picture } = params;
     try {
       await window.nekko.generateImageTurn({ sessionId, prompt, params: { ...picture, modelId: params.modelId as string }, ...(params !== kept ? { once: true } : {}), ...(images.length ? { images, size } : {}) });
+      if (fromDraft) clearSentDraft(sentDraft, { ...sentDraft, text: '', images: [] });
     } catch (e) {
-      // Refused before it was saved (a phone changed the mode meanwhile): the words and photos go back in the box.
-      if (fromDraft) await putBackRefused({ id: 'tmp', role: 'user', content: prompt, createdAt: Date.now(), ...(images.length ? { images } : {}) }, sentDraft, [], origin, new Set(session.messages.map((m) => m.id)));
+      // No successful admission: leave the original draft and any newer edits intact.
       if (String(e).includes('Invalid image request: once')) throw new Error('Update Nekko Agent on the computer to use Again or a different model for one picture.');
       throw e;
     } finally {

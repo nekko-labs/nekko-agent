@@ -281,3 +281,5 @@ Photo Send waits for pending stage writes and reads the committed settings. Host
 When recovery combines more than four photos, Send preserves the draft and tells the person how many to remove. Adding more does not discard any of the recovered photos.
 
 A failed admission read retries against the live session while the window remains open. Animate decodes the picture before changing mode. Shape selection is remembered only after a successful write. Photo switches read committed settings.
+
+Photo Send flushes the intact draft before folding and only clears an unchanged draft after a successful turn. A reload or disconnect before confirmation keeps the prompt and photos.
