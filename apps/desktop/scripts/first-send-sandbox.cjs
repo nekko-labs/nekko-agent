@@ -22,6 +22,47 @@ app.whenReady().then(async () => {
       count: document.querySelectorAll('.msg-user').length };
   })()`;
   try {
+    if (!baseline) {
+      const draft = '**Check these**\n\n![Local](/workspace/preview.svg)\n\n![Remote](https://example.test/preview.png)';
+      const prompt = '.msg-user [data-chat-search-text]';
+      await win.loadFile(path.join(out, 'index.html'));
+      await wait('!!window.layoutFixture');
+      await run(`(() => {
+        const f = layoutFixture;
+        f.imageRequests = [];
+        localStorage.setItem('nekko.chat.imageSource:example.test', 'always');
+        f.bridge.readFile = async file => { f.imageRequests.push(file); return null; };
+        f.bridge.fetchRemoteImage = async url => { f.imageRequests.push(url); throw Error('Synthetic image unavailable'); };
+        f.bridge.sendChat = async opts => {
+          f.lastSend = opts;
+          const accepted = await new Promise(resolve => { f.admit = resolve; });
+          if (!accepted) return;
+          const saved = f.records.find(s => s.id === opts.sessionId);
+          saved.messages = [{ id: 'saved-first', role: 'user', content: opts.text, createdAt: Date.now() }];
+          saved.clientMessageIds = [opts.clientMessageId];
+          f.emitAgent({ sessionId: saved.id, type: 'session_meta', turnStarted: true });
+        };
+        return f.showFolderComposer(true, true, 'full', ${JSON.stringify(draft)});
+      })()`);
+      const send = 'document.querySelector(\'[data-composer-action="send"]:enabled\')';
+      const checkPending = async () => {
+        await wait(`!!layoutFixture.admit && !!document.querySelector(${JSON.stringify(prompt)})`);
+        save('first-send-pending-markdown', await shot());
+        assert.equal(await run(`document.querySelector(${JSON.stringify(prompt)}).textContent`), draft);
+        assert.deepEqual(await run('layoutFixture.imageRequests'), [], 'pending preview must not read or fetch images');
+      };
+      await wait(`!!${send}`);
+      await run(`${send}.click()`);
+      await checkPending();
+      await run('layoutFixture.admit(false); layoutFixture.admit = null');
+      await wait(`!document.querySelector('.msg-user') && !!${send}`);
+      assert.deepEqual(await run('layoutFixture.imageRequests'), [], 'refusal must not read or fetch images');
+      await run(`${send}.click()`);
+      await checkPending();
+      await run('layoutFixture.admit(true)');
+      await wait(`document.querySelector('.msg-user strong')?.textContent === 'Check these'`);
+      await wait(`layoutFixture.imageRequests.includes('/workspace/preview.svg') && layoutFixture.imageRequests.includes('https://example.test/preview.png')`);
+    }
     for (const [width, reduced, clean] of [[1200, false, true], [420, false, true], ...(!baseline ? [[1200, true, true], [1200, false, false]] : [])]) {
       win.setContentSize(width, 720);
       await win.loadFile(path.join(out, 'index.html'));

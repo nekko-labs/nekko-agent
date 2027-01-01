@@ -5,9 +5,10 @@ import { reducedMotion } from '../motion.js';
 import { useWorkingSteps } from '../simpleMode.js';
 import { msg, tx, useTexts } from '../texts.js';
 import { radioKeys } from './primitives/radioKeys.js';
+import './customizeExperience.css';
 
 /*
- * Customize > Working steps: the three choices over two sample chats, one about
+ * Working steps, in Customize and in Settings > Look and layout: the three choices over two sample chats, one about
  * code and one not. The chats stay mid-reply, because that is when the choice
  * shows: finished steps fold to one line whichever is picked.
  */
@@ -69,7 +70,7 @@ export function WorkingStepsExample() {
     return () => { seen.disconnect(); clearInterval(timer.current); };
   }, [play]);
 
-  return <>
+  return <div className="steps-example">
     <div role="radiogroup" aria-label={tx('Working steps')} className="steps-choices">
       {WORKING_STEPS.map((s) => (
         <button key={s.id} type="button" role="radio" aria-checked={s.id === choice} tabIndex={s.id === choice ? 0 : -1} data-steps={s.id} className="steps-choice" onClick={() => setChoice(s.id)} onKeyDown={radioKeys}>
@@ -106,5 +107,5 @@ export function WorkingStepsExample() {
       <span className="text-ink-faint">{tx('A sample, not your chats.')}</span>
       <button type="button" className="customize-link" onClick={play}>{tx('Play again')}</button>
     </div>
-  </>;
+  </div>;
 }

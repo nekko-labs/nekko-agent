@@ -2,12 +2,9 @@
 <!-- Answering a waiting automation (#5806). -->
 <resources>
     <string name="automation_notice_title">有自动化需要你同意</string>
-    <string name="automation_notice_text">打开 Nekko Agent 查看它在问什么。</string>
-    <string name="automation_needs_you">需要你处理</string>
+    <string name="automation_notice_text">打开 Nekko Agent 查看它在问什么</string>
     <string name="automation_unnamed">一个自动化</string>
     <string name="automation_see_question">查看它在问什么</string>
-    <string name="automation_waits">等待你同意</string>
-    <string name="automation_waits_there">等待你同意。请在 %1$s 上回答。</string>
     <string name="automation_waiting_for_you">正在等你</string>
     <string name="automation_needs_yes">需要你同意</string>
     <string name="automation_file_changed">提问后有文件发生了变化，所以再次询问。</string>

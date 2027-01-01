@@ -7,7 +7,7 @@ import { createRoot, type Root } from 'react-dom/client';
 
 let view: typeof import('./agentsView.js');
 let arrangement: typeof import('./arrangement.js');
-let LayoutSection: typeof import('./components/LayoutSection.js').LayoutSection;
+let OpenChatsChoice: typeof import('./components/look/choices.js').OpenChatsChoice;
 let root: Root | undefined;
 let host: HTMLDivElement;
 const update = vi.fn(async (patch: { agentsView?: string }) => ({ agentsView: patch.agentsView ?? 'board' }));
@@ -16,7 +16,7 @@ beforeAll(async () => {
   (window as unknown as { nekko: object }).nekko = { updateCustomizations: update };
   view = await import('./agentsView.js');
   arrangement = await import('./arrangement.js');
-  ({ LayoutSection } = await import('./components/LayoutSection.js'));
+  ({ OpenChatsChoice } = await import('./components/look/choices.js'));
 });
 beforeEach(() => { update.mockClear(); act(() => { view.takeAgentsView(null); arrangement.setArrangement(undefined); }); });
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = undefined; });
@@ -67,12 +67,11 @@ describe('agentsView', () => {
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
-    act(() => root!.render(<LayoutSection />));
+    act(() => root!.render(<OpenChatsChoice />));
     const radios = () => [...host.querySelectorAll('[role="radiogroup"][aria-label="How the Agents page shows open chats"] [role="radio"]')];
     expect(radios().map((r) => r.getAttribute('aria-checked'))).toEqual(['true', 'false']);
     await act(async () => { (radios()[1] as HTMLElement).click(); });
     expect(update).toHaveBeenCalledWith({ agentsView: 'tabs' });
     expect(radios().map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'true']);
-    expect(host.textContent).toContain('Kept on this computer');
   });
 });

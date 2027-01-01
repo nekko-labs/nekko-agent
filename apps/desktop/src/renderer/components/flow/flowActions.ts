@@ -1,7 +1,10 @@
-import { runOutcome, type Workflow } from '@nekko-agent/shared';
+import { runOutcome, type AutomationTask, type Workflow } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { tx } from '../../texts.js';
+import { track } from '../../usage.js';
+import { periodOf, whatIDidTask } from '../../whatIDid.js';
 import type { FlowItem } from './flowModel.js';
+import { useFlowScope } from './flowScope.js';
 
 const failed = (e: unknown) => useStore.getState().pushToast('error', (e as Error).message);
 
@@ -29,6 +32,27 @@ export async function setItemOn(i: FlowItem, on: boolean): Promise<void> {
   try {
     if (i.workflow) await window.nekko.updateWorkflow(i.workflow.id, { enabled: on });
     else if (i.task) await window.nekko.updateTask(i.task.id, { status: on ? 'active' : 'paused' });
+  } catch (e) { failed(e); }
+}
+export async function duplicateItem(wf: Workflow, keyOf: (id: string) => string): Promise<void> {
+  try {
+    const copy = await window.nekko.duplicateWorkflow(wf.id);
+    if (!copy) return;
+    useStore.getState().pushToast('info', tx('Copied as "{name}", disabled until you turn it on.', { name: copy.name }));
+    useFlowScope.getState().openItem(keyOf(copy.id));
+  } catch (e) { failed(e); }
+}
+export async function deleteItem(wf: Workflow): Promise<void> {
+  if (!confirm(tx('Delete "{name}"? Its run history goes too.', { name: wf.name }))) return;
+  try { await window.nekko.deleteWorkflow(wf.id); } catch (e) { failed(e); }
+}
+/** Take away something the app set up for the person; its summaries stay in their chats. */
+export async function removeBuiltIn(t: AutomationTask): Promise<void> {
+  try {
+    await window.nekko.deleteTask(t.id);
+    track('system_automations', 'removed', t.system);
+    const period = periodOf(t);
+    useStore.getState().pushToast('info', tx('{name} removed. Its summaries stay in your chats.', { name: t.title }), period ? { action: { label: tx('Undo'), run: () => void window.nekko.createTask(whatIDidTask(period)) } } : undefined);
   } catch (e) { failed(e); }
 }
 export function openChat(sessionId: string): void {

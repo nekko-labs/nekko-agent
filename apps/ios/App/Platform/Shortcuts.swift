@@ -67,10 +67,14 @@ struct TalkFromSideButtonIntent {
     }
 }
 
+/// `applicationName` is "Nekko Agent" or a short name from Info.plist (`INAlternativeAppNames`), so "Hey Nekko" works.
+/// A phrase can't carry the message itself: Apple allows only an `AppEntity` or `AppEnum` in one, so Siri asks for it.
 struct NekkoShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: AskComputerIntent(),
-                    phrases: ["Ask \(.applicationName)", "Ask my computer with \(.applicationName)", "Start a \(.applicationName) chat"],
+                    phrases: ["Ask \(.applicationName)", "\(.applicationName)", "Hey \(.applicationName)", "Hi \(.applicationName)", "Hello \(.applicationName)",
+                              "Yo \(.applicationName)", "OK \(.applicationName)", "Tell \(.applicationName)", "Talk to \(.applicationName)",
+                              "Ask my computer with \(.applicationName)", "Start a \(.applicationName) chat"],
                     shortTitle: "Ask my computer",
                     systemImageName: "desktopcomputer")
         AppShortcut(intent: NeedsYouIntent(),
@@ -94,14 +98,14 @@ extension AppModel {
     }
 
     /// A new chat, already listening, once the app lock is passed. With no chat to
-    /// make (no computer in reach, no model picked), New chat opens and says why.
+    /// make, open New chat, or pairing guidance if no chats can run yet.
     func talkInNewChat() async {
         backgroundReturn.cancel()
         guard await passAppLock() else { return }
         start(force: true)
         store.resume()
         guard let id = (try? await makeChat()) ?? nil else {
-            newChatRequested = true
+            sideButtonFallbackRequested = true
             return
         }
         talkIn = id

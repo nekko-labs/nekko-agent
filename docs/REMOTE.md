@@ -14,7 +14,7 @@ and tools always execute on **your** machine, under its guardrails; the phone is
 
 After pairing your first computer, the permissions checklist explains what Nekko uses and why. Tap an item to allow it, or **Continue** and decide later. Existing users can open **Settings → Device access → Permissions** without repeating onboarding.
 
-- **Notifications** let you know about approvals, questions, and finished or failed replies. Finished and failed replies share one notification per computer that counts the chats, so they never pile up. Choose the kinds in Settings. Permission alone does not guarantee delivery: your computer and relay must also be reachable, and iOS notification settings still apply.
+- **Notifications** let you know about approvals, questions, and finished or failed replies. On iPhone, chats, sub-agents, and automations waiting on the same computer share one notification. When a wait is answered, it moves quietly to another wait or clears if none remain. Finished and failed replies share a separate notification per computer that counts the chats. Choose the kinds in Settings. Permission alone does not guarantee delivery: your computer and relay must also be reachable, and iOS notification settings still apply.
 - **Local Network** finds nearby computers and reaches local connections. Looking does not pair. iOS does not expose a simple authorization status, so no discovery result means access is not verified, not necessarily denied. Check system Settings and your computer's network visibility.
 - **Optional tools:** Live Activities, camera for QR pairing, microphone and on-device speech recognition for dictation, device authentication, and add-only access to save images to Photos. Checking authentication does not change App lock. Live Activities has a separate system setting and app content controls.
 
@@ -88,7 +88,7 @@ If you turn on step-up (Settings, Security), raising a chat's mode from a comput
 
 **Using its models from here.** Each connected computer adds its Model Server to your model picker, so a chat on this computer can use a model running there. Only that computer's Model Server is reachable this way: a Claude or ChatGPT plan stays on the computer it signed in on. To stop this, turn off *Let connected computers use these models* on the Model Server's Server tab.
 
-**Create a fleet.** With a supported plan and an unlocked account, open Settings > Account > Fleet, choose **Create a fleet** (**New fleet** once you have one), and give it a name. Nekko Agent then asks whether to add this computer, and asks again once on each other computer you sign in on. After **Not now**, turn on **Share this computer** there whenever you like. Creating a fleet does not share your chats or computers by itself. If Fleet management says it cannot load your fleets, choose **Try again**. On the Fleet page, **Set up** and then **My team or company** does the same in steps: name the fleet or accept an invitation, share computers, invite people. The page's **Team** tab shows the fleet afterwards.
+**Create a fleet.** With a supported plan and an unlocked account, open Settings > Account > Fleet, choose **Create a fleet** (**New fleet** once you have one), and give it a name. Nekko Agent then asks whether to add this computer, and asks again once on each other computer you sign in on. If adding fails, the prompt returns the next time you open Nekko Agent. After **Not now**, turn on **Share this computer** there whenever you like. Creating a fleet does not share your chats or computers by itself. If Fleet management says it cannot load your fleets, choose **Try again**. On the Fleet page, **Set up** and then **My team or company** does the same in steps: name the fleet or accept an invitation, share computers, invite people. The page's **Team** tab shows the fleet afterwards.
 
 **Your account's computers, with no organization.** Sign in to the same Nekko Cloud account on two computers (Pro or Team, sync on) and turn on **Remote access** on the one you want to reach. Within a few seconds the other one lists it under Settings, Computers as *From your Nekko Cloud account* and shows its chats live in the Agents panel: you can send, approve a tool call, or answer the agent's question from either. A chat that synced over before the link opened switches to the live chat by itself. Nothing is paired and nothing is saved; the computer goes when either side signs out or locks, or Remote access goes off there. To require pairing instead, turn off **Devices on your Nekko Cloud account connect without pairing** in Remote access on the computer being reached.
 
@@ -616,10 +616,11 @@ On the iPhone a row is two lines at most, with no preview of the conversation an
 > - **On Android** the queue's Edit and Remove, the fork (touch and hold a message, then **Edit in a
 >   new chat** or **Fork from here**), saved prompts in `/` and under **+**, and **Search chats** at
 >   the top of the chat list work the same way, and **Settings → Automations** and **Settings → Usage
->   and limits** show the same lists and Run now.
-> - **Automations:** **Computers and settings → Automations** lists the computer's tasks and
->   workflows with how each last went, and **Run now**. You set them up on the computer.
->   One that waits for your yes is at the top. Open it to see all of what it asks about, then
+>   and limits** show the same things.
+> - **Automations:** **Computers and settings → Automations** shows every computer, its
+>   automations and the apps they use on one map. Tap one to see its steps, how it last went and
+>   **Run now**. Ask in the message box to change it or make a new one, then press **Keep** or
+>   **Turn on**. One that waits for your yes is at the top. Open it to see all of what it asks about, then
 >   answer. The first time, your computer asks you to allow automation changes from that phone.
 > - **Pull requests:** a chip shows the chat's pull request and its checks. **Commit these changes**,
 >   **Open a PR** and **Fix the failing checks** send a prompt to the chat, so the agent does the git

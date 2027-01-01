@@ -1414,6 +1414,10 @@ export type AgentEvent =
  */
 export interface PendingInput {
   sessionId: string;
+  /** Another program started this chat (the API server), so no chat list has it: the Automations page asks instead. */
+  apiCreated?: boolean;
+  /** That chat's name, for the app's window and the Local Web UI. */
+  title?: string;
   /** A tool call waiting on approve/deny. */
   approval?: {
     call: ToolCall;
@@ -1662,6 +1666,8 @@ export interface SendOptions {
    * ignored. See `regenerate` for the destructive alternative.
    */
   resume?: boolean;
+  /** With `resume: true`, send at most 32,000 characters of prior history text, with omissions marked. Does not rewrite history or cap instructions, tool definitions, or new turn output. Native model chats only. */
+  lightweightRecovery?: boolean;
   /**
    * Only send the last N user-turn groups to the model (the full transcript is
    * still persisted). Used by long-running run-driven turns (Goals/Training) so

@@ -70,6 +70,13 @@ pub struct RunnerRecord {
 }
 
 impl RunnerRecord {
+    pub fn provider(&self) -> &'static str {
+        match &self.link {
+            Link::Github(_) => "github",
+            Link::Gitlab(_) => "gitlab",
+        }
+    }
+
     pub fn github(&self) -> Option<&GithubLink> {
         match &self.link {
             Link::Github(g) => Some(g),

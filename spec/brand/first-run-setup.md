@@ -91,6 +91,13 @@ Verification: focused mode/store/markup/contrast tests, desktop typecheck and pr
 
 Settings → Profile → **About you** edits the name and the email (a changed address joins the update list the same way; saving the same address again sends it at once while it is still unsent, and the row says "Saved here, but it hasn't reached Nekko Cloud yet. Nekko will try again." until it arrives. Clearing it removes it from this computer only, and the row says to use the unsubscribe link in any update email to stop them: the app can't unsubscribe an address, since anyone could type one in). Settings → General → **Replay setup** reopens the whole wizard, keeping the theme and the accepted Terms (2026-12-08); Settings → **Developer** replays it from any page or resets it ([Developer settings](../desktop/developer-settings.md)). While setup is open, the Agents board's "Agents now live in zones" intro waits until it closes instead of covering it, and the board reloads its Monitors panel choice when setup closes.
 
+**When setup cannot save, and the keyboard.** `[shipped 2026-12-30]`
+
+- If a press of Let's go, Next, Skip or Done cannot be saved, setup stays on the page with every answer kept and says "Nekko couldn't save your setup. Try again." right above the buttons, in the person's language. The next press tries again, and the message goes when it works. Done never closes setup unsaved. Going back only saves where to resume, so a failure there says nothing: the next Next saves it all again.
+- Tab and screen readers stay in setup and the window's own bars. The navigation, page and phone tab bar that setup covers are inert while it is up. Setup itself says when it is up, so if it fails to draw, the app behind it stays usable.
+
+Verified by `OnboardingView.save.test.tsx` and `setup-recovery-sandbox.cjs` (the whole app on a fresh install at 900x600: 30 real Tab presses, a failed save, then a good one).
+
 Verification (2026-11-07): renderer tests for the answers, the step order and the Minimal choices; nekkod tests for the signup body and route; Nekko Cloud tests for the app-list confirmation email; the real wizard walked step by step in a hidden, network-blocked Electron capture (`onboarding-evidence-sandbox.cjs`), which checked the bad-email stop, the saved answers, the Monitors write and the single theme row. The welcome motion was recorded in headless Chromium. Not verified: a real send to the hosted Nekko Cloud, and Windows/Linux packaged builds.
 
 Mascot size: every page after Hello draws Nekko at `SETUP_NEKKO_SIZE` (64); Hello's own is larger.

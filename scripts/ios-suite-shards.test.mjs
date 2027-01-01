@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { FIXTURE_LEGS, FULL_SHARDS, MUST_PASS, PR_SHARDS, SUITE_SHARDS, batchState, failedTests, fixtureSelectors, reportBatch, reportNightly, validateShard } from './ios-suite-shards.mjs';
+import { FIXTURE_LEGS, FULL_SHARDS, MUST_PASS, PR_SHARDS, SUITE_SHARDS, IOS_PATHS, batchState, dueOnMain, failedTests, fixtureSelectors, reportBatch, reportNightly, validateShard } from './ios-suite-shards.mjs';
 
 const workflow = readFileSync(new URL('../.github/workflows/ios-native.yml', import.meta.url), 'utf8');
 const suiteJob = workflow.split('  protocol-and-build:\n')[1].split('  report-batch:\n')[0];
@@ -182,9 +182,40 @@ test('a red nightly names the failing tests in one issue, and a green one says n
   assert.match(second.body, /BTests\/testTwo/, 'an older gh still reads the log');
   assert.match(night('42', () => '').body, /its log could not be read/);
   assert.deepEqual(reportNightly({ ...run, result: 'success' }, () => assert.fail('No requests for a green night')), { reported: false });
-  const job = workflow.split('  report-nightly:\n')[1].split('  report-main:\n')[0];
-  assert.match(job, /github.event_name == 'schedule' && needs.protocol-and-build.result != 'success'/);
+  const job = workflow.split('  report-nightly:\n')[1];
+  assert.match(job, /github.event_name == 'schedule' && !contains\(fromJSON\('\["success","skipped"\]'\), needs.protocol-and-build.result\)/);
   assert.match(job, /issues: write/);
+});
+
+test('a daytime run on main tests only what landed since the last scheduled run', () => {
+  const run = { repository: 'owner/repo', sha: 'c'.repeat(40) };
+  const leg = (name, tests) => ({ name: `protocol-and-build (${name})`, steps: [{ name: 'Simulator tests and live screenshots (light)', conclusion: tests }] });
+  const jobs = {
+    1: [leg('must-pass', 'skipped'), leg('pairing', 'success')],
+    2: [leg('must-pass', 'failure'), leg('pairing', 'success')],
+    3: [leg('fixtures', 'cancelled'), leg('pairing', 'success')],
+  };
+  const scheduled = [{ id: 0, conclusion: 'cancelled', head_sha: 'stopped' }, { id: 1, conclusion: 'failure', head_sha: 'broke-in-setup' },
+    { id: 2, conclusion: 'failure', head_sha: 'base' }, { id: 3, conclusion: 'failure', head_sha: 'last-night' }];
+  const due = (files, over = {}, runs = scheduled) => dueOnMain({ ...run, ...over }, args => {
+    if (args[1].includes('/runs?')) return JSON.stringify({ workflow_runs: runs });
+    const [, id] = args[1].match(/runs\/(\d+)\/jobs/) ?? [];
+    if (id) return JSON.stringify({ jobs: jobs[id] });
+    assert.equal(args[1], `repos/owner/repo/compare/base...${run.sha}`);
+    return JSON.stringify({ files: files.map(filename => ({ filename })) });
+  });
+  assert.deepEqual(due(['docs/a.md', 'apps/android/b.kt']), { skip: true, base: 'base' });
+  assert.equal(due(['docs/a.md', 'apps/ios/App/B.swift']).skip, false);
+  assert.equal(due(Array.from({ length: 300 }, (_, i) => `docs/${i}.md`)).skip, false, 'a cut-off list cannot prove nothing changed');
+  assert.deepEqual(due([], { nightly: true }), { skip: false, base: 'last-night' });
+  assert.equal(due([], { attempt: 2 }).skip, false, 'a re-run is tested, not skipped green');
+  assert.match(workflow, /== '37 18 \* \* \*' && 'nightly' \|\| github.event_name == 'schedule' && 'main'/);
+  assert.equal(due([], {}, []).skip, false);
+  // The same paths as the pull_request trigger, and the nightly run is known by its exact cron line.
+  const paths = [...workflow.split('  schedule:\n')[0].matchAll(/^ {6}- '(.+)'$/gm)].map(([, p]) => p.replace(/\*\*$/, ''));
+  assert.deepEqual(paths, IOS_PATHS);
+  const crons = [...workflow.matchAll(/- cron: '(.+)'/g)].map(([, c]) => c);
+  for (const [, used] of workflow.matchAll(/github\.event\.schedule == '(.+?)'/g)) assert.equal(used, crons[0]);
 });
 
 test('unknown shard and command inputs are refused, never treated as an empty successful shard', () => {
@@ -270,8 +301,8 @@ test('invalid batch input is rejected in full before any status write', () => {
 
 test('workflow requires the complete non-fail-fast matrix before the sole batch reporter', () => {
   const [, when, full, pr] = suiteJob.match(/shard: \$\{\{ fromJSON\(\((.+)\) && '(\[.+?\])' \|\| '(\[.+?\])'\) \}\}/);
-  // Everything at night and on a branch dispatch; a PR, a batch and a merge to main run the must-pass suite.
-  assert.equal(when, "github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.batch && inputs.suite != 'must-pass')");
+  // Everything at night and on a branch dispatch; a PR, a batch and a daytime run on main run the must-pass suite.
+  assert.equal(when, "github.event.schedule == '37 18 * * *' || (github.event_name == 'workflow_dispatch' && !inputs.batch && inputs.suite != 'must-pass')");
   assert.deepEqual(JSON.parse(full), FULL_SHARDS);
   assert.deepEqual(JSON.parse(pr), PR_SHARDS);
   assert.match(suiteJob, /fail-fast: false/);
@@ -280,7 +311,7 @@ test('workflow requires the complete non-fail-fast matrix before the sole batch 
   assert.match(suiteJob, /SHARD: \$\{\{ matrix.shard \}\}/);
   assert.match(suiteJob, /run: node scripts\/ios-suite-shards.mjs shard "\$SHARD"/);
   assert.ok(suiteJob.indexOf('Validate suite shard') < suiteJob.indexOf('Protocol and app-state tests'));
-  assert.match(suiteJob, /needs: pick/);
+  assert.match(suiteJob, /needs: \[pick, due\]/);
   assert.match(suiteJob, /!cancelled\(\)/, 'A skipped picker must not skip the matrix');
   assert.match(reportJob, /needs: protocol-and-build/);
   assert.match(reportJob, /if: always\(\) && inputs.batch/);

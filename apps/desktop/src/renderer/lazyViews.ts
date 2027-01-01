@@ -22,15 +22,15 @@ const loaders = {
 
 // A cached import still resolves on a microtask. Throwing that promise on the
 // first visit can keep Suspense on its fallback for another ~300 ms.
-export function splitView(load: () => Promise<{ default: ComponentType }>) {
-  let ready: ComponentType | undefined;
+export function splitView<P extends object = object>(load: () => Promise<{ default: ComponentType<P> }>) {
+  let ready: ComponentType<P> | undefined;
   const Lazy = lazy(load);
   // Chosen once per mount: switching from Lazy to the preloaded component on a later render
   // would be a new element type, so React would remount the open view and drop its state
   // (setup lost the page it was moving to when the idle preload landed mid-wizard).
-  const View = () => {
-    const [Component] = useState(() => ready ?? Lazy);
-    return createElement(Component);
+  const View = (props: P) => {
+    const [Component] = useState<ComponentType<P>>(() => ready ?? (Lazy as unknown as ComponentType<P>));
+    return createElement(Component, props);
   };
   View.preload = async () => { ready = (await load()).default; };
   return View;

@@ -559,8 +559,11 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertTrue(waitForFrame(menu, in: app, 10))
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["Automations"].firstMatch.tapUntil { app.navigationBars["Automations"].exists }, "the menu opens Automations")
-        let run = app.buttons["Run Say hello nightly now"]
-        XCTAssertTrue(run.waitForExistence(timeout: 15), "the task is listed with Run now")
+        let row = app.descendants(matching: .any).matching(identifier: "map.row").matching(NSPredicate(format: "label BEGINSWITH 'Say hello nightly'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "the task is on the map")
+        row.tap()
+        let run = app.buttons["automations.run"]
+        XCTAssertTrue(run.waitForExistence(timeout: 10), "opened, it has Run now")
         attach(app, "beyond-7-automations")
         auditAccessibility(app, "beyond-automations")
         run.tap()

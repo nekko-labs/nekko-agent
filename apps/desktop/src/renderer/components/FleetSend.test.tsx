@@ -7,6 +7,7 @@ import { cancelQueued, drainQueue, sendThroughFleet } from './FleetSend.js';
 const idle = { chatActive: false, userActive: false, strain: [] };
 let activity: Record<string, unknown> = { box: { ...idle, chatActive: true } };
 const api = {
+  getSettings: async () => ({ activeProfileId: 'p', experimental: { fleet: true }, fleetAllocation: { preference: 'Balanced', hosts: useFleet.getState().hosts } }),
   listComputers: async () => [{ id: 'box', read: true, change: true, state: 'online' }],
   engineStatus: async () => ({ running: false, resident: [] }),
   fleetActivity: async () => null,
@@ -23,10 +24,44 @@ beforeEach(() => {
   vi.clearAllMocks();
   activity = { box: { ...idle, chatActive: true } };
   (window as unknown as { nekko: unknown }).nekko = api;
-  useStore.setState({ computers: [{ id: 'box', name: 'Box', state: 'online', read: true, change: true } as never], refreshSessions: async () => {}, swapChat: vi.fn(), pushToast: vi.fn() as never });
+  useStore.setState({ settings: {} as never, computers: [{ id: 'box', name: 'Box', state: 'online', read: true, change: true } as never], refreshSessions: async () => {}, swapChat: vi.fn(), pushToast: vi.fn() as never });
   useFleet.setState({ profile: null });
   useFleet.getState().load('p');
   useFleet.getState().setHost('box', { model: 'm', tier: 'Heavy', dedicated: true });
+});
+
+it('routes work for an organization with the experimental switch off', async () => {
+  activity = { box: idle };
+  useStore.setState({ hasFleet: true });
+  const settings = vi.spyOn(api, 'getSettings').mockResolvedValueOnce({ ...(await api.getSettings()), experimental: { fleet: false } });
+  try {
+    useFleet.getState().enqueue({ sessionId: 's', text: 'organization', effort: 'Quick' });
+    await drainQueue();
+    expect(api.sendChat).toHaveBeenCalledOnce();
+  } finally {
+    settings.mockRestore();
+    useStore.setState({ hasFleet: false });
+  }
+});
+
+it('leaves queued work with its original profile on a switch during routing', async () => {
+  activity = { box: idle };
+  useFleet.getState().enqueue({ sessionId: 's', text: 'private', effort: 'Quick' });
+  api.computerRead.mockImplementationOnce(async () => { useFleet.getState().load('other'); return idle; });
+  await drainQueue();
+  expect(api.sendChat).not.toHaveBeenCalled();
+  useFleet.getState().load('p');
+  expect(useFleet.getState().queue[0].text).toBe('private');
+});
+
+it('keeps the prompt queued when the daemon rejects the profile at creation', async () => {
+  activity = { box: idle };
+  api.createSessionOn.mockRejectedValueOnce(new Error('fleet-profile-changed'));
+  useFleet.getState().enqueue({ sessionId: 's', text: 'private', effort: 'Quick' });
+  await drainQueue();
+  expect(api.createSessionOn).toHaveBeenCalledWith('box', undefined, 'p_personal');
+  expect(api.sendChat).not.toHaveBeenCalled();
+  expect(useFleet.getState().queue[0].text).toBe('private');
 });
 
 it('queues when no computer can handle it, then sends when one is available', async () => {
@@ -68,4 +103,12 @@ it('sizes each prompt by the router, never by a choice', async () => {
   await sendThroughFleet({ sessionId: 's1', text: 'refactor the codebase', attachments: 0, clear: () => {} });
   await sendThroughFleet({ sessionId: 's2', text: 'hello', attachments: 0, clear: () => {} });
   expect(useFleet.getState().queue.map((q) => q.effort)).toEqual(['Heavy', 'Quick']);
+});
+
+it('cleans up a blank chat when routing changes during creation', async () => {
+  activity = { box: idle };
+  api.createSessionOn.mockImplementationOnce(async () => { useFleet.getState().load('other'); return { id: 'blank' }; });
+  await sendThroughFleet({ sessionId: 's', text: 'private', attachments: 0, clear: vi.fn() });
+  expect(api.deleteSession).toHaveBeenCalledWith('blank', { onlyIfNoComposerDraft: true });
+  expect(api.sendChat).not.toHaveBeenCalled();
 });

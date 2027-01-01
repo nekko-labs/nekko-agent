@@ -1,4 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { afterPaint } from './afterPaint.js';
 import { usePaneVisible } from './paneVisibility.js';
 
 /**
@@ -23,8 +24,8 @@ export function useDocumentVisible(): boolean {
 }
 
 export interface VisibleIntervalOptions {
-  /** Also run once when the effect starts (mount, `deps` change), if visible. */
-  immediate?: boolean;
+  /** Also run once when the effect starts (mount, `deps` change), if visible. `'after-paint'` waits for the next frame, for what every chat pane mounts. */
+  immediate?: boolean | 'after-paint';
   /** Restart the timer (and run it, with `immediate`) when these change. */
   deps?: readonly unknown[];
 }
@@ -33,7 +34,9 @@ export interface VisibleIntervalOptions {
  * Run `fn` every `ms` while the window and the pane are visible. `ms` null turns
  * it off. `fn` is read fresh on every tick, so it may close over current state,
  * and receives `live`, which turns false once this run of the timer is cleaned
- * up (guard a late promise with it). Resuming after a pause runs `fn` at once.
+ * up (guard a late promise with it). Resuming after a pause runs `fn` once the
+ * frame that shows the pane is out: every pane has a few of these, and running
+ * them inside the switch held that frame back (#1998).
  */
 export function useVisibleInterval(fn: (live: () => boolean) => void, ms: number | null, options: VisibleIntervalOptions = {}): void {
   const { immediate = false, deps = [] } = options;
@@ -47,10 +50,11 @@ export function useVisibleInterval(fn: (live: () => boolean) => void, ms: number
     if (!on) { paused.current = ms !== null; return; }
     let alive = true;
     const run = () => latest.current(() => alive);
-    if (immediate || paused.current) run();
-    paused.current = false;
+    let cancel: (() => void) | undefined;
+    if (paused.current || immediate === 'after-paint') cancel = afterPaint(() => { paused.current = false; run(); });
+    else if (immediate) run();
     const timer = setInterval(run, ms);
-    return () => { alive = false; clearInterval(timer); };
+    return () => { alive = false; cancel?.(); clearInterval(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [on, ms, immediate, ...deps]);
 }

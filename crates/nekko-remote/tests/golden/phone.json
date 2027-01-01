@@ -2731,6 +2731,9 @@
      "enabled": true,
      "language": "en"
     },
+    "experimental": {
+     "newAutomations": true
+    },
     "savedModes": [
      {
       "id": "cloud",
@@ -2819,6 +2822,9 @@
     "voice": {
      "enabled": true,
      "language": "en"
+    },
+    "experimental": {
+     "newAutomations": true
     },
     "savedModes": [
      {
@@ -2949,6 +2955,9 @@
      "enabled": true,
      "language": "en"
     },
+    "experimental": {
+     "newAutomations": true
+    },
     "savedModes": [
      {
       "id": "cloud",
@@ -3046,6 +3055,9 @@
      "enabled": true,
      "language": "en"
     },
+    "experimental": {
+     "newAutomations": true
+    },
     "savedModes": [
      {
       "id": "cloud",
@@ -3142,6 +3154,9 @@
     "voice": {
      "enabled": true,
      "language": "en"
+    },
+    "experimental": {
+     "newAutomations": true
     },
     "savedModes": [
      {
@@ -3271,6 +3286,9 @@
     "voice": {
      "enabled": true,
      "language": "en"
+    },
+    "experimental": {
+     "newAutomations": true
     },
     "savedModes": [
      {

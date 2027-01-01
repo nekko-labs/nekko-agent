@@ -25,6 +25,16 @@ use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+/// Fleet's Allocation as a phone sees and changes it (`PHONE_FLEET_ALLOCATION` in phone-access.ts).
+#[derive(Debug, Clone, Default)]
+pub struct FleetAllocation {
+    pub computer_view: Vec<String>,
+    pub hours_view: Vec<String>,
+    pub size_view: Vec<String>,
+    pub change_keys: Vec<String>,
+    pub part_keys: Vec<String>,
+}
+
 /// The phone access policy, as the TS wrote it.
 pub struct Policy {
     pub channels: Vec<String>,
@@ -82,6 +92,8 @@ pub struct Policy {
     pub model_server_view: Vec<String>,
     /// `activity:state`: yes/no answers only, never idle time, battery or temperatures.
     pub activity_view: Vec<String>,
+    /// `fleet:allocation` and `fleet:setAllocation` (#6197): the fields shown and the ones a phone may change.
+    pub fleet_allocation: FleetAllocation,
     /// `privacy:preview`: the longest draft a phone may send, in UTF-16 units as the TS counts.
     pub privacy_draft_chars: usize,
     /// `privacy:preview`: the fields of each of the draft's findings a phone receives.
@@ -220,6 +232,13 @@ pub fn policy() -> &'static Policy {
             engine_keys: strings(&v["engineKeys"]),
             model_server_view: strings(&v["modelServerView"]),
             activity_view: strings(&v["activityView"]),
+            fleet_allocation: FleetAllocation {
+                computer_view: strings(&v["fleetAllocation"]["computerView"]),
+                hours_view: strings(&v["fleetAllocation"]["hoursView"]),
+                size_view: strings(&v["fleetAllocation"]["sizeView"]),
+                change_keys: strings(&v["fleetAllocation"]["changeKeys"]),
+                part_keys: strings(&v["fleetAllocation"]["partKeys"]),
+            },
             privacy_draft_chars: v["privacyPreview"]["draftChars"].as_u64().unwrap_or(0) as usize,
             privacy_finding_view: strings(&v["privacyPreview"]["findingView"]),
             model_setting_channels: strings(&v["modelSettingChannels"]),
@@ -446,6 +465,27 @@ fn keys_within(v: &Value, allowed: &[String], what: &str) -> Result<(), Denied> 
         Some(k) => Err(denied("option-denied", k.clone())),
         None => Ok(()),
     }
+}
+
+/// `fleet:allocation` field by field: null while Fleet is off on the computer.
+fn fleet_allocation_view(result: &Value) -> Value {
+    if !result.is_object() {
+        return Value::Null;
+    }
+    let p = &policy().fleet_allocation;
+    let rows = |key: &str, view: &[String]| -> Vec<Value> {
+        result[key].as_array().into_iter().flatten().filter(|r| r.is_object()).map(|r| pick(r, view)).collect()
+    };
+    let mut computers = rows("computers", &p.computer_view);
+    for c in &mut computers {
+        if let Some(hours) = c.get_mut("hours") {
+            *hours = pick(hours, &p.hours_view);
+        }
+    }
+    let mut out = pick(result, &["preference".into(), "profile".into()]);
+    out["sizes"] = json!(rows("sizes", &p.size_view));
+    out["computers"] = json!(computers);
+    out
 }
 
 /// ChatPane sends null to dismiss, or echoes the failure with (schedule) or
@@ -861,7 +901,25 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
                 }
             }
         }
+        "fleet:setAllocation" => {
+            let p = &policy().fleet_allocation;
+            keys_within(arg(0), &p.change_keys, "allocation")?;
+            if let Some(hosts) = arg(0).get("hosts") {
+                for part in hosts.as_object().ok_or_else(|| denied("value-invalid", "computers"))?.values() {
+                    keys_within(part, &p.part_keys, "computer")?;
+                }
+            }
+            if args.len() > 1 {
+                return Err(denied("option-denied", "extra argument"));
+            }
+        }
         "engine:settings" => keys_within(arg(0), &policy().engine_keys, "model server settings")?,
+        "engine:modelSetup" => {
+            id(0, "model id")?;
+            if args.len() > 2 || (args.len() == 2 && !arg(1).is_object()) {
+                return Err(denied("value-invalid", "preset"));
+            }
+        }
         "engine:saveModelPreset" => {
             id(0, "model id")?;
             if !arg(1).is_object() {
@@ -998,6 +1056,11 @@ pub fn redact(channel: &str, result: Value) -> Value {
                 }
             }
             if result.is_object() {
+                // Once a switch: phones read it as "this computer's agent can draft and change automations" (#5829).
+                if !view["experimental"].is_object() {
+                    view["experimental"] = json!({});
+                }
+                view["experimental"]["newAutomations"] = json!(true);
                 crate::phone_modes::add_to_settings(&mut view, &result);
                 crate::phone_tone::add_to_settings(&mut view, &result);
                 if let (Some(o), Some((list, defaults))) = (view.as_object_mut(), crate::phone_media::view(&result)) {
@@ -1061,6 +1124,8 @@ pub fn redact(channel: &str, result: Value) -> Value {
         },
         "fleet:runners" => fleet_runners_view(&result),
         "fleet:openSetup" => pick(&result, &["shown".into()]),
+        "fleet:allocation" => fleet_allocation_view(&result),
+        "fleet:setAllocation" => json!({ "saved": true }),
         // The chat as `session:get` shows it, with the computer's notes (`needsComputer`, `skipped`) beside it.
         "session:get" | "chat:steer" | "savedModes:apply" | "mediaConfigurations:apply" => session_view(result),
         "session:page" => page_view(result, policy().session_text_chars, Reader::Phone),
@@ -1441,7 +1506,7 @@ pub async fn call(run: &Dispatcher, channel: String, args: Value) -> Result<Valu
         "tasks:list" | "workflows:list" | "usage:summary" => Vec::new(),
         "system:stats" | "gpu:stats" | "engine:status" => Vec::new(),
         // The computer's own idle threshold: the phone never sets it.
-        "activity:state" => Vec::new(),
+        "activity:state" | "fleet:allocation" => Vec::new(),
         // Opens Fleet setup on the computer's screen (#5794): the request carries nothing.
         "fleet:openSetup" => Vec::new(),
         // A chat's own context only: the phone never attaches a path.
@@ -1818,7 +1883,12 @@ impl Gate {
                 out
             }
             Class::Change => {
-                if let Err(d) = self.check_change(&who, &channel, &args) {
+                let allowed = self.check_change(&who, &channel, &args);
+                let allowed = match allowed {
+                    Ok(()) => self.check_model_settings(&channel).await,
+                    Err(d) => Err(d),
+                };
+                if let Err(d) = allowed {
                     self.record(&who, &channel, Err(d.code.to_string()));
                     return Err(d.to_string());
                 }
@@ -2205,6 +2275,18 @@ impl Gate {
         (edit || yes("needsProof"), yes("raisesMode"))
     }
 
+    async fn check_model_settings(&self, channel: &str) -> Result<(), Denied> {
+        if has(&policy().model_setting_channels, channel) {
+            let settings = (self.run)("settings:get".to_string(), json!([]))
+                .await
+                .map_err(|_| denied("server-locked", channel))?;
+            if settings.pointer("/engine/clientModelSettings") == Some(&Value::Bool(false)) {
+                return Err(denied("server-locked", channel));
+            }
+        }
+        Ok(())
+    }
+
     async fn check_agent(&self, who: &PhoneCall, channel: &str, args: &Value) -> Result<bool, Denied> {
         let device = self.devices.device(&who.device_id).ok_or_else(|| denied("device-unknown", channel))?;
         if !device.access.change {
@@ -2233,14 +2315,7 @@ impl Gate {
             }
             return Ok(true);
         }
-        if has(&policy().model_setting_channels, channel) {
-            let settings = (self.run)("settings:get".to_string(), json!([]))
-                .await
-                .map_err(|_| denied("server-locked", channel))?;
-            if settings.pointer("/engine/clientModelSettings") == Some(&Value::Bool(false)) {
-                return Err(denied("server-locked", channel));
-            }
-        }
+        self.check_model_settings(channel).await?;
         if self.mode_raise(channel, &list).await {
             // Said first, so a phone without a registered key learns it must sign.
             if who.proof.is_none() {
@@ -3538,6 +3613,26 @@ mod tests {
                 assert!(set(bad.clone()).unwrap_err().contains("value-invalid"), "{bad}");
             }
             assert_eq!(calls.lock().unwrap().iter().filter(|(c, _)| c == "session:setOptions").count(), 4);
+        }
+
+        #[test]
+        fn model_setup_checks_change_proof_and_server_lock_before_listing_or_editing() {
+            let key = signer(1);
+            const CHANNEL: &str = "engine:modelSetup";
+            for args in [json!(["m"]), json!(["m", {"parallelSlots":"2"}])] {
+                let signed = || Some(proof(&key, "phone-1", CHANNEL, &args, NOW as i64));
+                let off = policy_rig(DeviceAccess { read: true, change: false }, Some(&key), None, "ask");
+                assert_eq!(off.ask(CHANNEL, args.clone(), signed()), refused("change-off", CHANNEL));
+                let mut r = policy_rig(ON, Some(&key), None, "ask");
+                assert_eq!(r.ask(CHANNEL, args.clone(), None), refused("proof-required", CHANNEL));
+                let locked = host(r.calls.clone(), json!({"engine":{"clientModelSettings":false}}));
+                r.gated = gate_with(locked, r.devices.clone(), Classes::from_policy());
+                assert_eq!(r.ask(CHANNEL, args.clone(), signed()), refused("server-locked", CHANNEL));
+                assert_eq!(ran(&r, CHANNEL), 0);
+                let allowed = policy_rig(ON, Some(&key), None, "ask");
+                assert!(allowed.ask(CHANNEL, args.clone(), signed()).is_ok());
+                assert_eq!(ran(&allowed, CHANNEL), 1);
+            }
         }
 
         #[test]
@@ -5292,6 +5387,43 @@ mod tests {
                 json!({ "userActive": true, "chatActive": false, "form": "vm", "headless": false, "strain": ["battery"] })
             );
             assert_eq!(calls, vec![json!(["activity:state", []])], "the phone never sets the threshold");
+        }
+
+        #[test]
+        fn shows_and_changes_the_allocation_and_nothing_beside_it() {
+            assert!(has(&policy().read_channels, "fleet:allocation"));
+            assert!(has(&policy().agent_channels, "fleet:setAllocation"), "a change: refused with Change off");
+            let results = json!({ "fleet:allocation": {
+                "preference": "Balanced", "queue": [{ "text": "private" }],
+                "sizes": [{ "size": "Quick", "state": "goes", "first": ["here"], "can": 1, "why": "x" }],
+                "computers": [{ "id": "here", "live": "free", "tier": "Heavy", "when": "hours", "model": "m", "loaded": ["m"],
+                    "hours": { "days": [1], "from": "09:00", "to": "17:00", "note": "x" }, "relayUrl": "wss://x" }],
+            }});
+            let (got, calls) = call_with(results, "fleet:allocation", json!([{ "profileId": "p2" }]));
+            assert_eq!(
+                got.unwrap(),
+                json!({ "preference": "Balanced", "sizes": [{ "size": "Quick", "state": "goes", "first": ["here"], "can": 1 }],
+                    "computers": [{ "id": "here", "live": "free", "tier": "Heavy", "when": "hours", "model": "m", "loaded": ["m"],
+                        "hours": { "days": [1], "from": "09:00", "to": "17:00" } }] })
+            );
+            assert_eq!(calls, vec![json!(["fleet:allocation", []])], "the phone never names a profile");
+            let (off, _) = call_with(json!({ "fleet:allocation": null }), "fleet:allocation", json!([]));
+            assert_eq!(off.unwrap(), Value::Null);
+
+            let change = json!([{ "hosts": { "box": { "tier": "Quick", "when": "off" } } }]);
+            let saved = json!({ "fleet:setAllocation": { "preference": "Balanced", "hosts": { "secret": {} } } });
+            let (got, calls) = call_with(saved, "fleet:setAllocation", change.clone());
+            assert_eq!((got.unwrap(), calls), (json!({ "saved": true }), vec![json!(["fleet:setAllocation", change])]));
+            for bad in [
+                json!([]),
+                json!([{ "placements": [] }]),
+                json!([{ "hosts": [] }]),
+                json!([{ "hosts": { "box": { "dedicated": true } } }]),
+                json!([{ "preference": "Balanced" }, { "profileId": "p2" }]),
+            ] {
+                let (got, calls) = call_with(json!({}), "fleet:setAllocation", bad.clone());
+                assert!(got.is_err() && calls.is_empty(), "{bad}");
+            }
         }
 
         #[test]

@@ -155,6 +155,14 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     machineSpeedEstimates: (query) => call(IpcChannels.machineSpeedEstimates, query),
 
     fleetActivity: () => call(IpcChannels.activityState),
+    fleetAllocationSupported: async () => {
+      try { await call(IpcChannels.fleetAllocation); return true; }
+      catch (error) {
+        if (String(error).includes('unknown channel fleet:allocation')) return false;
+        throw error;
+      }
+    },
+    fleetSetAllocation: (change) => call(IpcChannels.fleetSetAllocation, change),
     getSystemStats: () => call(IpcChannels.systemStats),
     serversList: () => call(IpcChannels.serversList),
     simulatorsState: () => call(IpcChannels.simulatorsState),
@@ -171,7 +179,9 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     markReplyViewed: (id, reply) => call(IpcChannels.sessionSetOptions, id, { reviewedReply: reply }),
     // The daemon honors this opt-in only on the desktop window's socket.
     listSessionSummaries: (review) => call(IpcChannels.sessionsSummaries, review ?? null, true),
-    createSession: (workspaceId) => call(IpcChannels.sessionCreate, workspaceId),
+    createSession: (workspaceId, expectedProfile) => expectedProfile
+      ? call(IpcChannels.sessionCreate, workspaceId, { expectedProfile })
+      : call(IpcChannels.sessionCreate, workspaceId),
 
     getSessionPage: (id, before, limit) => call(IpcChannels.sessionPage, id, before ?? null, ...(limit ? [limit] : [])),
     readToolOutput: (id, messageId, offset) => call(IpcChannels.sessionToolOutput, id, messageId, offset),
@@ -219,7 +229,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     notebook: () => call(IpcChannels.notebookGet),
     updateNotebook: (ops) => call(IpcChannels.notebookUpdate, ops),
     approveTool: (sessionId, toolCallId, approved, scope) => call(IpcChannels.toolApprove, sessionId, toolCallId, approved, scope ?? null),
-    answerQuestion: (sessionId, callId, answers) => call(IpcChannels.chatAnswer, sessionId, callId, answers),
+    answerQuestion: (sessionId, callId, answers) => call(IpcChannels.chatAnswer, sessionId, callId, answers, true),
     provideSecret: (sessionId, callId, value) => call(IpcChannels.chatProvideSecret, sessionId, callId, value),
     secureRunCard: (sessionId, messageId, body) => call(IpcChannels.chatSecureRunCard, sessionId, messageId, body),
     secureRunState: (sessionId, messageId, body) => call(IpcChannels.chatSecureRunState, sessionId, messageId, body),

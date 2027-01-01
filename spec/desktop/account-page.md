@@ -29,22 +29,48 @@ Implemented; desktop unit tests, and rest, open, menu, keyboard and short-window
 
 Account replaces the pages Profile, Help out the Nekko Team, Nekko Cloud and Storage. From the top:
 
-1. **Membership card.** Signed out: "Nekko on this computer, free", how long you have used it, and Sign up or sign in. Signed in: the plan, your name, how long you have been a member, chats kept safe and devices; on Enterprise, people and computers; on a trial, the days left. Pro and Enterprise have a colour each.
+1. **Membership card.** Signed out: "Nekko on this computer, free", how long you have used it, and Sign up or sign in. Signed in: the plan, your name, how long you have been a member, chats kept safe and devices; on Enterprise, people and computers; on a trial, the days left. Pro and Enterprise have a colour each. **Edit** opens the profile panel with the display-name editor ready.
 2. **Milestones.** Twelve firsts (first chat, first automation, 50 chats, a month in, first fleet and so on). Worked out from what is on this computer, kept in the browser's storage and never sent. One reached stays reached. No streaks, points or reminders. Hide puts the row away.
-3. **Panels**, [one open at a time](settings-section-nav.md#pages-of-panels-5880), each with its state in words on its closed row:
+3. **Your cat** (2027-01-01, #6338): the twelve cats, picked here. The one you pick hops.
+4. **Pages**, [each opening in place](settings-section-nav.md#pages-with-pages-inside-and-a-live-example-6338) since 2027-01-01 (they were panels). Sync, Fleet and Plan and billing are pictures under the card; the rest are rows, each with its state in words:
 
 | Panel | Holds | Anchor |
 | --- | --- | --- |
-| Plan and billing (signed in) | What the plan includes, then billing | `settings-plan` |
+| Plan and billing (signed in) | [The plan's state, what you have, how you pay](#plan-and-billing), invoices | `settings-plan` |
 | Sync | The sync settings, or the invite | `settings-cloud` |
 | Fleet | The fleet's computers and people, or the invite | `settings-fleet` |
 | Server | Nekko Cloud or your own server, and what runs where | `settings-hosting` |
-| Profiles (About you while Profiles is off) | A card for each profile, or the one profile's icon and colour, then About you | `settings-profile` |
+| Your profile (Profiles when enabled) | When signed in, show the editable account display name, sign-in email, device count and Sign out for this device. Follow with profile appearance or profile cards, then About you | `settings-profile` |
 | Storage | [Storage](storage-settings.md), here and in Nekko Cloud | `settings-storage` |
-| Privacy and data (signed in) | Name, email preferences, download, devices, leaving | `settings-data` |
+| Privacy and data (signed in) | Email preferences, download, session management and account closure | `settings-data` |
 | Help out the Nekko team | Usage reports, the GitHub star | `settings-support` |
 
-Signed out, Sync starts open. Old links and the command palette open the panel their target moved to. Search in Settings opens every panel.
+Signed out, Sync's invite also sits under the pictures. Old links and the command palette open the panel their target moved to. Search in Settings opens every panel.
+
+**Sync** opens on a banner: its state, devices, chats and storage, and a cat for each device up to three, awake, waiting or asleep with the state. Under it your devices stand side by side, each joined to Nekko Cloud, with packets running both ways while it syncs.
+
+## Banners, and pages inside (2027-01-01)
+
+`[implemented; desktop unit tests, and each page in the full App in a hidden renderer: dark, light, 1100 and 360 wide, with recordings of the motion. Not checked: the packaged app, the Local Web UI in a browser, a real account or payment]`
+
+**User intent (Philip, 2026-12-31):** build Storage, Fleet, Recovery key (checked group by group) and Plan and billing as designed, with a pretend billing connection, and motion chosen for each change. Design: [settings and navbar v6](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/settings-and-navbar-design-v6.html).
+
+**Fleet.** The banner shows up to three of the fleet's computers, lit when online, with people and models counted. Sharing this computer puts it on the shelf. Opening a chat sends a parcel to that computer until it is open. An invitation has a banner of its own. A new fleet is named in place, starting from "Home". Roles are a two-way switch, Member or Admin.
+
+**Recovery key** is a page in Sync, not a dialog. Save it (print the kit, or copy it; the page asks you to check the file, since the app is not told whether a download was kept), then type it back: each of the eleven groups turns green or red as it is filled, and a paste fills them all. That check compares with the key the page still holds in memory, which is dropped once the key is confirmed, on sign-out, and when the app closes. After that, **Check my key** can only say whether the whole key is right, because this computer keeps no copy. The engine has the last word either way.
+
+### Plan and billing
+
+One page for every state: Free, trial, active, payment failed, ending and ended. Each has its own banner and one next step.
+
+- **Trial**: a cat walks along the days. Green days are the extra ones a card adds.
+- **How you pay**: Monthly or Yearly, with what the switch costs today shown before you confirm; the card, drawn as a card; billing details; invoices, which load by themselves.
+- **Cancel** and **Keep my plan** are on the page, and so is withdrawal where the law gives it.
+- The next charge and what a switch costs are the service's own totals, tax included, worked out as the invoice is. Confirming a switch sends the total that was shown, and the service refuses it (`quote-changed`) if that is no longer what it would charge. The price beside them is the plan's.
+- Every price comes from the service. None is written in the app.
+- **Ended**: the service gives one trial to an account and cannot restart an ended plan yet, so the page offers nothing it cannot do. `trialAvailable` on `GET /v1/billing/account` tells an ended account from a new one after the notice expires. It is null until the email is verified, so nobody can learn whether an address that is not theirs had a trial.
+
+**Pretend billing.** Settings > Developer > **Open a state** has a Billing entry for each state. It opens this page with a pretend account that lives in the window's memory: every button works, the amounts are made up, and nothing is sent, charged or kept. **Restore** ends it. A pretend plan never unlocks anything.
 
 ## Invites
 

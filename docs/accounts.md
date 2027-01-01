@@ -52,7 +52,7 @@ Nekko does not switch accounts on its own unless you ask it to: in a chat on **â
 For another account, choose **+ Add account** beside Claude on the Models page and pick **Claude subscription** (or **Add another account** on the last step). The setup shows the accounts connected now, then two ways to add one:
 
 - **Already signed in on this computer**: a login Nekko set up before that is not connected now. **Add** connects it without signing in again.
-- **Sign in to a different one**: type the email of the account to add and press **Sign in with Claude**. Anthropic's page opens with that email filled in. Your browser may still be on an account you already added; if the page shows that one, switch accounts there first.
+- **Sign in to a different one**: type the email of the account to add and press **Sign in with Claude**. Anthropic's page opens with that email filled in. Your browser may still be on an account you already added; if the page shows that one, switch accounts there first. Nekko only starts a new sign-in in an unused Claude Code folder it can confirm is signed out. If none is available, you can still add a detected sign-in or sign in again to an existing connection.
 
 An account that signed out shows **Sign in again** in the same list; it does not need adding again. Each account gets a Claude Code folder of its own, `~/.claude-account-2` (then `-3`, and so on), so there is no name to type: the account is named from its sign-in. Same email with a personal plan and an organization? Pick the other one when Anthropic asks which to use.
 

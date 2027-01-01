@@ -362,6 +362,16 @@ class ComputersRepository(
 
     /** Work that outlives a screen (leaving a terminal after its page is gone). */
     val appScope: CoroutineScope get() = scope
+    private val allocationSession = com.nekko.android.beyond.AllocationSession()
+
+    @androidx.annotation.MainThread
+    fun allocationFor(id: String?) = allocationSession.forLink(id, linkEpoch) {
+        com.nekko.android.beyond.FleetAllocationController(
+            com.nekko.android.beyond.RepoMapHost(this, id),
+            { state.value.active?.name.orEmpty() },
+            CoroutineScope(scope.coroutineContext + Dispatchers.Main.immediate),
+        )
+    }
 
     private val _terminalEvents = MutableSharedFlow<TerminalEvent>(extraBufferCapacity = 512)
     /** The output of the terminals this phone opened on the active computer (AN-31). */
@@ -369,6 +379,7 @@ class ComputersRepository(
 
     private val lock = Mutex()
     private val connectionSequence = AtomicLong()
+    val linkEpoch: Long get() = connectionSequence.get()
     private val refreshSequence = AtomicLong()
     private val folderSequence = AtomicLong()
     private val modelSequence = ConcurrentHashMap<String, AtomicLong>()
@@ -659,7 +670,10 @@ class ComputersRepository(
             launch {
                 c.status.collect { s ->
                     if (client !== c) return@collect
-                    if (s.state != RelayState.ONLINE) cancelAttention()
+                    if (s.state != RelayState.ONLINE) {
+                        if (_state.value.conn == RelayState.ONLINE) connectionSequence.incrementAndGet()
+                        cancelAttention()
+                    }
                     _state.update { it.copy(conn = s.state, connDetail = s.detail, denied = s.denied ?: it.denied, route = s.route,
                         attention = if (s.state == RelayState.ONLINE) it.attention else it.attention.invalidate()) }
                     logStatus(s.state, s.detail, s.denied)
@@ -1563,6 +1577,17 @@ class ComputersRepository(
             ?: throw RelayException("Your computer didn’t create the chat.")
         c.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(session.id), options)
         return session.id
+    }
+
+    suspend fun modelSetup(computer: String, model: String, patch: Map<String, String>?): JsonElement {
+        val connection = client ?: error("Not connected")
+        val args = listOf(JsonPrimitive(model)) + listOfNotNull(patch?.let { JsonObject(it.mapValues { entry -> JsonPrimitive(entry.value) }) })
+        val here = { check(client === connection && state.value.activeId == computer) { "The computer connection changed." } }
+        here()
+        val result = callChange(Channels.ENGINE_MODEL_SETUP, args, authorize = here)
+        here()
+        if (patch != null) loadPicker(true)
+        return result
     }
 
     suspend fun loadModels(providerId: String): List<ModelInfo> {

@@ -1,10 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as lib from './lib.js';
 import { runCli } from './run.js';
+import type { ExecutionMode } from '@nekko-agent/shared';
 
 // Exercise the CLI boundary, including the real runChat event and approval lifecycle.
-function host({ latest = false, privacy = true, outcome = 'done', running = true, source = 'local' as 'local' | 'app' } = {}) {
+function host({
+  latest = false, privacy = true, outcome = 'done', running = true, source = 'local' as 'local' | 'app',
+  defaultExecution = 'worktree' as ExecutionMode, allowExecutionChange = true,
+} = {}) {
   let incognito = false;
+  let executionMode = defaultExecution;
   let listener: (event: { type: string; sessionId: string; message?: string }) => void;
   const client = {
     listSessionSummaries: vi.fn(async () => latest ? [{ id: 'saved' }] : []),
@@ -15,10 +20,11 @@ function host({ latest = false, privacy = true, outcome = 'done', running = true
         { id: 'hosted', kind: 'openai-compat', baseUrl: 'http://localhost:1234' },
       ],
     }),
-    createSession: vi.fn(async () => ({ id: 'new', mode: 'ask' })),
-    getSession: async (id: string) => ({ id, incognito, mode: 'ask' }),
-    setSessionOptions: vi.fn(async (_id: string, patch: { incognito?: boolean; mode?: string; gitIsolation?: boolean }) => {
+    createSession: vi.fn(async () => ({ id: 'new', mode: 'ask', executionMode })),
+    getSession: vi.fn(async (id: string) => ({ id, incognito, mode: 'ask', executionMode, gitIsolation: executionMode === 'worktree' })),
+    setSessionOptions: vi.fn(async (_id: string, patch: { incognito?: boolean; mode?: string; executionMode?: ExecutionMode; gitIsolation?: boolean }) => {
       if (patch.incognito && privacy) incognito = true;
+      if (patch.executionMode && allowExecutionChange) executionMode = patch.executionMode;
     }),
     engineStatus: async () => ({ running }),
     runtimeStart: vi.fn(async () => ({ kind: 'llamacpp', running: true })),
@@ -46,13 +52,22 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 describe('CLI Model Server chat history', () => {
   it('works in the folder itself only for a new chat that asks to', async () => {
-    const { client } = host({ latest: true });
-    await chat('--new', '--in-place', '--provider', 'other');
-    expect(client.setSessionOptions).toHaveBeenCalledWith('new', { gitIsolation: false });
+    const { client } = host({ latest: true, defaultExecution: 'sandbox' });
+    await chat('--new', '--in-place', '--provider', 'hosted');
+    expect(client.setSessionOptions).toHaveBeenCalledWith('new', { executionMode: 'unified', gitIsolation: false });
+    expect(client.getSession).toHaveBeenCalledAfter(client.setSessionOptions);
+    expect(client.getSession).toHaveBeenCalledBefore(client.sendChat);
     client.setSessionOptions.mockClear();
     await chat('--new', '--provider', 'other');
     await chat('--session', 'saved', '--in-place');
-    expect(client.setSessionOptions).not.toHaveBeenCalledWith(expect.anything(), { gitIsolation: false });
+    expect(client.setSessionOptions).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ gitIsolation: false }));
+    expect(client.setSessionOptions).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ executionMode: 'unified' }));
+  });
+
+  it('does not send the prompt if the host keeps a new in-place chat in Sandbox', async () => {
+    const { client } = host({ defaultExecution: 'sandbox', allowExecutionChange: false });
+    await expect(chat('--new', '--in-place', '--provider', 'hosted')).rejects.toThrow(/--in-place.*No prompt was sent/);
+    expect(client.sendChat).not.toHaveBeenCalled();
   });
 
   it.each([[], ['--new'], ['--new', '--provider', 'paired'], ['--provider', 'other']].map(args => ({ args })))('holds only the new turn in memory: $args', async ({ args }) => {

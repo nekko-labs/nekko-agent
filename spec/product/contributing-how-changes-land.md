@@ -47,7 +47,7 @@ required checks, performance budgets or ruleset settings are weakened. See the
 Implemented in source with workflow regression tests; the nightly issue is not yet seen on a real red night.
 For PRs that require Native iOS, `gate` waits for the must-pass suite and blocks the merge if it fails
 (`NATIVE_IOS_BLOCKING=on`, #4740). The suite runs on two Macs: unit tests and 15 screen tests on one,
-a real pairing with a computer on the other. The same suite runs on iPhone changes merged to `main`.
+a real pairing with a computer on the other. `main` runs the same suite every four hours when something iPhone-related landed since its last run, not after every merge.
 The aim is under 30 minutes.
 
 The full regression suite runs nightly on `main`. A failure opens or updates one `ios-nightly` issue
@@ -61,7 +61,7 @@ the full suite. New tests default to nightly coverage, even in a class with loca
 
 Implemented in source with local selector, reporting and workflow regression tests;
 hosted macOS/Xcode execution and timeout reduction are not yet verified. The full suite
-splits the broad fixture suite into four legs by measured time, and runs the themed
+splits the broad fixture suite into five legs by measured time, and runs the themed
 pairing retries and the remaining live journeys as two more isolated required jobs. Every job keeps its 85-minute budget, existing
 assertions/retries, theme scope, build/bundle audits and screenshot diagnostics. The unit and relay tests run once per run, and
 only the two live jobs build the relay and nekkod.

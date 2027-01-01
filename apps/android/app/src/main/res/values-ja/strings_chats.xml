@@ -35,7 +35,7 @@
     <string name="chats_notify_preview_desc">プレビュー: 拒否ボタン付きの承認と、完了した返信。</string>
     <string name="chats_notify_needs_approval">承認が必要です</string>
     <string name="chats_notify_reply_ready">返信が届きました</string>
-    <string name="chats_notify_preview_text">%1$s · Nekko を開いて確認してください。</string>
+    <string name="chats_notify_preview_text">%1$s · Nekko を開いて確認してください</string>
     <string name="chats_notify_footer">通知には何が起きたかだけが表示され、チャットの内容は表示されません。設定で変更できます。</string>
     <string name="chats_notify_now">Nekko Agent · 今</string>
     <string name="chats_deny">拒否</string>

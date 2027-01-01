@@ -493,7 +493,8 @@ export function phoneMonitorView(sources: PhoneMonitorSources, now: number): Obj
 
   const needsYou: Obj[] = [];
   for (const [id, p] of Object.entries(pending)) {
-    if (!isObj(p)) continue;
+    // A chat another program started is not on the phone's list.
+    if (!isObj(p) || p.apiCreated === true) continue;
     const a = p.approval;
     if (isObj(a) && isObj(a.call) && typeof a.call.id === 'string') {
       const sev = a.severity === 'low' || a.severity === 'medium' || a.severity === 'high' ? a.severity : 'medium';

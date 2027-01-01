@@ -136,7 +136,6 @@ git add -A   # or a scoped add; never commit .shots/ or other evidence dirs
 git commit -m "..."
 git push -u origin <branch>
 gh pr create --title "..." --body "..."    # ready, not --draft
-gh pr merge --auto --squash                 # it merges itself when `gate` is green
 ```
 
 `main` requires a PR, the `gate` check and resolved review threads. No approving
@@ -170,9 +169,11 @@ common generated footers and session links; it does not rewrite messages or
 scan history. Read back the final PR description after editing or uploading
 evidence. Legitimate provider mentions and human trailers are welcome.
 
-The auto-merge workflow arms auto-merge on every ready PR into main, so `gh pr
-merge --auto --squash` is a belt to its braces. It also runs on every push, so a
-fix to a red PR merges itself once `gate` goes green. Every 15 minutes
+The auto-merge workflow arms auto-merge on every ready PR into main, so you need
+not run `gh pr merge --auto --squash`. It first waits up to 30 minutes for the
+review from `nekko-agent[bot]`, and turns off auto-merge armed by hand meanwhile
+([Review every PR](review-every-pr.md#the-merge-waits-for-the-review)). It also
+runs on every push, so a fix to a red PR merges itself once `gate` goes green. Every 15 minutes
 `queue-sweeper.yml` arms auto-merge on a ready PR whose `gate` is green but which
 has no auto-merge request, re-runs a red `gate`'s failed jobs once, and closes
 the still-open linked issues of any PR merged in the last day (GitHub skips
@@ -182,7 +183,7 @@ the still-open linked issues of any PR merged in the last day (GitHub skips
 or a `gate` still red after the re-run to Nekko Agent: a brief comment from
 `nekko-agent[bot]` and the `needs-agent` label, which a machine running Nekko
 picks up ([Fix PR](nekko-fix-pr.md)). If Nekko
-does not push a fix within an hour, the PR gets the `needs-human` label; your next push clears it. (Both files keep their queue-era
+does not push a fix within an hour of starting (or start within six), the PR gets the `needs-human` label; your next push clears it. (Both files keep their queue-era
 names.) To keep a ready PR from merging, mark it draft or label it `hold`: the
 auto-merge workflow turns auto-merge off for either, and back on when you mark it
 ready or remove `hold`.
@@ -203,8 +204,10 @@ green. macOS runners queue, so that can take an hour or more. Adding the label r
 
 Native iOS is the exception: `gate` waits for it on every PR that touches iOS, with or
 without `deploy:ios`, so no iOS change reaches main untested ([decision
-0109](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0109-every-ios-change-runs-native-ios.md)). It also runs on `main` after
-each merge that touches iOS, one run at a time; a red one comments on the PR that merged.
+0109](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0109-every-ios-change-runs-native-ios.md)). On `main` the
+must-pass tests run every four hours when iOS changed there, and everything runs at
+night; a red run opens or updates the `ios-nightly` issue and links what landed since
+the run before it.
 
 Native iOS runs in batches, not on every push: about a minute after a push, one run
 on `ci/ios-batch` takes every open, ready PR that touches iOS and merges
@@ -253,9 +256,9 @@ verify the remaining methods in that class still run. Never exclude a must-pass 
 
 Implemented in source, locally regression-tested; hosted Xcode execution and
 per-shard duration remain unverified. In the full suite the `protocol-and-build` matrix
-has six isolated jobs, each keeping the existing 85-minute timeout:
+has seven isolated jobs, each keeping the existing 85-minute timeout:
 
-- **fixtures-heavy, fixtures-chat, fixtures-pages:** the UI test classes listed for each
+- **fixtures-flows, fixtures-heavy, fixtures-chat, fixtures-pages:** the UI test classes listed for each
   in `FIXTURE_LEGS` (`scripts/ios-suite-shards.mjs`), split by measured time.
 - **fixtures:** the unit tests and every other UI test class except `LiveRelayTests`,
   so a new suite runs without a CI edit. When a leg passes 75 minutes, move a class to a

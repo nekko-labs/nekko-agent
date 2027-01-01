@@ -50,8 +50,8 @@ final class AutomationQuestionTests: XCTestCase {
 
     func testAnOlderComputerSaysWhereToAnswer() {
         let app = launch(["-uiTestAutomationWaitingOldComputer"])
-        XCTAssertTrue(app.staticTexts["Waiting for your yes. Answer it on Studio Mac."].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["Needs you"].exists)
+        XCTAssertTrue(app.staticTexts["Update Nekko Agent on Studio Mac to change automations from this phone."].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.descendants(matching: .any)["automations.waiting"].exists, "nothing to answer from here")
         attach(app, "waiting-old-computer")
     }
 

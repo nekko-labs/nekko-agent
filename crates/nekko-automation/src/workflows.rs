@@ -134,8 +134,15 @@ pub trait WorkflowHost: Send + Sync + 'static {
     fn resolve_path(&self, root: &str, rel: &str) -> String;
     /// A checkout of the repository holding `folder` at pull request
     /// `number`'s head, made for run `run_id` outside the user's checkout:
-    /// the run chat's `gitWorktrees` record for that folder.
-    fn pr_checkout(&self, _folder: &str, _number: &str, _run_id: &str) -> BoxFut<'_, Result<Value, String>> {
+    /// the run chat's `gitWorktrees` record for that folder. Refused when the
+    /// folder is not a clone of `repo` (`owner/name`), the event's.
+    fn pr_checkout(
+        &self,
+        _folder: &str,
+        _repo: &str,
+        _number: &str,
+        _run_id: &str,
+    ) -> BoxFut<'_, Result<Value, String>> {
         Box::pin(async { Err("pull request checkouts are not available here".to_string()) })
     }
     /// Remove a checkout [`WorkflowHost::pr_checkout`] made.
@@ -1426,6 +1433,7 @@ impl Workflows {
 
     /// Store a queued run for each workflow these polled events start, in
     /// order, with the trigger's new `position`; each run with its event.
+    /// Only the polled trigger is asked: every other one has its own poll.
     /// Nothing runs yet: the caller saves that position first. If they cannot
     /// be stored, none is accepted and the next poll brings them back.
     fn accept_polled(
@@ -1440,7 +1448,10 @@ impl Workflows {
         let list = self.load_workflows();
         let mut accepted = Vec::new();
         for event in events {
-            for wf in match_workflows(&list, event).into_iter().filter(|wf| may_start(wf, "connector", settings)) {
+            for wf in rules::match_polled(&list, trigger_id, event)
+                .into_iter()
+                .filter(|wf| may_start(wf, "connector", settings))
+            {
                 let run = self.queued_run(id_of(wf).unwrap_or(""), &json!("connector"), Some(event));
                 accepted.push((run, event.clone()));
             }
@@ -1765,7 +1776,8 @@ impl Workflows {
                     None => Err("this workflow has no project folder to check the pull request out from".into()),
                     Some(folder) => {
                         let path = nekko_js::display(folder.get("path").unwrap_or(&Value::Null));
-                        match self.host.pr_checkout(&path, &p.number, &run_id).await {
+                        let repo = skill_steps::pr_repo(event.as_ref());
+                        match self.host.pr_checkout(&path, &repo, &p.number, &run_id).await {
                             Ok(c) => {
                                 let id = nekko_js::display(folder.get("id").unwrap_or(&Value::Null));
                                 let mut worktrees = Map::new();
@@ -2914,24 +2926,18 @@ impl Workflows {
         Some(Polling { engine: self.clone(), trigger_id: tid })
     }
 
-    /// Whether a workflow this trigger's events may start already has
+    /// Whether the workflow this trigger's poll starts already has
     /// [`MAX_QUEUED`] waiting. Polling holds off then: the provider keeps what
     /// is new, where accepting it would grow the line without end.
     fn line_is_full(&self, trigger: &Value) -> bool {
-        let event = |t: &Value| str_field(t, "event").filter(|e| !e.is_empty()).map(str::to_string);
-        let shares_events = |t: &Value| {
-            str_field(t, "kind") == Some("connector")
-                && rules::trigger_enabled(t)
-                && t.get("connector") == trigger.get("connector")
-                && event(t).zip(event(trigger)).is_none_or(|(a, b)| a == b)
-        };
+        let polled = |t: &Value| rules::trigger_enabled(t) && t.get("id") == trigger.get("id");
         let list = {
             let _io = lock(&self.io);
             self.load_workflows()
         };
         list.iter()
             .filter(|wf| nekko_js::truthy(wf.get("enabled")))
-            .filter(|wf| wf.get("triggers").and_then(Value::as_array).is_some_and(|ts| ts.iter().any(shares_events)))
+            .filter(|wf| wf.get("triggers").and_then(Value::as_array).is_some_and(|ts| ts.iter().any(polled)))
             .filter_map(id_of)
             .any(|id| self.waiting(id) >= MAX_QUEUED)
     }

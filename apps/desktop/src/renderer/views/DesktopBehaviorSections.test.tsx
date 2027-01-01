@@ -1,7 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { DesktopBehaviorSection, FunSection } from './DesktopBehaviorSections.js';
+import { DesktopBehaviorSection } from './DesktopBehaviorSections.js';
 import type { AppSettings } from '@nekko-agent/shared';
 // The sections are called as plain functions here, so a context gives its default.
 vi.mock('react', async (original) => ({ ...await original<object>(), useContext: (c: { _currentValue: unknown }) => c._currentValue }));
@@ -22,7 +22,7 @@ function elements(node: React.ReactNode): React.ReactElement<any>[] {
   return out;
 }
 const byId = (tree: React.ReactNode, id: string) => elements(tree).find((e) => e.props.id === id)!;
-describe('Desktop and Fun settings', () => {
+describe('Desktop settings', () => {
   it('defaults to tray and saves the shutdown choice', () => {
     const update = vi.fn(); const tree = DesktopBehaviorSection({ settings: {} as AppSettings, update });
     const html = renderToStaticMarkup(tree); expect(html).toContain('value="tray" selected');
@@ -38,10 +38,5 @@ describe('Desktop and Fun settings', () => {
     expect(rows).toContain('value="release" selected'); expect(rows).toContain('aria-label="Stop closing PioneerGame"');
     byId(tree, 'desktop-low-memory').props.onChange({ target: { value: 'ask' } }); expect(update).toHaveBeenLastCalledWith({ lowMemoryAction: undefined });
     elements(tree).find((e) => e.props['aria-label'] === 'Stop closing PioneerGame')!.props.onClick(); expect(update).toHaveBeenLastCalledWith({ lowMemoryCloseApps: ['chrome'] });
-  });
-  it('keeps the mascot switch under Fun, and none for the tray farewell', () => {
-    const html = renderToStaticMarkup(<FunSection settings={{ mascotEnabled: false } as AppSettings} update={vi.fn()} />);
-    expect(html).toContain('>Fun</h2>'); expect(html).not.toContain('Tray farewell');
-    expect(html).toContain('aria-checked="false" aria-label="Show Nekko mascot"');
   });
 });

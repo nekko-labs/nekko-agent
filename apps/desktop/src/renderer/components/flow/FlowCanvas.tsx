@@ -74,6 +74,11 @@ export function FlowCanvas(props: FlowViewProps & { camera: Camera | null; onCam
 
   return (
     <MapStage camera={camera} onCamera={onCamera} fit={fit} onOut={onOut} tools={tools}>
+        {layout.panels.map((p) => (
+          <div key={p.id} className="flow-node flow-panel" style={{ ...at(p.x, p.y), width: p.w, height: p.h }} data-dim={dim(litIn((i) => i.computer === p.id))} data-flow-panel={p.id} aria-hidden="true">
+            {p.rules.map((y, n) => <i key={n} style={{ ...at(p.rowX, y), width: p.rowW }} />)}
+          </div>
+        ))}
         <Wires wires={layout.wires} hover={scoped ? null : hover} />
         {layout.people.map((p) => {
           const who = people.get(p.id);
@@ -108,7 +113,7 @@ export function FlowCanvas(props: FlowViewProps & { camera: Camera | null; onCam
             {r.open && item.stops.map((s, n) => {
               const inner = <><span className="flow-stop-mark"><StopGlyph stop={s} size={18} /></span><StopWords stop={s} /></>;
               const same = { className: 'flow-node flow-stop', style: { ...at(r.stops[n].x, r.stops[n].y), width: r.stops[n].w }, 'data-across': r.across || undefined, 'data-role': s.role, 'data-did': s.did, 'data-change': s.change, 'data-flow-stop': s.key };
-              return item.remote || item.runner ? <div key={s.key} {...same}>{inner}</div>
+              return item.remote ? <div key={s.key} {...same}>{inner}</div>
                 : <button key={s.key} type="button" {...same} aria-pressed={step === s.key} onClick={() => onStep(s, item)}>{inner}</button>;
             })}
           </React.Fragment>;

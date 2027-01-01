@@ -73,7 +73,7 @@ import {
 } from './lazyViews.js';
 import { ClaudePlanSheet } from './components/claude/ClaudeAgent.js';
 import { useFleetQueue } from './components/FleetSend.js';
-import { useFleetProfile, useHasFleet } from './fleet.js';
+import { useFleetProfile, useHasFleet, useSharedAllocation } from './fleet.js';
 import { tx, useTexts, msg } from './texts.js';
 /** Each view's page, by registry id; an id with no page draws a placeholder (#4332). */
 const VIEW_BODIES: Partial<Record<View, () => React.JSX.Element>> = {
@@ -113,6 +113,7 @@ export function App() {
   useBillingNotifications();
   // Fleet's queue (#5217) runs wherever the app is, not only on the Fleet page.
   useFleetProfile();
+  useSharedAllocation();
   useFleetQueue();
   const { view, setView, settings, settingsLoaded, providers, providersLoaded, onboardingOpen, onboardingRun, refreshSessions, refreshTerminals } = useStore(
     useShallow((s) => ({
@@ -139,6 +140,8 @@ export function App() {
   // switch and not a rebuild. Activity disconnects its effects (shortcuts, subscriptions
   // and draft sync) while it is hidden. Another profile or saved wall lets it go.
   const wallKey = parkedWallKey(settings?.activeProfileId, settings?.commandWall);
+  // Setup covers the page, so Tab and screen readers must not reach what is behind it.
+  const [setupCovers, setSetupCovers] = useState(false);
   const canPark = !onboardingOpen && settingsLoaded;
   const [parkedKey, setParkedKey] = useState<string | null>(null);
   useEffect(() => {
@@ -374,11 +377,11 @@ export function App() {
       <>
           <div className="relative flex min-h-0 w-full flex-1">
             {/* Left rail (components/NavRail). Hidden on phones, where the bottom tab bar below takes over. */}
-        <NavRail profilesOn={profilesOn} />
+        <div className="contents" inert={setupCovers}><NavRail profilesOn={profilesOn} /></div>
 
         {/* Main (bottom padding on phones so the tab bar never covers content,
             the home indicator's inset included) */}
-        <main className="relative flex min-w-0 flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0">
+        <main inert={setupCovers} className="relative flex min-w-0 flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0">
           {settingsLoaded && <ErrorBoundary label={msg('Worktree reminder')}><MergedWorktreeNotice /></ErrorBoundary>}
           <ErrorBoundary label={msg('Billing notice')}><BillingNoticeBand openAccount={() => openSettingsPage('plan')} /></ErrorBoundary>
           {settingsLoaded && <ErrorBoundary label={msg('Low disk')}><LowDiskNotice openStorage={() => openSettingsPage('storage')} /></ErrorBoundary>}
@@ -415,7 +418,7 @@ export function App() {
 
         {/* First-run setup wizard: covers nav + main but leaves the window's
             title bar (and its OS buttons) reachable above it. */}
-        {settingsLoaded && onboardingOpen && <ErrorBoundary label={msg('Setup')}><Suspense fallback={null}><OnboardingView key={onboardingRun} /></Suspense></ErrorBoundary>}
+        {settingsLoaded && onboardingOpen && <ErrorBoundary label={msg('Setup')}><Suspense fallback={null}><OnboardingView key={onboardingRun} onCovers={setSetupCovers} /></Suspense></ErrorBoundary>}
       </div>
       {/* The optional status bar (#4959): branch, folder, model, context and CPU along the bottom. */}
       {hasAppChrome && <ErrorBoundary label={msg('Status bar')}><StatusBar /></ErrorBoundary>}
@@ -423,6 +426,7 @@ export function App() {
       {/* Phone bottom tab bar: the remote-control surface. The long tail of
           destinations (models, connectors, …) stays reachable via ⌘K / More. */}
       <nav
+        inert={setupCovers}
         className="fixed inset-x-0 bottom-0 z-40 flex items-stretch justify-around border-t border-line md:hidden"
         style={{ background: 'var(--paper)', paddingBottom: 'env(safe-area-inset-bottom)', paddingLeft: 'env(safe-area-inset-left)', paddingRight: 'env(safe-area-inset-right)' }}
       >

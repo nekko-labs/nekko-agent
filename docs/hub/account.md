@@ -23,8 +23,8 @@ The app cannot use Apple Pay or Google Pay itself, so there it offers **Continue
 After the trial starts you can:
 
 - **Switch billing interval** - change between monthly and yearly billing at any time. A preview shows the proration before you confirm.
-- **Cancel** - choose Cancel subscription. Your Pro access lasts until the end of the current period, then the account drops to Free. Your data is kept.
-- **Resume** - if you canceled but the period has not ended, you can undo the cancellation from the same screen.
+- **Cancel** - choose **Cancel plan** at the foot of the page. Your Pro access lasts until the end of the current period, then the account drops to Free. Your data is kept.
+- **Resume** - if you canceled but the period has not ended, choose **Keep my plan** on the same page to undo the cancellation.
 - **Notices** - the plan shows what needs your attention right now: a trial ending, a payment that did not go through and when we try again, a card about to expire, a cancellation date, a yearly renewal coming. The same words show on nekkoagent.com/account and in the app. The trial, payment, cancellation and renewal notices also arrive by email, and the email is the one that counts; a card about to expire is shown as a notice only. When your last payment attempt fails, the email says your account moves to the Free plan if it is not fixed. A trial you cancel is never charged: it ends on the Free plan on its end date and your data is kept.
 - **Update your payment method** - add or replace a card in Settings > Account > Plan and billing.
 - **Invoice address** - add your billing name, address and tax ID (VAT number) for the invoices. EU business buyers with a VAT number outside the seller's country are shown as reverse charge.
@@ -62,12 +62,14 @@ A passkey is exactly as strong as the email code and no stronger: it signs you i
 
 ## Signed-in devices
 
+In **Settings > Account > Your profile**, you can edit your display name, check your sign-in email and device count, or **Sign out** on this computer. Select **Edit** on the membership card to open the display-name editor directly.
+
 **Settings > Account > Privacy and data > Signed-in devices** lists every device with an active session. You can sign out of any single device or sign out of all others from this screen.
 
 ## What syncs
 
 With a Pro account, your chats sync end-to-end encrypted between your signed-in devices. The encryption key never leaves your devices. Your settings and your look (theme, text, side bar, layout) sync the same way, so a profile is the same on every computer. A computer that joins takes the profile's settings. What belongs to one computer stays there: sign-ins, keys and the model choices that use them, connections, folders, and what agents are allowed to do.
 
-On any plan, your profile's icon, colour and name follow your account to every computer and phone where you sign in. Choose them in **Settings > Account > About you**. They are not end-to-end encrypted.
+On any plan, your profile's icon, colour and name follow your account to every computer and phone where you sign in. Choose them in **Settings > Account > Your profile** (**Profiles** if you use multiple profiles). They are not end-to-end encrypted.
 
 On any plan, your account also keeps your setup answers: your name, what you use Nekko for, your theme, and the internet and usage report switches. Sign in while setting up a new computer and those questions are skipped. These answers are not end-to-end encrypted. Usage and crash reports stay off on the new computer until you turn them on in Settings.

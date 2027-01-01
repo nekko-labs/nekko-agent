@@ -362,7 +362,12 @@ export async function runCli(argv: string[]): Promise<void> {
           throw new CliError('The server could not enable a temporary chat. No prompt was sent.');
         }
       }
-      if (flags['in-place'] && !resume) await client.setSessionOptions(sessionId, { gitIsolation: false });
+      if (flags['in-place'] && !resume) {
+        await client.setSessionOptions(sessionId, { executionMode: 'unified', gitIsolation: false });
+        if ((await client.getSession(sessionId))?.executionMode !== 'unified') {
+          throw new CliError('The server could not confirm workspace execution for --in-place. No prompt was sent.');
+        }
+      }
       const policy = approvalPolicy(value(flags, 'approve'));
       if (!flags.quiet && !json) {
         process.stderr.write(`· session ${sessionId} · ${modelId} · approve=${policy}\n`);

@@ -68,24 +68,26 @@ final class AutomationOfficeTests: XCTestCase {
         XCTAssertFalse(app.buttons["automations.copy"].isEnabled)
     }
 
-    func testPopulatedLoadingAndErrorKeepControls() {
-        let app = launch(["-uiTestAutomationOffice", "-uiTestAutomationOfficeError"])
-        XCTAssertTrue(app.staticTexts["Nightly tests"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["automations.run"].exists)
+    func testAutomationsOrAnErrorShowTheMapAndNoWelcome() {
+        var app = launch(["-uiTestAutomationOffice", "-uiTestAutomationOfficePopulated", "-uiTestAutomationOfficePaused"])
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "map.row").matching(NSPredicate(format: "label BEGINSWITH 'Nightly tests'")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Automations are paused on Studio Mac. Run now still works."].exists)
         XCTAssertFalse(app.staticTexts["Welcome to Automations"].exists)
+        XCTAssertFalse(app.buttons["Show examples"].exists)
         attach(app, "office-after-populated")
-        // Run now schedules a real model reload; the fixture never runs a job.
-        app.buttons["automations.run"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["automations.loading"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Nightly tests"].exists)
-        XCTAssertTrue(app.buttons["automations.run"].exists)
-        attach(app, "office-after-loading")
+        app.terminate()
+        app = launch(["-uiTestAutomationOffice", "-uiTestAutomationOfficeError"])
         XCTAssertTrue(app.staticTexts["Fixture could not load automations"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Nightly tests"].exists)
-        XCTAssertTrue(app.buttons["automations.run"].exists)
         XCTAssertFalse(app.buttons["Show examples"].exists)
         XCTAssertFalse(app.staticTexts["Welcome to Automations"].exists)
         attach(app, "office-after-error")
+        app.terminate()
+        // Empty, but too old: what to do first is said instead of the welcome.
+        app = launch(["-uiTestAutomationOffice", "-uiTestAutomationOfficeReset", "-uiTestAutomationWaitingOldComputer"])
+        XCTAssertTrue(app.descendants(matching: .any)["map.older"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Welcome to Automations"].exists)
+        XCTAssertFalse(app.buttons["Show examples"].exists)
+        attach(app, "office-after-older")
     }
 
     private func launch(_ extra: [String]) -> XCUIApplication {

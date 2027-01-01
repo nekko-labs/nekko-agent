@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setup_details">Modelldetails</string>
+    <string name="setup_configure">Konfigurieren: %1$s</string>
+    <string name="setup_apply">Für nächsten Start speichern</string>
+    <string name="setup_failed">Einstellungen nicht verfügbar. Zugriff am Computer prüfen.</string>
+    <string name="setup_none">Keine</string>
+    <string name="setup_more">Weitere Optionen</string>
+    <string name="setup_engine">Engine</string>
+    <string name="setup_draftmodelid">Entwurfsmodell</string>
+    <string name="setup_contexttokens">Gesamtkontext (Token)</string>
+    <string name="setup_parallelslots">Parallele Slots</string>
+    <string name="setup_gpulayers">GPU-Schichten</string>
+    <string name="setup_kvcachedtype">KV-Cache</string>
+    <string name="setup_threads">CPU-Threads</string>
+    <string name="setup_threadsbatch">Batch-Threads</string>
+    <string name="setup_batchsize">Batchgröße</string>
+    <string name="setup_ubatchsize">Mikrobatchgröße</string>
+    <string name="setup_cpumoelayers">Expertenschichten auf CPU</string>
+    <string name="setup_cpuffnlayers">FFN-Schichten auf CPU</string>
+    <string name="setup_moecachemib">Expertencache (MiB)</string>
+    <string name="setup_seed">Startwert</string>
+    <string name="setup_flashattention">Flash Attention</string>
+    <string name="setup_mmap">Speicherabbildung</string>
+    <string name="setup_mlock">Im Speicher sperren</string>
+    <string name="setup_kvongpu">KV-Cache auf GPU</string>
+    <string name="setup_lazytables">Tabellen bei Bedarf laden</string>
+    <string name="setup_ttlseconds">Geladen lassen (Sekunden)</string>
+    <string name="setup_thinking">Denken</string>
+</resources>

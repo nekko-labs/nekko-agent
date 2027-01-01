@@ -1,11 +1,14 @@
 import React from 'react';
-import { findWorkflowAction, formatDuration, STEP_FAIL_TOKEN, STEP_PASS_TOKEN, type Workflow, type WorkflowStep, type WorkflowStepRun } from '@nekko-agent/shared';
-import { accessWords, failWords, runWords } from '../../automationProposal.js';
+import { cliCommand, findWorkflowAction, formatDuration, GIT_EVENTS, STEP_FAIL_TOKEN, STEP_PASS_TOKEN, taskCadence, type Workflow, type WorkflowStep, type WorkflowStepRun, type WorkflowTrigger } from '@nekko-agent/shared';
+import { accessWords, failWords, runWords, startWords } from '../../automationProposal.js';
 import { useStore } from '../../store.js';
 import { tx } from '../../texts.js';
 import { openChat } from './flowActions.js';
-import { ago, ROLES, type FlowItem, type Stop } from './flowModel.js';
-import { Draft, Problem, problemOf, StopGlyph } from './flowParts.js';
+import { systemPurpose } from '../../whatIDid.js';
+import { ago, appName, ROLES, startApp, type FlowItem, type Stop } from './flowModel.js';
+import { Draft, Fact, Problem, problemOf, StopGlyph } from './flowParts.js';
+import { RunnerDoes, RunnerRecent } from './FlowRunner.js';
+import { PickedRun, Runs } from './FlowRuns.js';
 import type { FlowDraft } from './flowScope.js';
 
 /**
@@ -24,20 +27,20 @@ export function MapDetails({ label, head, children }: { label: string; head?: Re
  * the one that is picked. It is the content itself. Kitt speaks about it from
  * the message box and never carries it.
  */
-export function ItemDetails({ item, picked, draft, itemKey, onAsk, brief }: { item: FlowItem; picked?: Stop; draft: FlowDraft | null; itemKey: (id: string) => string; onAsk: (text: string) => void; /** In one column, only what is picked or wrong: the steps are listed around it. */ brief?: boolean }) {
+export function ItemDetails({ item, picked, earlier, draft, itemKey, onAsk, brief }: { item: FlowItem; picked?: Stop; /** The run on the line is one the person picked, not the latest. */ earlier?: boolean; draft: FlowDraft | null; itemKey: (id: string) => string; onAsk: (text: string) => void; /** In one column, only what is picked or wrong: the steps are listed around it. */ brief?: boolean }) {
   if (draft) return <Draft draft={draft} itemKey={itemKey} />;
-  const problem = problemOf(item), stops = picked ? [picked] : brief ? [] : item.stops;
+  const wf = item.workflow, problem = earlier ? null : problemOf(item), stops = picked ? [picked] : brief ? [] : item.stops;
   return <>
     {problem !== null && (!picked || item.stops.indexOf(picked) === problem) && <div className="flow-problem"><Problem item={item} /></div>}
-    {stops.map((s) => <StepFull key={s.key} item={item} stop={s} onAsk={picked && onAsk} />)}
+    {item.ci?.error && <p className="flow-problem flow-ran" data-ran="failure" role="alert">{item.ci.error}</p>}
+    {earlier && wf && item.run && <PickedRun wf={wf} run={item.run} />}
+    {wf?.description && !picked && !brief && <p className="flow-quiet" dir="auto">{wf.description}</p>}
+    {stops.map((s) => <StepFull key={s.key} item={item} stop={s} earlier={earlier} onAsk={picked && onAsk} />)}
+    {wf && !picked && <Runs wf={wf} runs={item.runs ?? []} picked={earlier ? item.run?.id : undefined} />}
   </>;
 }
-/** Whether there is anything to say in full: another computer keeps its steps to itself, and a CI runner has none. */
-export const hasDetails = (item: FlowItem) => !!item.workflow || (!!item.task && !item.task.system) || item.key === 'draft';
-
-function Fact({ label, children, mono }: { label: string; children: React.ReactNode; mono?: boolean }) {
-  return <div className="flow-fact"><dt>{label}</dt><dd dir="auto" className={mono ? 'font-mono' : undefined}>{children}</dd></div>;
-}
+/** Whether there is anything to say in full: another computer keeps its steps to itself. */
+export const hasDetails = (item: FlowItem) => !!item.workflow || !!item.task || !!item.ci || item.key === 'draft';
 
 /** What a step does, field by field, uncut. */
 function Does({ step, wf }: { step: WorkflowStep; wf: Workflow }) {
@@ -68,6 +71,25 @@ function Does({ step, wf }: { step: WorkflowStep; wf: Workflow }) {
   </dl>;
 }
 
+/** What a start waits for, and where: the repository, branches or channel it listens to. */
+function Starts({ t, wf, next }: { t: WorkflowTrigger; wf: Workflow; next?: string }) {
+  const app = startApp(t), code = t.kind === 'git' || ['github', 'ghe', 'gitlab', 'gitea', 'forgejo', 'bitbucket', 'azure'].includes(t.connector ?? '');
+  const chat = t.kind === 'slack' || t.connector === 'slack' || t.connector === 'discord';
+  return <dl className="flow-facts">
+    <Fact label={tx('When')}>{t.kind === 'manual' ? tx('Only when you start it') : startWords(t)}</Fact>
+    {t.kind === 'schedule' && next && <Fact label={tx('Next run')}>{next}</Fact>}
+    {app && <Fact label={tx('App')}>{appName(app)}</Fact>}
+    {code && <Fact label={tx('Listens to')}>{t.repo || tx('Every repository it can see')}</Fact>}
+    {t.kind === 'git' && <Fact label={tx('Events')}>{t.events?.length ? t.events.map((e) => GIT_EVENTS.find((g) => g.id === e)?.label ?? e).join(', ') : tx('Every event')}</Fact>}
+    {t.kind === 'git' && <Fact label={tx('Branches')}>{t.branches?.length ? t.branches.join(', ') : tx('Every branch')}</Fact>}
+    {chat && <Fact label={tx('Listens to')}>{t.channel ? `#${t.channel.replace(/^#/, '')}` : tx('Every channel it can see')}</Fact>}
+    {(t.keyword || t.filter) && <Fact label={tx('Only when it says')}>{[t.keyword, t.filter].filter(Boolean).join('\n')}</Fact>}
+    {t.actor && <Fact label={tx('Only from')}>{t.actor}</Fact>}
+    {t.kind === 'connector' && <Fact label={tx('Looks every')}>{formatDuration(t.pollIntervalMs ?? 60_000)}</Fact>}
+    {t.kind === 'cli' && <Fact label={tx('Command')} mono>{`nekko-agent scheduled-task run ${cliCommand(wf, t)}`}</Fact>}
+  </dl>;
+}
+
 const RAN: Record<string, () => string> = { success: () => tx('Done'), failure: () => tx('Stopped here'), running: () => tx('Running'), skipped: () => tx('Skipped') };
 const clean = (s: string) => s.replaceAll(STEP_PASS_TOKEN, '').replaceAll(STEP_FAIL_TOKEN, '').trim();
 
@@ -83,17 +105,24 @@ function LastRun({ ran }: { ran?: WorkflowStepRun }) {
   </>;
 }
 
-function StepFull({ item, stop, onAsk }: { item: FlowItem; stop: Stop; onAsk?: (text: string) => void }) {
-  const wf = item.workflow, step = wf?.steps.find((s) => s.id === stop.stepId);
-  const ran = item.run?.steps.filter((r) => r.stepId === stop.stepId).at(-1);
+function StepFull({ item, stop, earlier, onAsk }: { item: FlowItem; stop: Stop; earlier?: boolean; onAsk?: (text: string) => void }) {
+  const wf = item.workflow, step = wf?.steps.find((s) => s.id === stop.stepId), start = wf?.triggers.find((t) => `t:${t.id}` === stop.key);
+  const attempts = item.run?.steps.filter((r) => r.stepId === stop.stepId) ?? [];
   return <article className="flow-full" data-flow-full={stop.key} data-role={stop.role}>
     <header><span className="flow-stop-mark"><StopGlyph stop={stop} size={18} /></span><span><h3 dir="auto">{stop.name}</h3><em>{tx(ROLES[stop.role])}</em></span></header>
     <div className="flow-does">
-      {step && wf ? <Does step={step} wf={wf} /> : stop.role === 'start' ? <dl className="flow-facts"><Fact label={tx('When')}>{item.next ?? tx('Only when you start it')}</Fact></dl>
-        : item.task && !item.task.system && <dl className="flow-facts"><Fact label={tx('Instructions')}>{item.task.prompt}</Fact></dl>}
+      {item.ci ? <RunnerDoes item={item} stop={stop} /> : step && wf ? <Does step={step} wf={wf} /> : start && wf ? <Starts t={start} wf={wf} next={item.next} /> : stop.role === 'start' ? <dl className="flow-facts">{item.task ? <><Fact label={tx('When')}>{taskCadence(item.task)}</Fact>{item.next && <Fact label={tx('Next run')}>{item.next}</Fact>}</> : <Fact label={tx('When')}>{item.next ?? tx('Only when you start it')}</Fact>}</dl>
+        : item.task && <dl className="flow-facts">{item.task.system ? <Fact label={tx('What it does')}>{systemPurpose(item.task)}</Fact> : <Fact label={tx('Instructions')}>{item.task.prompt}</Fact>}</dl>}
       {step && step.kind !== 'approve' && onAsk && <button type="button" className="btn btn-quiet mt-2" onClick={() => onAsk(tx('Ask me before this step runs, and wait for my yes.'))}>{tx('Ask me first')}</button>}
     </div>
-    {step && <div className="flow-last"><h4>{tx('Last run')}</h4><LastRun ran={ran} /></div>}
+    {(step || (earlier && attempts.length > 0)) && <div className="flow-last">
+      <h4>{earlier ? tx('This run') : tx('Last run')}</h4>
+      {earlier && attempts.length > 1
+        // The stored order is stable, and attempt numbers can repeat when a step is revisited.
+        ? attempts.map((ran, index) => <div className="flow-attempt" key={index}><LastRun ran={ran} /></div>)
+        : <LastRun ran={attempts.at(-1)} />}
+    </div>}
+    {item.ci && stop.key === 's:run' && <div className="flow-last"><h4>{tx('Recent jobs')}</h4><RunnerRecent view={item.ci} /></div>}
   </article>;
 }
 

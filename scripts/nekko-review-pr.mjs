@@ -1,20 +1,25 @@
 #!/usr/bin/env node
 /**
  * One pass of the PR review automation (#6262), on a team computer with Nekko Agent.
+ * It has two halves, each its own process with its own lock, so a PR waiting for
+ * its review never waits for another PR's fix:
  *
- *   1. Fixes the PRs queue repair handed over: failed checks and merge conflicts.
- *   2. Reviews every ready PR into main whose changes have no review yet, then
- *      those that merged in the last few hours before a review reached them.
- *   3. Fixes the blocking findings: on the PR's branch while it is open, or as a
- *      draft follow-up PR once it has merged.
+ *   reviews  Reviews every ready PR into main whose changes have no review yet,
+ *            then those that merged in the last few hours before a review
+ *            reached them.
+ *   fixes    Fixes the PRs queue repair handed over (failed checks, merge
+ *            conflicts), then the blocking findings: on the PR's branch while it
+ *            is open, or as a follow-up PR once it has merged. A follow-up of a
+ *            follow-up is the last one.
  *
  * Reviews and fixes are published by nekko-agent[bot] through nekko-review.yml.
  * The App's review comments are the record of what is done, so any computer can
  * take the next pass. A push that only brings main in is not reviewed again.
  * Drafts, `hold` and forks are left alone.
  *
- *   node scripts/nekko-review-pr.mjs             # one pass, here
- *   node scripts/nekko-review-pr.mjs --start     # start a pass in the background, and say how the last one went
+ *   node scripts/nekko-review-pr.mjs             # one pass, here: reviews, then fixes
+ *   node scripts/nekko-review-pr.mjs --only fixes       # one half
+ *   node scripts/nekko-review-pr.mjs --start     # start both halves in the background, and say how the last ones went
  *   PR=123 node scripts/nekko-review-pr.mjs --dry-run   # review one PR and print it; publish nothing
  *
  * Env: GH_TOKEN, NEKKO_REVIEW_PROVIDER and NEKKO_REVIEW_MODEL (default
@@ -26,8 +31,9 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { COMMON_DIR, NEEDS_HUMAN, REPO, ROOT, closeWorktree, comments, fixHandedOff, gh, git, openWorktree, publish, repair, runChat } from './nekko-fix-pr.mjs';
-import { MAX_FINDINGS, botReviews, reviewBody, verdictOf } from './nekko-review-publish.mjs';
+import { LAST_FOLLOW_UP, MAX_FINDINGS, botReviews, reviewBody, verdictOf } from './nekko-review-publish.mjs';
 
 /** Rounds of review fixes on one PR before a person has to look. */
 export const FIX_ROUNDS = 2;
@@ -53,6 +59,7 @@ export function decide({ pr, reviews, patch, findings = false }) {
   if (here?.verdict !== 'fail') return { skip: 'reviewed' };
   if (labels.includes(NEEDS_HUMAN)) return { skip: 'reviewed, and waiting for a person' };
   if (!findings) return { skip: 'reviewed; another computer has the findings' };
+  if (pr.state === 'MERGED' && pr.headRefName.startsWith(LAST_FOLLOW_UP)) return { skip: 'the last follow-up; its review is the record' };
   const rounds = new Set(reviews.filter((r) => r.verdict === 'fail').map((r) => r.patch)).size;
   if (rounds > FIX_ROUNDS) return { action: 'stuck', why: `still failing after ${FIX_ROUNDS} rounds of fixes` };
   return { action: 'fix' };
@@ -117,9 +124,12 @@ export async function pool(items, limit, work) {
 /* ---------------------------------------------------------------- the pass */
 
 const STATE = path.join(COMMON_DIR, 'nekko-review');
-const LOCK = path.join(STATE, 'lock');
+/** Set by main(): which half of the pass this process is. */
+let half = 'reviews';
+const HALVES = { reviews: reviewPass, fixes: fixPass };
+const lockFile = () => path.join(STATE, `lock-${half}`);
+const lastFile = () => path.join(STATE, `last-${half}.txt`);
 const LOG = path.join(STATE, 'log.txt');
-const LAST = path.join(STATE, 'last-pass.txt');
 const findingsFile = (pr) => path.join(STATE, `${pr.number}-${pr.headRefOid}.json`);
 const slug = env.NEKKO_FIX_APP_SLUG || 'nekko-agent';
 
@@ -144,21 +154,27 @@ export function holds(file, now = Date.now()) {
   try { return alive(Number(fs.readFileSync(file, 'utf8'))) && now - fs.statSync(file).mtimeMs < 60 * 60_000; } catch { return false; }
 }
 
-/** One pass at a time per clone. A lock whose pass is gone is taken over. */
+/** One pass of each half at a time per clone. A lock whose pass is gone is taken over. */
 function lock() {
   for (let i = 0; i < 2; i += 1) {
     try {
-      fs.writeFileSync(LOCK, String(process.pid), { flag: 'wx' });
+      fs.writeFileSync(lockFile(), String(process.pid), { flag: 'wx' });
       return true;
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
       if (running()) return false;
-      fs.rmSync(LOCK, { force: true });
+      fs.rmSync(lockFile(), { force: true });
     }
   }
   return false;
 }
-const running = () => holds(LOCK);
+const running = () => holds(lockFile());
+function ownsLock() {
+  try { return Number(fs.readFileSync(lockFile(), 'utf8')) === process.pid; } catch { return false; }
+}
+function touchLock() {
+  try { if (ownsLock()) fs.utimesSync(lockFile(), new Date(), new Date()); } catch { /* the next touch tries again */ }
+}
 
 /**
  * Runs a Node script that outlives this process, and returns its process id.
@@ -239,6 +255,12 @@ function look(pr) {
   return { ...decide({ pr, reviews, patch: changes.patch, findings }), ...changes };
 }
 
+/** Older workers saved just the findings, before attempts were tracked across passes. */
+export function readPendingFindings(file) {
+  const pending = JSON.parse(fs.readFileSync(file, 'utf8'));
+  return Array.isArray(pending) ? { tries: 0, findings: pending } : pending;
+}
+
 async function fix(pr, step) {
   const file = findingsFile(pr);
   if (step.action === 'stuck') {
@@ -246,7 +268,7 @@ async function fix(pr, step) {
       () => comments(pr.number).some((c) => (c.body ?? '').includes(`queue-repair:${NEEDS_HUMAN}:${pr.headRefOid}`)));
     log(`#${pr.number}: ${step.why}; handed to a person.`);
   } else {
-    const { tries, findings } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const { tries, findings } = readPendingFindings(file);
     const outcome = await repair(pr, { kind: 'review', findings, followUp: pr.state === 'MERGED', patient: tries + 1 < FIX_PASSES });
     log(`#${pr.number}: review fixes: ${outcome.text}.`);
     if (outcome.again) return fs.writeFileSync(file, JSON.stringify({ tries: tries + 1, findings }));
@@ -256,6 +278,8 @@ async function fix(pr, step) {
 }
 
 async function guarded(pr, work) {
+  // A long scan runs git and gh without a pause, so the timer in main() cannot.
+  touchLock();
   try {
     return await work();
   } catch (e) {
@@ -264,23 +288,25 @@ async function guarded(pr, work) {
   }
 }
 
-export async function pass({ dryRun = false } = {}) {
-  if (!dryRun) await fixHandedOff({ log });
+async function reviewPass({ dryRun }) {
   const todo = [];
   for (const pr of pullRequests()) {
     const step = await guarded(pr, () => look(pr));
-    if (step?.action) todo.push({ pr, step });
-    else if (env.PR && step) log(`#${pr.number}: ${step.skip}.`);
+    if (step?.action === 'review') todo.push({ pr, step });
+    else if (env.PR && step) log(`#${pr.number}: ${step.skip ?? `reviewed, next is ${step.action}`}.`);
   }
-  const reviews = todo.filter((t) => t.step.action === 'review');
-  const now = reviews.slice(0, Number(env.NEKKO_REVIEW_PER_PASS || 10));
+  const now = todo.slice(0, Number(env.NEKKO_REVIEW_PER_PASS || 10));
   await pool(now, Number(env.NEKKO_REVIEW_AT_ONCE || 2), ({ pr, step }) => guarded(pr, () => review(pr, step, { dryRun })));
-  if (reviews.length > now.length) log(`${reviews.length - now.length} more to review next pass.`);
+  if (todo.length > now.length) log(`${todo.length - now.length} more to review next pass.`);
+}
+
+async function fixPass({ dryRun }) {
+  await fixHandedOff({ dryRun, log });
   if (dryRun) return;
-  // Reviews first, then fixes: look again, since a PR may have moved or merged meanwhile.
-  for (const { pr } of todo) {
+  for (const pr of pullRequests()) {
     await guarded(pr, async () => {
       if (!fs.existsSync(findingsFile(pr))) return;
+      // Look again: earlier fixes took a while, and this PR may have moved or merged meanwhile.
       const fresh = JSON.parse(gh(['pr', 'view', String(pr.number), '--json', FIELDS]));
       if (fresh.headRefOid !== pr.headRefOid) return fs.rmSync(findingsFile(pr), { force: true });
       const step = look(fresh);
@@ -289,28 +315,40 @@ export async function pass({ dryRun = false } = {}) {
   }
 }
 
-/** Starts a pass that outlives this command, and says how the last one went. */
+/** Starts both halves so that they outlive this command, and says how the last ones went. */
 function start() {
-  if (running()) return console.log('A pass is still running.');
-  console.log(`Started a pass (process ${startDetached(fileURLToPath(import.meta.url))}).`);
-  console.log(fs.existsSync(LAST) ? `The last pass:\n${fs.readFileSync(LAST, 'utf8')}` : 'This is the first pass here.');
+  for (half of Object.keys(HALVES)) {
+    if (running()) {
+      console.log(`The ${half} pass is still running.`);
+      continue;
+    }
+    console.log(`Started a ${half} pass (process ${startDetached(fileURLToPath(import.meta.url), ['--only', half])}).`);
+    console.log(fs.existsSync(lastFile()) ? `The last one:\n${fs.readFileSync(lastFile(), 'utf8')}` : 'This is the first one here.');
+  }
+}
+
+async function runHalf(options) {
+  if (!lock()) return console.log(`The ${half} pass is still running.`);
+  const began = new Date();
+  lines.length = 0;
+  try {
+    await HALVES[half](options);
+  } catch (e) {
+    log(`The ${half} pass stopped: ${e.message}`);
+    process.exitCode = 1;
+  } finally {
+    fs.writeFileSync(lastFile(), `${began.toISOString()} to ${new Date().toISOString()}\n${lines.join('\n') || 'Nothing to do.'}\n`);
+    if (ownsLock()) fs.rmSync(lockFile(), { force: true });
+  }
 }
 
 async function main() {
+  const { values } = parseArgs({ options: { start: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, only: { type: 'string' } } });
+  if (values.only !== undefined && !Object.hasOwn(HALVES, values.only)) throw new Error(`--only takes ${Object.keys(HALVES).join(' or ')}`);
   fs.mkdirSync(STATE, { recursive: true });
-  if (process.argv.includes('--start')) return start();
-  if (!lock()) return console.log('A pass is still running.');
-  const began = new Date();
-  setInterval(() => { try { fs.utimesSync(LOCK, new Date(), new Date()); } catch { /* the next tick tries again */ } }, 60_000).unref();
-  try {
-    await pass({ dryRun: process.argv.includes('--dry-run') });
-  } catch (e) {
-    log(`The pass stopped: ${e.message}`);
-    process.exitCode = 1;
-  } finally {
-    fs.writeFileSync(LAST, `${began.toISOString()} to ${new Date().toISOString()}\n${lines.join('\n') || 'Nothing to do.'}\n`);
-    fs.rmSync(LOCK, { force: true });
-  }
+  if (values.start) return start();
+  setInterval(touchLock, 60_000).unref();
+  for (half of values.only ? [values.only] : Object.keys(HALVES)) await runHalf({ dryRun: values['dry-run'] });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

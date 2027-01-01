@@ -9,14 +9,19 @@ import SwiftUI
 struct AutomationMapView: View {
     let model: AutomationMapModel
     let waiting: WaitingAutomationsModel?
+    let allocation: FleetAllocationModel?
     /// The mic is the app's own and needs its environment: the isolated fixture goes without.
     var mic = true
+    /// Shows the examples again, while the computer has no automations.
+    var onExamples: (() -> Void)? = nil
 
     @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
     @State private var stepHeights: [String: CGFloat] = [:]
+    /// Allocation takes the place of the rows, as a filter does: the switch and the filters stay.
+    @State private var allocating = false
     @State private var text = ""
     @State private var lens: String?
     @State private var anchors: [String: LineAnchor] = [:]
@@ -37,7 +42,30 @@ struct AutomationMapView: View {
     private var railApps: [(app: String, uses: Int)] { FlowItems.rail(model.items) }
     private var lit: String? { lens ?? tags.app ?? open.flatMap { _ in nil } }
 
+    /// What Allocation shows, while it is chosen and the computer has one.
+    private var shownAllocation: FleetAllocation? { allocating && model.page == .fleet ? allocation?.allocation : nil }
+
     var body: some View {
+        Group {
+            if let allocation, let now = shownAllocation {
+                VStack(spacing: 0) { header; AllocationView(model: allocation, allocation: now) }
+            } else {
+                map
+            }
+        }
+        .task(id: loadKey) { await model.load() }
+        // On Fleet, as often as the desktop looks: someone starts using a computer, a task ends, or Fleet is turned on there.
+        .task(id: "\(loadKey)/\(model.page == .fleet)") {
+            await allocation?.load()
+            while model.page == .fleet, (try? await Task.sleep(for: .seconds(15))) != nil { await allocation?.load() }
+        }
+        .onAppear { model.follow() }
+        .onDisappear { model.unfollow() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("map.screen")
+    }
+
+    private var map: some View {
         GeometryReader { geo in
             // Two columns need room for words: at the accessibility sizes only a large iPad on its side has it.
             let wide = geo.size.width >= (typeSize.isAccessibilitySize && height != .compact ? 1100 : 700)
@@ -68,11 +96,6 @@ struct AutomationMapView: View {
             Button("Connect") { if let c = connecting { store.connect(c.id) }; connecting = nil }
             Button("Cancel", role: .cancel) { connecting = nil }
         } message: { Text("It shows what it last told this phone. Connect to open it or change it.") }
-        .task(id: loadKey) { await model.load() }
-        .onAppear { model.follow() }
-        .onDisappear { model.unfollow() }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("map.screen")
     }
 
     // MARK: Header: the switch and the filters
@@ -87,6 +110,11 @@ struct AutomationMapView: View {
             .padding(.horizontal, 16).padding(.top, 4)
             .accessibilityIdentifier("map.switch")
             filters
+            if model.page == .fleet, allocation?.allocation == nil, let notice = allocation?.notice {
+                Label(AllocationText.notice(notice), systemImage: "exclamationmark.triangle")
+                    .font(.subheadline).foregroundStyle(palette.danger).padding(.horizontal, 16)
+                    .accessibilityIdentifier("alloc.notice")
+            }
         }
     }
 
@@ -95,9 +123,14 @@ struct AutomationMapView: View {
         let kinds = FlowKind.allCases.filter { k in model.items.contains { $0.kind == k } }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
+                if model.page == .fleet, allocation?.allocation != nil {
+                    chip(selected: shownAllocation != nil, id: "map.filter.allocation") { allocating.toggle() } label: {
+                        Text("Allocation").foregroundStyle(shownAllocation != nil ? palette.ink : palette.inkSoft)
+                    }
+                }
                 ForEach([FlowState.needs, .running, .waiting], id: \.self) { s in
                     if let n = counts[s], n > 0 {
-                        chip(selected: tags.state == s, id: "map.filter.\(s.rawValue)") { model.tap(.state, s.rawValue) } label: {
+                        chip(selected: shownAllocation == nil && tags.state == s, id: "map.filter.\(s.rawValue)") { filter(.state, s.rawValue) } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: s.symbol).font(.system(size: 9, weight: .bold)).foregroundStyle(color(s))
                                 Text(MapText.state(s)).foregroundStyle(color(s))
@@ -107,7 +140,7 @@ struct AutomationMapView: View {
                     }
                 }
                 ForEach(kinds, id: \.self) { k in
-                    chip(selected: tags.kind == k, id: "map.filter.\(k.rawValue)") { model.tap(.kind, k.rawValue) } label: {
+                    chip(selected: shownAllocation == nil && tags.kind == k, id: "map.filter.\(k.rawValue)") { filter(.kind, k.rawValue) } label: {
                         Text(MapText.kind(k)).foregroundStyle(palette.inkSoft)
                     }
                 }
@@ -115,6 +148,13 @@ struct AutomationMapView: View {
             .padding(.horizontal, 12)
         }
         .accessibilityIdentifier("map.filters")
+    }
+
+    /// From Allocation, a filter goes back to the rows it filters; one that was already on stays on.
+    private func filter(_ kind: FlowTags.Kind, _ value: String) {
+        let back = shownAllocation != nil
+        allocating = false
+        if !(back && (kind == .state ? tags.state?.rawValue : tags.kind?.rawValue) == value) { model.tap(kind, value) }
     }
 
     private func chip<L: View>(selected: Bool, id: String, action: @escaping () -> Void, @ViewBuilder label: () -> L) -> some View {
@@ -204,7 +244,20 @@ struct AutomationMapView: View {
 
     // MARK: The list
 
+    static func pausedNote(_ store: ComputersStore) -> String {
+        let computer = store.active?.name ?? String(localized: "your computer")
+        return String(localized: "Automations are paused on \(computer). Run now still works.")
+    }
+
     @ViewBuilder private var list: some View {
+        if store.pcSettings.automationsPaused {
+            Label(Self.pausedNote(store), systemImage: "pause.circle").font(.footnote).foregroundStyle(palette.warning).padding(.vertical, 8)
+                .accessibilityIdentifier("map.paused")
+        }
+        if model.computerIsOlder {
+            Label(String(localized: "Update Nekko Agent on \(model.activeName) to change automations from this phone."), systemImage: "arrow.down.circle")
+                .font(.footnote).foregroundStyle(palette.inkSoft).padding(.vertical, 8).accessibilityIdentifier("map.older")
+        }
         if let waiting, !waiting.runs.isEmpty { waitingList(waiting.runs) }
         if let p = model.proposal, p.isNew { newDraft(p) }
         if let e = model.error {
@@ -224,6 +277,7 @@ struct AutomationMapView: View {
         }
         if model.loaded, rows.isEmpty, model.error == nil {
             Text(tags.isEmpty ? String(localized: "No automations yet.") : String(localized: "Nothing matches.")).font(.subheadline).foregroundStyle(palette.inkSoft).padding(.vertical, 16)
+            if let onExamples { Button("Show examples", action: onExamples).foregroundStyle(palette.accent).frame(minHeight: 44) }
         }
     }
 
@@ -394,6 +448,9 @@ struct AutomationMapView: View {
             .id(s.key)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stepHeights[s.key] = $0 }
             if let b = model.bubble, b.at == s.key { bubbleView(b).padding(.bottom, 12) }
+        }
+        if item.isTask, !item.remote, let answer = model.results[item.id] {
+            Text(answer).font(.subheadline).foregroundStyle(palette.inkSoft).textSelection(.enabled).padding(.vertical, 6).accessibilityIdentifier("map.result")
         }
         if !item.remote, item.state != .off || item.isTask {
             Button { Task { await model.run(item) } } label: {

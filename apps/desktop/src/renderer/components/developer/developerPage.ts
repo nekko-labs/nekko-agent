@@ -28,6 +28,12 @@ export const REPLAY_STEPS = ONBOARDING_STEPS;
 export const DEV_STATES: { id: DevState; label: string }[] = [
   { id: 'firstChat', label: 'First chat' },
   { id: 'firstLocalModel', label: 'First local model' },
+  { id: 'billingFree', label: 'Billing: no plan' },
+  { id: 'billingTrial', label: 'Billing: trial' },
+  { id: 'billingActive', label: 'Billing: active' },
+  { id: 'billingFailed', label: 'Billing: payment failed' },
+  { id: 'billingEnding', label: 'Billing: canceled' },
+  { id: 'billingEnded', label: 'Billing: ended' },
 ];
 
 export const devStateLabel = (state: DevState) => DEV_STATES.find((s) => s.id === state)?.label ?? state;

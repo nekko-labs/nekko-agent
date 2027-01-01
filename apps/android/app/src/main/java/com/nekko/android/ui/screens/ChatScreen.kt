@@ -1149,7 +1149,7 @@ private fun ChatScreenContent(
                                     state = chat.modeState,
                                     approvals = chat.mode ?: computers.pcSettings.effectiveMode,
                                     model = com.nekko.android.ui.chat.ModelChipState(
-                                        chat.modelName,
+                                        if (chat.automaticModel) stringResource(R.string.picker_auto) else chat.modelName,
                                         levels = computers.models.catalogEffort(chat.providerId, chat.modelId)?.levels.orEmpty(),
                                         effort = chat.modeState?.current?.effort,
                                         usage = com.nekko.protocol.LimitLine.tightest(chat.providerId?.let { computers.limits[it] }, chat.modelId),
@@ -1207,7 +1207,8 @@ private fun ChatModelPicker(vm: ChatViewModel, chat: ChatUi, computers: com.nekk
         computers, current, chat.modeState?.current?.effort,
         onPick = { if (it != current) save(pick = it) },
         onEffort = { save(effort = it) },
-        onLoad = { force -> vm.loadPicker(force) },
+        onLoad = { force -> vm.repo.loadPicker(force) },
+        setup = vm.repo::modelSetup,
         onDismiss = onDismiss, busy = busy, enabled = enabled && !saving, error = error,
     )
 }

@@ -7,7 +7,7 @@ area: agents
 
 ## API runs (#5990)
 
-Implemented for newly created chats: benchmark and other API server runs stay out of personal agent lists, including on phones. The authenticated caller determines origin, not the title or prompt. API clients can still list and resume their runs within the same profile. This is a visibility rule, not access control or deletion. Older chats without origin information remain visible.
+Implemented for newly created chats: benchmark and other API server runs stay out of personal agent lists, including on phones. The authenticated caller determines origin, not the title or prompt. API clients can still list and resume their runs within the same profile. This is a visibility rule, not access control or deletion. Older chats without origin information remain visible. What such a chat asks shows on the Automations page (#6333, [questions from programs' chats](../automation/questions-from-programs-chats.md)).
 
 ## Following selection (#5408)
 

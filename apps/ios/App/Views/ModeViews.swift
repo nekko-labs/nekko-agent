@@ -237,7 +237,7 @@ struct ModelEffortButton: View {
     var body: some View {
         let levels = catalogEffort(store, chat.providerId, chat.modelId)?.levels ?? []
         let level = chat.effort.flatMap { levels.firstIndex(of: $0) }
-        let name = chat.modelName ?? String(localized: "Choose a model")
+        let name = !chat.isImageChat && chat.session?.modelId == autoModelId ? String(localized: "Auto") : chat.modelName ?? String(localized: "Choose a model")
         let parts = Self.parts(prefs, chat)
         let showEffort = parts.effort && !levels.isEmpty
         let usage = chat.isImageChat ? nil : LimitLine.tightest(chat.providerId.flatMap { store.limits[$0] }, modelId: chat.modelId)

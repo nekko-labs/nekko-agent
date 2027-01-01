@@ -25,6 +25,21 @@ final class FirstRunTests: XCTestCase {
         auditAccessibility(app, "pair")
     }
 
+    func testSideButtonWithoutAComputerOpensPairingInstructions() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-appLock", "NO", "-onboarded", "YES", "-phoneCloudBeta", "NO",
+                               "-uiTestReset", "YES", "-uiTestSideButtonTalk"]
+        app.launch()
+
+        XCTAssertTrue(app.navigationBars["Pair"].waitForExistence(timeout: 10))
+        // Pair also works with a pasted link, without granting camera access.
+        let denyCamera = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Don’t Allow"].firstMatch
+        if denyCamera.waitForExistence(timeout: 2) { denyCamera.tap() }
+        XCTAssertTrue(app.staticTexts["On the computer: Settings → Remote access → Pair a device."].exists)
+        XCTAssertTrue(app.input("nekko-agent-pair:?relay=…").exists)
+        attach(app, "side-button-pairing")
+    }
+
     /// A computer too old to prove who it is can't pair: its first-seen key is never trusted.
     func testRefusesALinkWithNoHostKey() {
         let app = XCUIApplication()

@@ -1,8 +1,8 @@
 name: Native iOS
 # macOS-only: the Team plan's 5 macOS runners are shared by every workflow (see
-# ci.yml). Two suites (scripts/ios-suite-shards.mjs): the must-pass tests run after each merge to
-# main that touches iOS and for every iOS PR; everything runs nightly on main, which opens or
-# updates one `ios-nightly` issue when it fails, and on a branch dispatch.
+# ci.yml). Two suites (scripts/ios-suite-shards.mjs): the must-pass tests run for every
+# iOS PR and every four hours on main when iOS changed there; everything runs nightly on main and
+# on a branch dispatch. A red run on main opens or updates one `ios-nightly` issue.
 # PRs (label or not, #3094) go in batches: one
 # run on `ci/ios-batch` covers every open iOS PR that merges cleanly onto main
 # (scripts/ios-batch.mjs, ios-batch.yml) and reports to each PR's head as the
@@ -26,21 +26,12 @@ on:
       - 'packages/shared/src/phone-access.ts'
       - 'packages/shared/src/pairing-link.ts'
       - '.github/workflows/ios-native.yml'
-  # Every merge that touches iOS, so a red suite names the change that broke it (#3094).
-  push:
-    branches: [main]
-    paths:
-      - 'apps/ios/**'
-      - 'vendor/mermaid/**'
-      - 'apps/relay-server/src/**'
-      - 'crates/nekko-remote/**'
-      - 'crates/nekkod/src/remote.rs'
-      - 'packages/shared/src/phone-access.ts'
-      - 'packages/shared/src/pairing-link.ts'
-      - '.github/workflows/ios-native.yml'
   schedule:
-    # 03:37 JST.
+    # Everything, 03:37 JST. The jobs below know the nightly run by this exact line.
     - cron: '37 18 * * *'
+    # The must-pass tests, when iOS changed on main since the last scheduled run. Every PR already
+    # passed them in a batch, so a run per merge only kept the next batch waiting for a Mac.
+    - cron: '37 2,6,10,14,22 * * *'
   workflow_dispatch:
     inputs:
       suite:
@@ -97,9 +88,10 @@ permissions:
 # run of pushes costs one more batch, not one per push. ios-batch.mjs cancels a
 # running batch itself when a new one holds the same heads on a newer main.
 concurrency:
-  group: ios-native-${{ inputs.turn_details_diagnostic && format('turn-details-{0}', github.run_id) || inputs.batch && 'batch' || github.event_name == 'push' && 'main' || github.event.pull_request.number || github.run_id }}
-  # A main run is never cancelled: it finishes, and the newest waiting merge runs next.
-  cancel-in-progress: ${{ !inputs.batch && github.event_name != 'push' }}
+  group: ios-native-${{ inputs.turn_details_diagnostic && format('turn-details-{0}', github.run_id) || inputs.batch && 'batch' || github.event.schedule == '37 18 * * *' && 'nightly' || github.event_name == 'schedule' && 'main' || github.event.pull_request.number || github.run_id }}
+  # A main run is never cancelled: it finishes, and the newest waiting one runs next. The nightly has a
+  # group of its own, so a daytime run never takes its place in the queue.
+  cancel-in-progress: ${{ !inputs.batch && github.event_name != 'schedule' }}
 jobs:
   relay-regression:
     if: github.event_name == 'workflow_dispatch' && !inputs.turn_details_diagnostic && inputs.relay_baseline_ref != ''
@@ -241,26 +233,45 @@ jobs:
           name: native-ios-turn-details-diagnostic
           path: diagnostic-evidence/**
           if-no-files-found: error
+  due:
+    # A daytime run on main has nothing to test when no iOS change landed since the last scheduled run.
+    # If this cannot tell, the tests run.
+    if: github.event_name == 'schedule'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      skip: ${{ steps.due.outputs.skip }}
+      base: ${{ steps.due.outputs.base }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: due
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NIGHTLY: ${{ github.event.schedule == '37 18 * * *' }}
+        run: node scripts/ios-suite-shards.mjs due >> "$GITHUB_OUTPUT"
   protocol-and-build:
-    needs: pick
-    # !cancelled(): a skipped or failed picker must not skip this job.
-    if: ${{ !inputs.turn_details_diagnostic && !inputs.streaming_baseline_ref && !inputs.relay_baseline_ref && !inputs.photos_baseline_ref && !inputs.baseline_ref && !inputs.groups_baseline_ref && !cancelled() && (github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'deploy:ios') && contains(fromJSON('["deploy:ios","ci:theme"]'), github.event.label.name))) }}
+    needs: [pick, due]
+    # !cancelled(): a skipped or failed `pick` or `due` must not skip this job.
+    if: ${{ !inputs.turn_details_diagnostic && !inputs.streaming_baseline_ref && !inputs.relay_baseline_ref && !inputs.photos_baseline_ref && !inputs.baseline_ref && !inputs.groups_baseline_ref && !cancelled() && needs.due.outputs.skip != 'true' && (github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'deploy:ios') && contains(fromJSON('["deploy:ios","ci:theme"]'), github.event.label.name))) }}
     runs-on: ${{ fromJSON(needs.pick.outputs.runs-on || '"xcode-27"') }}
-    # Isolate the fixture suites (four legs, #1165) from the themed pairing retries and
+    # Isolate the fixture suites (five legs, #1165) from the themed pairing retries and
     # the remaining live journeys (#2035). Keep every leg's existing time budget.
-    # A PR, a batch and a merge to main run the must-pass tests and the pairing journey.
+    # A PR, a batch and a daytime run on main run the must-pass tests and the pairing journey.
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON((github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.batch && inputs.suite != 'must-pass')) && '["fixtures","fixtures-heavy","fixtures-chat","fixtures-pages","pairing","journeys"]' || '["must-pass","pairing"]') }}
+        shard: ${{ fromJSON((github.event.schedule == '37 18 * * *' || (github.event_name == 'workflow_dispatch' && !inputs.batch && inputs.suite != 'must-pass')) && '["fixtures","fixtures-flows","fixtures-heavy","fixtures-chat","fixtures-pages","pairing","journeys"]' || '["must-pass","pairing"]') }}
     env:
       SHARD: ${{ matrix.shard }}
     timeout-minutes: 85
     steps:
       - uses: actions/checkout@v7
         with:
-          # A PR checks out its merge commit, a batch is one commit on main and a
-          # merge to main is one squash commit: HEAD^1 is the base, for the appearance scope.
+          # A PR checks out its merge commit, and a batch and main end in one commit: HEAD^1 is the base, for the appearance scope.
           fetch-depth: 2
       - name: Validate suite shard
         run: node scripts/ios-suite-shards.mjs shard "$SHARD"
@@ -565,9 +576,9 @@ jobs:
         run: node scripts/ios-suite-shards.mjs report
 
   report-nightly:
-    # Most tests run only at night, so a red night says so in one issue: opened once, then commented on.
-    needs: protocol-and-build
-    if: always() && github.event_name == 'schedule' && needs.protocol-and-build.result != 'success'
+    # Most tests run only at night, so a red run on main says so in one issue: opened once, then commented on.
+    needs: [due, protocol-and-build]
+    if: always() && github.event_name == 'schedule' && !contains(fromJSON('["success","skipped"]'), needs.protocol-and-build.result)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -583,26 +594,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RESULT: ${{ needs.protocol-and-build.result }}
+          BASE: ${{ needs.due.outputs.base }}
           URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/ios-suite-shards.mjs nightly
-
-  report-main:
-    # A merge's own run on main failed: tell the PR that merged, so the fix comes from the
-    # change that broke it, also after an admin merge skipped `gate` (#3094).
-    needs: protocol-and-build
-    if: always() && github.event_name == 'push' && needs.protocol-and-build.result == 'failure'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - name: Comment on the merged PR
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.sha }}
-          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '.[0].number // empty')
-          if [ -z "$pr" ]; then echo "No PR for $SHA; nothing to tell."; exit 0; fi
-          gh pr comment "$pr" -R "$GITHUB_REPOSITORY" --body "Native iOS failed on main after this merged: $URL. If this change caused it, fix it forward in a new PR (docs/runbooks/failing-checks.md). If an earlier merge did, the previous main run will be red too."

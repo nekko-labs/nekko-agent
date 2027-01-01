@@ -156,6 +156,8 @@ export interface SizeSuggestion {
 }
 export interface RunnerView {
   config: RunnerConfig;
+  /** The configured link's provider. Absent from older daemons. */
+  provider?: 'github' | 'gitlab';
   state: RunnerState;
   slots: SlotView[];
   reasons: Reason[];

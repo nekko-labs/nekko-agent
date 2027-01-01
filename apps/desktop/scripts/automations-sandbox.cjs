@@ -39,6 +39,8 @@ app.whenReady().then(async () => {
   const show = async (scene, theme) => {
     await run(`integration.show('${scene}')`); await sleep(900);
     await run(`document.documentElement.dataset.theme='${theme}'`); await sleep(300);
+    // The page opens on its map (#5815); the rows these scenes read are in the list.
+    if (scene !== 'bot-asks') { await run("[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent==='List')?.click()"); await sleep(300); }
   };
   // Both revisions scroll to the same place: the editor's Runs heading.
   const toRuns = "(()=>{const h=[...document.querySelectorAll('h3')].find(e=>e.textContent.trim()==='Runs');h&&h.scrollIntoView({block:'start'});return !!h})()";
@@ -46,32 +48,37 @@ app.whenReady().then(async () => {
     await win.loadFile(path.join(out, 'index.html')); win.showInactive(); await sleep(1000);
     for (const theme of ['dark', 'light']) {
       await show('workflows', theme);
-      await run("document.querySelector('[data-workflow-row=\"wf-local\"] button[aria-expanded]').click()"); await sleep(500);
+      await run("document.querySelector('[data-flow-item=\"here/wf-local\"][aria-expanded=false]')?.click()"); await sleep(500);
       await capture(`workflows-${theme}`);
-      await check(`${theme}: workflows list renders`, "!!document.querySelector('[data-workflow-row=\"wf-local\"]')");
+      await check(`${theme}: workflows are on the map`, "!!document.querySelector('[data-flow-item=\"here/wf-local\"]')");
       if (!base) {
-        await check(`${theme}: the held schedule says it waits`, "document.querySelector('[data-workflow-row=\"wf-local\"] [data-workflow-waiting]')?.textContent.includes('waiting for you to be away')");
-        await check(`${theme}: the event workflow does not`, "!document.querySelector('[data-workflow-row=\"wf-review\"] [data-workflow-waiting]')");
-        await check(`${theme}: a capped run says how it started`, "document.querySelector('[data-run-id=\"r3\"] [data-run-policy-note]')?.textContent.includes('low priority · waited 2 hr')");
+        await check(`${theme}: the held schedule says it waits`, "document.querySelector('[data-flow-item=\"here/wf-local\"]')?.textContent.includes('Waits until you step away')");
+        await check(`${theme}: a capped run says how it started`, "document.querySelector('[data-run-id=\"r3\"]')?.textContent.includes('low priority · waited 2 hr')");
       }
+      await show('bot-asks', theme);
+      await capture(`bot-asks-map-${theme}`);
+      if (!base) await check(`${theme}: the map shows what a bot's chat asks`, "document.querySelector('[data-program-question=\"bot\"]')?.textContent.includes('#1042 Review fixes')");
+      await run("[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent==='List').click()"); await sleep(500);
+      await capture(`bot-asks-list-${theme}`);
+      if (!base) await check(`${theme}: the list shows it too`, "!!document.querySelector('.automations-content [data-program-question=\"bot\"]')");
       for (const scene of ['needs-setup', 'stopped', 'paused-itself']) {
         await show(scene, theme);
-        await run("document.querySelector('[data-workflow-row=\"wf-invoice\"] button[aria-expanded]').click()"); await sleep(500);
+        await run("document.querySelector('[data-flow-item=\"here/wf-invoice\"][aria-expanded=false]')?.click()"); await sleep(500);
         await capture(`${scene}-${theme}`);
       }
       if (!base) {
         await check(`${theme}: a stop is said once, with the raw text folded`, "document.querySelectorAll('[data-run-problem]').length===1 && !document.querySelector('[data-run-problem] details').open");
-        await check(`${theme}: a pause says why, with one way back`, "document.querySelectorAll('[data-auto-paused]').length===1 && document.querySelectorAll('[data-row-turn-on]').length===0 && document.querySelector('[data-workflow-row]').innerText.includes('3 failed runs in a row')");
+        await check(`${theme}: a pause says why, with one way back`, "document.querySelectorAll('[data-auto-paused]').length===1 && document.querySelector('[data-auto-paused]').innerText.includes('3 failed runs in a row')");
         await show('asks', theme);
-        await run("document.querySelector('[data-answer]').click()"); await sleep(500);
+        await run("document.querySelector('[data-flow-item=\"here/wf-invoice\"][aria-expanded=false]')?.click()"); await sleep(500);
         await capture(`asks-${theme}`);
         await check(`${theme}: a waiting run shows its text and file`, "!!document.querySelector('[data-run-approval] textarea') && document.querySelector('[data-run-approval]').textContent.includes('invoice-12.pdf')");
         await show('needs-setup', theme);
-        await check(`${theme}: setup is offered from the row`, "!!document.querySelector('[data-finish-setup]')");
+        await check(`${theme}: setup is said on the map`, "document.querySelector('[data-flow-item=\"here/wf-invoice\"]').innerText.includes('Needs')");
       }
       if (!base) {
         await show('one-list', theme); await capture(`one-list-${theme}`);
-        await check(`${theme}: chat automations are in the list, and it says so once`, "document.querySelectorAll('[data-workflow-row]').length===4 && document.querySelector('[data-one-list]').textContent.includes('All 4 of your automations')");
+        await check(`${theme}: chat automations are on the map`, "document.querySelectorAll('[data-flow-item]').length===4");
         await show('once-editor', theme);
         await run("document.querySelector('input[type=datetime-local]').scrollIntoView({block:'center'})"); await sleep(200);
         await capture(`once-editor-${theme}`);

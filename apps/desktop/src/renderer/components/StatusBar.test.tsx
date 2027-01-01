@@ -43,7 +43,6 @@ beforeEach(() => {
     sessions: [session],
     models: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', contextLength: 1024 * 1024 }] as never,
     settings: { workspaces: [{ id: 'w1', name: 'sync-client', path: '/code/sync-client', addedAt: 0 }] } as never,
-    sessionCtxEstimate: {},
   }));
 });
 afterEach(() => {

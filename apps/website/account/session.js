@@ -43,6 +43,7 @@ export async function api(path, method = 'GET', body) {
       'case-changed': 'This case changed. Refresh before reviewing it.',
       'no-billing-account': 'This plan has no billing account.',
       'trial-already-used': 'A trial has already been used on this account.',
+      'quote-changed': 'The amount changed since you opened this, so nothing was charged. Cancel and open it again to see the new one.',
       'payment-method-declined': 'That payment method was declined. Try another way to pay.',
       'missing-withdrawal-waiver': 'Please confirm the withdrawal waiver to continue.',
       'age-not-confirmed': 'Please confirm you are 18 or older.',
