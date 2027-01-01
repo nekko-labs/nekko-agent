@@ -2621,7 +2621,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       const fresh = await loadSession(sessionId).catch(() => null);
       if (accepted || !fresh?.clientMessageIds?.includes(clientMessageId)) return;
       accepted = true;
-      report?.();
+      if (!fresh.incognito) report?.();
       rememberSetup(fresh);
       if (origin?.confirmFirstSend([clientMessageId])) {
         if (useStore.getState().activeSkillsBySession[sessionId] === skills) clearActiveSkills();
@@ -2677,7 +2677,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       draftSync.current?.update(next, sent);
       draftSync.current?.flush();
     };
-    return send(text, draftSource({ text }), admitted);
+    // Voice clears the input just before calling us. Use the rendered draft
+    // plus any dictation in this same event, not the now-empty voice ref.
+    return send(text, draftSource(editPrompt(composer, text)), admitted);
   };
 
   // Queue the draft to run after the current reply (and any earlier queued
@@ -2932,8 +2934,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const pending = question;
     if (!pending) return;
     const report = session?.id === sessionId && !session.incognito ? promptReport('prompt_question', source) : undefined;
-    await window.nekko.answerQuestion(sessionId, pending.callId, answers);
-    report?.();
+    const accepted = await window.nekko.answerQuestion(sessionId, pending.callId, answers);
+    if (accepted === true && sessionNow.current?.id === sessionId && !sessionNow.current.incognito) report?.();
     setQuestion((current) => current?.callId === pending.callId ? null : current);
   };
   /** Hand the secret box's value to the engine, or skip it (`null`). The value

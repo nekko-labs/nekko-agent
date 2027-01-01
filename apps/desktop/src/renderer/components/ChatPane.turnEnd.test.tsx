@@ -21,6 +21,10 @@ window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListe
 Element.prototype.scrollTo ??= () => {};
 Element.prototype.scrollIntoView ??= () => {};
 
+vi.mock('./DictationButton.js', () => ({
+  DictationButton: ({ onSend }: { onSend: () => void }) => <button data-test-voice-send onClick={onSend} />,
+}));
+
 const session = (extra: Partial<Session> = {}): Session => ({
   id: 'chat-1', title: 'Chat', createdAt: 0, updatedAt: 1, providerId: 'p', modelId: 'm',
   messages: [{ id: 'u1', role: 'user', content: 'hi', createdAt: 0 }, { id: 'a1', role: 'assistant', content: 'hello', createdAt: 0 }],
@@ -91,6 +95,39 @@ describe('submitted suggested replies', () => {
     expect(mode === 'queued' ? queue : send).toHaveBeenCalledOnce();
     expect(capture.mock.calls).toEqual(mode === 'sent' || mode === 'completion' || mode === 'queued'
       ? [['feature_used', { feature: 'prompt_reply', action: 'suggested', detail: 'chars_0' }]] : []);
+  });
+
+  it.each([true, false, null])('counts only a confirmed question answer: %s', async accepted => {
+    const stored = { current: session() };
+    const { bridge, emit } = await mountPane(stored, () => [summaryOf(stored.current)]);
+    const capture = vi.fn(async () => null);
+    const answerQuestion = vi.fn(async () => accepted);
+    Object.assign(bridge, { telemetryCapture: capture, answerQuestion });
+    await act(async () => { useStore.setState({ settings: { ...initial, telemetry: { enabled: true, installId: 'test' } } } as never); });
+    await emit({ type: 'question', sessionId: 'chat-1', request: { callId: 'c1', askedAt: 0, questions: [
+      { id: 'q1', header: 'Choice', question: 'Which?', options: [{ label: 'Private option' }, { label: 'Alternate' }] },
+    ] } });
+    act(() => host.querySelector<HTMLButtonElement>('[data-question-tone] [role=radio]')!.click());
+    await act(async () => { host.querySelector<HTMLButtonElement>('[data-question-next]')!.click(); });
+    expect(answerQuestion).toHaveBeenCalledOnce();
+    expect(capture.mock.calls).toEqual(accepted ? [['feature_used', { feature: 'prompt_question', action: 'suggested', detail: 'chars_0' }]] : []);
+  });
+
+  it('preserves a right-arrow suggestion when voice sends the draft', async () => {
+    const stored = { current: session() };
+    const { bridge, emit } = await mountPane(stored, () => [summaryOf(stored.current)]);
+    const capture = vi.fn(async () => null);
+    const sendChat = vi.fn(async ({ clientMessageId }: SendOptions) => {
+      stored.current = { ...stored.current, clientMessageIds: [clientMessageId!] };
+    });
+    Object.assign(bridge, { telemetryCapture: capture, sendChat });
+    await act(async () => { useStore.setState({ settings: { ...initial, telemetry: { enabled: true, installId: 'test' } } } as never); });
+    await emit({ type: 'done', sessionId: 'chat-1', messageId: 'a1' });
+    const box = host.querySelector<HTMLElement>('.composer [contenteditable]')!;
+    act(() => { box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+    await act(async () => { host.querySelector<HTMLButtonElement>('[data-test-voice-send]')!.click(); });
+    expect(sendChat).toHaveBeenCalledWith(expect.objectContaining({ text: 'Next' }));
+    expect(capture.mock.calls).toEqual([['feature_used', { feature: 'prompt_reply', action: 'suggested', detail: 'chars_0' }]]);
   });
 
   it.each(['draft', 'suggestion'] as const)('does not report a queued %s when Incognito changes during the running check', async (source) => {
