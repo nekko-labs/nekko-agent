@@ -105,7 +105,7 @@ final class NotifierTests: XCTestCase {
         await notifier.finishPosts()
         let note = try XCTUnwrap(delivery.requests.last?.content)
         XCTAssertEqual(note.title, "Work Mac")
-        XCTAssertEqual(note.body, "Your computer has a question.")
+        XCTAssertEqual(note.body, "Your computer has a question")
         XCTAssertEqual(note.userInfo["computerId"] as? String, "fleet")
         XCTAssertNil(note.badge, "only the serialized badge writer owns a local badge")
         delivery.status = .init(allowed: false, badges: false, sound: false)
@@ -137,7 +137,7 @@ final class NotifierTests: XCTestCase {
         end("a"); end("b"); end("b"); end("c", failed: true); end("a", on: "pc")
         await notifier.finishPosts()
         XCTAssertEqual(delivery.requests.map(\.identifier), ["entry-mac", "entry-mac", "entry-mac", "entry-pc"])
-        XCTAssertEqual(delivery.requests.map(\.content.body), ["Finished on Studio Mac.", "2 chats finished", "2 chats finished, 1 stopped with an error", "Finished on Studio Mac."])
+        XCTAssertEqual(delivery.requests.map(\.content.body), ["Finished on Studio Mac", "2 chats finished", "2 chats finished, 1 stopped with an error", "Finished on Studio Mac"])
         XCTAssertTrue(delivery.requests.allSatisfy { $0.content.sound == nil })
         XCTAssertEqual(delivery.requests.map(\.content.interruptionLevel), [.passive, .passive, .active, .passive])
         XCTAssertEqual(delivery.requests[0].content.userInfo["sessionId"] as? String, "a", "one chat: a tap opens it")
@@ -145,7 +145,7 @@ final class NotifierTests: XCTestCase {
         notifier.clearFinished()
         end("d")
         await notifier.finishPosts()
-        XCTAssertEqual(delivery.requests.last?.content.body, "Finished on Studio Mac.", "opening the app starts the count again")
+        XCTAssertEqual(delivery.requests.last?.content.body, "Finished on Studio Mac", "opening the app starts the count again")
     }
 
     /// iOS refused a timed request just after install, and the app still said it was shown (#4581).

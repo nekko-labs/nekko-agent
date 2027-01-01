@@ -80,7 +80,7 @@ final class SystemAttentionNotificationsUITests: XCTestCase {
         app.activate()
 
         app.buttons["Post foreground approval"].tap()
-        let banner = springboard.staticTexts["A tool needs your approval."].firstMatch
+        let banner = springboard.staticTexts["A tool needs your approval"].firstMatch
         if baseline {
             XCTAssertFalse(banner.waitForExistence(timeout: 3), "Old foreground implementation must remain unchanged")
         } else {
@@ -114,7 +114,7 @@ final class SystemAttentionNotificationsUITests: XCTestCase {
         // its transient banner. Capture the same system route on both revisions.
         springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.01))
             .press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.8)))
-        XCTAssertTrue(springboard.staticTexts["A tool needs your approval."].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(springboard.staticTexts["A tool needs your approval"].firstMatch.waitForExistence(timeout: 10))
         capture("notification-center-approval")
         XCUIDevice.shared.press(.home)
         app.activate()

@@ -5,8 +5,8 @@ import { activityPayload, alertPayload, apnsCollapseId, badgePayload, capBytes, 
 
 describe('alert and dismissal payloads', () => {
   it('carry the kind and the opaque chat tag, never content', () => {
-    expect(alertPayload({ title: 'Nekko needs you', body: 'A tool needs your approval.', kind: 'needs-you', tag: 'a'.repeat(32) })).toEqual({
-      aps: { alert: { title: 'Nekko needs you', body: 'A tool needs your approval.' }, sound: 'default', 'thread-id': 'a'.repeat(32) },
+    expect(alertPayload({ title: 'Nekko needs you', body: 'A tool needs your approval', kind: 'needs-you', tag: 'a'.repeat(32) })).toEqual({
+      aps: { alert: { title: 'Nekko needs you', body: 'A tool needs your approval' }, sound: 'default', 'thread-id': 'a'.repeat(32) },
       kind: 'needs-you',
       tag: 'a'.repeat(32),
     });
@@ -122,7 +122,7 @@ describe('activityPayload', () => {
         timestamp: 100,
         event: 'update',
         'content-state': { phase: 'approval', step: '', steps: 0, callId: 'tc1', severity: 'high' },
-        alert: { title: 'Nekko Agent', body: 'A tool needs your approval.' },
+        alert: { title: 'Nekko Agent', body: 'A tool needs your approval' },
       },
     });
     expect(activityPayload({ event: 'end', phase: 'done' }, 100)).toEqual({

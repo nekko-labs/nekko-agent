@@ -17,9 +17,9 @@ An evening of work left a pile of "Your task finished" on the Lock Screen, none 
 
 | What happened | Notification | Phone |
 | --- | --- | --- |
-| A chat finished, others still work | The one entry updates: "7 chats finished, 1 stopped with an error." | Silent |
+| A chat finished, others still work | The one entry updates: "7 chats finished, 1 stopped with an error" | Silent |
 | A chat stopped with an error | The one entry updates | Lights up, no sound |
-| Nothing has worked or waited for 60 seconds | The one entry: "All done. 7 chats finished, 1 stopped with an error." | Lights up, with sound |
+| Nothing has worked or waited for 60 seconds | The one entry: "All done. 7 chats finished, 1 stopped with an error" | Lights up, with sound |
 | An approval or a question | That chat's own notification; a newer one from the same chat replaces it | Lights up, with sound |
 
 - It counts chats, not runs: a chat that finishes three times is one, as it last ended.

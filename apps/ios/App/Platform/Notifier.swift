@@ -124,21 +124,21 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         content.title = hideContent ? computer : chatTitle
         switch e {
         case .approvalRequired(_, let a):
-            content.body = hideContent ? "A tool needs your approval." : "Approve? \(Transcript.toolLabel(a.call))"
+            content.body = hideContent ? "A tool needs your approval" : "Approve? \(Transcript.toolLabel(a.call))"
             content.categoryIdentifier = ChatModel.offersAlwaysAllow(a.call) ? Self.mcpApprovalCategory : Self.approvalCategory
             content.userInfo["callId"] = a.call.id
             content.interruptionLevel = .timeSensitive
             content.sound = .default
         case .question(_, let q):
-            content.body = hideContent ? "Your computer has a question." : (q.questions.first?.question ?? "A question for you.")
+            content.body = hideContent ? "Your computer has a question" : (q.questions.first?.question ?? "A question for you")
             content.interruptionLevel = .timeSensitive
             content.sound = .default
         case .done:
-            content.body = "Finished on \(computer)."
+            content.body = "Finished on \(computer)"
             content.interruptionLevel = .passive
         case .error(_, let message):
             if ["stopped", "aborted"].contains(message.lowercased()) { return }
-            content.body = hideContent ? "Stopped with an error." : message
+            content.body = hideContent ? "Stopped with an error" : message
         default:
             return
         }
@@ -192,7 +192,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let content = UNMutableNotificationContent()
         content.threadIdentifier = "nekko.runners"
         content.title = hideContent || title.isEmpty ? String(localized: "CI runner alert") : title
-        content.body = hideContent || body.isEmpty ? String(localized: "A Mac in your organization needs a look.") : body
+        content.body = hideContent || body.isEmpty ? String(localized: "A Mac in your organization needs a look") : body
         content.sound = .default
         content.userInfo = ["kind": PushKind.runner.rawValue, "tag": tag, "computerId": computerId]
         submit(content, identifier: "nekko.runner.\(tag)")
@@ -212,7 +212,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             let content = UNMutableNotificationContent()
             content.threadIdentifier = "nekko.automations"
             content.title = String(localized: "An automation needs your yes")
-            content.body = String(localized: "Open Nekko Agent to see what it asks.")
+            content.body = String(localized: "Open Nekko Agent to see what it asks")
             content.sound = .default
             content.interruptionLevel = .timeSensitive
             content.userInfo = ["kind": PushKind.needsYou.rawValue, "tag": tag, "computerId": computerId]
@@ -224,7 +224,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     func postTest(computer: String) async -> Bool {
         let content = UNMutableNotificationContent()
         content.title = "Nekko Agent"
-        content.body = "Test notification: \(computer) reached this iPhone."
+        content.body = "Test notification: \(computer) reached this iPhone"
         content.sound = .default
         content.userInfo = ["kind": PushKind.test.rawValue]
         return await submit(content, identifier: "nekko.test.\(UUID().uuidString)").value
@@ -237,7 +237,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let content = UNMutableNotificationContent()
         content.threadIdentifier = sessionId
         content.title = allow ? "Allow not sent" : "Deny not sent"
-        content.body = "\(why) Open the chat to answer again."
+        content.body = "\(why) Open the chat to answer again"
         content.sound = .default
         content.interruptionLevel = .timeSensitive
         content.userInfo = ["sessionId": sessionId, Self.unsentKey: true]

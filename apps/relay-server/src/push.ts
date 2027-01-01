@@ -39,12 +39,12 @@ export interface Tally {
  */
 export const finishedId = (room: string) => createHash('sha256').update(`nekko-finished:${room.toLowerCase()}`).digest('hex').slice(0, 32);
 
-/** "7 chats finished, 1 stopped with an error." From counts only: the relay knows no names. */
+/** "7 chats finished, 1 stopped with an error". From counts only: the relay knows no names. */
 export function finishedBody({ finished, failed }: Tally, allDone = false): string {
   const chats = (n: number) => (n === 1 ? '1 chat' : `${n} chats`);
   const [f, e] = [finished.size, failed.size];
   const parts = [f ? `${chats(f)} finished` : '', e ? `${f ? e : chats(e)} stopped with an error` : ''].filter(Boolean);
-  return `${allDone ? 'All done. ' : ''}${parts.join(', ')}.`;
+  return `${allDone ? 'All done. ' : ''}${parts.join(', ')}`;
 }
 
 /** The APNs body of an alert push: content-free, plus the kind and the chat's opaque tag (exported for tests). */
@@ -270,7 +270,7 @@ export function activityPayload(push: ActivityPush, nowSec: number = Math.floor(
   if (push.event === 'end') aps['dismissal-date'] = nowSec + 10 * 60;
   // Light the Lock Screen up when the computer is waiting on the phone.
   if (push.phase === 'approval' || push.phase === 'question') {
-    aps.alert = { title: 'Nekko Agent', body: push.phase === 'approval' ? 'A tool needs your approval.' : 'Your computer has a question.' };
+    aps.alert = { title: 'Nekko Agent', body: push.phase === 'approval' ? 'A tool needs your approval' : 'Your computer has a question' };
   }
   return { aps };
 }

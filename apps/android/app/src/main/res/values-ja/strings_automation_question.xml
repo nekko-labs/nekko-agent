@@ -2,7 +2,7 @@
 <!-- Answering a waiting automation (#5806). -->
 <resources>
     <string name="automation_notice_title">オートメーションがあなたの確認を待っています</string>
-    <string name="automation_notice_text">Nekko Agentを開いて質問を確認してください。</string>
+    <string name="automation_notice_text">Nekko Agentを開いて質問を確認してください</string>
     <string name="automation_unnamed">オートメーション</string>
     <string name="automation_see_question">質問を見る</string>
     <string name="automation_waiting_for_you">あなたを待っています</string>

@@ -73,7 +73,7 @@ describe('relay authoritative attention badges', () => {
     await expect.poll(() => h.alerts.length).toBe(2);
     expect(h.alerts.map((p) => p.payload.badge)).toEqual([2, 2]);
     expect(JSON.stringify(h.alerts)).not.toContain('SECRET');
-    expect(h.alerts[0].payload).toMatchObject({ title: 'Nekko Agent', body: 'Your computer needs your attention.' });
+    expect(h.alerts[0].payload).toMatchObject({ title: 'Nekko Agent', body: 'Your computer has something for you to look at' });
     a.agent.send({ type: 'activity', phase: 'question', tag: tag(2) });
     await expect.poll(() => h.badges.at(-1)?.badge).toBe(3);
     expect(h.rooms.get('a')?.activities.size).toBe(0);
