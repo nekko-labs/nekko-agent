@@ -51,12 +51,22 @@ describe('refusedDraft', () => {
   const kept = { text: 'build the docs hub', images: ['data:image/png;base64,AA'], videos: [], paths: ['/tmp/a.md'] };
   const empty = { text: '', images: [], videos: [], paths: [] };
 
+  it('restores a refused repeat even with the same words in the last minute', () => {
+    const prior = { ...sent, id: 'before', images: ['old'] };
+    const next = { ...sent, images: ['new'] };
+    const draft = { ...kept, images: next.images, paths: [] };
+    const before = new Set([prior.id]);
+    expect(refusedDraft([prior], next, draft, empty, before)).toBe(draft);
+    expect(refusedDraft([{ ...prior, images: next.images }], next, draft, empty, before)).toBe(draft);
+    expect(refusedDraft([prior, { ...next, id: 'after' }], next, draft, empty, before)).toBeNull();
+  });
+
   it('restores a photo draft only over the files left by that send', () => {
     const draft = { ...kept, videos: ['clip'] };
     const after = { ...draft, text: '', images: [] };
-    expect(refusedDraft([], sent, draft, after, true)).toBe(draft);
-    expect(refusedDraft([], sent, draft, { ...after, paths: [] }, true)).toBeNull();
-    expect(refusedDraft([], sent, draft, { ...after, text: 'next' }, true)).toBeNull();
+    expect(refusedDraft([], sent, draft, after, new Set<string>())).toBe(draft);
+    expect(refusedDraft([], sent, draft, { ...after, paths: [] }, new Set<string>())).toBeNull();
+    expect(refusedDraft([], sent, draft, { ...after, text: 'next' }, new Set<string>())).toBeNull();
   });
 
   it('gives the draft back when the engine refused it before saving', () => {

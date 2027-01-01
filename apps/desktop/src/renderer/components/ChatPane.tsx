@@ -125,7 +125,7 @@ import { EditModelOffer } from './agent-console/EditModelOffer.js';
 import { MAX_EDIT_PHOTOS, editSize, photoFiles, photoSize, readPhoto } from './agent-console/photoEdit.js';
 import { ImageLiveTurn } from './agent-console/ImageLiveTurn.js';
 import { PictureCanvas, Pictures, type PictureActions } from './agent-console/PictureResult.js';
-import { againSize, captureFlight, clipShapeFrom, editChoice, lastPictureTime, pictureVersions, playFlight, readPictureModels, savedOneOff, switchedParams, type PictureVersion } from './agent-console/photoStage.js';
+import { againSize, captureFlight, clipShapeFrom, editChoice, lastPictureTime, pictureVersions, playFlight, readPictureModels, switchedParams, type PictureVersion } from './agent-console/photoStage.js';
 import { ensureRecommendedOffload } from './agent-console/imageOffload.js';
 import type { StagePhotos } from './agent-console/ImageModeControls.js';
 import { durationText } from './engine/pictureModelText.js';
@@ -2232,7 +2232,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       let setup = own;
       // A photo the chat's model cannot change goes to one here that can, for this turn (the stage says so);
       // with none, offer one rather than ignore the photo.
-      if (images.length) {
+      if (images.length && !own?.capabilities?.some((c) => c === 'edit' || c === 'video')) {
         const library = await readPictureModels();
         const choice = editChoice(params.modelId, library.models, { ...library.statuses, [params.modelId]: own });
         if (choice.kind === 'none') {
@@ -2290,18 +2290,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       await window.nekko.generateImageTurn({ sessionId, prompt, params: { ...picture, modelId: params.modelId as string }, ...(params !== kept ? { once: true } : {}), ...(images.length ? { images, size } : {}) });
     } catch (e) {
       // Refused before it was saved (a phone changed the mode meanwhile): the words and photos go back in the box.
-      if (fromDraft) await putBackRefused({ id: 'tmp', role: 'user', content: prompt, createdAt: Date.now(), ...(images.length ? { images } : {}) }, sentDraft, [], origin, true);
+      if (fromDraft) await putBackRefused({ id: 'tmp', role: 'user', content: prompt, createdAt: Date.now(), ...(images.length ? { images } : {}) }, sentDraft, [], origin, new Set(session.messages.map((m) => m.id)));
       if (String(e).includes('Invalid image request: once')) throw new Error('Update Nekko Agent on the computer to use Again or a different model for one picture.');
       throw e;
     } finally {
-      // `once` keeps these out of the chat. An older engine on a connected computer saves them: only then are the
-      // chat's put back, so settings changed while this ran stand.
+      // Only the daemon owns one-off settings. Refresh the view without writing any snapshot back.
       if (params !== kept) {
-        await window.nekko.getSession(sessionId)
-          .then((s) => (s && savedOneOff(s.imageParams, picture)
-            ? window.nekko.setSessionOptions(sessionId, { imageParams: kept, ...(s.modelId === picture.modelId && session.modelId ? { modelId: session.modelId } : {}) })
-            : s))
-          .then((s) => { if (s) setSession((prev) => prev ? { ...prev, imageParams: s.imageParams, modelId: s.modelId } : prev); }).catch(() => {});
+        const saved = await window.nekko.getSession(sessionId).catch(() => null);
+        if (saved) setSession((prev) => prev?.id === sessionId ? { ...prev, imageParams: saved.imageParams, modelId: saved.modelId } : prev);
       }
     }
     return true;
@@ -2722,13 +2718,13 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
    * words are never lost. The saved chat decides: the prompt missing from it,
    * and no turn running, means it was never taken.
    */
-  const putBackRefused = async (sent: ChatMessage, kept: ComposerContents, skills: SkillDef[], origin: typeof draftSync.current, photo = false) => {
+  const putBackRefused = async (sent: ChatMessage, kept: ComposerContents, skills: SkillDef[], origin: typeof draftSync.current, beforePhoto?: ReadonlySet<string>) => {
     const fresh = await loadSession(sessionId).catch(() => null);
     if (!fresh || fresh.activeRun || origin?.finished || origin?.paused) return;
     const here = paneRef.current?.dataset.sessionId === sessionId;
     const parked = loadDraft(sessionId);
     const current = liveDraft(sessionId) ?? (here ? latestDraft.current : parked && { text: parked.text, images: parked.images, videos: parked.videos, paths: parked.paths });
-    const back = refusedDraft(fresh.messages, sent, kept, current, photo);
+    const back = refusedDraft(fresh.messages, sent, kept, current, beforePhoto);
     if (!back) return;
     if (skills.length && !(useStore.getState().activeSkillsBySession[sessionId]?.length)) useStore.getState().setActiveSkills(sessionId, skills);
     restoreHostDraft(sessionId, back);

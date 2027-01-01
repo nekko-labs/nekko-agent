@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_IMAGE_CHAT_PARAMS, type ChatMessage, type ImageCompanionStatus, type LocalModel } from '@nekko-agent/shared';
-import { PHOTO_SHAPES, clipShapeFrom, againSize, detailOf, editChoice, lastPictureTime, nearestShape, pictureVersions, savedOneOff, stepShare, stepsFor, switchedParams } from './photoStage.js';
+import { PHOTO_SHAPES, clipShapeFrom, againSize, detailOf, editChoice, lastPictureTime, nearestShape, pictureVersions, stepShare, stepsFor, switchedParams } from './photoStage.js';
 
 it('keeps a manually chosen shape when another chat uses a photo', () => {
   const size = { width: 800, height: 600 };
@@ -69,10 +69,8 @@ describe('the photo stage', () => {
     expect(againSize({ ...meta, width: 896, height: 1152 })).toEqual({ width: 896, height: 1152 });
   });
 
-  it('knows a one-off an older engine saved from settings changed while it ran', () => {
-    const sent = { modelId: 'klein', width: 1024, steps: 4 };
-    expect(savedOneOff({ ...sent, videoFrames: 81 }, sent)).toBe(true);
-    expect(savedOneOff({ ...sent, steps: 30 }, sent)).toBe(false);
-    expect(savedOneOff(undefined, sent)).toBe(false);
+  it('only uses a different model when the selected model cannot edit', () => {
+    expect(editChoice('mine', [], { mine: status(['edit']) })).toEqual({ kind: 'own' });
+    expect(editChoice('clip', [], { clip: status(['video']) })).toEqual({ kind: 'own' });
   });
 });

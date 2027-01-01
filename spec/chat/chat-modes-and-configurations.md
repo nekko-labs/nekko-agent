@@ -261,3 +261,5 @@ Photo keeps an existing clip-only selection. Unshown attachments remain in the c
 Switching from Video to Photo drops the Video model selection so the stage can restore a still model. Simply opening an existing Photo chat keeps its selection. Video picks a first frame independently of the text agent.
 
 A Video clip without an explicit image uses only a photo from the current turn. A background wake-up does not inherit a photo from an earlier prompt.
+
+A repeated Photo prompt is not a receipt for a new send. Only a new message with matching photos counts. One-off settings are never written back by the renderer.

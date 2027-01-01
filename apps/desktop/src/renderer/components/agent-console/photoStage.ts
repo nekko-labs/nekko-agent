@@ -85,11 +85,6 @@ export function againSize(meta: GeneratedImageMeta): { width: number; height: nu
   return { width, height };
 }
 
-/** Whether a turn's own settings were saved as the chat's: an engine from before `once` does that. */
-export function savedOneOff(saved: Partial<ImageChatParams> | undefined, sent: Partial<ImageChatParams>): boolean {
-  return (Object.keys(sent) as (keyof ImageChatParams)[]).every((k) => saved?.[k] === sent[k]);
-}
-
 export interface PictureVersion {
   /** `pictureId` of its reply and its place there. */
   id: string;
