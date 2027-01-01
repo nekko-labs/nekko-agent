@@ -65,7 +65,7 @@ function makeWebClient(): NekkoApi {
   const todoCbs = new Set<(b: import('@nekko-agent/shared').TodoBook) => void>();
   const imageCbs = new Set<(view: import('@nekko-agent/shared').ImageView) => void>();
   const linuxImageCbs = new Set<(view: import('@nekko-agent/shared').LinuxImageView) => void>();
-  const allocationCbs = new Set<(now: import('@nekko-agent/shared').FleetAllocation) => void>();
+  const allocationCbs = new Set<(now: import('@nekko-agent/shared').FleetAllocationEvent) => void>();
   const runnerCbs = new Set<(views: import('@nekko-agent/shared').RunnerView[]) => void>();
   const githubSetupCbs = new Set<(view: import('@nekko-agent/shared').GithubSetupView) => void>();
   const oauthStatusCbs = new Set<(s: OAuthStatus) => void>();

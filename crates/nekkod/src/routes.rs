@@ -1214,6 +1214,9 @@ pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<V
         let (security, ch) = (ctx.security.clone(), channel.to_string());
         tokio::task::spawn_blocking(move || security.refuse_unattended(&ch)).await.map_err(|e| e.to_string())??;
     }
+    if matches!(caller, Caller::Phone) && channel == "fleet:setAllocation" {
+        crate::fleet_allocation::admit_phone(ctx).await?;
+    }
     let bound = callers::admit(ctx, caller, channel, &mut args)?;
     if channel == "session:create" {
         // The third argument is internal. Never take origin from a client.

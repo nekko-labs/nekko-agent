@@ -76,14 +76,14 @@ describe('the setting every window and phone shares (#6197)', () => {
     useFleet.getState().setHost('x', { tier: 'Heavy' });
     useFleet.getState().setHost('x', { dedicated: false, hours: undefined });
     useFleet.getState().setPreference('Dedicated');
-    expect(sent).toEqual([{ hosts: { x: { tier: 'Heavy' } } }, { hosts: { x: { dedicated: false, hours: null } } }, { preference: 'Dedicated' }]);
+    expect(sent).toEqual([{ profile: 'p', hosts: { x: { tier: 'Heavy' } } }, { profile: 'p', hosts: { x: { dedicated: false, hours: null } } }, { profile: 'p', preference: 'Dedicated' }]);
   });
   it('gives the engine what was kept here once, and follows it from then on', () => {
     useFleet.getState().follow(undefined);
     expect(sent).toEqual([]);
     useFleet.setState({ hosts: { x: { model: 'm', tier: 'Quick', dedicated: true } } });
     useFleet.getState().follow(undefined);
-    expect(sent).toEqual([{ preference: 'Balanced', hosts: { x: { model: 'm', tier: 'Quick', dedicated: true } } }]);
+    expect(sent).toEqual([{ profile: 'p', start: { preference: 'Balanced', hosts: { x: { model: 'm', tier: 'Quick', dedicated: true } } } }]);
     useFleet.getState().follow({ preference: 'Personal', hosts: { x: { model: 'm', tier: 'Heavy', dedicated: true, paused: true } } });
     expect(useFleet.getState().hosts.x.paused).toBe(true);
     expect(readSaved('p').preference).toBe('Personal');
@@ -93,7 +93,7 @@ describe('the setting every window and phone shares (#6197)', () => {
     useStore.setState({ settings: {} as never });
     useFleet.setState({ hosts: { x: { model: 'm', tier: 'Quick', dedicated: true } } });
     useFleet.getState().setPreference('Dedicated');
-    expect(sent).toEqual([{ preference: 'Dedicated', hosts: { x: { model: 'm', tier: 'Quick', dedicated: true } } }]);
+    expect(sent).toEqual([{ profile: 'p', start: { preference: 'Dedicated', hosts: { x: { model: 'm', tier: 'Quick', dedicated: true } } }, preference: 'Dedicated' }]);
   });
   it('leaves a prompt another window queued where it is', () => {
     const mine = JSON.parse(localStorage.getItem('fleet:p') ?? '{}');

@@ -26,9 +26,13 @@ export interface FleetAllocation {
   /** By computer id; `here` is this computer. */
   hosts: Record<string, FleetPart>;
 }
+/** `fleet:allocationChanged`: windows of another profile leave it. */
+export interface FleetAllocationEvent { profile: string; allocation: FleetAllocation }
 /** When a computer takes work, in one choice. */
 export type FleetWhen = 'always' | 'idle' | 'hours' | 'off';
 export interface FleetAllocationChange {
+  /** What an app kept from before this setting: where it starts, and ignored once there is one. */
+  start?: FleetAllocation;
   /** The profile whose Allocation was on screen (`FleetAllocationView.profile`): refused once another is active. */
   profile?: string;
   preference?: FleetPreference;

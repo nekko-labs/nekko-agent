@@ -1392,7 +1392,7 @@ export interface NekkoApi {
   fleetActivity?(): Promise<unknown>;
   /** Lay a change over Fleet's Allocation (`fleet:setAllocation`). */
   fleetSetAllocation?(change: import('./fleet-allocation.js').FleetAllocationChange): Promise<import('./fleet-allocation.js').FleetAllocation>;
-  onFleetAllocation?(cb: (now: import('./fleet-allocation.js').FleetAllocation) => void): () => void;
+  onFleetAllocation?(cb: (now: import('./fleet-allocation.js').FleetAllocationEvent) => void): () => void;
   getSystemStats(): Promise<import('./monitor.js').SystemStats | null>;
   /** The web pages served on this computer (`servers:list`). Absent where the host cannot look. */
   serversList?(): Promise<import('./servers.js').ServedSites>;

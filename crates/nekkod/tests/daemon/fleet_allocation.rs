@@ -19,7 +19,7 @@ async fn a_change_is_saved_told_to_the_windows_and_answered_as_it_stands() {
     assert_eq!(post(port, "fleet:allocation", json!([]), Some(TOKEN)).await.1, json!(null));
     let (status, early) = post(port, "fleet:setAllocation", json!([{ "preference": "Personal" }]), Some(TOKEN)).await;
     assert_ne!(status, 200, "{early}");
-    let change = json!([{ "preference": "Balanced", "hosts": { "here": { "model": "small", "tier": "Quick", "when": "idle" } } }]);
+    let change = json!([{ "start": { "preference": "Personal", "hosts": {} }, "preference": "Balanced", "hosts": { "here": { "model": "small", "tier": "Quick", "when": "idle" } } }]);
     let (status, saved) = post(port, "fleet:setAllocation", change, Some(TOKEN)).await;
     assert_eq!(status, 200, "{saved}");
     let told = loop {
@@ -28,7 +28,7 @@ async fn a_change_is_saved_told_to_the_windows_and_answered_as_it_stands() {
             break frame["payload"].clone();
         }
     };
-    assert_eq!(told, saved);
+    assert_eq!(told["allocation"], saved);
     let (_, settings) = post(port, "settings:get", json!([]), Some(TOKEN)).await;
     assert_eq!(settings["fleetAllocation"], saved);
 
@@ -43,6 +43,10 @@ async fn a_change_is_saved_told_to_the_windows_and_answered_as_it_stands() {
     assert_eq!(now["sizes"][0]["state"], "waits", "it takes quick tasks, once the model is loaded: {now}");
     assert_eq!(now["sizes"][2]["state"], "none", "{now}");
 
+    assert_eq!(told["profile"], now["profile"]);
+    // A window that had not heard yet: what it kept changes nothing now.
+    let late = json!([{ "start": { "preference": "Dedicated", "hosts": { "here": { "model": "old" } } } }]);
+    assert_eq!(post(port, "fleet:setAllocation", late, Some(TOKEN)).await, (200, saved.clone()));
     let stale = json!([{ "profile": "p_gone", "preference": "Personal" }]);
     let (status, body) = post(port, "fleet:setAllocation", stale, Some(TOKEN)).await;
     assert_ne!(status, 200, "another profile is active: {body}");
