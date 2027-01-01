@@ -36,7 +36,7 @@ final class HolidayTests: XCTestCase {
 
 final class NotesOverComposerTests: XCTestCase {
     func testNotesGetOnlyTheRoomAboveNekko() {
-        XCTAssertEqual(NotesOverComposer.notesHeight(room: 500, composer: 160), 236)
-        XCTAssertEqual(NotesOverComposer.notesHeight(room: 400, composer: 320), 0, "A tall draft leaves the notes nothing")
+        XCTAssertEqual(NotesOverComposer.notesHeight(room: 500, composer: 160), 276)
+        XCTAssertEqual(NotesOverComposer.notesHeight(room: 380, composer: 320), 0, "A tall draft leaves the notes nothing")
     }
 }

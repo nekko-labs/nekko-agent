@@ -135,12 +135,12 @@ struct GreetingCat<Face: View>: View {
 }
 
 /// The desktop's five sparkles (`PEEK_SPARKLES`, GreetingNekko.tsx) on his 32-wide grid. A shape, so they may
-/// reach past his frame. The outer two sit closer than the desktop's, clear of the perch's edge and the greeting.
+/// reach past his frame. Three sit closer in than the desktop's, clear of the perch's edge and the greeting.
 struct NekkoSparkles: Shape {
     nonisolated func path(in rect: CGRect) -> Path {
         let u = rect.width / 32
         var path = Path()
-        for (x, y) in [(-2, 2), (31, 9), (1, 14), (29, -1), (17, -5)] as [(CGFloat, CGFloat)] {
+        for (x, y) in [(-2, 2), (31, 3), (1, 14), (26, -2), (17, -5)] as [(CGFloat, CGFloat)] {
             for (dx, dy) in [(0, -1), (-1, 0), (1, 0), (0, 1)] as [(CGFloat, CGFloat)] {
                 path.addRect(CGRect(x: rect.minX + (x + dx) * u, y: rect.minY + (y + dy) * u, width: u, height: u))
             }

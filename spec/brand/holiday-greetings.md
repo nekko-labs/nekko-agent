@@ -18,13 +18,13 @@ On a holiday, a new chat greets you with that day's line instead of an ordinary 
 | Valentine's Day | February 14 | Happy Valentine’s Day! |
 | Cat Day | August 8; in Japan also February 22 | It’s Cat Day! My favorite. |
 | Eid al-Fitr | its first day | Eid Mubarak! |
-| Easter | Western Easter Sunday | Happy Easter! What shall we hatch? |
-| Diwali | the main day | Happy Diwali! Let’s light up an idea. |
-| Halloween | October 31 | Happy Halloween! Trick or task? |
-| Thanksgiving | US: fourth Thursday of November. Canada: second Monday of October. Nowhere else | Happy Thanksgiving! Glad you’re here. |
+| Easter | Western Easter Sunday | Happy Easter! Hatch an idea? |
+| Diwali | the main day | Happy Diwali! Shine on. |
+| Halloween | October 31 | Boo! Happy Halloween! |
+| Thanksgiving | US: fourth Thursday of November. Canada: second Monday of October. Nowhere else | Happy Thanksgiving! |
 | Hanukkah | its first full day | Happy Hanukkah! |
 | Christmas | December 24 and 25 | Merry Christmas! |
-| New Year's Eve | December 31 | Last day of the year! One more idea? |
+| New Year's Eve | December 31 | One more idea this year? |
 
 - **Desktop and Local Web UI:** every chat made that day gets the line and keeps it, like any greeting. The very first chat's own greeting and Photo chats are unchanged.
 - **Phones:** the line takes the first question's place, so New chat opens on it, then the questions turn every 8 seconds as usual and it comes round again. It carries no name.

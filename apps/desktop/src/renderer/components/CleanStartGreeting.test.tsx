@@ -40,8 +40,8 @@ describe('Clean-start greeting', () => {
 describe('Holiday greeting', () => {
   it('wishes every chat made that day the same, and leaves Photo and the next day alone', () => {
     const halloween = new Date(2027, 9, 31, 15).getTime();
-    expect(greetingForChat('chat-a', halloween)).toBe('Happy Halloween! Trick or task?');
-    expect(greetingForChat('chat-b', halloween)).toBe('Happy Halloween! Trick or task?');
+    expect(greetingForChat('chat-a', halloween)).toBe('Boo! Happy Halloween!');
+    expect(greetingForChat('chat-b', halloween)).toBe('Boo! Happy Halloween!');
     expect(PHOTO_GREETINGS).toContain(greetingForChat('chat-a', halloween, 'photo'));
     expect(GREETING_QUESTIONS).toContain(greetingForChat('chat-a', new Date(2027, 10, 1, 15).getTime()));
   });

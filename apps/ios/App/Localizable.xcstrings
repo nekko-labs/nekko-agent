@@ -88350,25 +88350,25 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¡Feliz Año Nuevo! ¿Qué va primero?"
+            "value": "¡Feliz Año! ¿Qué va primero?"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bonne année ! On commence par quoi ?"
+            "value": "Bonne année ! Par où commencer ?"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "明けましておめでとう！何から始める？"
+            "value": "明けましておめでとう！"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Feliz Ano Novo! O que vem primeiro?"
+            "value": "Feliz Ano Novo! E agora?"
           }
         },
         "zh-Hans": {
@@ -88459,42 +88459,42 @@
         }
       }
     },
-    "Happy Diwali! Let’s light up an idea.": {
+    "Happy Diwali! Shine on.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Frohes Diwali! Bringen wir eine Idee zum Leuchten."
+            "value": "Frohes Diwali! Lass es leuchten."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¡Feliz Diwali! Iluminemos una idea."
+            "value": "¡Feliz Diwali! A brillar."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Joyeux Diwali ! Illuminons une idée."
+            "value": "Joyeux Diwali ! Que ça brille."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ハッピー・ディワリ！アイデアに光を。"
+            "value": "ハッピー・ディワリ！"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Feliz Diwali! Vamos iluminar uma ideia."
+            "value": "Feliz Diwali! Brilhe muito."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "排灯节快乐！点亮一个想法吧。"
+            "value": "排灯节快乐！"
           }
         }
       }
@@ -88584,42 +88584,42 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Heute ist Katzentag! Mein Lieblingstag."
+            "value": "Heute ist Katzentag! Miau."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¡Es el Día del Gato! Mi favorito."
+            "value": "¡Es el Día del Gato! Miau."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "C’est la journée du chat ! Ma préférée."
+            "value": "C’est la journée du chat !"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "今日は猫の日！いちばん好きな日。"
+            "value": "今日は猫の日！にゃん。"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "É o Dia do Gato! O meu favorito."
+            "value": "É o Dia do Gato! Miau."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "今天是猫咪日！我的最爱。"
+            "value": "今天是猫咪日！喵。"
           }
         }
       }
     },
-    "Happy Easter! What shall we hatch?": {
+    "Happy Easter! Hatch an idea?": {
       "localizations": {
         "de": {
           "stringUnit": {
@@ -88630,111 +88630,111 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¡Felices Pascuas! ¿Qué tramamos?"
+            "value": "¡Felices Pascuas!"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Joyeuses Pâques ! Qu’est-ce qu’on fait éclore ?"
+            "value": "Joyeuses Pâques !"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ハッピーイースター！何を生み出そう？"
+            "value": "ハッピーイースター！"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Feliz Páscoa! O que vamos criar?"
+            "value": "Feliz Páscoa!"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "复活节快乐！孵化个什么点子？"
+            "value": "复活节快乐！"
           }
         }
       }
     },
-    "Happy Halloween! Trick or task?": {
+    "Boo! Happy Halloween!": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Happy Halloween! Süßes oder Aufgaben?"
+            "value": "Buh! Happy Halloween!"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¡Feliz Halloween! ¿Truco o tarea?"
+            "value": "¡Bu! ¡Feliz Halloween!"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Joyeux Halloween ! Une tâche ou un sort ?"
+            "value": "Bouh ! Joyeux Halloween !"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ハッピーハロウィン！タスクかいたずらか？"
+            "value": "ばあ！ハッピーハロウィン！"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Feliz Halloween! Travessuras ou tarefas?"
+            "value": "Bu! Feliz Halloween!"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "万圣节快乐！不给任务就捣蛋？"
+            "value": "嘘！万圣节快乐！"
           }
         }
       }
     },
-    "Happy Thanksgiving! Glad you’re here.": {
+    "Happy Thanksgiving!": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Frohes Thanksgiving! Schön, dass du da bist."
+            "value": "Frohes Thanksgiving!"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¡Feliz Día de Acción de Gracias!"
+            "value": "¡Feliz Acción de Gracias!"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Joyeux Thanksgiving ! Content de te voir."
+            "value": "Joyeux Thanksgiving !"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ハッピーサンクスギビング！来てくれてうれしい。"
+            "value": "ハッピーサンクスギビング！"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Feliz Dia de Ação de Graças!"
+            "value": "Feliz Ação de Graças!"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "感恩节快乐！很高兴见到你。"
+            "value": "感恩节快乐！"
           }
         }
       }
@@ -88779,42 +88779,42 @@
         }
       }
     },
-    "Last day of the year! One more idea?": {
+    "One more idea this year?": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Letzter Tag des Jahres! Noch eine Idee?"
+            "value": "Noch eine Idee dieses Jahr?"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¡Último día del año! ¿Una idea más?"
+            "value": "¿Una idea más este año?"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dernier jour de l’année ! Encore une idée ?"
+            "value": "Encore une idée cette année ?"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "今年最後の日！もうひとつアイデアは？"
+            "value": "今年最後のアイデアは？"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Último dia do ano! Mais uma ideia?"
+            "value": "Mais uma ideia este ano?"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "今年最后一天！再来一个点子？"
+            "value": "今年再来一个点子？"
           }
         }
       }

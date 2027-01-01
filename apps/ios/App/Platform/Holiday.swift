@@ -11,15 +11,15 @@ enum Holiday: String, CaseIterable {
         case .newYear: "Happy New Year! What’s first?"
         case .lunarNewYear: "Happy Lunar New Year!"
         case .eid: "Eid Mubarak!"
-        case .diwali: "Happy Diwali! Let’s light up an idea."
+        case .diwali: "Happy Diwali! Shine on."
         case .hanukkah: "Happy Hanukkah!"
         case .valentines: "Happy Valentine’s Day!"
         case .catDay: "It’s Cat Day! My favorite."
-        case .easter: "Happy Easter! What shall we hatch?"
-        case .halloween: "Happy Halloween! Trick or task?"
-        case .thanksgiving: "Happy Thanksgiving! Glad you’re here."
+        case .easter: "Happy Easter! Hatch an idea?"
+        case .halloween: "Boo! Happy Halloween!"
+        case .thanksgiving: "Happy Thanksgiving!"
         case .christmas: "Merry Christmas!"
-        case .newYearsEve: "Last day of the year! One more idea?"
+        case .newYearsEve: "One more idea this year?"
         }
     }
 

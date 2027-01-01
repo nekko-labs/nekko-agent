@@ -196,8 +196,8 @@ struct ComposerMorphLayout: Layout {
 /// New chat's notes, and the composer at the bottom. The notes get only the room above Nekko's perch, so a tall
 /// draft never pushes him up into them; the composer's place never depends on the notes.
 struct NotesOverComposer: Layout {
-    /// Nekko and his greeting, above the panel's top edge (`NekkoPerch`), and a little air.
-    static let perch: CGFloat = 96 + 8
+    /// How far Nekko's head stands above the panel's top edge (`NekkoPerch`); the greeting beside him is lower.
+    static let perch: CGFloat = 64
 
     static func notesHeight(room: CGFloat, composer: CGFloat) -> CGFloat { max(0, room - composer - perch) }
 

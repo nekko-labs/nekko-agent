@@ -14,15 +14,15 @@ export const HOLIDAY_GREETINGS: Record<Holiday, string> = {
   newYear: msg('Happy New Year! What’s first?'),
   lunarNewYear: msg('Happy Lunar New Year!'),
   eid: msg('Eid Mubarak!'),
-  diwali: msg('Happy Diwali! Let’s light up an idea.'),
+  diwali: msg('Happy Diwali! Shine on.'),
   hanukkah: msg('Happy Hanukkah!'),
   valentines: msg('Happy Valentine’s Day!'),
   catDay: msg('It’s Cat Day! My favorite.'),
-  easter: msg('Happy Easter! What shall we hatch?'),
-  halloween: msg('Happy Halloween! Trick or task?'),
-  thanksgiving: msg('Happy Thanksgiving! Glad you’re here.'),
+  easter: msg('Happy Easter! Hatch an idea?'),
+  halloween: msg('Boo! Happy Halloween!'),
+  thanksgiving: msg('Happy Thanksgiving!'),
   christmas: msg('Merry Christmas!'),
-  newYearsEve: msg('Last day of the year! One more idea?'),
+  newYearsEve: msg('One more idea this year?'),
 };
 
 /**

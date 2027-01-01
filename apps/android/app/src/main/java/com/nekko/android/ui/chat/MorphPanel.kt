@@ -245,12 +245,12 @@ private fun NekkoPerch(morph: ComposerMorph, eyeShift: Float, greeting: @Composa
 }
 
 /**
- * The desktop's five sparkles (`PEEK_SPARKLES`, GreetingNekko.tsx) on his 32-wide grid. The outer two sit closer than
+ * The desktop's five sparkles (`PEEK_SPARKLES`, GreetingNekko.tsx) on his 32-wide grid. Three sit closer in than
  * the desktop's, clear of the perch's edge and the greeting.
  */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSparkles(color: androidx.compose.ui.graphics.Color) {
     val u = size.width / 32f
-    for ((x, y) in listOf(-2 to 2, 31 to 9, 1 to 14, 29 to -1, 17 to -5)) {
+    for ((x, y) in listOf(-2 to 2, 31 to 3, 1 to 14, 26 to -2, 17 to -5)) {
         for ((dx, dy) in listOf(0 to -1, -1 to 0, 1 to 0, 0 to 1)) drawRect(color, Offset((x + dx) * u, (y + dy) * u), Size(u, u))
     }
 }

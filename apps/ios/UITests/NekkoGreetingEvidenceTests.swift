@@ -10,8 +10,13 @@ final class NekkoGreetingEvidenceTests: XCTestCase {
         let cat = app.buttons["newChat.mascot"]
         let limit = app.descendants(matching: .any)["limitLine"].firstMatch
         attach(app, "greeting-limit-short-draft")
+        XCTAssertTrue(limit.exists, "With room above him the limit line stays")
         clear(limit, of: cat)
-        app.input("newChat.prompt").typeText("It looks like the automations page\nshows the old fleet list\nafter a restart.\nFix that first,\nthen check the phone\nand the web page\nfor the same thing.")
+        app.input("newChat.prompt").typeText("It looks like the automations page\nshows the old fleet list\nafter a restart.")
+        Thread.sleep(forTimeInterval: 0.8)
+        attach(app, "greeting-limit-medium-draft")
+        clear(limit, of: cat)
+        app.input("newChat.prompt").typeText("\nFix that first,\nthen check the phone\nand the web page\nfor the same thing.")
         Thread.sleep(forTimeInterval: 0.8)
         attach(app, "greeting-limit-tall-draft")
         clear(limit, of: cat)
@@ -28,7 +33,7 @@ final class NekkoGreetingEvidenceTests: XCTestCase {
 
     func testHolidayGreeting() {
         continueAfterFailure = false
-        for (holiday, words) in [("newYear", "Happy New Year! What’s first?"), ("thanksgiving", "Happy Thanksgiving! Glad you’re here.")] {
+        for (holiday, words) in [("newYear", "Happy New Year! What’s first?"), ("thanksgiving", "Happy Thanksgiving!")] {
             let app = open(["-uiTestHoliday", holiday])
             attach(app, "greeting-\(holiday)")
             XCTAssertTrue(app.staticTexts[words].exists)
