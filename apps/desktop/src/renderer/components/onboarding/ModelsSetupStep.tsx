@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ProviderConfig } from '@nekko-agent/shared';
 import { resolveCatalogLabel } from '../engine/catalogLabel.js';
 import { useAccountIdentities } from '../../providerAccounts.js';
+import { forgetSetup } from '../../lastSetup.js';
 import { useStore } from '../../store.js';
 import { CheckIcon, WarningIcon } from '../../icons.js';
 import { AddProvider } from '../providers/AddProvider.js';
@@ -263,8 +264,8 @@ const accountKey = (p: ProviderConfig | undefined) => p && [p.id, p.accountId, p
 /**
  * Saves what new chats start on. One kind of model, or Auto, needs no choice:
  * Auto leaves the default as the app picks it (there is no router yet, so Auto
- * does not pin a provider). Best effort: a default that cannot be saved never
- * stops setup.
+ * does not pin a provider). A default that cannot be saved is thrown, so Ready
+ * stays and says so; the picker not catching up does not stop setup.
  */
 export async function applyStartOn(picked: Chosen, startOn: StartOn, providers: ProviderConfig[], landed = true): Promise<void> {
   const c = readyChosen(picked);
@@ -294,18 +295,19 @@ export async function applyStartOn(picked: Chosen, startOn: StartOn, providers: 
     providerId = providers.find((p) => p.kind === c.servers[0]?.config.kind)?.id;
   }
   if (!providerId) return;
+  // New chats start in a mode that uses this choice: Fusion (the starter default) picks for itself
+  // and, with no router yet, asked for a model instead of using the one just set up.
+  const mode = which === 'cloud' ? { defaultSavedModeId: 'cloud' } : localOnlyDefault(useStore.getState().settings);
+  const next = await window.nekko.updateSettings({ defaultProviderId: providerId, ...mode, ...(modelId ? { defaultModelId: modelId } : {}) });
+  useStore.setState({ settings: next });
+  forgetSetup();
   try {
-    // New chats start in a mode that uses this choice: Fusion (the starter default) picks for itself
-    // and, with no router yet, asked for a model instead of using the one just set up.
-    const mode = which === 'cloud' ? { defaultSavedModeId: 'cloud' } : localOnlyDefault(useStore.getState().settings);
-    const next = await window.nekko.updateSettings({ defaultProviderId: providerId, ...mode, ...(modelId ? { defaultModelId: modelId } : {}) });
-    useStore.setState({ settings: next });
     // The first chat opens on it too, not on whatever the picker held.
     const store = useStore.getState();
     await store.refreshProviders();
     await store.selectProvider(providerId);
     if (modelId) useStore.getState().selectModel(modelId);
-  } catch { /* the default is a convenience */ }
+  } catch { /* the picker reads it again when a chat opens */ }
 }
 
 /** The engine install was asked for in this run of the app. */
@@ -317,9 +319,12 @@ let engineRequested = false;
  * skipped, so going Back and picking more starts only the new picks.
  */
 async function startSetup(c: Chosen, engineReady: boolean, installId: string | undefined, models: Parameters<typeof inLibrary>[1], providers: ProviderConfig[], fail: (k: string, m: string) => void) {
+  // A new attempt starts clean: an old refusal would outlive the download that then worked.
+  const attempt = (k: string) => useModelsSetup.setState((s) => { const { [k]: _old, ...failures } = s.failures; return { failures }; });
   const needsEngine = c.found.length > 0 || c.picks.length > 0;
   if (needsEngine && !engineReady && !engineRequested) {
     engineRequested = true;
+    attempt('engine');
     try {
       if (!installId) throw new Error('This computer has no engine to download yet. Models can still use a server you run.');
       const res = await window.nekko.engineInstall(installId);
@@ -342,6 +347,7 @@ async function startSetup(c: Chosen, engineReady: boolean, installId: string | u
   for (const p of c.picks) {
     // Already asked for (setup started before, then Back changed the picks): never twice.
     if (inLibrary(p, models) || downloadedAs.has(p.key)) continue;
+    attempt(`dl:${p.key}`);
     try {
       const label = await resolveCatalogLabel(p.repo, p.quant, p.files);
       downloadedAs.set(p.key, label);
@@ -351,6 +357,7 @@ async function startSetup(c: Chosen, engineReady: boolean, installId: string | u
   }
   for (const v of c.servers) {
     if (providers.some((p) => p.kind === v.config.kind && p.baseUrl === v.config.baseUrl)) continue;
+    attempt(`server:${v.id}`);
     try {
       await window.nekko.saveProvider(v.config);
       await window.nekko.testProvider(v.config.id).catch(() => undefined);
@@ -424,6 +431,7 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
       if (c && onlyCloudLeft(c, failed, startOn)) {
         // Not saved, chats would still go to the cloud: the error stays on Ready, where Next tries again.
         useStore.setState({ settings: await window.nekko.updateSettings(localOnlyDefault(useStore.getState().settings)) });
+        forgetSetup();
       } else if (usable) await applyStartOn(usable, startOn, useStore.getState().providers, usable.found.length > 0 || usable.picks.some((p) => pendingRef.current[p.name] === undefined));
       return true;
     };

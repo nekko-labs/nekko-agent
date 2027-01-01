@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Session } from '@nekko-agent/shared';
 import type { UiState } from './store.js';
-import { rememberSetup, startWithSetup } from './lastSetup.js';
+import { forgetSetup, rememberSetup, startWithSetup } from './lastSetup.js';
 
 const api = {
   createSession: vi.fn(async () => ({ id: 'here' })),
@@ -17,7 +17,7 @@ const previous = { id: '@desk:old', workspaceId: '@desk:a', supportingWorkspaceI
 beforeEach(() => {
   vi.clearAllMocks();
   const storage = new Map();
-  vi.stubGlobal('localStorage', { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage) });
+  vi.stubGlobal('localStorage', { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage), removeItem: storage.delete.bind(storage) });
   vi.stubGlobal('window', { nekko: api });
   api.setSessionOptions.mockResolvedValue(null);
 });
@@ -30,6 +30,14 @@ it('restores only reusable options and folders on the sending computer', async (
   expect(api.createSessionOn).toHaveBeenCalledWith('desk', '@desk:a');
   expect(api.setSessionSupportingWorkspaces).toHaveBeenCalledWith('@desk:new', ['@desk:b']);
   expect(api.setSessionOptions).toHaveBeenCalledWith('@desk:new', { providerId: '@desk:p', modelId: 'model', thinking: true }, { chatOnly: true });
+});
+it('starts here, with no old choices, once setup chose where chats start', async () => {
+  rememberSetup(previous);
+  forgetSetup();
+  await startWithSetup(state);
+  expect(api.createSessionOn).not.toHaveBeenCalled();
+  expect(api.createSession).toHaveBeenCalled();
+  expect(api.setSessionOptions).not.toHaveBeenCalled();
 });
 it('never applies remote options or folders to local fallback', async () => {
   rememberSetup(previous);

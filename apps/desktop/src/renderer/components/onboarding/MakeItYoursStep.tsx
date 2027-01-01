@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { telemetryChoice, type AppSettings } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { useOnboardingT } from '../../onboardingMessages.js';
+import { forgetSetup } from '../../lastSetup.js';
 import { useStore } from '../../store.js';
 import { ThemePresetPicker } from '../ThemePresetPicker.js';
 import { Toggle } from '../primitives/Toggle.js';
@@ -56,6 +57,7 @@ export function MakeItYoursStep({ commitRef }: { commitRef: CommitRef }) {
       if (!current) return;
       const patch = makeItYoursPatch(current, internet, help);
       if (Object.keys(patch).length) useStore.setState({ settings: await window.nekko.updateSettings(patch) });
+      if (!internet) forgetSetup();
     };
     return () => { commitRef.current = null; };
   }, [commitRef, internet, help]);

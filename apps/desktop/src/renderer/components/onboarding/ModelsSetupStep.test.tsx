@@ -72,6 +72,7 @@ it('starts new chats on this computer even when Local only was changed or delete
 it('stays on Ready when Local only could not be saved, and asks again for another cloud account', async () => {
   const { useStore } = await import('../../store.js');
   const pick = { key: 'test/gguf:Q4', repo: 'test/gguf', quant: 'Q4', files: ['test.gguf'], name: 'Test model', job: 'Everyday help' } as LocalPick;
+  const engineDownloadModel = vi.fn(async () => ({ ok: false, message: 'Not enough disk space.' }));
   const updateSettings = vi.fn(async () => { throw new Error('The disk is full.'); });
   useStore.getState().providers.push({ id: 'c1', kind: 'claude-code' } as never);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -79,7 +80,7 @@ it('stays on Ready when Local only could not be saved, and asks again for anothe
     engineModels: async () => [], engineFolders: async () => null, machineRecommendations: async () => null, probeProviders: async () => [],
     engineStatus: async () => ({ install: { binPath: '/engine', recommended: { id: 'new' } } }),
     engineDownloads: async () => [], onDownloadsUpdated: () => () => {}, engineCatalogModel: async () => null,
-    engineDownloadModel: async () => ({ ok: false, message: 'Not enough disk space.' }),
+    engineDownloadModel,
     updateSettings,
   });
   const host = document.createElement('div');
@@ -92,6 +93,16 @@ it('stays on Ready when Local only could not be saved, and asks again for anothe
     await act(async () => { await expect(commitRef.current?.()).rejects.toThrow('The disk is full.'); });
     expect(updateSettings).toHaveBeenCalledWith({ defaultSavedModeId: 'local' });
     expect(host.querySelector('[data-models-step="ready"]')).not.toBeNull();
+    // The cloud, chosen and not saved, is the same.
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-start-on-option="cloud"]')!.click());
+    await act(async () => { await expect(commitRef.current?.()).rejects.toThrow('The disk is full.'); });
+    expect(updateSettings).toHaveBeenLastCalledWith({ defaultProviderId: 'c1', defaultSavedModeId: 'cloud' });
+    // Picked again and taken this time: the old refusal is gone.
+    engineDownloadModel.mockResolvedValue({ ok: true, message: '' });
+    await act(async () => useModelsSetup.setState({ picks: [] }));
+    await act(async () => useModelsSetup.setState({ picks: [pick] }));
+    expect(engineDownloadModel).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('[data-failed]')).toBeNull();
   } finally {
     act(() => root.unmount());
     useModelsSetup.getState().reset();

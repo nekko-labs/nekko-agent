@@ -30,6 +30,11 @@ function readSetup() {
   return null;
 }
 
+/** Setup just chose where and how new chats start: the last chat's computer and choices no longer do. */
+export function forgetSetup(): void {
+  try { localStorage.removeItem(key); } catch { /* unavailable */ }
+}
+
 /** Only ordinary New chat inherits the destination. Explicit folder and local-only actions never do. */
 export async function startWithSetup(state: UiState): Promise<Session> {
   const saved = readSetup();
