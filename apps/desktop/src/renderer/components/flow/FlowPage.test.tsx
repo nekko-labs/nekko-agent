@@ -93,7 +93,7 @@ describe('the flow map page', () => {
     const short = Array.from({ length: 30 }, (_, n) => wf(`job-${n}`, `Job ${n}`, { steps: [] }));
     await act(async () => {
       useFlowScope.setState({ across: true });
-      root.render(<FlowPage page="automations" snapshot={{ workflows: short, runs: [] }} />);
+      root.render(<FlowPage page="automations" snapshot={{ workflows: short, runs: [] }} onEdit={() => {}} onRunners={() => {}} />);
     });
     expect(all('[data-flow-item^="here/"]')).toHaveLength(0);
     await click('[data-flow-fold="you"]');
