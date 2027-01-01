@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_IMAGE_CHAT_PARAMS, type ChatMessage, type ImageCompanionStatus, type LocalModel } from '@nekko-agent/shared';
-import { PHOTO_SHAPES, againSize, detailOf, editChoice, lastPictureTime, nearestShape, pictureVersions, savedOneOff, stepShare, stepsFor, switchedParams } from './photoStage.js';
+import { PHOTO_SHAPES, clipShapeFrom, againSize, detailOf, editChoice, lastPictureTime, nearestShape, pictureVersions, savedOneOff, stepShare, stepsFor, switchedParams } from './photoStage.js';
+
+it('keeps a manually chosen shape when another chat uses a photo', () => {
+  const size = { width: 800, height: 600 };
+  expect(clipShapeFrom('one', 'a', size)).not.toBeNull();
+  expect(clipShapeFrom('two', 'b', size)).not.toBeNull();
+  expect(clipShapeFrom('one', 'a', size)).toBeNull();
+});
 
 const model = (id: string) => ({ id, name: id, modality: 'image' }) as LocalModel;
 const status = (capabilities: string[], steps = 28, ready = true) => ({ capabilities, ready, label: '', files: [], missingBytes: 0, defaults: { steps, cfgScale: 1 } }) as unknown as ImageCompanionStatus;

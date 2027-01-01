@@ -65,12 +65,11 @@ export const PHOTO_SHAPES = [
 ];
 
 /** The photo a clip's shape was last taken from, so unfolding the stage does not undo a shape picked after. */
-let shapedFor = '';
+const shapedFor = new Map<string, string>();
 /** The shape a clip takes from a photo of this size, the first time a chat's box holds that photo. */
 export function clipShapeFrom(sessionId: string, photo: string, size: { width: number; height: number }): { width: number; height: number } | null {
-  const key = `${sessionId}:${photo}`;
-  if (shapedFor === key) return null;
-  shapedFor = key;
+  if (shapedFor.get(sessionId) === photo) return null;
+  shapedFor.set(sessionId, photo);
   const [width, height] = nearestShape(PHOTO_SHAPES, size).size.split('x').map(Number);
   return { width, height };
 }

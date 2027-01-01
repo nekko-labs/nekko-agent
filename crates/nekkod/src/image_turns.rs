@@ -92,8 +92,7 @@ impl ImageTurns {
         let (st, id) = (store.clone(), session_id.clone());
         let session = tokio::task::spawn_blocking(move || st.get(&id)).await.map_err(|e| e.to_string())?;
         let Some(mut session) = session else {
-            fail("That chat no longer exists.");
-            return Ok(Value::Null);
+            return Err("That chat no longer exists.".into());
         };
         // The window blocks Send on a copy; its other buttons must not write to one either.
         if nekko_cloud::records::home_of(&session).is_some() {
@@ -111,25 +110,10 @@ impl ImageTurns {
         if crate::worktrees::execution_mode(&session) == "sandbox" {
             return Err("Image generation is unsupported in sandbox sessions. Use scoped container file and bash tools. No host fallback.".into());
         }
-        let cancel = {
-            let mut running = lock(&self.running);
-            if running.contains_key(&session_id) {
-                drop(running);
-                fail("This chat is already generating an image.");
-                return Ok(Value::Null);
-            }
-            let c = Cancel::default();
-            running.insert(session_id.clone(), c.clone());
-            c
+        let Some((cancel, _running)) = self.claim(&session_id) else {
+            return Err("This chat is already generating an image.".into());
         };
-        let _running = Running(self, session_id.clone());
-        let started = match v::start_image_turn(&mut session, opts, nekko_js::now_ms(), random_seed()) {
-            Ok(s) => s,
-            Err(e) => {
-                fail(&e);
-                return Ok(Value::Null);
-            }
-        };
+        let started = v::start_image_turn(&mut session, opts, nekko_js::now_ms(), random_seed())?;
         let incognito = js::truthy(session.get("incognito"));
         // The chat's settings are the turn's now, which a merging save would undo.
         if !incognito {

@@ -2196,7 +2196,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
   /** One image-chat turn: the prompt goes to the chat's image model, the picture comes back as the reply. */
   const [checkingImage, setCheckingImage] = useState(false);
+  const imageInFlight = useRef(false);
   const sendImage = async (prompt: string, fromDraft: boolean, admitted?: () => void, again?: PictureVersion): Promise<boolean> => {
+    if (imageInFlight.current) return false;
+    imageInFlight.current = true;
+    try { return await runImage(prompt, fromDraft, admitted, again); }
+    finally { imageInFlight.current = false; }
+  };
+  const runImage = async (prompt: string, fromDraft: boolean, admitted?: () => void, again?: PictureVersion): Promise<boolean> => {
     if (!session) return false;
     if (remoteBlock) {
       useStore.getState().pushToast('error', `${remoteBlock}.`);
@@ -3974,7 +3981,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const pictureToStage = (src: string, flight: ReturnType<typeof captureFlight>) => {
     void readPhoto(src).then((photo) => {
       // First, so the edit takes its shape and a clip starts from it.
-      setPendingImages((current) => [photo, ...current.filter((p) => p !== photo)].slice(0, MAX_EDIT_PHOTOS));
+      setPendingImages((current) => current.length >= MAX_EDIT_PHOTOS && !current.includes(photo)
+        ? current : [photo, ...current.filter((p) => p !== photo)]);
       playFlight(flight, () => paneRef.current?.querySelector('[data-stage-frame] .stage-photo') ?? null);
       composerRef.current?.focus();
     }).catch((e: Error) => useStore.getState().pushToast('error', e.message));
