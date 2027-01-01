@@ -526,9 +526,10 @@ function ChatHeader({
  * only when its own data does.
  */
 const TranscriptRowView = memo(function TranscriptRowView({
-  row, streaming, readOnly, prByUrl, sessionId, basePath, knownPaths, cuts, onEditResend, onCopyToComposer, onSplit, onDelete, onRestart, onImageClick, onImageContextMenu, onEditImage, partRedo,
+  row, streaming, readOnly, pendingPrompt, prByUrl, sessionId, basePath, knownPaths, cuts, onEditResend, onCopyToComposer, onSplit, onDelete, onRestart, onImageClick, onImageContextMenu, onEditImage, partRedo,
 }: {
   row: TranscriptRow;
+  pendingPrompt: boolean;
   basePath?: string;
   /** The files the chat's tools named, where a relative name in a reply really is. */
   knownPaths?: readonly string[];
@@ -573,6 +574,7 @@ const TranscriptRowView = memo(function TranscriptRowView({
       <MarkdownSession.Provider value={sessionId}>
       <MessageBubble
         message={row.message}
+        pendingPrompt={pendingPrompt}
         voice={row.voice}
         basePath={replyBase(sessionId, basePath, away)}
         onResend={editable ? onEditResend : undefined}
@@ -3861,6 +3863,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     (row: TranscriptRow) => (
       <TranscriptRowView
         row={row}
+        pendingPrompt={row.kind === 'msg' && row.message === preview}
         basePath={artifactBasePath}
         knownPaths={knownPaths}
         streaming={streaming}
@@ -3879,7 +3882,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         partRedo={voiceMode ? partRedo : undefined}
       />
     ),
-    [artifactBasePath, knownPaths, streaming, rowsReadOnly, prByUrl, sessionId, onEditResend, onCopyToComposer, onSplit, cuts, onDelete, onRestart, openImageMenu, imageMode, editPicture, voiceMode, partRedo],
+    [artifactBasePath, knownPaths, streaming, rowsReadOnly, preview, prByUrl, sessionId, onEditResend, onCopyToComposer, onSplit, cuts, onDelete, onRestart, openImageMenu, imageMode, editPicture, voiceMode, partRedo],
   );
   // Width of the text column, for the height estimates of rows not yet measured.
   const columnWidth = Math.max(0, (paneWidth || 800) - 60);
