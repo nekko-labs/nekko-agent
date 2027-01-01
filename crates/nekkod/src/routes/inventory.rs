@@ -317,6 +317,7 @@ pub const PROFILE: &[&str] = &[
     "file:imageThumbnail",
     "file:imageThumbnails",
     "file:read",
+    "file:videoPart",
     "file:write",
     "files:list",
     "files:read",

@@ -10,6 +10,11 @@ export interface DirEntry {
 }
 
 /** Exact bytes from an explicit copy read. Truncated copies never carry bytes. */
+/** A part of a local video (`file:videoPart`). `size` and `modified` say which version of the file it is from. */
+export type VideoPart =
+  | { state: 'ok'; mime: string; size: number; modified: number; bytesBase64: string }
+  | { state: 'missing' | 'unsupported' };
+
 export interface FileCopy {
   truncated: boolean;
   bytesBase64?: string;

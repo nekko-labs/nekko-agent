@@ -3,8 +3,11 @@ import type { FileContent } from '@nekko-agent/shared';
 export const LOCAL_IMAGE_EXT = /\.(?:svg|png|jpe?g|gif|webp)$/i;
 
 /** Only filesystem paths, never URL schemes, UNC shares or Windows device paths. */
-export function localImagePath(src: string, basePath?: string): string | null {
-  if (!LOCAL_IMAGE_EXT.test(src) || /[\x00-\x1f]/.test(src)) return null;
+export const localImagePath = (src: string, basePath?: string): string | null => localMediaPath(src, LOCAL_IMAGE_EXT, basePath);
+
+/** The same rule for any kind of file a reply shows, by its extensions. */
+export function localMediaPath(src: string, kinds: RegExp, basePath?: string): string | null {
+  if (!kinds.test(src) || /[\x00-\x1f]/.test(src)) return null;
   if (/^(?:[\\/]{2}|\\)/.test(src)) return null;
   if (/^[a-z][a-z\d+.-]*:/i.test(src) && !/^[a-z]:[\\/]/i.test(src)) return null;
   const absolute = /^(?:[a-z]:[\\/]|\/)/i.test(src);

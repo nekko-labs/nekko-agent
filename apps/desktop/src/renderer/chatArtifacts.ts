@@ -1,4 +1,5 @@
 import { LOCAL_IMAGE_EXT, localImagePath } from './localImages.js';
+import { LOCAL_VIDEO_EXT, localVideoPath } from './videoFile.js';
 import { knownPathFor } from './artifactPaths.js';
 
 /** A preview server on this machine that a reply pointed at. */
@@ -109,10 +110,12 @@ export function chatArtifacts(
     const href = fromUrl ?? raw;
     const image = LOCAL_IMAGE_EXT.test(href);
     if (image && !localImagePath(href, basePath)) return;
-    if (imageMarkdown && !image) return;
+    const video = LOCAL_VIDEO_EXT.test(href);
+    if (video && !localVideoPath(href, basePath)) return;
+    if (imageMarkdown && !image && !video) return;
     if (/^(?:https?:|mailto:|data:|javascript:|file:|#|\\\\|\/\/)/i.test(href)) return;
     if (/^[a-z][a-z\d+.-]*:/i.test(href) && !/^[a-z]:[\\/]/i.test(href)) return;
-    if (!/\.(?:md|markdown|html?|svg|png|jpe?g|gif|webp|pdf|csv|json|txt|docx?|xlsx?|pptx?)$/i.test(href)) return;
+    if (!video && !/\.(?:md|markdown|html?|svg|png|jpe?g|gif|webp|pdf|csv|json|txt|docx?|xlsx?|pptx?)$/i.test(href)) return;
     const absolute = /^(?:[a-z]:[\\/]|\/)/i.test(href);
     // A relative name means a file the chat worked on when one ends that way (in another repo, or a worktree), else one in its folder.
     const worked = absolute ? null : knownPathFor(href, known);
