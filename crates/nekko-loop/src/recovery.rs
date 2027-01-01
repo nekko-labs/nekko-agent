@@ -43,7 +43,9 @@ fn prepend(m: &mut Value, note: &str) {
 }
 
 pub(crate) fn model_message(m: &Value, blind: bool) -> Value {
-    let m = with_attachments(&with_turn_context(&as_seen_by_chat_model(m)));
+    let m = with_turn_context(&as_seen_by_chat_model(m));
+    // Most messages carry none: skip the copy `with_attachments` would make of each.
+    let m = if m.get("attachments").is_some() { with_attachments(&m) } else { m };
     if blind { without_images(&m) } else { m }
 }
 
@@ -285,6 +287,15 @@ pub(crate) fn prior_messages(history: &[Value], turns: Option<f64>, blind: bool)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recovery_request_carries_an_imported_messages_attachments_too() {
+        let m = json!({"role":"user", "content":"Hi", "attachments":[{"name":"a.txt","text":"abc"}]});
+
+        assert_eq!(model_message(&m, false)["content"], "Hi\n\n[Attached file: a.txt]\nabc");
+        assert!(model_message(&m, false).get("attachments").is_none());
+        assert_eq!(model_message(&json!({"role":"user","content":"Hi"}), false)["content"], "Hi");
+    }
 
     #[test]
     fn image_only_requests_survive_metadata_oversize_but_not_missing_images() {

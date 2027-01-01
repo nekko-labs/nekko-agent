@@ -118,6 +118,13 @@ describe('an imported message with attached documents (#4097)', () => {
     expect(html.indexOf('notes.txt')).toBeLessThan(html.indexOf('Summarise this.'));
   });
 
+  it('shows the documents attached to a reply as well', () => {
+    const html = renderToStaticMarkup(<MessageBubble message={{ ...message, role: 'assistant' as const, attachments: [{ name: 'out.md', text: '# Out' }] }} />);
+
+    expect(html).toContain('out.md');
+    expect(html).toContain('# Out');
+  });
+
   it('offers no Edit, Reset here or Split here, which would re-send it without its attachments', () => {
     const actions = { onResend: vi.fn(), onReset: vi.fn(), onSplit: vi.fn() };
 

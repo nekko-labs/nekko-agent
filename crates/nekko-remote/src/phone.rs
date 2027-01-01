@@ -1277,6 +1277,9 @@ fn drafts_view(mut chat: Value) -> Value {
         if let Some(r) = m.get_mut("toolResult").and_then(Value::as_object_mut) {
             draft_for(r, Reader::Phone);
         }
+        if let Some(m) = m.as_object_mut() {
+            m.remove("attachments");
+        }
     }
     chat
 }
@@ -1288,6 +1291,10 @@ fn phone_message(m: &Value, n: usize, to: Reader) -> Value {
     crate::phone_voice::message(&mut out);
     // The context saved with a user message is for the model; the phone never shows it.
     out.remove("turnContext");
+    // An imported chat's attached documents can be large and the phone shows none of them (#4097).
+    if to == Reader::Phone {
+        out.remove("attachments");
+    }
     if let Some(Value::Object(r)) = m.get("toolResult") {
         let mut r = r.clone();
         draft_for(&mut r, to);
@@ -4269,6 +4276,23 @@ mod tests {
                 );
                 assert!(reply["messages"][0].get("turnContext").is_none());
             }
+        }
+
+        #[test]
+        fn a_phone_gets_no_attached_document_text_and_a_computer_keeps_it() {
+            let page = json!({ "id": "s1", "omittedMessages": 3, "messages": [
+                { "id": "m", "content": "Summarise.", "attachments": [{ "name": "a.txt", "text": "abc" }] }
+            ] });
+            let phone = redact("session:page", page.clone());
+            assert_eq!(phone["messages"][0]["content"], "Summarise.");
+            assert!(phone["messages"][0].get("attachments").is_none(), "{phone}");
+            assert!(session_view(page.clone())["messages"][0].get("attachments").is_none());
+            assert!(page_view(page.clone(), usize::MAX, Reader::Phone)["messages"][0].get("attachments").is_none());
+            assert_eq!(
+                page_view(page.clone(), usize::MAX, Reader::Computer)["messages"][0]["attachments"][0]["text"],
+                "abc"
+            );
+            assert!(drafts_view(page)["messages"][0].get("attachments").is_none());
         }
 
         #[test]
