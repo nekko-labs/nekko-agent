@@ -230,7 +230,9 @@ const api: NekkoApi = {
   computerRead: (id, channel, args = []) => inv(IpcChannels.computersCall, id, channel, args),
   computerModelServer: (id, channel, args = []) => inv(IpcChannels.computersCall, id, channel, args),
   computerModels: (id, channel, args = []) => inv(IpcChannels.computersCall, id, channel, args),
-  createSessionOn: (computerId, workspaceId) => inv(IpcChannels.computersCreateSession, computerId, workspaceId),
+  createSessionOn: (computerId, workspaceId, expectedProfile) => expectedProfile
+    ? inv(IpcChannels.computersCreateSession, computerId, workspaceId, { expectedProfile })
+    : inv(IpcChannels.computersCreateSession, computerId, workspaceId),
   connectFleetComputer: (orgId, deviceId) => inv(IpcChannels.computersConnectFleet, orgId, deviceId),
   nearbyComputers: () => inv(IpcChannels.computersNearby),
   openComputerLobby: (link) => inv(IpcChannels.computersLobbyOpen, link),

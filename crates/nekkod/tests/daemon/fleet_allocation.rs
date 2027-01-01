@@ -45,6 +45,10 @@ async fn a_change_is_saved_told_to_the_windows_and_answered_as_it_stands() {
 
     assert_eq!(told["profile"], now["profile"]);
     // A window that had not heard yet: what it kept changes nothing now.
+    let stale = json!({ "expectedProfile": "p_gone" });
+    let (status, body) = post(port, "session:create", json!([null, stale]), Some(TOKEN)).await;
+    assert_ne!(status, 200);
+    assert!(body.to_string().contains("fleet-profile-changed"), "{body}");
     let late = json!([{ "start": { "preference": "Dedicated", "hosts": { "here": { "model": "old" } } } }]);
     assert_eq!(post(port, "fleet:setAllocation", late, Some(TOKEN)).await, (200, saved.clone()));
     let stale = json!([{ "profile": "p_gone", "preference": "Personal" }]);

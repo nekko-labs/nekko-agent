@@ -638,6 +638,8 @@ async fn a_window_runs_a_chat_on_another_computer_and_sees_it_stream() {
     let kept = after["messages"].as_array().unwrap().iter().find_map(|m| m["turnStrategy"].get("route"));
     assert_eq!(kept, Some(&route), "{after}");
 
+    let stale = json!([id, null, { "expectedProfile": "p_gone" }]);
+    assert_eq!(window.call("computers:createSession", stale).await.unwrap_err(), "fleet-profile-changed");
     // A new chat there, from here.
     let made = window.call("computers:createSession", json!([id])).await.unwrap();
     assert!(made["id"].as_str().unwrap().starts_with(&format!("@{id}:")), "{made}");

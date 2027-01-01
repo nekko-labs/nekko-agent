@@ -249,14 +249,14 @@ export function removePlaced(profile: string | null, id: string): void {
 }
 
 /** A failed read keeps the queue waiting, never routing from a stale snapshot. */
-export async function allocationReady(): Promise<boolean> {
+export async function allocationReady(placement = false): Promise<boolean> {
   while (writes) await writes;
   if (disconnected) return false;
-  if (!stale) return true;
+  if (!stale && !placement) return true;
   const at = revision;
   try {
     const current = await window.nekko.getSettings();
-    if (at !== revision) return !stale;
+    if (at !== revision) return false;
     const settings = useStore.getState().settings;
     if (!settings) return false;
     if (activeProfile(settings).id !== activeProfile(current).id) {

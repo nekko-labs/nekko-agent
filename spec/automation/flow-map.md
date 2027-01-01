@@ -141,3 +141,5 @@ Revisiting Automations while a computer is still answering should not queue anot
 - Dragging a stop to reorder it. Say it, or use Edit.
 
 A retry after a failed first connection refreshes Allocation too. If another window switched profiles, Fleet loads that profile without moving pending prompts. It removes an unused chat only if no composer draft has been saved.
+
+Before routing a prompt, Fleet reads the active profile even with a healthy connection. Local and remote chat creation reject a different active profile and leave the prompt queued.

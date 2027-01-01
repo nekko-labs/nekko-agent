@@ -1425,7 +1425,7 @@ export interface NekkoApi {
   sandboxStatus(sessionId: string): Promise<import('./chat.js').SandboxStatus>;
   sandboxDiff(sessionId: string): Promise<import('./chat.js').SandboxDiff>;
   applySandboxDiff(sessionId: string, identity: string, diffId: string, paths: string[]): Promise<never>;
-  createSession(workspaceId?: string): Promise<Session>;
+  createSession(workspaceId?: string, expectedProfile?: string): Promise<Session>;
   /**
    * A chat. Its pictures are data URLs, unless `pictures: 'refs'` leaves each
    * one the `nekko-blob:<name>` reference the chat file holds (a long agent
@@ -2203,7 +2203,7 @@ export interface NekkoApi {
    */
   computerModels(id: string, channel: ComputerModelsChannel, args?: unknown[]): Promise<unknown>;
   /** A new chat on that computer, in one of its folders. */
-  createSessionOn(computerId: string, workspaceId?: string): Promise<Session>;
+  createSessionOn(computerId: string, workspaceId?: string, expectedProfile?: string): Promise<Session>;
   /**
    * Connect to one of your own computers from an organization's list, with no
    * pairing (decision 0102). Answers its row in the Computers list; rejects

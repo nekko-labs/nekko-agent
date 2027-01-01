@@ -1474,6 +1474,12 @@ pub async fn route_profiles(
     channel: &str,
     args: &[Value],
 ) -> Result<Value, String> {
+    if channel == "computers:createSession"
+        && let Some(expected) = args.get(2).and_then(|v| v.get("expectedProfile")).and_then(Value::as_str)
+        && expected != profiles.active()
+    {
+        return Err("fleet-profile-changed".into());
+    }
     match channel {
         "computers:list" => Ok(Value::Array(roster(profiles).into_iter().map(|(row, _)| row).collect())),
         "computers:refresh" => {

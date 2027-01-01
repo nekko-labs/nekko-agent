@@ -235,7 +235,12 @@ impl Table {
             &["session:create"],
             // `session:create(workspaceId, { profileId })`: in that profile, else the active one.
             handler!(|ctx, channel, args| {
-                let profile = arg(&args, 1).get("profileId").and_then(Value::as_str);
+                let options = arg(&args, 1);
+                let expected = options.get("expectedProfile").and_then(Value::as_str);
+                if expected.is_some_and(|id| id != ctx.profiles.active()) {
+                    return Err("fleet-profile-changed".into());
+                }
+                let profile = expected.or_else(|| options.get("profileId").and_then(Value::as_str));
                 create_session_in(ctx, profile, arg(&args, 0).as_str(), None, None, arg(&args, 2) == true).await
             }),
         );

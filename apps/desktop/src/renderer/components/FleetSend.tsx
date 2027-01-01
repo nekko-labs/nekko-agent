@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { activeProfile } from '../profiles.js';
 import { useStore, viewEnabled } from '../store.js';
 import { allocationReady, allocationRevision, removePlaced, fleetHosts, useFleet, type Queued } from '../fleet.js';
 import { FleetBusy, dispatch, estimate, here, writable, type Tier } from '../views/fleetRouting.js';
@@ -13,13 +14,13 @@ export const QUEUE_EVERY_MS = 15_000;
 /** Place `prompt` on a computer that can handle it, as a new chat that takes `sessionId`'s place. Throws FleetBusy when none is available. */
 async function place(sessionId: string, prompt: string, effort: Tier): Promise<string> {
   const profile = useFleet.getState().profile;
-  if (!await allocationReady() || useFleet.getState().profile !== profile) throw new FleetBusy();
+  if (!await allocationReady(true) || useFleet.getState().profile !== profile) throw new FleetBusy();
   const revision = allocationRevision();
   const fleet = useFleet.getState();
   const store = useStore.getState();
   const pool = [{ id: here, name: 'This computer' }, ...store.computers.filter(writable)];
   const r = await dispatch(window.nekko, fleetHosts(fleet.hosts, pool), prompt, effort, fleet.preference,
-    () => useFleet.getState().profile === profile && allocationRevision() === revision);
+    () => useFleet.getState().profile === profile && allocationRevision() === revision, activeProfile(store.settings).id);
   if (useFleet.getState().profile !== profile) return r.host.name;
   fleet.choose(sessionId, false);
   fleet.placed({ sessionId: r.sessionId, hostId: r.host.id, hostName: r.host.name, effort: r.effort, reason: r.reason, title: prompt.slice(0, 80), at: Date.now() });

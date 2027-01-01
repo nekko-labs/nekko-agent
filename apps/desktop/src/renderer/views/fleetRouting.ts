@@ -70,7 +70,7 @@ export class FleetBusy extends Error {
   constructor() { super('No computer that can handle this is available.'); }
 }
 
-export async function dispatch(api: NekkoApi, hosts: Host[], text: string, effort: Tier, preference: Preference, current = () => true) {
+export async function dispatch(api: NekkoApi, hosts: Host[], text: string, effort: Tier, preference: Preference, current = () => true, expectedProfile?: string) {
   const computers = (await api.listComputers().catch(() => null)) ?? [];
   const eligible = hosts.filter(h => h.model && !h.paused && withinHours(h.hours) && (h.id === here || computers.some(c => c.id === h.id && writable(c))));
   const ready = await Promise.all(eligible.map(h => available(api, h, effort)));
@@ -78,7 +78,11 @@ export async function dispatch(api: NekkoApi, hosts: Host[], text: string, effor
   const host = choose(free, effort, preference);
   if (!host || !current()) throw new FleetBusy();
   const local = host.id === here;
-  const session = local ? await api.createSession() : await api.createSessionOn(host.id);
+  const session = await (local ? api.createSession(undefined, expectedProfile) : api.createSessionOn(host.id, undefined, expectedProfile))
+    .catch((error) => {
+      if (String(error).includes('fleet-profile-changed')) throw new FleetBusy();
+      throw error;
+    });
   const providerId = local ? 'nekko-engine' : '@' + host.id + ':nekko-engine';
   if (!current()) {
     await api.deleteSession(session.id, { onlyIfNoComposerDraft: true }).catch(() => {});
