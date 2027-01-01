@@ -183,10 +183,12 @@ sending that failed is not tried again by itself.
 
 Other programs can start chats here through the API server, for example a bot that reviews or fixes
 pull requests. Agents leaves those chats out. When one needs an answer, an approval or a secret, it
-is at the top of **Automations** under **Waiting for your answer**, in Map and in List. Answer it
-there and the chat carries on. The program that started the chat can still answer it instead.
+is above the **Automations** map under **Waiting for your answer**. Clicking its desktop
+notification opens the map, even from **CI runners**. Answer it there and the chat carries on.
+If you choose to add a folder or repository, it is added to the waiting chat before your
+answer is sent. The program that started the chat can still answer instead.
 
-Clicking the desktop notification for one opens that page. Phones do not show these yet.
+Clicking the desktop notification opens **Scheduled tasks**, even if Automations is already on another section. Phones do not show these yet.
 
 ## When a run stops
 

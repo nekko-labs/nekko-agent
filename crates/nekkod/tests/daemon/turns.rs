@@ -2707,11 +2707,13 @@ async fn nothing_else_can_run_queue_or_cut_an_imported_chat() {
 }
 
 /// #2259: "Continue in a new chat" copies an imported chat into an ordinary one. The copy takes
-/// turns, and the model reads the imported history as the conversation so far.
+/// turns, and the model reads the imported history as the conversation so far, an attached
+/// document's text after the message it came with (#4097).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_copy_of_an_imported_chat_carries_its_history_to_the_model() {
     let history = json!([
-        { "id": "m1", "role": "user", "content": "My sourdough starter is called Bubbles.", "createdAt": 1 },
+        { "id": "m1", "role": "user", "content": "My sourdough starter is called Bubbles.", "createdAt": 1,
+          "attachments": [{ "name": "feeding.txt", "text": "Feed at 1:1:1." }] },
         { "id": "m2", "role": "assistant", "content": "Bubbles is a fine name for a starter.", "createdAt": 2 }
     ]);
     let session = json!({
@@ -2755,6 +2757,7 @@ async fn a_copy_of_an_imported_chat_carries_its_history_to_the_model() {
     );
     assert!(first < second && second < asked, "in order, before the new message: {said:?}");
     assert_eq!((said[first].0, said[second].0), ("user", "assistant"));
+    assert!(said[first].1.contains("[Attached file: feeding.txt]\\nFeed at 1:1:1."), "{said:?}");
 }
 
 /// Memory recall (#3276): the system prompt keeps the core (notes tagged
@@ -3504,8 +3507,12 @@ async fn what_a_reply_showed_opens_after_its_folder_is_gone() {
     std::fs::write(shots.join("report.md"), "# Kept").unwrap();
     let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
     std::fs::write(shots.join("after.svg"), svg).unwrap();
-    let model =
-        scripted_model(vec![say_text(&format!("![After]({base}/after.svg) and [Report]({base}/report.md)"))]).await;
+    std::fs::write(shots.join("motion.webm"), [0x1a, 0x45, 0xdf, 0xa3]).unwrap();
+    std::fs::write(shots.join("notes.webm"), "private notes").unwrap();
+    let model = scripted_model(vec![say_text(&format!(
+        "![After]({base}/after.svg) and [Report]({base}/report.md), recorded in [Motion]({base}/motion.webm), not [a video]({base}/notes.webm)"
+    ))])
+    .await;
     let spec = turn_spec(&rig, &model, "t_kept", "s_kept", json!({}));
     let (status, started) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
     assert_eq!(status, 200, "{started}");
@@ -3518,7 +3525,7 @@ async fn what_a_reply_showed_opens_after_its_folder_is_gone() {
     // The copy is made as the turn ends, off the turn itself.
     let folder = rig.data.join("reply-files/s_kept");
     for _ in 0..200 {
-        if std::fs::read_dir(&folder).is_ok_and(|d| d.count() == 2) {
+        if std::fs::read_dir(&folder).is_ok_and(|d| d.count() == 3) {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -3528,6 +3535,14 @@ async fn what_a_reply_showed_opens_after_its_folder_is_gone() {
     assert_eq!(read("file:read", json!([report, { "kept": true }])).await["content"], "# Kept", "the card");
     assert_eq!(read("file:read", json!([image, { "kept": true }])).await["content"], svg);
     assert_eq!(read("file:read", json!([report, { "copy": true }])).await["bytesBase64"], "IyBLZXB0", "Download");
+    let video = format!("{base}/motion.webm");
+    assert_eq!(read("file:videoPart", json!([video, 0])).await["bytesBase64"], "GkXfow==", "the player");
+    let named = format!("{base}/notes.webm");
+    assert_eq!(read("file:videoPart", json!([named, 0])).await["state"], "missing", "only a real video is kept");
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 3);
+    for share in ["//server/share/clip.webm", r"\\server\share\clip.webm"] {
+        assert_eq!(read("file:videoPart", json!([share, 0])).await["state"], "unsupported", "{share}");
+    }
     assert_eq!(read("artifact:read", json!(["s_kept", report])).await["content"], "# Kept", "another device");
     assert_eq!(read("file:read", json!([report])).await["content"], "", "anything else is told it is gone");
     let found = read("repo:locate", json!([{ "path": report, "made": true }])).await;

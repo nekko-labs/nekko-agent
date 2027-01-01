@@ -44,6 +44,7 @@ export function WorkflowsView() {
   const ciRunnersFocus = useStore((s) => s.ciRunnersFocus);
   const systemFocus = useStore((s) => s.systemAutomationsFocus);
   const workflowFocus = useStore((s) => s.workflowFocus);
+  const programQuestionsFocus = useStore((s) => s.programQuestionsFocus);
   const [runnersOpen, setRunnersOpen] = useState(ciRunnersFocus);
   const [runners, setRunners] = useState<RunnerPresence>('none');
 
@@ -95,6 +96,12 @@ export function WorkflowsView() {
     showOnMap(workflowFocus.workflowId, workflowFocus.runId || null);
     useStore.setState({ workflowFocus: null });
   }, [workflowFocus]);
+
+  useEffect(() => {
+    if (!programQuestionsFocus) return;
+    setRunnersOpen(false);
+    useStore.setState({ programQuestionsFocus: false });
+  }, [programQuestionsFocus]);
 
   const togglePaused = async (next: boolean) => {
     try {

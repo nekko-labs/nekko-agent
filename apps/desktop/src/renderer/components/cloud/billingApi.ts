@@ -22,6 +22,8 @@ export interface BillingAccount {
   paymentMethod: PaymentMethodSummary | null; billingDetails: BillingDetails | null;
   upcomingInvoice: UpcomingInvoicePreview | null;
   earlyCardBonusAvailable: boolean; earlyCardBonusDays: number;
+  /** False once the account has had its trial. Null until the email is verified; older services don't say. */
+  trialAvailable?: boolean | null;
   trialDays?: number; trialDaysWithMethod?: number; wallets?: string[];
   prices: { monthly: number; yearly: number; currency: string };
   display: { monthly: DisplayPrice; yearly: DisplayPrice } | null;
@@ -32,7 +34,7 @@ export interface BillingAccount {
 }
 export interface ChangePreview {
   fromPlan: string; toPlan: string; fromInterval: string; toInterval: Interval;
-  proratedCreditMinor: number; immediateChargeMinor: number;
+  proratedCreditMinor: number; immediateChargeMinor: number; /** The tax within it. Older services don't say. */ taxMinor?: number;
   effectiveAt: string | null; currency: string; note: string;
 }
 export interface InvoiceSummary {

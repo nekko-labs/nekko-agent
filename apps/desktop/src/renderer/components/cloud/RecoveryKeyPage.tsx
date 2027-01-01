@@ -42,14 +42,23 @@ export function RecoveryKeyPage({ recoveryKey, confirmed, email, onConfirmed, on
   const [groups, setGroups] = useState(emptyKey);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Copying and the kit are on the first step only, so what goes wrong with them stays there.
+  const [keepError, setKeepError] = useState('');
   const title = useRef<HTMLParagraphElement>(null);
 
   const copy = async () => {
     if (!recoveryKey) return;
-    try { await navigator.clipboard.writeText(recoveryKey); } catch { setError(tx('Could not copy. Select the key and copy it.')); return; }
-    setError('');
+    try { await navigator.clipboard.writeText(recoveryKey); } catch { setKeepError(tx('Could not copy. Select the key and copy it.')); return; }
+    setKeepError('');
     setCopied((n) => n + 1);
     setJustCopied(true);
+  };
+  // The app is not told whether the file was kept: the download can still be canceled.
+  const kit = async () => {
+    if (!recoveryKey) return;
+    try { await saveKit(recoveryKey, email); } catch { setKeepError(tx('Could not make the kit. Copy the key instead.')); return; }
+    setKeepError('');
+    setPrinted((n) => n + 1);
   };
   useEffect(() => {
     if (!justCopied) return;
@@ -96,16 +105,16 @@ export function RecoveryKeyPage({ recoveryKey, confirmed, email, onConfirmed, on
       {step === 'save' && recoveryKey && <>
         <KeyShown recoveryKey={recoveryKey} copied={copied} />
         <div className="key-ways">
-          <button type="button" onClick={() => { setPrinted((n) => n + 1); void saveKit(recoveryKey, email); }} data-testid="recovery-kit">
+          <button type="button" onClick={() => void kit()} data-testid="recovery-kit">
             <KitPicture printed={printed} />
-            <span><b className="block text-sm font-medium">{printed ? tx('Recovery kit saved') : tx('Save recovery kit')}</b><span className="text-xs text-ink-faint">{tx('A page to print, with a code your phone can scan')}</span></span>
+            <span><b className="block text-sm font-medium">{tx('Save recovery kit')}</b><span className="text-xs text-ink-faint">{printed ? tx('Check that the file is where you want it before you go on.') : tx('A page to print, with a code your phone can scan')}</span></span>
           </button>
           <button type="button" onClick={() => void copy()} data-testid="recovery-copy">
             <svg width="62" height="80" viewBox="0 0 62 80" fill="none" stroke="var(--ink-faint)" strokeWidth="1.6" aria-hidden="true"><rect x="6" y="14" width="50" height="52" rx="8" fill="var(--surface)" /><circle cx="31" cy="35" r="8" /><path d="M31 43v11m0-4h5" strokeLinecap="round" /></svg>
             <span><b className="block text-sm font-medium" aria-live="polite">{justCopied ? tx('Copied') : tx('Copy')}</b><span className="text-xs text-ink-faint">{tx('For a password manager')}</span></span>
           </button>
         </div>
-        {error && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{error}</p>}
+        {keepError && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{keepError}</p>}
         <p className="mt-(--q-group) max-w-[62ch] text-sm text-ink-soft">{tx('Anyone with this key and your sign-in can read your synced chats.')}</p>
         <div className="mt-(--q-group) flex flex-wrap justify-end gap-2">
           <button type="button" className="btn btn-ghost" onClick={onLater}>{tx('Remind me later')}</button>

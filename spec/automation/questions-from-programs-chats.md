@@ -11,11 +11,12 @@ A chat made through the API server (`apiCreated`, such as a pull request review 
 
 ## On the Automations page `[implemented 2027-01-01, #6333; unit tests, a daemon test and a hidden renderer capture with synthetic data; packaged app not checked]`
 
-- **Waiting for your answer** is at the top of Automations, in Map and on List's Scheduled tasks. With nothing waiting it draws nothing.
+- **Waiting for your answer** is above the Automations map. With nothing waiting it draws nothing.
 - One entry per chat, the longest wait first: the chat's name, then the same question, approval or secret box a chat shows. Above the map the entries scroll by themselves and take at most half the height.
 - An answer goes to the chat as it would from its own pane, and the entry leaves. An answer from the program that started the chat removes it too.
 - `chat:pending` marks these entries `apiCreated`. For the app's window and the Local Web UI it adds the chat's `title`, which their chat lists lack.
-- A desktop notification for one opens Automations (`nekko-agent://automations`), not a chat the window cannot list.
+- A desktop notification for one opens the Automations map (`nekko-agent://automations`), even from CI runners, not a chat the window cannot list.
+- Folder and repository choices use the normal chat controls: only after the person confirms the action does the app add it to the waiting chat and send the answer. Cancelling a folder picker leaves the question open.
 
 ## Later
 

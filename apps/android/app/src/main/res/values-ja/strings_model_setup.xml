@@ -27,4 +27,7 @@
     <string name="setup_lazytables">必要に応じてテーブルを読み込む</string>
     <string name="setup_ttlseconds">読み込みを維持（秒）</string>
     <string name="setup_thinking">思考</string>
+    <string name="setup_incompatible_edits">このエンジンでは使えない変更があります。</string>
+    <string name="setup_discard_incompatible">使えない変更を破棄</string>
+    <string name="setup_resolve_draft">「なし」か、対応するドラフトモデルを選んでください。</string>
 </resources>

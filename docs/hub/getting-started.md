@@ -127,6 +127,8 @@ For UI work, Nekko is instructed to show the actual before/after screenshots in 
 
 Web searches default to a short answer with sources. Ask for a detailed comparison when you need one. On desktop, expand search activity to see intermediate steps. Photos from results load automatically as you scroll. Open a photo to browse its group at full size.
 
+**Videos play in the chat.** Press play on a recording an agent links and it plays in its reply; **Expand** fills the window with it. A YouTube, TikTok or Instagram link has a play button that opens the video under the message. Nothing is loaded from those sites until you press it, and turning off **In-app browser** in **Settings → Connections** keeps them off. Videos don't play in the phone apps yet.
+
 Displaying a screenshot does not mean it has been inspected or approved. The agent reports what it checked and what still needs review. New surfaces may have only an after image. Local screenshots retain Sandbox restrictions, and verified images, GitHub attachments and GitHub PR screenshots published through pr-media load as you scroll near them. **Load image** loads just one image. Below it, “Automatically load images from this source?” groups **Always load** and **Ignore**. Both choices remember the exact HTTPS host and port across desktop chats on this device. Ignore also blocks verified images. Use **Reset** on a card to restore the default behavior. If an image cannot load, its card shows the existing fallback rather than hiding the verification gap.
 
 ## Make it yours
@@ -600,6 +602,8 @@ Right-click any item (or a group) and choose **Hide** to take it off the sidebar
 **Fleet** shows which of your computers take work and the chats Fleet placed. It appears when you create or join a fleet under **Settings > Account > Fleet**. Its **Team** tab holds the fleet you share with people: computers, members and invitations. Sending work through Fleet needs a Nekko Cloud plan or a server of your own.
 
 The first visit shows what Fleet does and walks you through it: connect your other computer, choose whether each one works **Always on**, **When free**, **Set hours** or **Never**, and send a first job. **Set up** at the top opens those steps again. **Set hours** takes days and times, such as 18:00 to 08:00 for nights.
+
+**Computers** lists your connected computers and the ones your organizations list, each once, with the organizations it is in. If you are in two or more organizations, choose **All**, one organization or **Just me** at the top to narrow the list. Organizations never see which others a computer is in.
 
 **Map** draws every computer as a laptop, desktop, server or VM. A lit screen is working, a green light is free, and a faded one is asleep or not taking work. Drag to move, pinch or hold Ctrl (Command on a Mac) and scroll to zoom, or use the arrow keys. Choose a computer to see its work, its automations and when it takes work.
 

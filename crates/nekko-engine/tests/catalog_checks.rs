@@ -47,7 +47,7 @@ fn gguf_bytes(strings: &[(&str, &str)], numbers: &[(&str, u32)], tensors: &[(&st
     out
 }
 
-/// PrismML's ternary pack: a tensor of type 143 and the `prism.hadamard` keys.
+/// PrismML's ternary pack: a tensor of type 143 (PTQ1_0, llama.cpp's own from b13302) and the `prism.hadamard` keys.
 fn ternary() -> Vec<u8> {
     gguf_bytes(
         &[("general.architecture", "qwen35")],
@@ -130,7 +130,7 @@ fn level(checks: &Value, file: &str) -> Option<(String, String)> {
 fn a_header_is_read_from_the_first_bytes_and_asks_for_more_when_cut_short() {
     let bytes = ternary();
     let HeaderRead::Done(Some(meta)) = gguf::read_metadata_prefix(&bytes, false) else { panic!("whole header") };
-    assert_eq!((meta.unknown_weight_type, meta.min_engine_build), (Some(143), Some(11556)));
+    assert_eq!((meta.unknown_weight_type, meta.min_engine_build), (None, Some(13302)));
     // The tensor table cut off: more is needed, unless no more will come.
     let cut = &bytes[..bytes.len() - 70];
     assert!(matches!(gguf::read_metadata_prefix(cut, false), HeaderRead::NeedMore));
@@ -187,7 +187,7 @@ async fn opening_a_build_reads_only_that_build() {
     let dir = cache_dir("one");
     let c = catalog(&hub, &dir);
     let checks = c.load_checks(REPO, &engine(OLD.0, OLD.1), Some(PTQ1)).await;
-    assert_eq!(level(&checks, PTQ1), blocked("weightFormat"));
+    assert_eq!(level(&checks, PTQ1), blocked("engineAge"));
     assert_eq!(checks.as_object().unwrap().len(), 1, "{checks}");
     // One capped range, for that file alone.
     let reads = hub.byte_reads.lock().unwrap().clone();
@@ -196,7 +196,7 @@ async fn opening_a_build_reads_only_that_build() {
     assert_eq!(reads[0].1, gguf::HEADER_FIRST_READ);
     // Opening the page again (nothing asked for) still shows what was read, without a request.
     let again = c.load_checks(REPO, &engine(OLD.0, OLD.1), None).await;
-    assert_eq!(level(&again, PTQ1), blocked("weightFormat"));
+    assert_eq!(level(&again, PTQ1), blocked("engineAge"));
     assert_eq!(hub.byte_reads.lock().unwrap().len(), 1);
     std::fs::remove_dir_all(dir).ok();
 }
@@ -263,7 +263,7 @@ async fn each_build_is_judged_on_its_own_header_and_an_unread_one_says_nothing()
     let checks = c.load_checks(REPO, &e, Some(Q2)).await;
     // The fork build needs b11556, but the stock Q2_0's own header does not: it is not in the way,
     // and the Q4_K_M that nobody has opened says nothing rather than borrowing the repo's minimum.
-    assert_eq!(level(&checks, PTQ1), blocked("weightFormat"));
+    assert_eq!(level(&checks, PTQ1), blocked("engineAge"));
     assert!(checks.get(Q2).is_none() && checks.get(Q4).is_none(), "{checks}");
     let checks = c.load_checks(REPO, &e, Some(Q4)).await;
     assert_eq!(level(&checks, Q4), blocked("engineAge"));

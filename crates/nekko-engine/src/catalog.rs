@@ -151,8 +151,9 @@ pub struct Catalog {
     header_cache: Option<std::path::PathBuf>,
 }
 
-/// Bump when the header reader learns something new, so facts kept by an older one are read again.
-const HEADER_FACTS_VERSION: u64 = 2;
+/// Bump when the header reader learns something new, so facts kept by an older one are read again
+/// (3: PTQ1_0, type 143, is llama.cpp's own from b13302, so it is no longer an unknown weight type).
+const HEADER_FACTS_VERSION: u64 = 3;
 
 /// `encodeURIComponent`.
 pub fn encode_uri_component(s: &str) -> String {

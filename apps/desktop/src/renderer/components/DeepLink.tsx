@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useStore } from '../store.js';
-import { notificationSessionId, parseWorkflowRunLink } from '../notifications.js';
+import { notificationSessionId, openProgramQuestions, parseWorkflowRunLink } from '../notifications.js';
 import { hypergateConnectPort } from '../deepLinks.js';
 import { parseArtifactLink, parseSharedLink, pathServer } from '../artifactLinks.js';
 import { openSharedLink } from './library/SharedFileLoader.js';
@@ -71,7 +71,7 @@ export function DeepLinkListener() {
         return;
       }
       if (url === AUTOMATIONS_LINK) {
-        useStore.getState().setView('workflows');
+        openProgramQuestions();
         return;
       }
       if (url === 'nekko-agent://settings/account') {
