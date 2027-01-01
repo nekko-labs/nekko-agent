@@ -169,7 +169,7 @@ it('shows a late engine install failure on Ready and does not save the downloade
 
     await act(async () => { expect(await commitRef.current?.()).toBe(true); });
     expect(runtimeStart).not.toHaveBeenCalled();
-    expect(updateSettings).not.toHaveBeenCalled();
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ defaultSavedModeId: 'local' }));
     await act(async () => publishJobs([oldEngine, { ...engine, state: 'failed', message: 'Could not unpack the engine' }, weights]));
     expect(host.querySelector('[data-failed]')?.textContent).toContain('Could not unpack the engine.');
     expect(host.textContent).not.toContain('I’m ready to run!');

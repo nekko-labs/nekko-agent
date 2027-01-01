@@ -122,6 +122,7 @@ describe('cloud models', () => {
     expect(html).toMatch(/<button[^>]*disabled[^>]*data-cloud="chatgpt"/);
   });
   it('knows which saved provider is which', () => {
+    expect(m.cloudConnected('claude-code', [prov('claude-code', { enabled: false })])).toBe(false);
     expect(m.cloudConnected('anthropic', [prov('anthropic')])).toBe(true);
     expect(m.cloudConnected('openai', [prov('chatgpt')])).toBe(false);
     expect(m.cloudConnected('gemini', [prov('openai-compat', { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai' })])).toBe(true);
@@ -277,6 +278,8 @@ describe('what could not be set up', () => {
     expect(m.failedRows(rows(false))).toEqual({ [`dl:${pick.key}`]: 'No engine for this computer.' });
     const pending = { chosen: local, cloudIds: [], providers: [], jobs: [done], models: [], engineReady: false, serversSaved: [], failures: {} };
     expect(m.allDone(m.setupRows(pending))).toBe(false);
+    const stopped = m.setupRows({ ...pending, engineReady: true, jobs: [{ ...done, state: 'cancelled' }] });
+    expect(m.failedRows(stopped)).toHaveProperty('dl:' + pick.key);
     const cancelled = job({ kind: 'engine', id: 'install', state: 'cancelled' });
     expect(m.failedRows(m.setupRows({ ...pending, engineJobId: 'install', jobs: [done, cancelled] }))).toHaveProperty('dl:' + pick.key);
     expect(m.allDone(rows(true))).toBe(true);

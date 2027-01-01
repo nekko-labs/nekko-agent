@@ -42,3 +42,5 @@ Ready asks for consent even when only a connected cloud account remains after re
 Next may finish while installation continues without selecting the unavailable engine. Superseded setup passes stop before changing downloads. Ready locks choices and shows progress while saving.
 
 Accepted downloads continue after Next until superseded by another setup pass. Failed local-only setup saves offline defaults even with no listed cloud account. Consent remains locked through the page save.
+
+Ready saves Local only and clears inherited remote routing during a pending local install. Disabled accounts do not count as connected. Cancelled model downloads are stopped.

@@ -243,17 +243,17 @@ export interface CloudOption {
 
 /** Every provider the Models page offers, as the cloud step lists them. */
 export const CLOUD_OPTIONS: CloudOption[] = [
-  { id: 'claude-code', name: 'Claude plan', sub: 'Pro, Max or Team', how: 'plan', site: 'claude.ai', matches: (p) => p.kind === 'claude-code' && (!p.account || !!p.account.email) },
-  { id: 'chatgpt', name: 'ChatGPT plan', sub: 'Plus, Pro or Business', how: 'plan', site: 'chatgpt.com', matches: (p) => p.kind === 'chatgpt' },
-  { id: 'anthropic', name: 'Claude API', sub: 'Anthropic API key', how: 'key', matches: (p) => p.kind === 'anthropic' },
-  { id: 'openai', name: 'OpenAI', sub: 'OpenAI API key', how: 'key', matches: (p) => p.kind === 'openai' },
-  { id: 'gemini', name: 'Google Gemini', sub: 'AI Studio API key', how: 'key', matches: (p) => p.kind === 'openai-compat' && providerMarkKind(p) === 'gemini' },
-  { id: 'openrouter', name: 'OpenRouter', sub: 'Hundreds of models, one key', how: 'key', matches: (p) => p.kind === 'openrouter' },
+  { id: 'claude-code', name: 'Claude plan', sub: 'Pro, Max or Team', how: 'plan', site: 'claude.ai', matches: (p) => p.enabled !== false && p.kind === 'claude-code' && (!p.account || !!p.account.email) },
+  { id: 'chatgpt', name: 'ChatGPT plan', sub: 'Plus, Pro or Business', how: 'plan', site: 'chatgpt.com', matches: (p) => p.enabled !== false && p.kind === 'chatgpt' },
+  { id: 'anthropic', name: 'Claude API', sub: 'Anthropic API key', how: 'key', matches: (p) => p.enabled !== false && p.kind === 'anthropic' },
+  { id: 'openai', name: 'OpenAI', sub: 'OpenAI API key', how: 'key', matches: (p) => p.enabled !== false && p.kind === 'openai' },
+  { id: 'gemini', name: 'Google Gemini', sub: 'AI Studio API key', how: 'key', matches: (p) => p.enabled !== false && p.kind === 'openai-compat' && providerMarkKind(p) === 'gemini' },
+  { id: 'openrouter', name: 'OpenRouter', sub: 'Hundreds of models, one key', how: 'key', matches: (p) => p.enabled !== false && p.kind === 'openrouter' },
   { id: 'ollama-cloud', name: 'Ollama Cloud', sub: 'Hosted models, API key', how: 'key', matches: (p) => providerMarkKind(p) === 'ollama-cloud' },
-  { id: 'openai-compat', name: 'OpenAI-compatible', sub: 'Any other service', how: 'key', matches: (p) => p.kind === 'openai-compat' && providerMarkKind(p) === 'openai-compat' },
-  { id: 'bedrock', name: 'Claude in Bedrock', sub: 'Your AWS account', how: 'acct', matches: (p) => p.kind === 'bedrock' },
-  { id: 'vertex', name: 'Claude on Vertex AI', sub: 'Your Google Cloud project', how: 'acct', matches: (p) => p.kind === 'vertex' },
-  { id: 'foundry', name: 'Claude in Foundry', sub: 'Your Azure account', how: 'acct', matches: (p) => p.kind === 'foundry' },
+  { id: 'openai-compat', name: 'OpenAI-compatible', sub: 'Any other service', how: 'key', matches: (p) => p.enabled !== false && p.kind === 'openai-compat' && providerMarkKind(p) === 'openai-compat' },
+  { id: 'bedrock', name: 'Claude in Bedrock', sub: 'Your AWS account', how: 'acct', matches: (p) => p.enabled !== false && p.kind === 'bedrock' },
+  { id: 'vertex', name: 'Claude on Vertex AI', sub: 'Your Google Cloud project', how: 'acct', matches: (p) => p.enabled !== false && p.kind === 'vertex' },
+  { id: 'foundry', name: 'Claude in Foundry', sub: 'Your Azure account', how: 'acct', matches: (p) => p.enabled !== false && p.kind === 'foundry' },
 ];
 
 export const CLOUD_GROUPS: Array<{ label: string; ids: ProviderSetupKind[] }> = [
@@ -466,7 +466,7 @@ export function setupRows(i: SetupInputs): SetupRow[] {
     const key = `dl:${p.key}`;
     const g = downloadFor(p, i.jobs);
     const installed = inLibrary(p, i.models) && !(g && isActive(g.state));
-    const failure = installed ? engineFailed : i.failures[key] ?? (g?.state === 'failed' ? stoppedReason(g.message ?? 'The download stopped.') : undefined) ?? engineFailed;
+    const failure = installed ? engineFailed : i.failures[key] ?? (g?.state === 'failed' || g?.state === 'cancelled' ? stoppedReason(g.message ?? 'The download stopped.') : undefined) ?? engineFailed;
     const done = i.engineReady && (g?.state === 'done' || installed);
     const percent = groupPercent(g);
     rows.push({

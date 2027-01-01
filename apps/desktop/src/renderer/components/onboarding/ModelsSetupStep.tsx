@@ -480,7 +480,7 @@ export function ModelsSetupStep({ commitRef, onBusy, savingPage = false }: {
       const available = usable && (data.status?.install.binPath ? usable : { ...usable, found: [], picks: [] });
       setSaving(true);
       try {
-        if (available && startOn !== 'cloud' && !localCount(available) && (available.connected.length || (c && localCount(c) && Object.keys(failed).length))) {
+        if (available && startOn !== 'cloud' && !localCount(available) && (available.connected.length || (c && localCount(c)))) {
           useStore.setState({ settings: await window.nekko.updateSettings(localOnlyDefault(useStore.getState().settings)) });
           forgetSetup();
         } else if (available) {
