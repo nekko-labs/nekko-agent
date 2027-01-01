@@ -4984,7 +4984,6 @@
   "One moment…": "少々お待ちください…",
   "Only you can open it": "開けるのはあなただけです",
   "Pro keeps your chats in sync and puts your computers to work together.": "Pro はチャットを同期し、コンピューターを連携させます。",
-  "Recovery kit saved": "復旧キットを保存しました",
   "Removing… See progress": "削除しています… 進行状況を見る",
   "Renews {date}": "{date} に更新",
   "Save it": "保存する",
@@ -5041,5 +5040,10 @@
   "{n} days left to try": "お試しは残り {n} 日",
   "{size} free": "空き {size}",
   "{size} used": "{size} 使用中",
-  "{size}, encrypted": "{size}、暗号化済み"
+  "{size}, encrypted": "{size}、暗号化済み",
+  "Next charge: {amount} on {date}": "次回の請求：{date} に {amount}",
+  "You pay {amount} now, tax included.": "今 {amount}（税込）を支払います。",
+  "Could not make the kit. Copy the key instead.": "キットを作成できませんでした。代わりにキーをコピーしてください。",
+  "Check that the file is where you want it before you go on.": "続ける前に、ファイルが目的の場所にあるか確認してください。",
+  "The amount changed since you opened this, so nothing was charged. Check the new one.": "開いた後に金額が変わったため、請求は行われていません。新しい金額を確認してください。"
 }

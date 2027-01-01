@@ -376,6 +376,20 @@ function buyerSnapshot(d: DetailsRow | null, email: string) {
   };
 }
 
+/** The tax on an amount for this buyer. Invoices, the next charge and change previews all ask here, so a quote is what gets charged. */
+function taxFor(details: DetailsRow | null, settings: SimSettings, amountMinor: number) {
+  return computeTax({
+    buyerCountry: details?.address_country,
+    taxIdType: details?.tax_id_type,
+    taxIdValue: details?.tax_id_value,
+    taxIdVerified: details?.tax_id_vies_status === "verified" ? true : details?.tax_id_vies_status === "invalid" ? false : null,
+    collectingIn: settings.catalog.tax.collectingIn,
+    consumerPricesIncludeTaxIn: settings.catalog.tax.consumerPricesIncludeTaxIn,
+    sellerCountry: settings.sellerCountry,
+    displayedPriceMinor: amountMinor,
+  });
+}
+
 /** Create and immediately finalize a paid invoice for a subscription period. */
 async function createAndPayInvoice(
   db: Db, userId: string, email: string, sub: SubRow,
@@ -383,25 +397,16 @@ async function createAndPayInvoice(
   pm: PmRow, settings: SimSettings,
   extraLines: { kind: string; description: string; amount_minor: number }[] = [],
   now: Date = new Date(),
+  /** The billing details a quote was checked against, so the invoice can't use newer ones. */
+  quotedFor?: DetailsRow | null,
 ): Promise<InvoiceRow> {
   const { rows: userRows } = await db.query<{ email: string }>("select email from users where id = $1", [userId]);
   const userEmail = userRows[0]?.email ?? email;
-  const details = await getDetails(db, userId);
+  const details = quotedFor !== undefined ? quotedFor : await getDetails(db, userId);
   const buyer = buyerSnapshot(details, userEmail);
   const seller = sellerSnapshot(settings);
 
-  const viesVerified = details?.tax_id_vies_status === "verified" ? true
-    : details?.tax_id_vies_status === "invalid" ? false : null;
-  const taxResult = computeTax({
-    buyerCountry: details?.address_country,
-    taxIdType: details?.tax_id_type,
-    taxIdValue: details?.tax_id_value,
-    taxIdVerified: viesVerified,
-    collectingIn: settings.catalog.tax.collectingIn,
-    consumerPricesIncludeTaxIn: settings.catalog.tax.consumerPricesIncludeTaxIn,
-    sellerCountry: settings.sellerCountry,
-    displayedPriceMinor: amountMinor,
-  });
+  const taxResult = taxFor(details, settings, amountMinor);
 
   const number = await invoiceNumber(db, now.getFullYear());
   const id = uid();
@@ -726,16 +731,7 @@ export class SimulatedBillingProvider implements BillingProvider {
       let upcoming: UpcomingInvoicePreview | null = null;
       if (sub && (sub.status === "trialing" || sub.status === "active") && pm) {
         const amount = sub.interval === "year" ? catalog.pro.yearlyCents : catalog.pro.monthlyCents;
-        const upcomingViesVerified = details?.tax_id_vies_status === "verified" ? true
-          : details?.tax_id_vies_status === "invalid" ? false : null;
-        const taxRes = computeTax({
-          buyerCountry: details?.address_country,
-          taxIdType: details?.tax_id_type, taxIdValue: details?.tax_id_value,
-          taxIdVerified: upcomingViesVerified,
-          collectingIn: catalog.tax.collectingIn,
-          consumerPricesIncludeTaxIn: catalog.tax.consumerPricesIncludeTaxIn,
-          sellerCountry: settings.sellerCountry, displayedPriceMinor: amount,
-        });
+        const taxRes = taxFor(details, settings, amount);
         const dueDate = sub.status === "trialing" ? sub.trial_ends_at : sub.current_period_end;
         upcoming = { subtotalMinor: taxRes.subtotalMinor, taxMinor: taxRes.taxMinor,
           totalMinor: taxRes.totalMinor, currency: catalog.pro.currency, date: dueDate ?? "" };
@@ -747,7 +743,16 @@ export class SimulatedBillingProvider implements BillingProvider {
       // What the account should be told right now. A subscription that ended after its retries ran out
       // has no live row, so it is read separately.
       let endedForPayment: { canceledAt: string } | null = null;
+      // Trial history belongs to the address, and outlives its account. Only someone who has shown the
+      // address is theirs is told; starting a trial asks the same.
+      let trialAvailable: boolean | null = false;
       if (!sub) {
+        const { rows: me } = await db.query<{ email: string; email_verified: boolean }>("select email, email_verified from users where id = $1", [caller.userId]);
+        if (!me[0]?.email_verified) trialAvailable = null;
+        else {
+          const { rows: used } = await db.query("select 1 from trial_email_hashes where email_hash = $1", [emailHash(me[0].email)]);
+          trialAvailable = !used.length && caller.plan === "free";
+        }
         const { rows: ended } = await db.query<{ canceled_at: string }>(
           `select canceled_at from sim_subscriptions where user_id = $1 and canceled_at is not null and retry_count >= 3
            order by canceled_at desc limit 1`, [caller.userId]);
@@ -781,6 +786,7 @@ export class SimulatedBillingProvider implements BillingProvider {
         upcomingInvoice: upcoming,
         earlyCardBonusAvailable: hasEarlyBonusAvailable,
         earlyCardBonusDays: catalog.trial.earlyCardBonusDays,
+        trialAvailable,
         trialDays: catalog.pro.trialDays,
         trialDaysWithMethod: catalog.pro.trialDays + catalog.trial.earlyCardBonusDays,
         wallets: SIMULATED_WALLETS,
@@ -1097,14 +1103,16 @@ export class SimulatedBillingProvider implements BillingProvider {
       const { monthlyCents, yearlyCents, currency } = catalog.pro;
       const fromInterval = sub.interval as Interval;
       const preview = buildChangePreview("pro", "pro", fromInterval, toInterval, sub, monthlyCents, yearlyCents, currency);
-      return preview;
+      if (!preview.immediateChargeMinor) return preview;
+      const tax = taxFor(await getDetails(db, caller.userId), settings, preview.immediateChargeMinor);
+      return { ...preview, immediateChargeMinor: tax.totalMinor, taxMinor: tax.taxMinor };
     });
 
     // ---- POST /v1/billing/change ----
     app.post("/v1/billing/change", async (req, reply) => {
       const caller = await gate(req, reply);
       if (!caller) return reply;
-      const body = (req.body ?? {}) as { interval?: unknown; withdrawalWaiver?: unknown; termsVersion?: unknown };
+      const body = (req.body ?? {}) as { interval?: unknown; withdrawalWaiver?: unknown; termsVersion?: unknown; expectedChargeMinor?: unknown };
       const toInterval: Interval = body.interval === "year" ? "year" : "month";
       const sub = await getSubscription(db, caller.userId);
       if (!sub || sub.status === "canceled") return reply.code(409).send({ error: "no-active-subscription" });
@@ -1129,6 +1137,11 @@ export class SimulatedBillingProvider implements BillingProvider {
         const totalDays = Math.round((new Date(sub.current_period_end).getTime() - new Date(sub.current_period_start).getTime()) / 86400000);
         const credit = totalDays > 0 ? Math.round(monthlyCents * daysLeft / totalDays) : 0;
         const charged = Math.max(0, yearlyCents - credit);
+        // The buyer approved the total they were shown. Another session's new billing details, or a day gone by,
+        // can change it: then nothing happens until they have seen the new one. Older clients don't send it.
+        if (body.expectedChargeMinor !== undefined && body.expectedChargeMinor !== taxFor(changeDetails, settings, charged).totalMinor) {
+          return reply.code(409).send({ error: "quote-changed" });
+        }
         const newPeriodEnd = addYears(now, 1);
         // Set last_contract_change_at so the 14-day withdrawal window is refreshed for the new yearly contract.
         await db.query(
@@ -1141,7 +1154,7 @@ export class SimulatedBillingProvider implements BillingProvider {
         if (pm && TEST_METHODS[pm.test_method as TestMethodId]?.declines === false) {
           const updatedSub = { ...sub, interval: "year", current_period_start: now.toISOString(), current_period_end: newPeriodEnd.toISOString() };
           const lines = credit > 0 ? [{ kind: "proration", description: "Credit for unused monthly time", amount_minor: -credit }] : [];
-          await createAndPayInvoice(db, caller.userId, userRow[0]?.email ?? caller.email, updatedSub, charged, currency, pm, settings, lines, now);
+          await createAndPayInvoice(db, caller.userId, userRow[0]?.email ?? caller.email, updatedSub, charged, currency, pm, settings, lines, now, changeDetails);
         }
         await sink({ kind: "plan_changed", userId: caller.userId, email: userRow[0]?.email ?? caller.email,
           key: `${sub.id}:year:${Date.now()}`, data: { fromPlan: "pro", toPlan: "pro", fromInterval: "month", toInterval: "year", effectiveAt: now.toISOString() } }).catch(() => {});
@@ -1500,13 +1513,14 @@ function buildChangePreview(
       fromPlan, toPlan, fromInterval, toInterval,
       proratedCreditMinor: credit,
       immediateChargeMinor: Math.max(0, yearlyCents - credit),
+      taxMinor: 0,
       effectiveAt: null, currency,
       note: "Switch to yearly now; unused monthly days become a credit.",
     };
   } else {
     return {
       fromPlan, toPlan, fromInterval, toInterval,
-      proratedCreditMinor: 0, immediateChargeMinor: 0,
+      proratedCreditMinor: 0, immediateChargeMinor: 0, taxMinor: 0,
       effectiveAt: sub.current_period_end, currency,
       note: "Switch to monthly when your current yearly period ends.",
     };

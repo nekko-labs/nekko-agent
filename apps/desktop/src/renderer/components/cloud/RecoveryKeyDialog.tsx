@@ -54,8 +54,9 @@ export function RecoveryKeySteps({ recoveryKey, email, onDone }: {
             <KeyShown recoveryKey={recoveryKey} copied={copies} />
             <div className="mt-3 flex gap-2">
               <button className="btn btn-outline flex-1 py-1! text-xs!" onClick={() => void copy()}>{copied ? tx('Copied') : tx('Copy')}</button>
-              <button className="btn btn-outline flex-1 py-1! text-xs!" onClick={() => void saveKit(recoveryKey, email)} data-testid="recovery-kit">{tx('Save recovery kit')}</button>
+              <button className="btn btn-outline flex-1 py-1! text-xs!" onClick={() => { setError(''); saveKit(recoveryKey, email).catch(() => setError(tx('Could not make the kit. Copy the key instead.'))); }} data-testid="recovery-kit">{tx('Save recovery kit')}</button>
             </div>
+            {error && <p role="alert" className="mt-2 text-xs text-(--danger)">{error}</p>}
             <p className="mt-3 text-xs leading-relaxed text-ink-faint">Keep it somewhere other than this computer: a password manager, or the printed kit with your important papers. Anyone with this key and your sign-in can read your synced chats.</p>
             <label className="mt-4 flex items-center gap-2 text-sm">
               <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} data-testid="recovery-saved" />
@@ -63,7 +64,7 @@ export function RecoveryKeySteps({ recoveryKey, email, onDone }: {
             </label>
             <div className="mt-4 flex gap-2">
               <button className="btn btn-ghost flex-1 text-xs!" onClick={() => onDone(false)}>{tx('Remind me later')}</button>
-              <button className="btn btn-primary flex-1" disabled={!saved} onClick={() => setStep('confirm')} data-testid="recovery-continue">{tx('Continue')}</button>
+              <button className="btn btn-primary flex-1" disabled={!saved} onClick={() => { setError(''); setStep('confirm'); }} data-testid="recovery-continue">{tx('Continue')}</button>
             </div>
           </>
         ) : (

@@ -67,7 +67,8 @@ describe('Plan and billing', () => {
     await press(radio('Yearly'));
     await press(q('billing-change-confirm'));
     expect(radio('Yearly')!.getAttribute('aria-checked')).toBe('true');
-    expect(q('billing-price-display')!.textContent).toContain('each year, next on');
+    expect(q('billing-price-display')!.textContent).toContain('each year');
+    expect(q('billing-upcoming')!.textContent).toMatch(/^Next charge: \$10 on /);
     expect(host.querySelectorAll('[data-testid="billing-invoices-list"] li')).toHaveLength(4);
     // Back to monthly waits for the year to end.
     await press(radio('Monthly'));
@@ -123,6 +124,103 @@ describe('Plan and billing', () => {
     // One trial per account: the API refuses a second.
     expect(q('trial-start-step')).toBeNull();
     expect(q('billing-pay')).toBeNull();
+  });
+
+  it('shows the total the service will charge, tax included, beside the price', async () => {
+    await show('billingActive', (r) => (async (m: 'GET', p: string, b: unknown) => {
+      const a = await r<Record<string, unknown>>(m, p, b);
+      if (p.endsWith('/change/preview')) return { ...a, immediateChargeMinor: 1190, taxMinor: 190 };
+      return p.endsWith('/account') ? { ...a, upcomingInvoice: { subtotalMinor: 100, taxMinor: 19, totalMinor: 119, currency: 'usd', date: '2027-02-01T00:00:00Z' } } : a;
+    }) as BillingRequest);
+    expect(q('billing-upcoming')!.textContent).toContain('$1.19');
+    await press(radio('Yearly'));
+    expect(q('billing-change-preview')!.textContent).toContain('You pay $11.90 now, tax included.');
+    expect(q('billing-upcoming')).toBeNull();
+  });
+
+  it('asks for a new quote when the billing details change under an open one', async () => {
+    let hold: (() => void) | null = null, quotes = 0;
+    await show('billingActive', (r) => (async (m: 'GET', p: string, b: unknown) => {
+      const a = await r<object>(m, p, b);
+      if (!p.endsWith('/change/preview')) return a;
+      if (++quotes === 1) return { ...a, immediateChargeMinor: 1000, taxMinor: 0 };
+      await new Promise<void>((done) => { hold = done; });
+      return { ...a, immediateChargeMinor: 1190, taxMinor: 190 };
+    }) as BillingRequest);
+    await press(radio('Yearly'));
+    expect(q('billing-change-preview')!.textContent).toContain('You pay $10');
+    await press(q('billing-details-edit'));
+    await act(async () => { (q('billing-details-form') as HTMLFormElement).requestSubmit(); });
+    await settle();
+    // The old amount is gone and can't be confirmed while the new one is on its way.
+    expect(quotes).toBeGreaterThan(1);
+    expect(q('billing-change-preview')!.textContent).not.toContain('You pay');
+    expect((q('billing-change-confirm') as HTMLButtonElement).disabled).toBe(true);
+    hold!();
+    await settle();
+    expect(q('billing-change-preview')!.textContent).toContain('You pay $11.90 now, tax included.');
+    expect((q('billing-change-confirm') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('shows the new total instead of charging one that was not shown', async () => {
+    let total = 1000;
+    const sent: unknown[] = [];
+    await show('billingActive', (r) => (async (m: 'GET', p: string, b: unknown) => {
+      if (p.endsWith('/change')) { sent.push(b); if ((b as { expectedChargeMinor: number }).expectedChargeMinor !== 1190) { total = 1190; throw new Error('quote-changed'); } return {}; }
+      const a = await r<object>(m, p, b);
+      return p.endsWith('/change/preview') ? { ...a, immediateChargeMinor: total, taxMinor: total - 1000 } : a;
+    }) as BillingRequest);
+    await press(radio('Yearly'));
+    await press(q('billing-change-confirm'));
+    expect(sent).toMatchObject([{ interval: 'year', expectedChargeMinor: 1000 }]);
+    expect(host.querySelector('[role=alert]')!.textContent).toContain('nothing was charged');
+    expect(q('billing-change-preview')!.textContent).toContain('You pay $11.90 now');
+    await press(q('billing-change-confirm'));
+    expect(sent[1]).toMatchObject({ expectedChargeMinor: 1190 });
+  });
+
+  it('hides the next charge when the account cannot be read after saving details', async () => {
+    let saved = false;
+    await show('billingActive', (r) => (async (m: string, p: string, b: unknown) => {
+      if (saved && p.endsWith('/account')) throw new Error('offline');
+      if (m === 'PUT') saved = true;
+      return r(m as 'GET', p, b);
+    }) as BillingRequest);
+    expect(q('billing-upcoming')).toBeTruthy();
+    await press(q('billing-details-edit'));
+    await act(async () => { (q('billing-details-form') as HTMLFormElement).requestSubmit(); });
+    await settle();
+    expect(q('billing-upcoming')).toBeNull();
+  });
+
+  it('drops the old quote even when the account cannot be read after saving details', async () => {
+    let saved = false;
+    await show('billingActive', (r) => (async (m: 'GET', p: string, b: unknown) => {
+      if (saved && p.endsWith('/account')) throw new Error('offline');
+      if (m as string === 'PUT') saved = true;
+      const a = await r<object>(m, p, b);
+      return p.endsWith('/change/preview') ? { ...a, immediateChargeMinor: saved ? 1190 : 1000, taxMinor: saved ? 190 : 0 } : a;
+    }) as BillingRequest);
+    await press(radio('Yearly'));
+    await press(q('billing-details-edit'));
+    await act(async () => { (q('billing-details-form') as HTMLFormElement).requestSubmit(); });
+    await settle();
+    expect(q('billing-change-preview')!.textContent).toContain('You pay $11.90 now, tax included.');
+  });
+
+  it('calls a plan ended from the notice when an older service does not say the trial is used', async () => {
+    const notice = { id: 'payment-retries-ended:1', kind: 'payment-retries-ended', severity: 'urgent', text: '', date: null, action: 'view-plan', dismissible: false };
+    await show('billingFree', (r) => (async (m: 'GET', p: string, b: unknown) => ({ ...(await r<object>(m, p, b)), ...(p.endsWith('/account') ? { notices: [notice] } : {}) })) as BillingRequest);
+    expect(banner().textContent).toContain('We could not take your payment');
+    expect(q('trial-start-step')).toBeNull();
+  });
+
+  it('offers no trial to someone whose plan was given to them', async () => {
+    await show('billingFree', (r) => (async (m: 'GET', p: string, b: unknown) => ({ ...(await r<object>(m, p, b)), ...(p.endsWith('/account') ? { plan: 'pro', trialAvailable: false } : {}) })) as BillingRequest);
+    // The app's own copy of the plan can still say free.
+    expect(banner().textContent).toContain('Nekko Cloud Pro');
+    expect(banner().textContent).toContain('Active');
+    expect(q('trial-start-step')).toBeNull();
   });
 
   it('reads the account again after saving billing details, as the answer is not one', async () => {

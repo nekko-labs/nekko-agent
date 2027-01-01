@@ -4984,7 +4984,6 @@
   "One moment…": "Un instant…",
   "Only you can open it": "Vous seul pouvez l’ouvrir",
   "Pro keeps your chats in sync and puts your computers to work together.": "Pro garde vos conversations synchronisées et fait travailler vos ordinateurs ensemble.",
-  "Recovery kit saved": "Kit de récupération enregistré",
   "Removing… See progress": "Suppression… Voir la progression",
   "Renews {date}": "Renouvellement le {date}",
   "Save it": "Enregistrez-la",
@@ -5041,5 +5040,10 @@
   "{n} days left to try": "Encore {n} jours d’essai",
   "{size} free": "{size} libres",
   "{size} used": "{size} utilisés",
-  "{size}, encrypted": "{size}, chiffrés"
+  "{size}, encrypted": "{size}, chiffrés",
+  "Next charge: {amount} on {date}": "Prochain prélèvement : {amount} le {date}",
+  "You pay {amount} now, tax included.": "Vous payez {amount} maintenant, taxes comprises.",
+  "Could not make the kit. Copy the key instead.": "Impossible de créer le kit. Copiez plutôt la clé.",
+  "Check that the file is where you want it before you go on.": "Vérifiez que le fichier est au bon endroit avant de continuer.",
+  "The amount changed since you opened this, so nothing was charged. Check the new one.": "Le montant a changé depuis l’ouverture, rien n’a donc été prélevé. Vérifiez le nouveau."
 }
