@@ -10,7 +10,8 @@ const before = !!process.env.NEKKO_TEST_SOURCE;
 app.commandLine.appendSwitch('force-device-scale-factor', '2');
 useProfile(app, out, { sessionData: true });
 // Only this file's own fixed strings go through it.
-const js = JSON.stringify;
+// JSON.stringify leaves <, >, / and U+2028/2029 raw; escape them before splicing into evaluated code.
+const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const report = { checks: [], captures: [], errors: [] };
 app.whenReady().then(async () => {
   isolate(session);
