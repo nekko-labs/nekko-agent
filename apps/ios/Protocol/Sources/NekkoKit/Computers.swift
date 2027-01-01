@@ -21,6 +21,7 @@ extension Caller {
 
 /// What the store needs of a live connection; `RelayClient` in the app.
 public protocol RemoteConnection: Caller {
+    var sessionPages: Bool { get }
     func setHandlers(onStatus: (@Sendable (RelayStatus) -> Void)?, onEvent: (@Sendable (String, JSONValue) -> Void)?,
                      onWelcome: (@Sendable (WelcomedDevice) -> Void)?)
     func connect()
@@ -43,6 +44,7 @@ public protocol RemoteConnection: Caller {
 }
 
 extension RemoteConnection {
+    public var sessionPages: Bool { false }
     public func registerPush(token: String, kinds: [String]?) async throws { try await registerPush(token: token) }
     public func registerPush(token: String, kinds: [String]?, badgeRooms: [String]?) async throws {
         try await registerPush(token: token, kinds: kinds)
@@ -189,6 +191,16 @@ public func osName(_ platform: String?) -> String {
 @MainActor
 @Observable
 public final class ComputersStore {
+    // A pending write retains the model across navigation. Do not retain the store through its model.
+    @ObservationIgnored private weak var pendingAllocation: FleetAllocationModel?
+
+    public func sharedAllocation() -> FleetAllocationModel {
+        if let pendingAllocation { return pendingAllocation }
+        let model = FleetAllocationModel(store: self)
+        pendingAllocation = model
+        return model
+    }
+
     public static let indexKey = "nekko.computers"
     public static let activeKey = "nekko.activeComputer"
     public static let deviceKey = "nekko.deviceId"
@@ -197,14 +209,20 @@ public final class ComputersStore {
     // MARK: State (read by views)
 
     public private(set) var ready = false
-    public internal(set) var computers: [Computer] = []
-    public private(set) var activeId: String?
-    public private(set) var conn: RelayState = .idle
+    public internal(set) var computers: [Computer] = [] { didSet { fleetMemo = FleetMemo() } }
+    public private(set) var activeId: String? { didSet { fleetMemo = FleetMemo() } }
+    private(set) var linkEpoch = 0
+    public private(set) var conn: RelayState = .idle {
+        didSet {
+            if oldValue == .online && conn != .online { linkEpoch += 1 }
+            fleetMemo = FleetMemo()
+        }
+    }
     public private(set) var connDetail: String?
     public private(set) var denied: DenyReason?
-    public private(set) var summaries: [SessionSummary] = []
+    public private(set) var summaries: [SessionSummary] = [] { didSet { fleetMemo = FleetMemo() } }
     /// Each chat's sub-agents (`SessionSummary.subagents`), by the parent's id.
-    public private(set) var subagents: [String: [SessionSummary]] = [:]
+    public private(set) var subagents: [String: [SessionSummary]] = [:] { didSet { fleetMemo = FleetMemo() } }
     public private(set) var summariesLoading = false
     /// The list has been read (or failed to) since connecting: before that an
     /// empty list means "not loaded yet", not "no chats".
@@ -212,15 +230,19 @@ public final class ComputersStore {
     public private(set) var providers: [PublicProvider] = []
     public private(set) var defaults = RemoteDefaults()
     public private(set) var appearance: Appearance?
-    public private(set) var pcSettings = PcSettings()
+    public private(set) var pcSettings = PcSettings() { didSet { onSettings?(pcSettings) } }
+    /// Every time the settings are read, changed or dropped (`VoiceListsModel` follows them).
+    @ObservationIgnored var onSettings: ((PcSettings) -> Void)?
     public private(set) var workspaces: [WorkspaceFolder] = []
-    public internal(set) var activity: [String: Activity] = [:]
+    public internal(set) var activity: [String: Activity] = [:] { didSet { fleetMemo.activity = nil } }
     /// Per-computer pending-input authority; nil counts are intentionally unknown.
     public internal(set) var attention: [String: AttentionState] = [:]
     /// All computer events for system notifications, separate from active-chat subscribers.
     public var onComputerEvent: ((String, AgentEvent) -> Void)?
     /// A fleet runner alert from a computer: its id, title and body (`Events.runnerAlert`).
     public var onRunnerAlert: ((_ computerId: String, _ id: String, _ title: String, _ body: String) -> Void)?
+    /// An automation on a computer waits for the owner's yes. Says nothing about which one or what it asks.
+    public var onAutomationWaiting: ((_ computerId: String) -> Void)?
     /// Each listed chat's pull requests (`pr:sessionList`) for its row: only chats whose transcript names one.
     public private(set) var rowPrs: [String: [PullRequest]] = [:]
     /// When each chat's row PRs were asked for, and the links it named then.
@@ -233,6 +255,8 @@ public final class ComputersStore {
     @ObservationIgnored private var finderUnsupported: Set<String> = []
     public private(set) var models: [String: [ModelInfo]] = [:]
     public private(set) var modelErrors: [String: String] = [:]
+    /// Each watched provider's plan limits as the active computer last answered (`watchProvider`).
+    public private(set) var limits: [String: ProviderLimits] = [:]
     public private(set) var hostVersion: String?
     /// The active computer's phone protocol version, once it has welcomed this phone (IO-32).
     public private(set) var hostProtocol: Int?
@@ -258,6 +282,8 @@ public final class ComputersStore {
     /// An approval or a question was handled somewhere: remove the needs-you
     /// notification for the chat with this tag (`E2E.activityTag`).
     public var onDismiss: ((String) -> Void)?
+    /// A computer just said everything that waits for an answer on it.
+    public var onAttentionRead: ((String) -> Void)?
     public private(set) var lastError: String?
     /// The active computer's connection history (memory only, content-free), for the Connection screen.
     public private(set) var connectionLog = ConnectionLog()
@@ -273,18 +299,26 @@ public final class ComputersStore {
     /// When the list on screen is the phone's saved copy (not yet re-read from
     /// the computer), when it was saved; nil once the computer has answered.
     public private(set) var savedListAt: Int64?
+    /// How each computer's list was last read on its present connection; none means not yet (`ListSync`).
+    public internal(set) var listReads: [String: ListRead] = [:]
+    /// When each computer's list was last read, kept across reconnects.
+    public internal(set) var listReadAt: [String: Int64] = [:]
     /// The active computer lets a phone quit Nekko Agent on it (`app:info`
     /// `quitFromPhone`, SK-3): only then does the phone offer *Quit*.
     public private(set) var quitFromPhone = false
     public private(set) var imageGeneration = false
     public private(set) var imageModels: [ImageChatModel] = []
+    /// The computer's voices as last read (`voiceOptions()`), so a chat can name its voice.
+    public private(set) var voiceChoices: VoiceOptions?
     /// A safety exit this phone used (SK-8): why the connection ended, for the banner.
     public private(set) var safetyExit: SafetyExit?
     /// Computers this phone signed out of that haven't heard yet (SK-8), by name.
     public private(set) var pendingSignOuts: [String] = []
     /// Every paired computer other than the active one, kept connected beside it
     /// (2026-11-04): its state, its chats and which of them run or need you.
-    public internal(set) var peers: [String: Peer] = [:]
+    public internal(set) var peers: [String: Peer] = [:] { didSet { fleetMemo = FleetMemo() } }
+    /// What the views read of every computer together, worked out once per change of the lists above (`Fleet.swift`).
+    @ObservationIgnored var fleetMemo = FleetMemo()
     /// Keep a link open to every paired computer, not only the active one.
     public let stayConnected: Bool
     @ObservationIgnored var links: [String: PeerLink] = [:]
@@ -294,6 +328,8 @@ public final class ComputersStore {
     }
     /// The active computer's recently opened chats, kept to read offline (OF-5).
     public let transcripts: SavedTranscripts
+    /// What each chat's last turn began with, for a stopped reply's "Continue with changes".
+    public internal(set) var begunTurns = BegunTurns()
     /// Set while *Keep recent chats to read offline* is on (the default); nil
     /// keeps none. Turning it off deletes every saved chat, on every computer.
     public var transcriptCache: TranscriptCache? {
@@ -319,7 +355,10 @@ public final class ComputersStore {
     public var needsYouCount: Int { activeId.flatMap { attention[$0]?.pending.count } ?? 0 }
     public var runningCount: Int { activity.values.filter { $0 == .running }.count }
     public var modelGroups: [ModelGroup] {
-        providers.filter(\.enabled).map { ModelGroup(provider: $0, models: models[$0.id], error: modelErrors[$0.id]) }
+        providers.filter(\.enabled).map {
+            let list = models[$0.id]
+            return ModelGroup(provider: $0, models: list, error: list == nil ? modelErrors[$0.id] : nil)
+        }
     }
 
     // MARK: Wiring
@@ -332,6 +371,7 @@ public final class ComputersStore {
     let now: () -> Int64
     let summariesDebounce: TimeInterval
     private let modelListTimeout: TimeInterval
+    private let limitsInterval: TimeInterval
     private let platform: String
     private let app: String?
     private let probeNetwork: ProbeNetwork
@@ -361,12 +401,24 @@ public final class ComputersStore {
     var client: RemoteConnection?
     private var graceTask: Task<Void, Never>?
     private var generation = 0
+    @ObservationIgnored private var refreshSequence = 0
+    @ObservationIgnored private var folderSequence = 0
+    @ObservationIgnored private var modelSequence: [String: Int] = [:]
+    @ObservationIgnored private var modelsRequestedBeforeProviders = false
+    /// How many views show each provider's limits, and when each was last asked for.
+    @ObservationIgnored private var limitWatchers: [String: Int] = [:]
+    @ObservationIgnored private var limitsReadAt: [String: Int64] = [:]
+    @ObservationIgnored private var limitsTask: Task<Void, Never>?
     private var pump: Task<Void, Never>?
     private var summariesTask: Task<Void, Never>?
     private var summariesDirty = false
     private var listeners: [UUID: (AgentEvent) -> Void] = [:]
     /// Open terminal screens (IO-33 FA-3): the computer sends only the output of terminals this phone opened.
     private var terminalListeners: [UUID: (TerminalEvent) -> Void] = [:]
+    /// Screens following the active computer's notebook (`Events.notebookChanged`, Next up).
+    private var notebookListeners: [UUID: (JSONValue) -> Void] = [:]
+    /// Screens following the active computer's automations (`Events.workflowsUpdated`).
+    private var automationListeners: [UUID: () -> Void] = [:]
     private var pushToken: String?
     /// Whose drafts and outbox are loaded.
     private var offlineComputer: String?
@@ -383,6 +435,7 @@ public final class ComputersStore {
                 now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
                 summariesDebounce: TimeInterval = 0.6,
                 modelListTimeout: TimeInterval = 6,
+                limitsInterval: TimeInterval = 10,
                 offlineFiles: OfflineFiles? = nil,
                 draftDebounce: TimeInterval = 0.5,
                 outboxPoll: TimeInterval = 0.5,
@@ -402,6 +455,7 @@ public final class ComputersStore {
         self.now = now
         self.summariesDebounce = summariesDebounce
         self.modelListTimeout = modelListTimeout
+        self.limitsInterval = limitsInterval
         self.offlineFiles = offlineFiles
         self.transcripts = transcripts ?? SavedTranscripts(now: now)
         let drafts = DraftStore(files: offlineFiles, debounce: draftDebounce)
@@ -416,14 +470,19 @@ public final class ComputersStore {
             return self.client
         }
         defaultsNow = { [weak self] in self?.defaults ?? RemoteDefaults() }
+        outbox.confirm = { [weak self] channel, args in
+            guard let self else { throw CancellationError() }
+            return try await self.call(guarded: channel, args)
+        }
         outbox.onDelivered = { [weak self] _, _ in self?.scheduleSummaries() }
     }
 
     /// Deliver the outbox now (connected, back in the foreground, Send now).
-    public func flushOutbox() {
+    /// `asking`: the person tapped Send now, so Face ID may be asked for again after a no.
+    public func flushOutbox(asking: Bool = false) {
         guard conn == .online else { return }
         Task { await responses.flush() }
-        if !outbox.items.isEmpty { Task { await outbox.flush() } }
+        if !outbox.items.isEmpty { Task { await outbox.flush(asking: asking) } }
     }
 
     /// Calls the active computer at call time; throws when none is connected.
@@ -706,6 +765,24 @@ public final class ComputersStore {
 
     public func unsubscribeTerminal(_ id: UUID) { terminalListeners[id] = nil }
 
+    /// Every `notebook:changed` from the active computer: the whole notebook as it is now. Returns an id for `unsubscribeNotebook`.
+    public func subscribeNotebook(_ f: @escaping (JSONValue) -> Void) -> UUID {
+        let id = UUID()
+        notebookListeners[id] = f
+        return id
+    }
+
+    public func unsubscribeNotebook(_ id: UUID) { notebookListeners[id] = nil }
+
+    /// Every time an automation or a run changes on the active computer.
+    public func subscribeAutomations(_ f: @escaping () -> Void) -> UUID {
+        let id = UUID()
+        automationListeners[id] = f
+        return id
+    }
+
+    public func unsubscribeAutomations(_ id: UUID) { automationListeners[id] = nil }
+
     // MARK: Pairing
 
     /// Read the paired computers and connect to `preferredId` when still paired,
@@ -765,6 +842,8 @@ public final class ComputersStore {
         let wasActive = activeId == id
         if wasActive { disconnect() } else { dropLink(id) }
         store.set(Self.secretKey(id), nil)
+        store.set(FleetUsageModel.snapshotKey(id), nil)
+        store.set(AutomationMapModel.cacheKey(id), nil)
         chatListCache?.remove(id)
         if wasActive {
             drafts.load(nil)
@@ -882,8 +961,12 @@ public final class ComputersStore {
         // Opening the app away from the computer: show the list as it was, marked as saved.
         if taken?.peer.loaded != true, let saved = chatListCache?.load(id) {
             summaries = saved.summaries
+            subagents = saved.subagents
             workspaces = saved.folders
             savedListAt = saved.savedAt
+            listReadAt[id] = saved.savedAt
+            // Its last known state, not Done for every chat, until it answers.
+            activity = saved.activity.merging(activity) { _, live in live }
         }
         // Selection and local persistence do not require a socket (or valid dialing credentials).
         guard enabled, let secret = secret(id), let keyBytes = E2E.fromHex(secret.keyHex) else {
@@ -930,8 +1013,9 @@ public final class ComputersStore {
         // Its state as the fleet last heard it: online reads the computer and delivers what waits.
         if taken.peer.conn != .idle {
             conn = taken.peer.conn
+            route = taken.peer.route
             connDetail = taken.peer.detail
-            sink.yield(.status(RelayStatus(taken.peer.conn, detail: taken.peer.detail, denied: taken.peer.denied)))
+            sink.yield(.status(RelayStatus(taken.peer.conn, detail: taken.peer.detail, denied: taken.peer.denied, route: taken.peer.route)))
         }
         if taken.suspended { c.connect() }
     }
@@ -962,7 +1046,7 @@ public final class ComputersStore {
 
     /// What the active computer's link knows, handed to the fleet when another computer becomes active.
     private func leftBehind() -> Peer {
-        Peer(conn: conn, detail: connDetail, denied: denied, summaries: summaries, subagents: subagents, activity: activity,
+        Peer(conn: conn, route: route, detail: connDetail, denied: denied, summaries: summaries, subagents: subagents, activity: activity,
              workspaces: workspaces, loaded: summariesLoaded && savedListAt == nil, hostProtocol: hostProtocol)
     }
 
@@ -976,7 +1060,7 @@ public final class ComputersStore {
     private func handle(_ signal: Signal, computerId: String, hadCode: Bool) {
         switch signal {
         case .status(let s):
-            if s.state != .online { invalidateAttention(computerId) }
+            if s.state != .online { invalidateAttention(computerId); listReads[computerId] = nil }
             noteAccountStatus(computerId, s)
             conn = s.state
             connDetail = s.detail
@@ -1017,6 +1101,19 @@ public final class ComputersStore {
                 if let id = payload.str("id") { onRunnerAlert?(computerId, id, payload.str("title") ?? "", payload.str("body") ?? "") }
                 return
             }
+            if channel == Events.notebookChanged {
+                for f in notebookListeners.values { f(payload) }
+                return
+            }
+            if channel == Events.workflowsUpdated {
+                for f in automationListeners.values { f() }
+                if AutomationWorkflow.list(payload["workflows"]).contains(where: \.waits) { onAutomationWaiting?(computerId) }
+                return
+            }
+            if channel == Events.limitsUpdated {
+                limitsChanged()
+                return
+            }
             if channel == TerminalChannels.event {
                 if let e = TerminalEvent.from(payload) { for f in terminalListeners.values { f(e) } }
                 return
@@ -1029,17 +1126,19 @@ public final class ComputersStore {
             receiveAttention(e, on: computerId)
             onComputerEvent?(computerId, e)
             // Keep the list fresh when a turn ends anywhere (another device, a task).
-            switch e {
-            case .done, .sessionMeta: scheduleSummaries()
-            default: break
-            }
+            if e.changesList { scheduleSummaries() }
         }
     }
 
     /// Drop the live connection (the pairing stays).
     public func disconnect() {
-        if let id = activeId, links[id] == nil { invalidateAttention(id) }
+        if let id = activeId, links[id] == nil { invalidateAttention(id); listReads[id] = nil }
         generation += 1
+        modelsRequestedBeforeProviders = false
+        modelSequence.removeAll()
+        limitsTask?.cancel()
+        limitsTask = nil
+        limitsReadAt = [:]
         pump?.cancel()
         pump = nil
         summariesTask?.cancel()
@@ -1101,6 +1200,9 @@ public final class ComputersStore {
     /// rather than left retrying in the background. No background mode is
     /// involved: the grace fits in the app's ordinary background time.
     public func enterBackground(grace: TimeInterval = 30) {
+        // What runs right now goes with the list: the next launch shows it until the computers answer.
+        saveList()
+        for id in peers.keys { savePeerList(id) }
         // Saves wait a moment to coalesce; the app may be suspended before that moment ends.
         chatListCache?.flush()
         transcripts.flushNow()
@@ -1123,7 +1225,7 @@ public final class ComputersStore {
         suspendFleet()
         guard let c = client, !suspended else { return }
         suspended = true
-        if let id = activeId { invalidateAttention(id) }
+        if let id = activeId { invalidateAttention(id); listReads[id] = nil }
         c.close()
     }
 
@@ -1295,11 +1397,13 @@ public final class ComputersStore {
     /// A chip tap (`focus`) or the close button under a finished chat (`dismiss`) on
     /// the card, so the card the computer pushes shows the same. A computer from
     /// before `card:set` refuses it; the card on this phone has it either way.
-    public func cardAction(focus: String? = nil, dismiss: String? = nil) async {
+    /// `seen`: the user was in the app, so errors up to now stop leading the card.
+    public func cardAction(focus: String? = nil, dismiss: String? = nil, seen: Bool = false) async {
         guard let c = client else { return }
         var args: [String: JSONValue] = [:]
         if let focus { args["focus"] = .string(focus) }
         if let dismiss { args["dismiss"] = .string(dismiss) }
+        if seen { args["seen"] = .bool(true) }
         _ = try? await c.call(Channels.cardSet, [.object(args)], timeout: 15)
     }
 
@@ -1307,53 +1411,83 @@ public final class ComputersStore {
 
     public func refresh() async {
         guard let c = client else { return }
+        let connection = generation
+        refreshSequence += 1
+        let refresh = refreshSequence
+        folderSequence += 1
+        let folders = folderSequence
         let attentionId = activeId
         let ticket = attentionId.map { beginAttention($0) }
         summariesLoading = true
         lastError = nil
+        let activityBefore = activity
         async let summaries = attempt { try await c.call(Channels.sessionsSummaries) }
-        async let providers = attempt { try await c.call(Channels.providersList) }
+        async let providers = refreshProviders(c, connection: connection, refresh: refresh)
         async let settings = attempt { try await c.call(Channels.settingsGet) }
-        async let workspaces = orNil { try await c.call(Channels.workspaceList) }
+        async let workspaces: Void = refreshFolders(c, connection: connection, request: folders)
         async let info = orNil { try await c.call(Channels.appInfo) }
         async let pending = orNil { try await c.call(Channels.chatPending, [], timeout: 5) }
         let reads = (await summaries, await providers, await settings)
-        let r = (await workspaces, await info, await pending)
-        guard client === c else { return }
-        // Each read lands on its own: a chat list the computer can't send must not
-        // leave the model picker empty and the phone unable to send (#3913).
-        if case .success(let list) = reads.1 { self.providers = PublicProvider.list(list) }
+        let (infoReply, pendingReply) = (await info, await pending)
+        guard client === c, generation == connection, refreshSequence == refresh, !Task.isCancelled else { return }
         if case .success(let s) = reads.2 {
             // Only public projections leave this block.
             self.defaults = RemoteDefaults.from(s)
             self.appearance = Appearance.from(s)
             self.pcSettings = PcSettings.from(s)
         }
-        self.workspaces = WorkspaceFolder.list(r.0)
-        let appInfo = AppInfo.from(r.1)
+        let appInfo = AppInfo.from(infoReply)
         hostVersion = appInfo.version
         quitFromPhone = appInfo.quitFromPhone
         imageGeneration = appInfo.imageGeneration
         learnPlatform(appInfo.platform, for: activeId, name: appInfo.computerName ?? appInfo.hostname)
         // A failed read says nothing about the icon; an answer without one clears it.
-        if r.1 != nil, let id = activeId { learnIcon(appInfo.machineIcon, for: id) }
+        if infoReply != nil, let id = activeId { learnIcon(appInfo.machineIcon, for: id) }
         switch reads.0 {
         case .success(let list):
             self.summaries = SessionSummary.visible(list)
             self.subagents = SessionSummary.subagents(list)
+            activity = ActivityTracker.reconciled(activity, before: activityBefore, listed: SessionSummary.list(list))
             // Approvals and questions already waiting when we (re)connect.
-            if let attentionId, let ticket { replaceAttention(r.2, on: attentionId, ticket: ticket) }
+            if let attentionId, let ticket { replaceAttention(pendingReply, on: attentionId, ticket: ticket) }
             summariesLoaded = true
             savedListAt = nil
+            if let attentionId { noteListRead(attentionId, .fresh) }
             saveList()
             // A chat deleted on the computer (or by another device) leaves no copy here.
             transcripts.keepOnly(Set((list.array ?? []).compactMap { $0.str("id") }))
         case .failure:
             if let attentionId, let ticket { replaceAttention(nil, on: attentionId, ticket: ticket) }
+            if let attentionId, listReads[attentionId] == nil { noteListRead(attentionId, .failed) }
         }
         summariesLoading = false
         summariesLoaded = true
         lastError = [reads.0, reads.1, reads.2].lazy.compactMap { if case .failure(let e) = $0 { e.localizedDescription } else { nil } }.first
+        await workspaces
+    }
+
+    // Publish picker data even if an unrelated refresh call is still waiting.
+    private func refreshProviders(_ c: RemoteConnection, connection: Int, refresh: Int) async -> Result<JSONValue, Error> {
+        let result = await attempt { try await c.call(Channels.providersList) }
+        if case .success(let list) = result, list.array != nil, client === c, generation == connection,
+           refreshSequence == refresh, !Task.isCancelled {
+            providers = PublicProvider.list(list)
+            if modelsRequestedBeforeProviders, !providers.isEmpty {
+                modelsRequestedBeforeProviders = false
+                Task {
+                    guard client === c, generation == connection else { return }
+                    await loadAllModels()
+                }
+            }
+        }
+        return result
+    }
+
+    private func refreshFolders(_ c: RemoteConnection, connection: Int, request: Int) async {
+        guard let reply = try? await c.call(Channels.workspaceList), reply.array != nil,
+              client === c, generation == connection, folderSequence == request, !Task.isCancelled else { return }
+        workspaces = WorkspaceFolder.list(reply)
+        saveList()
     }
 
     /// Saved folders belong to the computer, not the phone's file system.
@@ -1377,10 +1511,12 @@ public final class ComputersStore {
     public func cloneRepo(_ repo: RemoteRepo, sessionId: String) async throws -> RepoCloneResult {
         guard conn == .online else { throw RelayError("Connect to the computer to add a repository.") }
         let c = try remote()
+        let connection = generation
         let reply = try await call(change: Channels.reposClone, [repo.cloneArgument, .object(["sessionId": .string(sessionId)])],
                                    timeout: Self.cloneTimeout)
         guard let result = RepoCloneResult.from(reply) else { throw RelayError("The computer’s answer wasn’t what was expected.") }
-        if case .cloned(let folders, _, _, _) = result, client === c, !folders.isEmpty {
+        if case .cloned(let folders, _, _, _) = result, client === c, generation == connection, !folders.isEmpty {
+            folderSequence += 1
             workspaces = folders
             saveList()
         }
@@ -1401,8 +1537,14 @@ public final class ComputersStore {
     public func refreshWorkspaces() async throws -> [WorkspaceFolder] {
         guard conn == .online else { throw RelayError("Connect to the computer to see its folders.") }
         let c = try remote()
-        let list = WorkspaceFolder.list(try await call(read: Channels.workspaceList, []))
-        guard client === c else { return list }
+        let connection = generation
+        folderSequence += 1
+        let request = folderSequence
+        let reply = try await call(read: Channels.workspaceList, [])
+        try Task.checkCancellation()
+        guard client === c, generation == connection, folderSequence == request else { throw CancellationError() }
+        guard reply.array != nil else { throw RelayError("The computer’s answer wasn’t what was expected.") }
+        let list = WorkspaceFolder.list(reply)
         workspaces = list
         saveList()
         return list
@@ -1416,13 +1558,15 @@ public final class ComputersStore {
     private func changeWorkspace(_ channel: String, _ value: String, refreshSummaries: Bool = false) async throws {
         guard conn == .online else { throw RelayError("Connect to the computer to manage folders.") }
         let c = try remote()
+        let connection = generation
         let result = try await call(change: channel, [.string(value)])
-        guard client === c else { return }
+        guard client === c, generation == connection else { return }
+        folderSequence += 1
         workspaces = WorkspaceFolder.list(result)
         saveList()
         if refreshSummaries {
             let list = try await c.call(Channels.sessionsSummaries)
-            guard client === c else { return }
+            guard client === c, generation == connection else { return }
             summaries = SessionSummary.visible(list)
             subagents = SessionSummary.subagents(list)
             saveList()
@@ -1431,37 +1575,51 @@ public final class ComputersStore {
 
     @discardableResult
     public func loadModels(_ providerId: String) async throws -> [ModelInfo] {
-        if let m = models[providerId] { return m }
-        let list = ModelInfo.list(try await remote().call(Channels.modelsList, [.string(providerId)], timeout: modelListTimeout))
-        models[providerId] = list
-        modelErrors[providerId] = nil
-        return list
+        if let cached = models[providerId] { return cached }
+        return try await readModels(providerId, from: remote(), connection: generation, force: false)
     }
 
-    /// Every enabled provider's models, asked in parallel; a slow or failing
-    /// provider is marked unreachable instead of holding up the others.
-    public func loadAllModels(force: Bool = false) async {
-        let enabled = providers.filter(\.enabled).map(\.id)
-        if force {
-            for id in enabled {
-                models[id] = nil
-                modelErrors[id] = nil
-            }
+    private func readModels(_ providerId: String, from c: RemoteConnection, connection: Int, force: Bool) async throws -> [ModelInfo] {
+        try Task.checkCancellation()
+        guard client === c, generation == connection else { throw CancellationError() }
+        if !force, let cached = models[providerId] { return cached }
+        let request = modelSequence[providerId, default: 0] + 1
+        modelSequence[providerId] = request
+        func current() -> Bool {
+            client === c && generation == connection && modelSequence[providerId] == request && !Task.isCancelled
         }
-        // Children report their error; the store is written here, on the main actor.
-        await withTaskGroup(of: (id: String, error: String?).self) { group in
+        do {
+            let reply = try await c.call(Channels.modelsList, [.string(providerId)], timeout: modelListTimeout)
+            guard current() else { throw CancellationError() }
+            guard reply.array != nil else { throw RelayError("The computer’s answer wasn’t what was expected.") }
+            let list = ModelInfo.list(reply)
+            models[providerId] = list
+            modelErrors[providerId] = nil
+            return list
+        } catch {
+            if current(), !(error is CancellationError) {
+                let message = error.localizedDescription
+                modelErrors[providerId] = message.hasSuffix("timed out") ? "Didn’t answer in time." : message
+            }
+            throw error
+        }
+    }
+
+    /// Every enabled provider's models, asked in parallel. Retry does not discard a warm list.
+    public func loadAllModels(force: Bool = false) async {
+        guard let c = client else { return }
+        if providers.isEmpty {
+            // The picker can open while the initial provider read is still in flight.
+            modelsRequestedBeforeProviders = true
+            return
+        }
+        let connection = generation
+        let enabled = providers.filter(\.enabled).map(\.id)
+        await withTaskGroup(of: Void.self) { group in
             for id in enabled {
                 group.addTask { [self] in
-                    do {
-                        try await self.loadModels(id)
-                        return (id, nil)
-                    } catch {
-                        return (id, error.localizedDescription)
-                    }
+                    _ = try? await readModels(id, from: c, connection: connection, force: force)
                 }
-            }
-            for await (id, m) in group {
-                if let m { modelErrors[id] = m.hasSuffix("timed out") ? "Didn’t answer in time." : m }
             }
         }
     }
@@ -1581,6 +1739,20 @@ public final class ComputersStore {
         edit(sessionId, on: computer) { $0.pinned = pinned }
     }
 
+    /// What a listed chat is watching, for the list's Cancel watchers.
+    public func activeWatches(of sessionId: String, on computer: String? = nil) async throws -> [AgentWatch] {
+        AgentRows.chips(AgentWatch.list(try await caller(computer).call(Channels.sessionWatches, [.string(sessionId)])))
+    }
+
+    /// Cancel a listed chat's watchers (`ids` nil: all of them, Mark as done) without stopping or
+    /// archiving it. The list moves the chat once the computer reads its count again.
+    public func cancelWatches(of sessionId: String, _ ids: [String]? = nil, on computer: String? = nil) async throws {
+        let r = try caller(computer)
+        try await Watchers.cancel(ids, list: { AgentWatch.list(try await r.call(Channels.sessionWatches, [.string(sessionId)])) },
+                                  cancel: { _ = try await r.call(Channels.sessionCancelWatch, [.string(sessionId), .string($0)]) })
+        if let computer, computer != activeId { schedulePeerSummaries(computer) } else { scheduleSummaries() }
+    }
+
     public func deleteChat(_ sessionId: String, on computer: String? = nil) async throws {
         _ = try await caller(computer).call(Channels.sessionDelete, [.string(sessionId)])
         if let computer, computer != activeId {
@@ -1613,11 +1785,14 @@ public final class ComputersStore {
         }
     }
 
-    /// Start a chat on the computer with a model, a folder and a tool policy.
-    public func createChat(providerId: String, modelId: String, workspaceId: String?, mode: PcSettings.ChatMode?, effort: Effort? = nil, supportingWorkspaceIds: [String] = [], chatType: String? = nil) async throws -> String {
+    /// Start a chat on the computer with a model, a folder and a tool policy. The computer starts it in its
+    /// starred configuration; `savedModeId` puts it in another one first, so the options here still win.
+    /// `settings` are Advanced's (`NewChatStart.toSend`): the ones the chat doesn't already have go in the same
+    /// call as the model, so Face ID is asked for once and the chat never runs without them.
+    public func createChat(providerId: String, modelId: String, workspaceId: String?, mode: PcSettings.ChatMode?, effort: Effort? = nil, supportingWorkspaceIds: [String] = [], chatType: String? = nil, savedModeId: String? = nil, settings: [String: JSONValue] = [:]) async throws -> String {
         let r = try remote()
         let created = try await r.call(Channels.sessionCreate, workspaceId.map { [.string($0)] } ?? [])
-        guard let session = Session.from(created) else { throw RelayError("Your computer didn’t create the chat.") }
+        guard var session = Session.from(created) else { throw RelayError("Your computer didn’t create the chat.") }
         var options: [String: JSONValue] = ["providerId": .string(providerId), "modelId": .string(modelId)]
         if let mode { options["mode"] = .string(mode.rawValue) }
         if let effort { options["effort"] = .string(effort.rawValue) }
@@ -1625,6 +1800,10 @@ public final class ComputersStore {
         if let chatType { options["chatType"] = .string(chatType) }
         do {
             guard client === r else { throw RelayError("The selected computer changed. Open the new chat on its original computer.", fromComputer: true) }
+            if let savedModeId, savedModeId != session.savedModeId {
+                session = try await applySavedMode(sessionId: session.id, modeId: savedModeId).session ?? session
+            }
+            options.merge(NewChatStart.missing(settings, from: session)) { mine, _ in mine }
             // A mode above the computer's default needs Face ID (`call(raising:)`).
             _ = try await call(raising: Channels.sessionSetOptions, [.string(session.id), .object(options)])
             guard client === r else { throw RelayError("The selected computer changed. Open the new chat on its original computer.", fromComputer: true) }
@@ -1673,6 +1852,58 @@ public final class ComputersStore {
         return s.id
     }
 
+    /// A new Video chat's model and shape, saved on the chat before its first message (agent class, no proof).
+    public func saveVideoParams(sessionId: String, params: ImageChatParams) async {
+        guard params.modelId != nil, params.shapeValid, let r = try? remote() else { return }
+        _ = try? await r.call(Channels.sessionSetOptions, [.string(sessionId), params.videoOptions])
+    }
+
+    /// The voices a Voice chat may pick and which tasks are ready (names and ids only).
+    public func voiceOptions() async throws -> VoiceOptions {
+        guard conn == .online else { throw RelayError("Reconnect to read this computer’s voices.") }
+        let r = try remote()
+        let raw = try await call(read: Channels.voicePhoneOptions)
+        guard client === r else { throw RelayError("The selected computer changed. Try again.") }
+        guard let options = VoiceOptions.from(raw) else {
+            throw RelayError("This computer did not answer with its voices. Update Nekko Agent on the computer.")
+        }
+        voiceChoices = options
+        return options
+    }
+
+    /// One file of a voice reply, read in pieces (`voice:resultFetch`) into `destination`; the computer decides what a reply may serve.
+    public func downloadVoiceFile(chat: String, message: String, file: VoiceFile, to destination: URL) async throws {
+        guard conn == .online else { throw RelayError("Reconnect to download this.") }
+        let r = try remote()
+        let part = destination.appendingPathExtension("part")
+        FileManager.default.createFile(atPath: part.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: part)
+        do {
+            defer { try? handle.close() }
+            try await VoiceResults.download(chat: chat, message: message, file: file, fetch: { args in
+                try await r.call(Channels.voiceResultFetch, args)
+            }, sink: { try handle.write(contentsOf: $0) })
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.moveItem(at: part, to: destination)
+        } catch {
+            try? FileManager.default.removeItem(at: part)
+            throw error
+        }
+    }
+
+    /// A Voice chat has the computer's voices and no model: it needs the computer connected, as an image chat does.
+    /// Its settings are saved when the person closes the settings sheet (it opens by itself on a new chat).
+    public func createVoiceChat(workspaceId: String?) async throws -> String {
+        guard conn == .online else { throw RelayError("Reconnect to start a Voice chat. Voice work runs on your computer.") }
+        let r = try remote()
+        let created = try await r.call(Channels.sessionCreate, workspaceId.map { [.string($0)] } ?? [])
+        guard let s = Session.from(created) else { throw RelayError("Your computer didn’t create the chat.") }
+        defer { scheduleSummaries() }
+        guard client === r else { throw RelayError("The selected computer changed. Open the chat on its original computer.") }
+        _ = try await r.call(Channels.sessionSetOptions, [.string(s.id), .object(["chatType": .string("voice")])])
+        return s.id
+    }
+
     /// Re-read the chat list soon (a chat was made or changed from here).
     public func reloadList() { scheduleSummaries() }
 
@@ -1682,7 +1913,52 @@ public final class ComputersStore {
         let c = try remote()
         let saved = try await call(raising: Channels.settingsUpdate, [patch])
         guard client === c else { return }
-        pcSettings = PcSettings.from(saved)
+        var next = PcSettings.from(saved)
+        // A reply without the list says nothing about it: keep the one `settings:get` read.
+        if next.savedModes == nil {
+            next.savedModes = pcSettings.savedModes
+            next.defaultSavedModeId = pcSettings.defaultSavedModeId
+        }
+        if !next.mediaConfigurationsKnown {
+            next.mediaConfigurations = pcSettings.mediaConfigurations
+            next.defaultMediaConfigurations = pcSettings.defaultMediaConfigurations
+            next.mediaConfigurationsKnown = pcSettings.mediaConfigurationsKnown
+        }
+        pcSettings = next
+    }
+
+    /// A saved-configurations write (`mediaConfigurations:save`, `:setDefault`, `:delete`): one signed Change call that
+    /// answers with the list and the stars as `settings:get` shows them, which replace the phone's copy.
+    @discardableResult
+    public func writeMediaConfigurations(_ channel: String, _ args: [JSONValue]?) async throws -> JSONValue {
+        guard let args else { throw RelayError("That name or configuration is outside what the computer accepts.") }
+        let c = try remote()
+        let reply = try await call(change: channel, args)
+        guard client === c else { return reply }
+        guard reply["mediaConfigurations"] != nil else {
+            throw RelayError("The computer did not save that. Update Nekko Agent on the computer.")
+        }
+        let next = PcSettings.from(reply)
+        pcSettings.mediaConfigurations = next.mediaConfigurations
+        pcSettings.defaultMediaConfigurations = next.defaultMediaConfigurations
+        pcSettings.mediaConfigurationsKnown = true
+        return reply
+    }
+
+    /// Put a chat in a saved mode (`savedModes:apply`). Sent plain; a mode that raises the chat's
+    /// approvals comes back `proof-required` and is sent again signed (`call(raising:)`).
+    public func applySavedMode(sessionId: String, modeId: String) async throws -> SavedModeApplyResult {
+        SavedModeApplyResult.from(try await call(raising: Channels.savedModesApply, SavedModes.applyArgs(sessionId: sessionId, modeId: modeId)))
+    }
+
+    /// Change the computer's list of saved modes (`savedModes:edit`, always a signed Change);
+    /// the reply is the list as it is now, and every computer's copy syncs from it.
+    public func editSavedModes(_ op: JSONValue) async throws {
+        let c = try remote()
+        let reply = try await call(guarded: Channels.savedModesEdit, [op])
+        guard client === c, let list = SavedModeList.from(reply) else { return }
+        pcSettings.savedModes = list.modes
+        pcSettings.defaultSavedModeId = list.defaultId
     }
 
     /// The star changes future chats on this computer, not the current chat's folder.
@@ -1713,6 +1989,7 @@ public final class ComputersStore {
         providers = []
         models = [:]
         modelErrors = [:]
+        limits = [:]
         workspaces = []
         activity = [:]
         // Another computer, or the same one later: its settings are unknown until it answers.
@@ -1723,7 +2000,54 @@ public final class ComputersStore {
         quitFromPhone = false
         imageGeneration = false
         imageModels = []
+        voiceChoices = nil
         lastError = nil
+    }
+
+    /// Keep one provider's models and plan limits current for as long as a view shows them. Every view shares
+    /// the one reading: the computer says when limits change (`limits:updated`), and a slow look every five
+    /// minutes covers what it did not say. Start it again when the computer or its connection changes.
+    public func watchProvider(_ id: String) async {
+        limitWatchers[id, default: 0] += 1
+        defer {
+            limitWatchers[id, default: 1] -= 1
+            if limitWatchers[id] == 0 { limitWatchers[id] = nil }
+        }
+        while !Task.isCancelled, client != nil {
+            async let listed = try? loadModels(id)
+            await readLimits(id)
+            _ = await listed
+            // A model list that didn't come is asked for again soon: the chip needs its name and effort.
+            do { try await Task.sleep(for: .seconds(models[id] == nil ? 30 : 300)) } catch { return }
+        }
+    }
+
+    /// Every enabled provider's limits, once: the model picker blocks what a spent limit blocks.
+    public func loadAllLimits() async {
+        await withTaskGroup(of: Void.self) { group in
+            for p in providers where p.enabled { group.addTask { [self] in await readLimits(p.id) } }
+        }
+    }
+
+    /// Ask once per `limitsInterval` at most, however many views want it. A failed read keeps the last answer.
+    private func readLimits(_ id: String) async {
+        guard let c = client, now() - (limitsReadAt[id] ?? .min / 2) >= Int64(limitsInterval * 1000) else { return }
+        limitsReadAt[id] = now()
+        guard let value = try? await c.call(Channels.limitsGet, [.string(id)]), client === c else { return }
+        let reading = ProviderLimits.from(value)
+        if limits[id] != reading { limits[id] = reading }
+    }
+
+    /// The event names a sign-in, not a provider, so it only prompts a read of what is on screen. The computer
+    /// answers those from its own cache.
+    private func limitsChanged() {
+        guard !limitWatchers.isEmpty, limitsTask == nil, let c = client else { return }
+        limitsTask = Task { [weak self, limitsInterval] in
+            do { try await Task.sleep(for: .seconds(limitsInterval)) } catch { return }
+            guard let self, self.client === c else { return }
+            self.limitsTask = nil
+            for id in self.limitWatchers.keys { await self.readLimits(id) }
+        }
     }
 
     private func scheduleSummaries() {
@@ -1757,7 +2081,7 @@ public final class ComputersStore {
     /// The live list, as the phone's saved copy (only when the user keeps one).
     private func saveList() {
         guard let cache = chatListCache, let id = activeId, summariesLoaded, savedListAt == nil else { return }
-        cache.save(id, SavedChatList(savedAt: now(), summaries: summaries, folders: workspaces))
+        cache.save(id, SavedChatList(savedAt: now(), summaries: summaries, folders: workspaces, subagents: subagents, activity: activity))
     }
 
     func learnPlatform(_ platform: String?, for id: String?, name: String? = nil) {
@@ -1793,6 +2117,16 @@ public final class ComputersStore {
         return id
     }
 
+    /// What the relay calls this computer's one notification about finished chats.
+    public func finishedNotificationId(_ id: String) -> String? {
+        secret(id).map { E2E.finishedId(room: $0.room) }
+    }
+
+    /// What the relay calls this computer's one notification about chats that wait for an answer.
+    public func needsYouNotificationId(_ id: String) -> String? {
+        secret(id).map { E2E.needsYouId(room: $0.room) }
+    }
+
     func secret(_ id: String) -> ComputerSecret? {
         if id.hasPrefix(Computer.accountPrefix) { return accountSecrets[id] }
         return store.get(Self.secretKey(id)).flatMap { try? JSONDecoder().decode(ComputerSecret.self, from: Data($0.utf8)) }
@@ -1817,9 +2151,10 @@ public final class ComputersStore {
 extension ComputersStore {
     /// UI-test fixtures only (`-uiTestModelTabs`): providers and their model lists as a
     /// computer would send them (`providers:list`, `models:list`), with no connection.
-    public func seedModelsForUITest(providers: JSONValue, models: [String: JSONValue]) {
+    public func seedModelsForUITest(providers: JSONValue, models: [String: JSONValue], limits: [String: JSONValue] = [:]) {
         self.providers = PublicProvider.list(providers)
         self.models = models.mapValues { ModelInfo.list($0) }
+        self.limits = limits.compactMapValues { ProviderLimits.from($0) }
         modelErrors = [:]
     }
 }
@@ -1852,9 +2187,11 @@ private final class HelloBox: @unchecked Sendable {
 extension ComputersStore {
     /// In-memory native UI evidence only. No secret, client, pairing or persistence is created.
     public func seedParityFixture(step: Int = 0) {
+        ready = true
         computers = [Computer(id: "parity-fixture", name: "Fixture Mac", relayUrl: "ws://127.0.0.1:1", pairedAt: 0)]
         activeId = "parity-fixture"
         conn = .online
+        listReads["parity-fixture"] = .fresh
         summariesLoading = false
         summariesLoaded = true
         workspaces = [WorkspaceFolder(id: "app", name: "App", path: "/Projects/App"), WorkspaceFolder(id: "docs", name: "Docs", path: "/Projects/Docs")]
@@ -1870,6 +2207,43 @@ extension ComputersStore {
         ])
         activity = ["input": .needsYou]
         if step < 2 { activity["moving"] = .running }
+    }
+
+    /// In-memory evidence for New chat over a long list (#5956): three computers with `each` chats, three Claude
+    /// accounts and a ChatGPT one, and recent chats on several of them. Nothing connects or is saved.
+    public func seedManyChatsFixture(each: Int) {
+        seedParityFixture()
+        computers = [("one", "Studio Mac"), ("two", "MacBook"), ("three", "Linux PC")].map {
+            Computer(id: $0.0, name: $0.1, relayUrl: "ws://127.0.0.1:1", pairedAt: 0)
+        }
+        activeId = "one"
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let used = [("acme", "claude-opus-5-6"), ("chatgpt", "gpt-6.3-astra"), ("northwind", "claude-opus-5-6"), ("personal", "claude-sonnet-5-6")]
+        func chats(_ computer: String) -> [SessionSummary] {
+            SessionSummary.visible(.array((0..<each).map { i in
+                let (provider, model) = used[i % used.count]
+                return ["id": .string("\(computer)-\(i)"), "title": .string("Chat \(i) on \(computer)"), "exchangeCount": 2,
+                        "updatedAt": .int(now - Int64(i) * 600_000), "providerId": .string(provider), "modelId": .string(model),
+                        "firstUserText": "Look at this", "lastReplyText": "Done"]
+            }))
+        }
+        summaries = chats("one")
+        activity = [:]
+        for id in ["two", "three"] {
+            listReads[id] = .fresh
+            peers[id] = Peer(conn: .online, summaries: chats(id), loaded: true)
+        }
+        func account(_ scope: String, _ name: String, _ plan: String) -> JSONValue {
+            ["signedIn": true, "email": "alex@example.test", "scope": .string(scope), "name": .string(name), "plan": .string(plan)]
+        }
+        let levels: JSONValue = ["levels": [["effort": "low"], ["effort": "medium"], ["effort": "high"], ["effort": "xhigh"], ["effort": "max"]], "default": "medium"]
+        let claude: JSONValue = [["id": "claude-opus-5-6", "name": "Claude Opus 5.6", "effort": levels], ["id": "claude-sonnet-5-6", "name": "Claude Sonnet 5.6", "effort": levels]]
+        seedModelsForUITest(providers: [
+            ["id": "acme", "kind": "claude-code", "label": "Claude subscription", "enabled": true, "account": account("organization", "Acme Works", "team")],
+            ["id": "northwind", "kind": "claude-code", "label": "Claude subscription · 2", "enabled": true, "account": account("organization", "Northwind", "team")],
+            ["id": "personal", "kind": "claude-code", "label": "Claude subscription · 3", "enabled": true, "account": account("personal", "Personal", "pro")],
+            ["id": "chatgpt", "kind": "chatgpt", "label": "ChatGPT (subscription)", "enabled": true],
+        ], models: ["acme": claude, "northwind": claude, "personal": claude, "chatgpt": [["id": "gpt-6.3-astra", "name": "GPT-6.3-Astra", "effort": levels]]])
     }
 
     /// In-memory evidence for the search inside messages (#3448): two chats and, unless

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_configurations">Configurations</string>
+    <string name="media_task_create">Create</string>
+    <string name="media_task_edit">Edit</string>
+    <string name="media_task_words">From words</string>
+    <string name="media_task_photo">From a photo</string>
+    <string name="media_task_auto">Chosen for you from whether a photo is in the box.</string>
+    <string name="media_persona_photo">Makes and edits pictures · this computer</string>
+    <string name="media_persona_video">Makes clips from words or a photo · this computer</string>
+    <string name="media_choose_model">Choose a model</string>
+    <string name="media_shape">Shape</string>
+    <string name="media_shape_square">Square</string>
+    <string name="media_shape_wide">Wide</string>
+    <string name="media_shape_tall">Tall</string>
+    <string name="media_shape_landscape">Landscape</string>
+    <string name="media_shape_portrait">Portrait</string>
+    <string name="media_shape_custom">Custom %1$s</string>
+    <string name="media_advanced">Advanced</string>
+    <string name="media_no_model_photo">No picture model yet</string>
+    <string name="media_no_model_photo_note">A picture model makes and edits pictures on this computer. Get one in Model Server there.</string>
+    <string name="media_no_model_video">No video model yet</string>
+    <string name="media_no_model_video_note">A video model makes clips from words or a photo on this computer. Get one in Model Server there.</string>
+    <string name="media_chip">Configurations: %1$s</string>
+    <string name="media_saved">Saved · %1$d</string>
+    <string name="media_saved_default">Default</string>
+    <string name="media_saved_failed">Couldn’t use that configuration. %1$s</string>
+    <string name="voicechat_redo">Redo</string>
+    <string name="voicechat_read_again">Read again</string>
+    <string name="voicechat_reading_again">Reading again…</string>
+    <string name="voicechat_redo_words">Words</string>
+    <string name="voicechat_voice_keep">Same voice</string>
+    <string name="voicechat_redo_all_parts">Redo all parts</string>
+    <string name="voicechat_redo_all_lines">Redo all lines</string>
+    <string name="voicechat_lines">Script · %1$d lines</string>
+    <string name="voicechat_version">v%1$d</string>
+    <string name="voicechat_redo_failed">Couldn’t read it again. %1$s</string>
+    <string name="voicechat_cancel">Cancel</string>
+    <string name="voicechat_file_use">File: %1$s</string>
+    <string name="voicechat_file_read">Reads: %1$s</string>
+    <string name="voicechat_file_pick">Files in this chat</string>
+    <string name="voicechat_file_newest">Newest · %1$s</string>
+    <string name="voicechat_attach_files">Attach a recording, video, text or Markdown file</string>
+</resources>

@@ -133,7 +133,7 @@ fn rig(access: DeviceAccess) -> Rig {
             .devices
             .lock()
             .unwrap()
-            .push((id.into(), PhoneDevice { access, key: Some(public.clone()), computer: false }));
+            .push((id.into(), PhoneDevice { access, key: Some(public.clone()), computer: false, owner: false }));
     }
     let calls: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
     let terminals = PhoneTerminals::new();

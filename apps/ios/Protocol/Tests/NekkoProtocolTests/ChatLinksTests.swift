@@ -91,6 +91,121 @@ final class ChatLinksTests: XCTestCase {
         XCTAssertEqual(cards.map(\.title), ["My proto", "Notes v2", "Report final", "X"])
     }
 
+    // MARK: Named files, relative paths and cards under their paragraph (#5181)
+
+    func testRelativeLinksResolveAgainstTheChatsFolder() throws {
+        let base = "/Users/a/proj"
+        XCTAssertEqual(ChatLinks.classify("reports/x.html", base: base), .artifact("/Users/a/proj/reports/x.html"))
+        XCTAssertEqual(ChatLinks.classify("./x.html#top", base: base), .artifact("/Users/a/proj/x.html"))
+        XCTAssertEqual(ChatLinks.classify("../shared/y.png", base: base), .artifact("/Users/a/shared/y.png"))
+        XCTAssertEqual(ChatLinks.classify("a%20b/c.pdf", base: base), .artifact("/Users/a/proj/a%20b/c.pdf"), "as the computer's gate reads it")
+        XCTAssertEqual(ChatLinks.classify("a:b/c.pdf", base: base), .unsupported)
+        XCTAssertEqual(ChatLinks.classify("<reports\\x.html>", base: "C:\\work\\proj\\"), .artifact("C:/work/proj/reports/x.html"))
+        XCTAssertEqual(ChatLinks.classify("x.html", base: "/"), .artifact("/x.html"))
+        XCTAssertEqual(ChatLinks.classify(try XCTUnwrap(URL(string: "reports/x.html")), base: base), .artifact("/Users/a/proj/reports/x.html"))
+        // Without a folder, or for what is not a file, a relative link stays text.
+        XCTAssertEqual(ChatLinks.classify("reports/x.html", base: nil), .unsupported)
+        XCTAssertEqual(ChatLinks.classify("build.sh", base: base), .unsupported)
+        XCTAssertEqual(ChatLinks.classify("#top", base: base), .unsupported)
+        XCTAssertEqual(ChatLinks.classify("//host/x.html", base: base), .unsupported)
+        XCTAssertEqual(ChatLinks.classify("javascript:x.html", base: base), .unsupported)
+        XCTAssertEqual(ChatLinks.classify("C:x.html", base: base), .unsupported)
+        XCTAssertEqual(ChatLinks.classify("reports/x.html", base: "relative/base"), .unsupported)
+        // Absolute and web links do not move.
+        XCTAssertEqual(ChatLinks.classify("/tmp/a.html", base: base), .artifact("/tmp/a.html"))
+        XCTAssertEqual(ChatLinks.classify("https://e.com/a.html", base: base), .web(try XCTUnwrap(URL(string: "https://e.com/a.html"))))
+    }
+
+    func testACodeSpanThatIsOnePathIsANamedOutput() {
+        for ok in ["reports/strip-design.html", "./a.svg", "../x/y.PNG", "/Users/a/x.pdf", "C:\\a\\b.webp", "file:///tmp/a%20b.jpg", "shot.png", " icon.gif "] {
+            XCTAssertNotNil(ChatLinks.namedOutputPath(code: ok), ok)
+        }
+        XCTAssertEqual(ChatLinks.namedOutputPath(code: " icon.gif "), "icon.gif")
+        for no in ["npm run build.html", "src/App.tsx", "notes.md", "data.json", "https://e.com/a.html", "a.html b.png", "x.html5", "file://host/a.html", "", "folder/"] {
+            XCTAssertNil(ChatLinks.namedOutputPath(code: no), no)
+        }
+    }
+
+    func testNamedFilesAreCardsOnlyWithAFolderOrTheirOwnSpan() throws {
+        let base = "/Users/a/proj"
+        let text = """
+        I built `reports/strip-design.html` and saved the shot to shots/after.png. Also `icon.svg`,
+        the plain name logo.png in prose, `src/App.tsx`, `npm run x.html` and a URL https://e.com/docs/a.html.
+        ```
+        `fenced/page.html` and fenced/other.html
+        ```
+        """
+        let cards = ChatLinks.previews(in: text, base: base)
+        XCTAssertEqual(cards.map(\.target), [.artifact("/Users/a/proj/reports/strip-design.html"), .artifact("/Users/a/proj/shots/after.png"),
+                                             .artifact("/Users/a/proj/icon.svg")])
+        XCTAssertEqual(cards.map(\.named), [true, true, true])
+        XCTAssertEqual(cards[0].title, "Strip design")
+        XCTAssertEqual(cards[0].detail, "strip-design.html")
+        // With no folder, only absolute names count.
+        XCTAssertEqual(ChatLinks.previews(in: text), [])
+        XCTAssertEqual(ChatLinks.previews(in: "`/Users/a/x.html` and /tmp/y.pdf.").map(\.target), [.artifact("/Users/a/x.html"), .artifact("/tmp/y.pdf")])
+    }
+
+    /// The rules of the computer's gate (`namedOutputPaths`, `namedArtifactPath`), so a chip never points at a file it refuses.
+    func testNamedFilesFollowTheGatesRules() {
+        let base = "/p"
+        func targets(_ text: String) -> [String] {
+            ChatLinks.previews(in: text, base: base).compactMap { if case .artifact(let a) = $0.target { return a } else { return nil } }
+        }
+        XCTAssertEqual(targets("`index.html`"), ["/p/index.html"], "a bare name in a code span counts")
+        XCTAssertEqual(targets("`a//b.html` `a b.html` `npm run a/b.html` `x.md`"), [])
+        XCTAssertEqual(targets("see C:/out/x.png and sub/y.pdf, not a.html.bak or sub/z.html5 or http://e.com/q/w.png"), ["C:/out/x.png", "/p/sub/y.pdf"])
+        XCTAssertEqual(targets("```\n`a/b.html`\nc/d.html"), [], "an unclosed fence runs to the end")
+        XCTAssertEqual(targets("foo:bar/y.png and a/b/c.png"), ["/p/a/b/c.png"], "a path after a colon is not a path")
+        XCTAssertEqual(ChatLinks.previews(in: "`a/b.html`", base: nil), [], "no folder, no relative name")
+        XCTAssertEqual(targets("`../../../x.png`"), ["/x.png"])
+    }
+
+    func testLinkingAFileAnywhereMakesItsCardUnconditional() {
+        let base = "/p"
+        let named = ChatLinks.previews(in: "`out/x.html` then [the page](out/x.html) and [again](/p/out/X.html)", base: base)
+        XCTAssertEqual(named.count, 1)
+        XCTAssertFalse(named[0].named, "a link is a promise the file exists")
+        XCTAssertEqual(named[0].title, "the page")
+        XCTAssertTrue(ChatLinks.previews(in: "`out/x.html`", base: base)[0].named)
+        // Relative links and images are cards too.
+        let rel = ChatLinks.previews(in: "[Design](designs/a.html) ![chart](charts/c.png)", base: base)
+        XCTAssertEqual(rel.map(\.target), [.artifact("/p/designs/a.html"), .artifact("/p/charts/c.png")])
+        XCTAssertEqual(rel.map(\.named), [false, false])
+    }
+
+    func testCardsFollowTheFirstBlockThatNamesTheirFile() {
+        let blocks = MarkdownParser.blocks("""
+        Intro with `a/one.html`.
+
+        - first `a/two.html`
+          - nested [three](a/three.png)
+        - again [one](a/one.html)
+
+        ```
+        `a/code.html`
+        ```
+
+        | File |
+        | --- |
+        | `a/cell.pdf` |
+
+        > quoted `a/quote.svg`
+
+        Closing http://localhost:3000 and a/two.html
+        """)
+        let cards = ChatLinks.cards(forBlocks: blocks.map(\.namingSource), base: "/p")
+        XCTAssertEqual(cards.count, blocks.count)
+        let names = cards.map { $0.map(\.detail) }
+        XCTAssertEqual(names.filter { !$0.isEmpty }, [["one.html"], ["two.html", "three.png"], ["cell.pdf"], ["quote.svg"], ["localhost:3000"]])
+        XCTAssertTrue(cards.last?.contains { $0.detail == "two.html" } == false, "one card per file")
+    }
+
+    func testAReplyWithNothingToNameHasNoCardsAndReadsNothing() {
+        XCTAssertEqual(ChatLinks.previews(in: "", base: "/p"), [])
+        XCTAssertEqual(ChatLinks.previews(in: "Plain `code` and [site](https://e.com).", base: "/p"), [])
+    }
+
     func testArtifactKinds() {
         XCTAssertEqual(ArtifactKind(path: "/a/b.HTML"), .html)
         XCTAssertEqual(ArtifactKind(path: "/a/b.webp"), .image)

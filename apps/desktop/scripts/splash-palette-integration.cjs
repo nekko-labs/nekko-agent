@@ -33,8 +33,6 @@ async function main() {
     stdin: { contents: `import * as splash from ${JSON.stringify(path.join(source, 'splash.ts'))}; import { saveKit } from ${JSON.stringify(path.join(source, 'components/cloud/RecoveryKeyDialog.tsx'))}; window.fixture = { ...splash, saveKit };`, resolveDir: repo, loader: 'ts' },
     bundle: true, format: 'iife', outfile: path.join(out, 'fixture.js'), jsx: 'automatic', loader: { '.css': 'empty' },
     alias: { '@nekko-agent/shared': path.join(repo, 'packages/shared/src/index.ts') },
-    // Expose the existing download handler only inside this fixture, not in the shipping API.
-    plugins: [{ name: 'recovery-kit-handler', setup(build) { build.onLoad({ filter: /RecoveryKeyDialog\.tsx$/ }, args => ({ contents: fs.readFileSync(args.path, 'utf8') + '\nexport { saveKit };', loader: 'tsx' })); } }],
   });
   fs.writeFileSync(path.join(out, 'index.html'), '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'self\' data: blob:; script-src \'self\'; style-src \'unsafe-inline\'; connect-src \'none\'"><style>:root{--paper:#0c0c11}body{margin:0;background:#0c0c11;color:white}</style></head><body><script src="fixture.js"></script></body></html>');
   session.defaultSession.webRequest.onBeforeRequest((details, done) => done({ cancel: !/^(file:|data:|blob:)/.test(details.url) }));

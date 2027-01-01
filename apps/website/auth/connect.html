@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Signing in · Nekko Agent</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=plum-white-2" />
+    <style>
+      :root { color-scheme: light dark; --bg: #fbf6f8; --fg: #1c1720; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #0c0c11; --fg: #ece8ef; } }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; padding: 0 16px; }
+      main { max-width: 32rem; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p id="msg">Finishing sign-in in Nekko Agent…</p>
+    </main>
+    <script>
+      // A connector's provider (Atlassian, Trello, ...) sends the browser here with ?code=…&state=<port>.<random>
+      // (Trello: #token=… in the fragment, state in the query). The page only relays them, untouched, to the
+      // app listening on this computer's loopback port. Nothing is stored, no cookie is set, nothing else loads.
+      (function () {
+        var m = /^(\d{1,5})\.[^&]*$/.exec(new URLSearchParams(location.search).get('state') || '');
+        var port = m ? Number(m[1]) : 0;
+        if (port < 1024 || port > 65535) {
+          document.getElementById('msg').textContent = 'This sign-in link is incomplete. Start the sign-in again from Nekko Agent.';
+          return;
+        }
+        // error=access_denied travels the same way, so the app can say "Cancelled".
+        location.replace('http://127.0.0.1:' + port + '/callback' + location.search + location.hash);
+      })();
+    </script>
+  </body>
+</html>

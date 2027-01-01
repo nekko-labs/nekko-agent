@@ -186,6 +186,14 @@ fn guesses_modality_and_context_as_the_host_does() {
 }
 
 #[test]
+fn sighted_architectures_without_vl_in_the_name_are_vision_before_a_projector_is_found() {
+    for arch in ["qwen35", "qwen35moe", "qwen4exp", "inkling2_loop"] {
+        assert_eq!(model_modality(Some(arch), None, false, None), "vision", "{arch}");
+    }
+    assert_eq!(model_modality(Some("qwen3"), None, false, None), "chat");
+}
+
+#[test]
 fn discovers_a_renamed_gguf_dflash_head_from_its_header() {
     let dir = scratch("gguf-dflash-discovery");
     let head = dir.join("renamed.gguf");

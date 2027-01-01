@@ -65,4 +65,70 @@
     <string name="welcome_cloud_open">打开 Nekko Cloud</string>
     <string name="welcome_tailscale_title">或通过 Tailscale 配对</string>
     <string name="welcome_tailscale_body">在电脑和这部手机上安装 Tailscale，并登录同一个 tailnet。然后在电脑上的 Nekko Agent 中开启远程访问，并选择 配对手机。</string>
+    <string name="cloud_account_manage">管理账户</string>
+
+    <!-- Account screen (#4284) -->
+    <string name="account_title">账户</string>
+    <string name="account_section_plan">套餐</string>
+    <string name="account_plan_free">Nekko Cloud Free</string>
+    <string name="account_plan_trial">Nekko Cloud Trial</string>
+    <string name="account_plan_pro">Nekko Cloud Pro</string>
+    <string name="account_plan_enterprise">Nekko Cloud Enterprise</string>
+    <string name="account_manage_billing">管理账单</string>
+    <string name="account_manage_billing_sub">在 nekkoagent.com 管理你的账户</string>
+    <string name="account_section_email_prefs">邮件偏好</string>
+    <string name="account_pref_marketing">产品新闻和更新</string>
+    <string name="account_pref_product_updates">功能公告</string>
+    <string name="account_section_devices">已登录设备</string>
+    <string name="account_devices_current">此设备</string>
+    <string name="account_devices_sign_out">退出登录</string>
+    <string name="account_devices_sign_out_others">退出所有其他设备</string>
+    <string name="account_devices_sign_out_others_confirm">退出其他 %1$d 台设备？</string>
+    <string name="account_devices_sign_out_others_confirm_msg">这些设备需要重新登录才能使用 Nekko Cloud。</string>
+    <string name="account_devices_revoked_count">已退出 %1$d 台设备。</string>
+    <string name="account_section_data">数据</string>
+    <string name="account_download_data">下载我的数据</string>
+    <string name="account_download_data_sub">账户、聊天和偏好设置的副本</string>
+    <string name="account_downloading">正在准备导出…</string>
+    <string name="account_close_account">关闭账户</string>
+    <string name="account_close_account_sub">14 天宽限期后删除</string>
+    <string name="account_delete_account">删除账户</string>
+    <string name="account_delete_account_sub">永久，立即生效</string>
+    <!-- Close account screen (#4284) -->
+    <string name="account_close_title">关闭你的账户</string>
+    <string name="account_close_section_deleted">将被删除的内容</string>
+    <string name="account_close_item_account">你的账户和登录</string>
+    <string name="account_close_item_chats">同步的聊天和文件</string>
+    <string name="account_close_item_subscription">订阅（立即取消）</string>
+    <string name="account_close_section_kept">依法保留</string>
+    <string name="account_close_item_invoices">发票和付款记录（7 年）</string>
+    <string name="account_close_grace">你的账户将在 14 天后删除。在此之前，你可以随时重新登录来恢复账户。</string>
+    <string name="account_close_confirm_btn">关闭账户</string>
+    <string name="account_close_working">正在关闭账户…</string>
+    <!-- Delete account screen (#4284) -->
+    <string name="account_delete_title">删除你的账户</string>
+    <string name="account_delete_body">此操作不可撤销。你的账户、同步的聊天和订阅将立即删除。根据法律要求，发票将保留 7 年。</string>
+    <string name="account_delete_confirm_label">输入你的邮箱地址以确认</string>
+    <string name="account_delete_confirm_btn">删除账户</string>
+    <string name="account_delete_working">正在删除账户…</string>
+    <!-- Reopen account screen (#4284) -->
+    <string name="account_reopen_title">你的账户正在关闭</string>
+    <string name="account_reopen_body">你已开始关闭此账户。除非你现在恢复，否则它将在 %1$s 被永久删除。</string>
+    <string name="account_reopen_btn">恢复账户</string>
+    <string name="account_reopen_working">正在恢复…</string>
+    <string name="account_reopen_sign_out">改为退出登录</string>
+    <!-- Signed-in devices screen (#4284) -->
+    <string name="account_sessions_title">已登录设备</string>
+    <string name="account_sessions_empty">没有其他设备。</string>
+    <string name="account_sessions_revoke_title">退出 %1$s？</string>
+    <string name="account_sessions_revoke_msg">该设备需要重新登录。</string>
+    <string name="account_sessions_revoke_btn">退出</string>
+    <string name="account_sessions_last_used">上次使用 %1$s</string>
+    <string name="account_sessions_never_used">从未使用</string>
+    <string name="account_sessions_has_sync">同步聊天</string>
+
+    <!-- Coming soon and waitlist (#4628) -->
+    <string name="cloud_coming_soon_title">Nekko Cloud 即将推出</string>
+    <string name="cloud_coming_soon_body">我们正在逐步开放 Nekko Cloud。加入候补名单，轮到你时我们会通知你。</string>
+    <string name="cloud_join_waitlist">加入候补名单</string>
 </resources>

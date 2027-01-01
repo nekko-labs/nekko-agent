@@ -2,152 +2,52 @@ import NekkoKit
 import NekkoProtocol
 import SwiftUI
 
-/// The computer's automations: its tasks and workflows, how each last went,
-/// and Run now. Setting them up and changing them happens on the computer.
+/// Fleet and Automations as one flow map, or the office welcome while the computer has no automations yet.
 struct AutomationsView: View {
     @Environment(ComputersStore.self) private var store
-    @Environment(\.palette) private var palette
     @State private var model: AutomationsModel?
-    @State private var running: String?
-    @State private var failed: String?
+    @State private var waiting: WaitingAutomationsModel?
+    @State private var map: AutomationMapModel?
+    @State private var allocation: FleetAllocationModel?
+
+    @AppStorage("automation_office_dismissed") private var officeDismissed = false
+    @State private var showExamples = false
+
+    private var canShowOffice: Bool {
+        guard let model else { return false }
+        // A computer from before these automations has to be updated first, which only the map says.
+        return model.loaded && !model.loading && model.error == nil && model.isEmpty && map?.computerIsOlder != true
+    }
 
     var body: some View {
-        List {
-            if let model {
-                content(model)
+        Group {
+            if canShowOffice && (!officeDismissed || showExamples) {
+                AutomationOfficeWelcome(pausedNote: model?.paused == true ? AutomationMapView.pausedNote(store) : nil) {
+                    officeDismissed = true
+                    showExamples = false
+                }
+            } else if let map {
+                AutomationMapView(model: map, waiting: waiting, allocation: allocation, mic: !ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("-uiTestAutomation") },
+                                  onExamples: canShowOffice ? { showExamples = true } : nil)
+            } else {
+                // Something must be here: a task on an empty view never runs, and it is what makes the map.
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .listStyle(.insetGrouped)
         .appBackground()
         .navigationTitle("Automations")
         .navigationBarTitleDisplayMode(.inline)
-        .overlay { if model?.loaded != true { ProgressView() } }
-        .pawRefreshable { await model?.load() }
         .task {
             if model == nil { model = AutomationsModel(store: store) }
-            await model?.load()
+            if waiting == nil { waiting = WaitingAutomationsModel(store: store) }
+            if map == nil { map = AutomationMapModel(store: store) }
+            if allocation == nil { allocation = store.sharedAllocation() }
+            waiting?.follow()
+            async let questions: Void? = waiting?.load()
+            async let list: Void? = model?.load()
+            _ = await (questions, list)
         }
-        .alert("Couldn’t run it", isPresented: Binding(get: { failed != nil }, set: { if !$0 { failed = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(failed ?? "") }
-    }
-
-    @ViewBuilder private func content(_ model: AutomationsModel) -> some View {
-        let computer = store.active?.name ?? "your computer"
-        if model.paused {
-            Label("Automations are paused on \(computer). Run now still works.", systemImage: "pause.circle")
-                .font(.footnote).foregroundStyle(palette.warning).listRowBackground(Color.clear)
-        }
-        if let e = model.error {
-            Label(e, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger)
-        } else if model.loaded && model.isEmpty {
-            Text("No automations yet. Set them up on \(computer), and run them from here.")
-                .font(.subheadline).foregroundStyle(palette.inkSoft).listRowBackground(Color.clear)
-        }
-        if !model.tasks.isEmpty {
-            Section {
-                ForEach(model.tasks) { t in
-                    AutomationRow(title: t.title, detail: t.cadence, status: taskStatus(t), result: t.lastResult,
-                                  lastRun: t.lastRunAt, started: model.started.contains(t.id), busy: running == t.id) {
-                        run(t.id) { try await model.run(task: t.id) }
-                    }
-                }
-            } header: { SectionTitle("Tasks") }
-        }
-        if !model.workflows.isEmpty {
-            Section {
-                ForEach(model.workflows) { w in
-                    AutomationRow(title: w.name, detail: workflowDetail(w), status: workflowStatus(w), result: w.description,
-                                  lastRun: w.lastRunAt, started: model.started.contains(w.id), busy: running == w.id) {
-                        run(w.id) { try await model.run(workflow: w.id) }
-                    }
-                }
-            } header: { SectionTitle("Workflows") }
-        }
-    }
-
-    private func run(_ id: String, _ body: @escaping () async throws -> Void) {
-        running = id
-        Task {
-            do {
-                try await body()
-                Haptics.tap()
-            } catch {
-                failed = error.localizedDescription
-            }
-            running = nil
-        }
-    }
-
-    private func taskStatus(_ t: AutomationTask) -> (String, Color)? {
-        if t.failed { return ("Last run failed", palette.danger) }
-        if t.paused { return ("Paused", palette.inkSoft) }
-        if t.status == "done" { return ("Done", palette.success) }
-        return nil
-    }
-
-    private func workflowDetail(_ w: AutomationWorkflow) -> String {
-        let steps = w.stepCount == 1 ? "1 step" : "\(w.stepCount) steps"
-        return [w.category.isEmpty ? nil : w.category, steps, w.enabled ? nil : "Off"].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    private func workflowStatus(_ w: AutomationWorkflow) -> (String, Color)? {
-        switch w.lastStatus {
-        case "success"?: return ("Last run passed", palette.success)
-        case "failure"?: return ("Last run failed", palette.danger)
-        case "running"?, "queued"?: return ("Running", palette.info)
-        case "cancelled"?: return ("Last run cancelled", palette.inkSoft)
-        default: return nil
-        }
-    }
-}
-
-private struct AutomationRow: View {
-    let title: String
-    let detail: String
-    let status: (String, Color)?
-    let result: String?
-    let lastRun: Int64?
-    let started: Bool
-    let busy: Bool
-    var run: () -> Void
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.body.weight(.medium)).foregroundStyle(palette.ink)
-                    Text(detail).font(.footnote).foregroundStyle(palette.inkSoft)
-                }
-                Spacer(minLength: 8)
-                Button(action: run) {
-                    Group {
-                        if busy { ProgressView().controlSize(.small) } else { Text(started ? "Started" : "Run now") }
-                    }
-                    .font(.footnote.weight(.semibold))
-                    .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
-                    .foregroundStyle(started ? palette.inkSoft : palette.accent)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(busy)
-                .accessibilityLabel(started ? "\(title) started" : "Run \(title) now")
-                .accessibilityIdentifier("automations.run")
-            }
-            if let status {
-                Text(status.0).font(.caption.weight(.semibold)).foregroundStyle(status.1)
-            }
-            if let lastRun {
-                Text("Last run \(Date(timeIntervalSince1970: Double(lastRun) / 1000), format: .relative(presentation: .named))")
-                    .font(.caption).foregroundStyle(palette.inkFaint)
-            }
-            if let result, !result.isEmpty {
-                Text(result).font(.footnote).foregroundStyle(palette.inkSoft).lineLimit(4)
-            }
-        }
-        .padding(.vertical, 2)
-        .accessibilityElement(children: .contain)
+        .onDisappear { waiting?.unfollow() }
     }
 }
 
@@ -181,14 +81,18 @@ struct UsageView: View {
         if model.loaded && model.places.isEmpty {
             Text("No usage recorded yet.").font(.subheadline).foregroundStyle(palette.inkSoft)
         }
-        if model.places.count > 1 {
+        if model.places.count > 1 && model.places.contains(where: { $0.summary != nil }) {
             let t = model.total
             Section {
                 LabeledContent("Tokens", value: Self.tokens(t.tokens))
                 LabeledContent("On a subscription", value: Self.tokens(t.subscriptionTokens))
                 LabeledContent("API", value: Self.tokens(t.apiTokens))
-                LabeledContent("Estimated API spend", value: Self.money(t.apiCost))
-                if t.offline > 0 {
+                if model.places.contains(where: { $0.priced && $0.summary != nil }) {
+                    LabeledContent("Estimated API spend", value: Self.money(t.apiCost))
+                }
+                if model.places.contains(where: { !$0.online && $0.summary == nil }) {
+                    Text("Totals include only places with available usage.").font(.footnote).foregroundStyle(palette.inkSoft)
+                } else if t.offline > 0 {
                     Text("Some places are offline: their last numbers are counted.").font(.footnote).foregroundStyle(palette.inkSoft)
                 }
             } header: { SectionTitle(String(localized: "All places")) }
@@ -218,6 +122,26 @@ private struct UsagePlaceSection: View {
     var body: some View {
         Section {
             status
+            if let m = usage.summary?.spending {
+                Subheading(text: m.month + " · UTC")
+                LabeledContent("API spending", value: UsageView.money(m.reportedUsd + m.estimatedUsd + (m.peerUsd ?? 0)))
+                if let peers = m.peerUsd {
+                    LabeledContent("Other computers", value: UsageView.money(peers))
+                }
+                LabeledContent("Reported", value: UsageView.money(m.reportedUsd))
+                LabeledContent("Estimated", value: UsageView.money(m.estimatedUsd))
+                if let cap = m.limitUsd {
+                    LabeledContent("Monthly limit", value: UsageView.money(cap))
+                    if let percent = m.alertPercent {
+                        Text("Monthly spending reached the \(percent)% threshold.").foregroundStyle(palette.warning)
+                    }
+                }
+                if (m.unpricedRecords ?? 0) > 0 { Text("Some prices are unavailable.").foregroundStyle(palette.inkSoft) }
+                Subheading(text: String(localized: "Estimated savings"))
+                LabeledContent("Prompt caching", value: UsageView.money(m.cacheNetUsd))
+                LabeledContent("Code mode", value: UsageView.money(m.codeModeNetUsd))
+                LabeledContent("GPU electricity", value: m.gpuElectricityUsd.map(UsageView.money) ?? String(localized: "Not counted"))
+            }
             if !usage.plans.isEmpty || !usage.subscriptionModels.isEmpty {
                 Subheading(text: String(localized: "Subscriptions"))
                 ForEach(usage.plans) { plan in
@@ -279,10 +203,11 @@ private struct UsagePlaceSection: View {
         if let e = usage.error {
             Label(e, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger)
         }
-        if !usage.online && usage.isEmpty {
-            Text("Offline. Its usage shows here when it reconnects.").font(.footnote).foregroundStyle(palette.inkSoft)
+        if !usage.online, let date = usage.lastReadAt {
+            Text("Last updated \(date.formatted(date: .abbreviated, time: .shortened))")
+                .font(.footnote).foregroundStyle(palette.inkSoft)
         } else if !usage.online {
-            Text("Offline. These are the last numbers it gave.").font(.footnote).foregroundStyle(palette.inkSoft)
+            Text("Usage will appear when this computer reconnects.").font(.footnote).foregroundStyle(palette.inkSoft)
         } else if usage.isEmpty {
             Text("No usage recorded yet.").font(.footnote).foregroundStyle(palette.inkSoft)
         }

@@ -13,6 +13,7 @@ on:
       - apps/desktop/electron-builder.yml
       - apps/desktop/build/**
       - apps/desktop/scripts/after-pack.cjs
+      - apps/desktop/scripts/sign-windows-files.cjs
       - apps/desktop/scripts/sign-mac.cjs
       - apps/desktop/scripts/sign-mac-dry-run.cjs
       - apps/desktop/scripts/check-provisioning-profile.cjs
@@ -72,8 +73,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       # Electron and the tools electron-builder fetches from GitHub (NSIS,
       # signing helpers), kept in the Actions cache. The nightly on main saves
       # it and a tag build restores it, so a GitHub download outage cannot
@@ -154,8 +155,9 @@ jobs:
           if (Test-Path (Join-Path $dir 'NekkoAgent.exe')) { throw 'Uninstall left NekkoAgent.exe behind.' }
           'Install and uninstall OK.'
 
-      # The drag-to-install window: the background, the Finder layout and the
-      # Applications link all have to make it into the image.
+      # The installer card window (decision 0135): the background, the Finder
+      # layout, "Install Nekko Agent.app" and the app in the install folder all
+      # have to make it into the image. There is no Applications link any more.
       - name: Check the macOS disk image layout
         if: runner.os == 'macOS'
         shell: bash
@@ -168,10 +170,10 @@ jobs:
           [ "$(basename "$mnt")" = 'Nekko Agent' ] || { echo "Volume is named '$(basename "$mnt")', expected 'Nekko Agent'." >&2; exit 1; }
           [ -f "$mnt/.background.tiff" ] || { echo 'No background image in the disk image.' >&2; exit 1; }
           [ -f "$mnt/.DS_Store" ] || { echo 'No Finder layout (.DS_Store) in the disk image.' >&2; exit 1; }
-          [ "$(readlink "$mnt/Applications")" = '/Applications' ] || { echo 'No Applications link.' >&2; exit 1; }
+          [ -d "$mnt/Install Nekko Agent.app" ] || { echo 'No Install Nekko Agent.app in the disk image.' >&2; exit 1; }
+          ls -d "$mnt"/install/*.app || { echo 'No app in the install folder of the disk image.' >&2; exit 1; }
           # HiDPI: the tiff must carry both the 1x and the 2x image.
           tiffutil -info "$mnt/.background.tiff" | tee /dev/stderr | grep -c 'Image Width' | grep -q 2
-          ls -d "$mnt"/*.app
 
       # A nightly's installers stay workflow artifacts, never a GitHub release:
       # they are unsigned, and the desktop updater reads releases

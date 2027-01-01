@@ -10,6 +10,13 @@
 
 use serde::Deserialize;
 
+/// This engine's version: the release it was built for, when the build names one
+/// (the npm packages), else the workspace's, which releases do not bump.
+pub const VERSION: &str = match option_env!("NEKKO_BUILD_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Config {
@@ -56,10 +63,19 @@ pub struct Config {
     /// Where the decision models' release assets are (the `decision-models-v1`
     /// release's download URL); tests point it at a loopback server.
     pub decision_models_url: Option<String>,
+    /// Where GitHub's raw files are (`https://raw.githubusercontent.com`), for
+    /// the plugin catalog and safety list (#4338); tests point it at a loopback server.
+    pub plugin_raw_url: Option<String>,
+    /// The community catalog's folder on the raw file server, instead of the built-in one (tests only).
+    #[serde(default)]
+    pub plugin_community_folder: Option<String>,
+    /// Where plugin installs are counted, instead of Nekko Cloud (tests only).
+    #[serde(default)]
+    pub plugin_counts_url: Option<String>,
     /// The app's version for `app:info` (the desktop app's); absent, the
     /// Local Web UI's `NEKKO_VERSION`, else `0.0.0`.
     pub app_version: Option<String>,
-    /// `desktop` or `web` for `app:info`; absent means `web`.
+    /// `desktop`, `web` or `cli` for `app:info`; absent means `web`.
     pub edition: Option<String>,
     /// Where Telegram's Bot API is (`https://api.telegram.org`), for the
     /// messaging bridge; tests point it at a loopback fake. Without it,
@@ -136,7 +152,7 @@ pub fn load() -> anyhow::Result<Config> {
             std::io::stdin().read_line(&mut line)?;
             raw = Some(line);
         } else if a == "--version" {
-            println!("nekkod {}", env!("CARGO_PKG_VERSION"));
+            println!("nekkod {VERSION}");
             std::process::exit(0);
         }
     }

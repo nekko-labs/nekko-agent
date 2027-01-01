@@ -23,7 +23,11 @@ git diff --quiet "$base" HEAD -- \
   TRADEMARKS.md \
   CONTRIBUTING.md \
   scripts/build-docs.mjs \
+  scripts/whats-new-art.mjs \
+  scripts/build-live-share.mjs \
+  packages/shared/src/live-share.ts \
   scripts/site-languages \
+  api/desktop-releases.mjs \
   api/site-country.mjs \
   scripts/build-contributors.mjs \
   scripts/build-design-system.mjs \

@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import XCTest
 @testable import NekkoKit
 @testable import NekkoProtocol
@@ -46,6 +47,142 @@ final class FleetTests: XCTestCase {
         for _ in 0..<20 { await Task.yield() }
         try? await Task.sleep(nanoseconds: 30_000_000)
         for _ in 0..<20 { await Task.yield() }
+    }
+
+    /// The combined reads are kept between changes (#5956): a change on any computer still shows, and still tells the view.
+    func testCombinedListIsReadAgainWhenAnyComputersListChanges() async throws {
+        let s = makeStore()
+        s.load()
+        let a = try await s.pair(link("aaaa"))
+        let first = try XCTUnwrap(connections.last)
+        first.online()
+        await settle()
+        let b = try await s.pair(link("bbbb"))
+        connections.last?.online()
+        await settle()
+        XCTAssertEqual(Set(s.chats(on: nil).map(\.id)), ["aaaa1", "aaaa2", "bbbb1", "bbbb2"])
+        XCTAssertNil(s.computerId(ofChat: "aaaa3"))
+        XCTAssertNil(s.activity(on: nil)["aaaa1"])
+
+        // Every answer below is already kept, so only the tie to the lists can tell the view.
+        let told = expectation(description: "each read is told once")
+        told.expectedFulfillmentCount = 3
+        withObservationTracking { _ = s.chats(on: nil) } onChange: { told.fulfill() }
+        withObservationTracking { _ = s.computerId(ofChat: "aaaa1") } onChange: { told.fulfill() }
+        withObservationTracking { _ = s.activity(on: nil) } onChange: { told.fulfill() }
+        first.replies[Channels.sessionsSummaries] = { _ in [["id": "aaaa3", "title": "Three", "updatedAt": 9]] }
+        await s.refreshPeer(a)
+        await fulfillment(of: [told], timeout: 1)
+        XCTAssertEqual(Set(s.chats(on: nil).map(\.id)), ["aaaa3", "bbbb1", "bbbb2"])
+        XCTAssertEqual(s.computerId(ofChat: "aaaa3"), a)
+        XCTAssertNil(s.computerId(ofChat: "aaaa1"))
+        s.activity["bbbb1"] = .running
+        XCTAssertEqual(s.activity(on: nil)["bbbb1"], .running, "the active computer's too")
+        s.connect(a)
+        XCTAssertEqual(s.computerId(ofChat: "aaaa3"), a)
+        XCTAssertEqual(s.computerId(ofChat: "bbbb1"), b)
+    }
+
+    func testReplyGoesToOriginalInsteadOfActiveComputersSyncedCopy() async throws {
+        let s = makeStore()
+        s.load()
+        let owner = try await s.pair(link("aaaa"))
+        let original = try XCTUnwrap(connections.last)
+        original.online()
+        await settle()
+        let other = try await s.pair(link("bbbb"))
+        let copy = try XCTUnwrap(connections.last)
+        copy.replies[Channels.sessionsSummaries] = { _ in [
+            ["id": "aaaa1", "title": "Copy", "home": ["deviceId": "cloud-id"]],
+            ["id": "only-copy", "title": "History", "home": ["deviceId": "unpaired"]],
+        ] }
+        copy.online()
+        await settle()
+        XCTAssertEqual(s.activeId, other)
+        XCTAssertEqual(s.chats(on: nil).filter { $0.id == "aaaa1" }.map(\.title), ["One"])
+        XCTAssertEqual(s.computerId(ofChat: "aaaa1"), owner)
+        XCTAssertEqual(s.computerId(ofChat: "only-copy"), other, "keep the only available copy readable")
+        XCTAssertTrue(s.chats(on: nil).contains { $0.id == "only-copy" })
+
+        for connection in [original, copy] {
+            connection.replies[Channels.sessionGet] = { _ in
+                ["id": "aaaa1", "providerId": "p", "modelId": "m", "messages": [], "queue": []]
+            }
+        }
+        s.focus(chat: "aaaa1")
+        XCTAssertEqual(s.activeId, owner)
+        let chat = ChatModel(sessionId: "aaaa1", store: s)
+        await chat.start()?.value
+        defer { chat.stop() }
+        _ = try await chat.send("Follow up")
+        await chat.sendTask?.value
+        XCTAssertTrue(copy.callsTo(Channels.chatSend).isEmpty)
+        let sent = try XCTUnwrap(original.callsTo(Channels.chatSend).first?.first)
+        XCTAssertEqual(sent.str("sessionId"), "aaaa1")
+        XCTAssertEqual(sent.str("modelId"), "m")
+    }
+
+    func testAttentionNotificationsFindSubagentsOnlyOnTheEventComputer() async throws {
+        let s = makeStore()
+        s.load()
+        let owner = try await s.pair(link("aaaa"))
+        let remote = try XCTUnwrap(connections.last)
+        remote.replies[Channels.sessionsSummaries] = { _ in [
+            ["id": "parent", "title": "Parent"],
+            ["id": "kid", "title": "Sub-agent", "parentSessionId": "parent"],
+        ] }
+        remote.online()
+        await settle()
+        XCTAssertEqual(s.chatForNotification("kid", kind: .needsYou, on: owner)?.title, "Sub-agent")
+
+        let other = try await s.pair(link("bbbb"))
+        try XCTUnwrap(connections.last).online()
+        await settle()
+        XCTAssertEqual(s.chatForNotification("kid", kind: .needsYou, on: owner)?.title, "Sub-agent")
+        XCTAssertNil(s.chatForNotification("kid", kind: .needsYou, on: other))
+        XCTAssertNil(s.chatForNotification("kid", kind: .finished, on: owner))
+        XCTAssertNil(s.chatForNotification("kid", kind: .failed, on: owner))
+        XCTAssertEqual(s.chatForNotification("parent", kind: .finished, on: owner)?.title, "Parent")
+    }
+
+    /// The phone last read A mid-run; A finished, synced, and went offline. B's copy is newer, so the
+    /// combined list shows the run ended instead of A's stale Building, while the row still opens on A.
+    func testNewerCopyReplacesAnOfflineOriginalsStaleState() async throws {
+        let s = makeStore()
+        s.load()
+        let owner = try await s.pair(link("aaaa"))
+        let original = try XCTUnwrap(connections.last)
+        original.replies[Channels.sessionsSummaries] = { _ in [
+            ["id": "run", "title": "Fix it", "updatedAt": 5, "activeRun": ["startedAt": 4]],
+            ["id": "kept", "title": "Older copy", "updatedAt": 5, "activeRun": ["startedAt": 4]],
+            ["id": "kid", "title": "Sub", "updatedAt": 5, "parentSessionId": "run", "activeRun": ["startedAt": 4]],
+        ] }
+        original.online()
+        await settle()
+        _ = try await s.pair(link("bbbb"))
+        let copy = try XCTUnwrap(connections.last)
+        copy.replies[Channels.sessionsSummaries] = { _ in [
+            ["id": "run", "title": "Fixed it", "updatedAt": 9, "home": ["deviceId": "cloud-a"]],
+            ["id": "kept", "title": "Stale copy", "updatedAt": 3, "home": ["deviceId": "cloud-a"]],
+        ] }
+        copy.online()
+        await settle()
+        XCTAssertEqual(s.chats(on: nil).first { $0.id == "run" }?.title, "Fix it", "a live original always wins")
+        XCTAssertEqual(s.chats(on: nil).first { $0.id == "run" }?.running, true)
+
+        original.status(RelayStatus(.offline))
+        await settle()
+        let row = try XCTUnwrap(s.chats(on: nil).first { $0.id == "run" })
+        XCTAssertEqual(row.title, "Fixed it")
+        XCTAssertFalse(row.running)
+        XCTAssertFalse(row.isSyncedCopy, "still the original's row")
+        XCTAssertNil(s.activity(on: nil)["run"])
+        XCTAssertNil(s.activity(on: nil)["kid"], "its sub-agents' saved state goes too")
+        XCTAssertEqual(s.computerId(ofChat: "run"), owner, "it opens and answers on its own computer")
+        XCTAssertEqual(s.chats(on: nil).filter { $0.id == "run" }.count, 1)
+        XCTAssertEqual(s.chats(on: owner).first { $0.id == "run" }?.title, "Fix it", "that computer's own list stays as saved")
+        XCTAssertEqual(s.chats(on: nil).first { $0.id == "kept" }?.title, "Older copy", "an older copy changes nothing")
+        XCTAssertEqual(s.chats(on: nil).first { $0.id == "kept" }?.running, true)
     }
 
     func testManualDisconnectSurvivesNavigationRefreshAndRelaunch() async throws {
@@ -318,6 +455,10 @@ final class FleetTests: XCTestCase {
 
         // The aggregate: the active computer's chats first (newest first, as the list sorts), then the rest.
         XCTAssertEqual(s.chats(on: nil).map(\.id), ["bbbb2", "bbbb1", "aaaa2", "aaaa1"])
+        // A chat both computers list is listed once, from the active one.
+        if let shared = s.summaries.first(where: { $0.id == "bbbb1" }) { s.peers[a]?.summaries.append(shared) }
+        XCTAssertEqual(s.chats(on: nil).map(\.id), ["bbbb2", "bbbb1", "aaaa2", "aaaa1"])
+        s.peers[a]?.summaries.removeAll { $0.id == "bbbb1" }
         XCTAssertEqual(Set(s.folders(on: nil).map(\.id)), ["w-aaaa", "w-bbbb"])
         XCTAssertEqual(s.computerId(ofChat: "aaaa2"), a)
         XCTAssertEqual(s.computerId(ofChat: "bbbb1"), b)

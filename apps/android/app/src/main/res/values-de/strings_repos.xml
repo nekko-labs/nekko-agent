@@ -20,4 +20,22 @@
     <string name="folders_add">Ordner hinzufügen</string>
     <string name="folders_cancelled">Es wurde nichts hinzugefügt. Wähle einen Ordner oder eine andere Antwort.</string>
     <string name="folders_add_failed">Der Ordner konnte nicht hinzugefügt werden.</string>
+    <string name="folders_heading">Ordner</string>
+    <string name="folders_in_chat">In diesem Chat</string>
+    <string name="folders_main">Hauptordner</string>
+    <string name="folders_main_row">Hauptordner</string>
+    <string name="folders_main_fixed">Der Hauptordner wird beim Start des Chats festgelegt.</string>
+    <string name="folders_change">Hinzufügen oder ändern</string>
+    <string name="folders_more">und %1$d weitere</string>
+    <string name="folders_starred">Markierte sind in jedem neuen Chat verbunden.</string>
+    <string name="folders_new">Ordner hinzufügen</string>
+    <string name="folders_new_repo">Repository hinzufügen</string>
+    <string name="folders_remove">%1$s aus diesem Chat entfernen</string>
+    <string name="folders_join">%1$s zu diesem Chat hinzufügen</string>
+    <string name="folders_star">Neue Chats mit %1$s starten</string>
+    <string name="folders_unstar">Neue Chats nicht mehr mit %1$s starten</string>
+    <string name="folders_busy">Ordner lassen sich ändern, sobald die Antwort fertig ist.</string>
+    <string name="folders_unknown">Gespeicherter Ordner</string>
+    <string name="folders_no">Kein Ordner</string>
+    <string name="folders_add_short">Hinzufügen</string>
 </resources>

@@ -70,7 +70,7 @@ app.whenReady().then(async () => {
       await check('Installed facts use effective parameters, disk size, and type', `document.querySelector('[data-model-family=gemma4e4b] [data-model-facts]').innerText.replace(/\\s/g,' ')==='Vision · 4B effective parameters · 5.0 GB'`);
       await check('Installed model sort offers Recent, Name, and Size', `Array.from(document.querySelector('[data-model-sort]').options).map(o => o.text).join(',')==='Recent,Name,Size'`);
       await check('Installed families default to newest added variant first', `document.querySelector('[data-model-sort]').value==='recent' && ${familyOrder}==='gemma4e4b,qwen359b,flux2klein4b,bgesmall,qwen3827b'`);
-      await check('Sort icon and value do not overlap', `(() => { const select=document.querySelector('[data-model-sort]'); const icon=select.previousElementSibling.getBoundingClientRect(); return icon.right < select.getBoundingClientRect().left + parseFloat(getComputedStyle(select).paddingLeft); })()`);
+      await check('Sort sits on the kind tabs line, beside the count', `(() => { const select=document.querySelector('[data-model-sort]'); const tabs=document.querySelector('[data-kind-filter=all]'); return Math.abs(select.getBoundingClientRect().top - tabs.getBoundingClientRect().top) < 12 && !!select.parentElement.querySelector('[data-models-count]'); })()`);
       await sort('name');
       await check('Name sorts installed families A to Z and preserves selection', `${familyOrder}==='bgesmall,flux2klein4b,gemma4e4b,qwen359b,qwen3827b' && document.querySelector('[data-model-family=gemma4e4b]').getAttribute('aria-expanded')==='true'`);
       await sort('size');
@@ -90,8 +90,7 @@ app.whenReady().then(async () => {
       await check('Only one model is open at a time', `document.querySelectorAll('[data-model-family-open]').length===1 && !!document.querySelector('[data-model-family-open=qwen359b]')`);
       await run(`document.querySelector('[data-model-family=gemma4e4b]').click()`);
       await check('Family and variant switches contain no nested actions', `!document.querySelector('[data-model-family] button, [data-model-row-toggle] button')`);
-      await run(`${toggle('gemma')}.click()`);
-      await check('Clicking the variant row opens its own settings', `${toggle('gemma')}.getAttribute('aria-expanded')==='true' && !!document.querySelector('[data-library-row=gemma] [data-engine-load-drawer]')`);
+      await check('An opened model shows its variant settings without a second click', `${toggle('gemma')}.getAttribute('aria-expanded')==='true' && !!document.querySelector('[data-library-row=gemma] [data-engine-load-drawer]')`);
       await capture('wide-variant-expanded', 1280, 1050, 'dark', 'library');
       await run(`${toggle('gemma')}.click()`);
       await check('Clicking the variant row again closes settings, not the family', `${toggle('gemma')}.getAttribute('aria-expanded')==='false' && document.getElementById(${toggle('gemma')}.getAttribute('aria-controls')).inert && !!document.querySelector('[data-model-family-open=gemma4e4b]')`);

@@ -104,7 +104,8 @@ pub fn collect_session_pr_urls(messages: &[Value]) -> Vec<String> {
         };
         let create = re(
             &CREATE,
-            r"^(?:\$[A-Za-z_][\w:]*\s*=\s*|[A-Za-z_]\w*=\S*\s+)*gh\s+(?:pr\s+create(?:\s|$)|api\s+\/?(?:repos\/)?[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pulls(?:\s|$)(?=.*(?:-X|--method)\s+POST\b))",
+            // Run directly or through `hypergate run [flags] -- gh ...` (by name or path, quoted or not, or after `&`).
+            r#"^(?:\$[A-Za-z_][\w:]*\s*=\s*|[A-Za-z_]\w*=\S*\s+)*(?:(?:&\s*)?(?:"[^"]*?[Hh]ypergate(?:\.exe)?"|'[^']*?[Hh]ypergate(?:\.exe)?'|(?:\S*[\\/])?[Hh]ypergate(?:\.exe)?)\s+run(?:\s+(?!--(?:\s|$))\S+)*?\s+--\s+)?gh\s+(?:pr\s+create(?:\s|$)|api\s+\/?(?:repos\/)?[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pulls(?:\s|$)(?=.*(?:-X|--method)\s+POST\b))"#,
         );
         let creates = top_level_commands(&command, if powershell { '`' } else { '\\' })
             .iter()

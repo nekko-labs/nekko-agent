@@ -6,10 +6,14 @@ import NekkoProtocol
 public struct SavedTranscript: Equatable, Sendable {
     public let savedAt: Int64
     public let session: Session
+    /// A turn was running when this copy was read. Kept beside the session, never as its own
+    /// running state, which only the computer can say now.
+    public let wasRunning: Bool
 
-    public init(savedAt: Int64, session: Session) {
+    public init(savedAt: Int64, session: Session, wasRunning: Bool = false) {
         self.savedAt = savedAt
         self.session = session
+        self.wasRunning = wasRunning
     }
 
     /// Bumped when the shape changes; an older or newer file is ignored, not misread.
@@ -31,13 +35,18 @@ public struct SavedTranscript: Equatable, Sendable {
         if let m = s.mode { o["mode"] = .string(m) }
         if let kind = s.chatType { o["chatType"] = .string(kind) }
         if let params = s.imageParams { o["imageParams"] = params.json }
+        if let params = s.voiceParams { o["voiceParams"] = params.json }
+        // Why the last reply stopped, so the saved copy still says it. A dismissal is kept as the null it was.
+        if let f = s.turnFailure { o["turnFailure"] = f.json } else if s.turnFailureDismissed { o["turnFailure"] = .null }
         if s.omittedMessages > 0 { o["omittedMessages"] = .int(Int64(s.omittedMessages)) }
-        return .object(["v": .int(Self.version), "savedAt": .int(savedAt), "session": .object(o)])
+        var copy: [String: JSONValue] = ["v": .int(Self.version), "savedAt": .int(savedAt), "session": .object(o)]
+        if wasRunning { copy["wasRunning"] = .bool(true) }
+        return .object(copy)
     }
 
     static func from(_ v: JSONValue?) -> SavedTranscript? {
         guard let v, v.long("v") == version, let savedAt = v.long("savedAt"), let s = Session.from(v["session"]) else { return nil }
-        return SavedTranscript(savedAt: savedAt, session: s)
+        return SavedTranscript(savedAt: savedAt, session: s, wasRunning: v.flag("wasRunning"))
     }
 }
 
@@ -57,10 +66,14 @@ extension ChatMessage {
             if r.isError { t["isError"] = .bool(true) }
             if let n = r.outputChars { t["truncated"] = .bool(true); t["outputChars"] = .int(Int64(n)) }
             if r.omittedImages > 0 { t["omittedImages"] = .int(Int64(r.omittedImages)) }
+            if let automation = r.automation { t["automation"] = automation }
             o["toolResult"] = .object(t)
         }
         if interrupted { o["interrupted"] = .bool(true) }
+        if let compaction { o["compaction"] = compaction }
         if let turnStats { o["turnStats"] = turnStats.json }
+        // A Voice reply keeps its words, parts, takes, transcript and file names; the recording itself needs the computer.
+        if role == "assistant", let voice { o["voiceSaved"] = voice.savedJSON }
         if role == "user", let turnStrategy { o["turnStrategy"] = turnStrategy.json }
         return .object(o)
     }
@@ -225,10 +238,10 @@ public final class SavedTranscripts {
     }
 
     /// Keep `session` as the chat's saved copy (the computer just sent it).
-    public func save(_ session: Session) {
+    public func save(_ session: Session, running: Bool = false) {
         guard let files, let computerId else { return }
         let at = now()
-        let sig = Self.signature(session)
+        let sig = Self.signature(session) &+ (running ? 1 : 0)
         // The same chat as last time: only the order changes.
         if signatures[session.id] == sig, let i = entries.firstIndex(where: { $0.id == session.id }) {
             entries[i].openedAt = at
@@ -238,7 +251,7 @@ public final class SavedTranscripts {
         }
         signatures[session.id] = sig
         tokens += 1
-        let transcript = SavedTranscript(savedAt: at, session: session)
+        let transcript = SavedTranscript(savedAt: at, session: session, wasRunning: running)
         unsettled[session.id] = (tokens, transcript)
         writer.submit(session.id, Job(transcript: transcript, files: files, computerId: computerId, limit: maxChatBytes,
                                       token: tokens, removal: removals[session.id] ?? 0, epoch: epoch))
@@ -394,6 +407,8 @@ public final class SavedTranscripts {
             h.combine(m.toolCalls.count); h.combine(m.toolResult?.output.utf8.count); h.combine(m.interrupted)
             h.combine(m.imageCount)
         }
+        // A redo changes a reply in place: same id, same count.
+        for m in s.messages { if let v = m.voice { h.combine(m.id); h.combine(v.revision) } }
         return h.finalize()
     }
 

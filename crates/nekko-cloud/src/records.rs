@@ -69,6 +69,10 @@ pub fn strip_inline_data(v: &mut Value) -> usize {
 /// Whether a chat is synced at all: never an incognito chat, nor one the user turned sync off
 /// for. Which mode a chat runs in (Local only included) doesn't matter.
 pub fn excluded(chat: &Value) -> Option<Skip> {
+    excluded_fields(chat.as_object()?)
+}
+
+fn excluded_fields(chat: &serde_json::Map<String, Value>) -> Option<Skip> {
     let flag = |k: &str| chat.get(k).and_then(Value::as_bool) == Some(true);
     if flag("incognito") {
         return Some(Skip::Incognito);
@@ -92,8 +96,33 @@ pub fn home_of(chat: &Value) -> Option<&str> {
 
 /// The fields a copy of another computer's chat keeps from this computer when a newer copy
 /// arrives: how it is arranged here, which is this computer's business.
-/// Pins are excluded: they are merged across devices via per-device `pins` records (decision 0139).
-pub const KEPT_HERE: [&str; 2] = ["order", "archivedAt"];
+/// Pins and archives instead follow their own decision clocks.
+pub const KEPT_HERE: [&str; 1] = ["order"];
+
+pub(crate) fn preserve_copy(local: &Value, incoming: &mut Value, device_id: &str) {
+    let home = home_of(incoming).unwrap_or_default();
+    let keep = |clock: &str| {
+        let ours = local[clock].as_f64().unwrap_or_default();
+        let theirs = incoming[clock].as_f64().unwrap_or_default();
+        ours > theirs || (ours > 0.0 && ours == theirs && device_id > home)
+    };
+    let pin = keep("pinChangedAt");
+    // With two legacy copies, leave the existing device-local archive alone.
+    let archive =
+        keep("archiveChangedAt") || (local["archiveChangedAt"].is_null() && incoming["archiveChangedAt"].is_null());
+    let Some(copy) = incoming.as_object_mut() else { return };
+    for key in KEPT_HERE
+        .into_iter()
+        .chain(PIN_FIELDS.into_iter().filter(|_| pin))
+        .chain(["archivedAt", "archiveChangedAt"].into_iter().filter(|_| archive))
+    {
+        if let Some(v) = local.get(key) {
+            copy.insert(key.into(), v.clone());
+        } else {
+            copy.remove(key);
+        }
+    }
+}
 
 /// A chat's record as it is pushed: its plaintext and the pictures it refers to.
 #[derive(Debug, Clone, PartialEq)]
@@ -294,11 +323,31 @@ pub fn pins_local_id(device_id: &str) -> String {
 }
 
 /// One chat's pin decision from one device.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct PinsEntry {
     pub pinned: bool,
     /// When this pin decision was recorded (ms since epoch). Used for LWW merge.
     pub at: f64,
+}
+
+/// A null archivedAt is an explicit restore, not an absent decision.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveEntry {
+    pub archived_at: Option<f64>,
+    pub at: f64,
+}
+
+impl ArchiveEntry {
+    fn parse(value: &Value, clock: &str) -> Option<Self> {
+        let at = value[clock].as_f64().filter(|v| *v > 0.0)?;
+        let archived_at = match value.get("archivedAt")? {
+            Value::Null => None,
+            n => Some(n.as_f64().filter(|v| *v > 0.0)?),
+        };
+        Some(Self { archived_at, at })
+    }
 }
 
 /// An opened pins record.
@@ -306,14 +355,86 @@ pub struct PinsEntry {
 pub struct PinsRecord {
     pub device_id: String,
     /// Per chat id.
-    pub entries: std::collections::BTreeMap<String, PinsEntry>,
+    pub entries: BTreeMap<String, PinsEntry>,
+    pub archives: BTreeMap<String, ArchiveEntry>,
 }
 
 /// Build the plaintext for this device's pins record from a map of chat-id → (pinned, at).
-pub fn pins_plaintext(device_id: &str, entries: &std::collections::BTreeMap<String, PinsEntry>) -> Vec<u8> {
-    let pins: serde_json::Map<String, Value> =
-        entries.iter().map(|(id, e)| (id.clone(), json!({ "pinned": e.pinned, "at": e.at }))).collect();
-    serde_json::to_vec(&json!({ "v": 1, "deviceId": device_id, "pins": pins })).unwrap_or_default()
+pub fn pins_plaintext(device_id: &str, entries: &BTreeMap<String, PinsEntry>) -> Vec<u8> {
+    lifecycle_plaintext(device_id, entries, &BTreeMap::new())
+}
+
+pub fn lifecycle_plaintext(
+    device_id: &str,
+    entries: &BTreeMap<String, PinsEntry>,
+    archives: &BTreeMap<String, ArchiveEntry>,
+) -> Vec<u8> {
+    let mut record = json!({ "v": 1, "deviceId": device_id, "pins": entries });
+    if !archives.is_empty() {
+        record["archives"] = json!(archives);
+    }
+    serde_json::to_vec(&record).unwrap_or_default()
+}
+
+impl PinsRecord {
+    pub(crate) fn from_summaries(device_id: &str, summaries: &[Value], deleted: impl Fn(&str) -> bool) -> Self {
+        let mut record = Self { device_id: device_id.into(), entries: BTreeMap::new(), archives: BTreeMap::new() };
+        for s in summaries {
+            let Some(id) = s["id"].as_str() else { continue };
+            if deleted(id) || excluded(s).is_some() {
+                continue;
+            }
+            if let (Some(pinned), Some(at)) = (s["pinned"].as_bool(), s["pinChangedAt"].as_f64().filter(|v| *v > 0.0)) {
+                record.entries.insert(id.into(), PinsEntry { pinned, at });
+            }
+            if let Some(entry) = ArchiveEntry::parse(s, "archiveChangedAt") {
+                record.archives.insert(id.into(), entry);
+            }
+        }
+        record
+    }
+}
+
+/// Recheck each clock against disk: a user decision may have arrived since we read the summaries.
+fn changes<'a>(
+    chat: &serde_json::Map<String, Value>,
+    pin: Option<&'a PinsEntry>,
+    archive: Option<&'a ArchiveEntry>,
+) -> (Option<&'a PinsEntry>, Option<&'a ArchiveEntry>) {
+    let clock = |k| chat.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+    let pin = pin.filter(|e| {
+        e.at > clock("pinChangedAt")
+            || (e.at == clock("pinChangedAt") && chat.get("pinned").and_then(Value::as_bool) != Some(e.pinned))
+    });
+    let archive = archive.filter(|e| {
+        e.at > clock("archiveChangedAt")
+            || (e.at == clock("archiveChangedAt") && chat.get("archivedAt").and_then(Value::as_f64) != e.archived_at)
+    });
+    (pin, archive)
+}
+
+pub(crate) fn decisions_differ(chat: &Value, pin: Option<&PinsEntry>, archive: Option<&ArchiveEntry>) -> bool {
+    chat.as_object().is_some_and(|o| changes(o, pin, archive) != (None, None))
+}
+
+pub(crate) fn apply_decisions(
+    chat: &mut serde_json::Map<String, Value>,
+    pin: Option<&PinsEntry>,
+    archive: Option<&ArchiveEntry>,
+) -> bool {
+    if excluded_fields(chat).is_some() {
+        return false;
+    }
+    let (pin, archive) = changes(chat, pin, archive);
+    if let Some(e) = pin {
+        chat.insert("pinned".into(), json!(e.pinned));
+        chat.insert("pinChangedAt".into(), json!(e.at));
+    }
+    if let Some(e) = archive {
+        chat.insert("archivedAt".into(), json!(e.archived_at));
+        chat.insert("archiveChangedAt".into(), json!(e.at));
+    }
+    pin.is_some() || archive.is_some()
 }
 
 /// Open a pins record. Refused if the structure is wrong or the version is not 1.
@@ -333,27 +454,39 @@ pub fn parse_pins(bytes: &[u8]) -> Option<PinsRecord> {
             Some((chat_id.clone(), PinsEntry { pinned, at }))
         })
         .collect();
-    Some(PinsRecord { device_id, entries })
+    let archives = v["archives"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(id, e)| Some((id.clone(), ArchiveEntry::parse(e, "at")?)))
+        .collect();
+    Some(PinsRecord { device_id, entries, archives })
 }
 
 /// Merge pins from multiple devices: last-writer-wins per chat id.
 /// For equal `at`, the lexicographically largest device id wins (deterministic tiebreak).
 /// Returns the merged map of chat-id → (pinned, winning_at, winning_device_id).
 pub fn merge_pins<'a>(records: &'a [&'a PinsRecord]) -> std::collections::BTreeMap<String, (&'a PinsEntry, &'a str)> {
-    let mut merged: std::collections::BTreeMap<String, (&PinsEntry, &str)> = std::collections::BTreeMap::new();
-    for rec in records {
-        for (chat_id, entry) in &rec.entries {
+    merge_decisions(records.iter().map(|r| (r.device_id.as_str(), &r.entries)), |e| e.at)
+}
+
+pub(crate) fn merge_decisions<'a, T: 'a>(
+    devices: impl Iterator<Item = (&'a str, &'a BTreeMap<String, T>)>,
+    at: impl Fn(&T) -> f64,
+) -> BTreeMap<String, (&'a T, &'a str)> {
+    let mut merged: BTreeMap<String, (&T, &str)> = BTreeMap::new();
+    for (device, decisions) in devices {
+        for (chat_id, entry) in decisions {
             match merged.entry(chat_id.clone()) {
                 std::collections::btree_map::Entry::Occupied(mut e) => {
                     let (cur_entry, cur_dev) = *e.get();
-                    let wins =
-                        entry.at > cur_entry.at || (entry.at == cur_entry.at && rec.device_id.as_str() > cur_dev);
+                    let wins = (at(entry), device) > (at(cur_entry), cur_dev);
                     if wins {
-                        e.insert((entry, rec.device_id.as_str()));
+                        e.insert((entry, device));
                     }
                 }
                 std::collections::btree_map::Entry::Vacant(e) => {
-                    e.insert((entry, rec.device_id.as_str()));
+                    e.insert((entry, device));
                 }
             }
         }
@@ -608,6 +741,102 @@ mod tests {
         // The old format, or an epoch of 0, is refused.
         assert_eq!(AccountRecord::parse(br#"{"v":1,"recoveryPublic":"rp","devices":[]}"#), None);
         assert_eq!(AccountRecord::parse(br#"{"v":2,"epoch":0,"recoveryPublic":"rp","devices":[]}"#), None);
+    }
+
+    #[test]
+    fn archives_extend_v1_without_implying_a_restore() {
+        let old = pins_plaintext("old", &BTreeMap::new());
+        assert!(serde_json::from_slice::<Value>(&old).unwrap().get("archives").is_none());
+        assert!(parse_pins(&old).unwrap().archives.is_empty());
+        let summaries = [
+            json!({"id":"archived", "archivedAt":10, "archiveChangedAt":11}),
+            json!({"id":"restored", "archivedAt":null, "archiveChangedAt":12}),
+            json!({"id":"unstamped", "archivedAt":13, "updatedAt":99}),
+        ];
+        let r = PinsRecord::from_summaries("new", &summaries, |_| false);
+        let bytes = lifecycle_plaintext("new", &r.entries, &r.archives);
+        let wire: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(wire["v"], 1);
+        assert_eq!(wire["pins"], json!({}));
+        assert_eq!(
+            wire["archives"],
+            json!({"archived":{"archivedAt":10.0,"at":11.0}, "restored":{"archivedAt":null,"at":12.0}})
+        );
+        assert_eq!(parse_pins(&bytes).unwrap(), r);
+        let malformed = br#"{"v":1,"deviceId":"a","pins":{"p":{"pinned":true,"at":5}},"archives":{"bad":{"at":20},"bad-type":{"archivedAt":"unknown","at":20}}}"#;
+        let r = parse_pins(malformed).unwrap();
+        assert!(r.archives.is_empty());
+        assert!(r.entries["p"].pinned);
+    }
+
+    #[test]
+    fn exclusions_apply_to_both_decision_maps() {
+        let summary = |id| json!({"id":id,"pinned":true,"pinChangedAt":1,"archivedAt":2,"archiveChangedAt":3});
+        let mut private = summary("private");
+        private["incognito"] = json!(true);
+        let mut off = summary("off");
+        off["syncOff"] = json!(true);
+        let r =
+            PinsRecord::from_summaries("me", &[private.clone(), off.clone(), summary("gone"), summary("ok")], |id| {
+                id == "gone"
+            });
+        assert_eq!(r.entries.keys().collect::<Vec<_>>(), ["ok"]);
+        assert_eq!(r.archives.keys().collect::<Vec<_>>(), ["ok"]);
+        for mut chat in [private, off] {
+            let restore = ArchiveEntry { archived_at: None, at: 20.0 };
+            assert!(!apply_decisions(chat.as_object_mut().unwrap(), None, Some(&restore)));
+            assert_eq!(chat["archivedAt"], 2);
+        }
+    }
+
+    #[test]
+    fn pin_and_archive_have_independent_winners_and_a_stable_tie_break() {
+        let a = PinsRecord::from_summaries(
+            "a",
+            &[json!({"id":"c", "pinned":true, "pinChangedAt":50, "archivedAt":30, "archiveChangedAt":40})],
+            |_| false,
+        );
+        let b = PinsRecord::from_summaries(
+            "b",
+            &[json!({"id":"c", "pinned":false, "pinChangedAt":20, "archivedAt":null, "archiveChangedAt":40})],
+            |_| false,
+        );
+        for pair in [[&a, &b], [&b, &a]] {
+            let pins = merge_pins(&pair);
+            let archives = merge_decisions(pair.iter().map(|r| (r.device_id.as_str(), &r.archives)), |e| e.at);
+            assert_eq!(pins["c"].1, "a");
+            assert_eq!(archives["c"].1, "b");
+            let mut chat = json!({"archivedAt":30,"archiveChangedAt":39,"order":8,"updatedAt":99});
+            let (pin, archive) = (Some(pins["c"].0), Some(archives["c"].0));
+            assert!(apply_decisions(chat.as_object_mut().unwrap(), pin, archive));
+            assert_eq!(
+                chat,
+                json!({"archivedAt":null,"archiveChangedAt":40.0,"pinned":true,"pinChangedAt":50.0,"order":8,"updatedAt":99})
+            );
+            assert!(!apply_decisions(chat.as_object_mut().unwrap(), pin, archive));
+            chat["archiveChangedAt"] = json!(41);
+            chat["archivedAt"] = json!(41);
+            assert!(!apply_decisions(chat.as_object_mut().unwrap(), pin, archive));
+        }
+    }
+
+    #[test]
+    fn refreshing_a_foreign_copy_preserves_pending_restore_but_takes_newer_archive() {
+        let local = json!({"archivedAt":null,"archiveChangedAt":7,"order":4,"pinned":false,"pinChangedAt":2});
+        let original =
+            json!({"home":{"deviceId":"a"},"order":1,"updatedAt":99,"pinned":true,"pinChangedAt":3,"archivedAt":5});
+        for (incoming_at, expected_at) in [(None, 7), (Some(6), 7), (Some(7), 7), (Some(8), 8)] {
+            let mut incoming = original.clone();
+            if let Some(at) = incoming_at {
+                incoming["archiveChangedAt"] = json!(at);
+            }
+            preserve_copy(&local, &mut incoming, "b");
+            assert_eq!(incoming["archiveChangedAt"], expected_at);
+            assert_eq!(incoming["archivedAt"], if expected_at == 8 { json!(5) } else { Value::Null });
+            assert_eq!(incoming["updatedAt"], 99);
+            assert_eq!(incoming["pinned"], true);
+            assert_eq!(incoming["order"], 4);
+        }
     }
 
     #[test]

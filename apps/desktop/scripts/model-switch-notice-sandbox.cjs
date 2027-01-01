@@ -1,14 +1,12 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Run through layout-evidence-integration.cjs');
-app.setPath('userData', path.join(out, 'profile'));
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Run through layout-evidence-integration.cjs');
+useProfile(app, out);
 const report = { checks: [], captures: [], errors: [] };
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session, { devtools: true });
   const win = new BrowserWindow({ width: 1100, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -1800, y: -1200, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.on('focus', () => report.errors.push('Window took focus'));
   const run = s => win.webContents.executeJavaScript(s, true);
@@ -65,7 +63,8 @@ app.whenReady().then(async () => {
     for (const width of [1100, 390]) {
       win.setContentSize(width, 900);
       await run('noticeFixture.settings()'); await sleep(500);
-      await run("[...document.querySelectorAll('#settings-system h2')].find(e=>e.textContent==='Developer').closest('section').scrollIntoView({block:'start'})");
+      await run("[...document.querySelectorAll('.settings-nav-item')].find(e=>e.textContent.trim()==='Developer').click()"); await sleep(250);
+      await run("document.querySelector('#developer-controls').scrollIntoView({block:'start'})");
       await sleep(250);
       await shot('settings-' + width);
     }

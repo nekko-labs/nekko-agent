@@ -15,8 +15,9 @@
 //! graphical session) is headless: nobody sits at it, so it counts as idle.
 //! Temperatures come from `temps.rs` and the GPU probe.
 
+use crate::form::{self, Form};
 use serde::Serialize;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// Past this many seconds without input, the user is away (the default; the
@@ -49,6 +50,8 @@ pub struct Readings {
     pub power: Option<Power>,
     pub cpu_c: Option<f64>,
     pub gpu_c: Option<f64>,
+    /// What kind of computer it is; `None` when nobody read it.
+    pub form: Option<Form>,
 }
 
 /// Why the user counts as present.
@@ -86,6 +89,9 @@ pub struct Activity {
     pub power: Option<Power>,
     pub cpu_c: Option<f64>,
     pub gpu_c: Option<f64>,
+    /// Laptop, desktop, server or VM (`form.rs`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub form: Option<Form>,
 }
 
 /// The readings judged: present when there was input within `idle_after`
@@ -119,6 +125,7 @@ pub fn assess(r: &Readings, chat_active: bool, idle_after: f64) -> Activity {
         power: r.power,
         cpu_c: r.cpu_c,
         gpu_c: r.gpu_c,
+        form: r.form,
     }
 }
 
@@ -141,6 +148,7 @@ pub struct Sampler {
     input: Cache<Option<f64>>,
     power: Cache<Option<Power>>,
     temps: Cache<(Option<f64>, Option<f64>)>,
+    facts: OnceLock<form::Facts>,
 }
 
 impl Sampler {
@@ -152,11 +160,14 @@ impl Sampler {
             let at = |k: &str| t.as_ref().and_then(|t| t.get(k)).and_then(serde_json::Value::as_f64);
             (at("cpuC"), at("gpuC"))
         });
+        let power = cached(&self.power, POWER_TTL, platform::power);
         Readings {
             idle_seconds: cached(&self.input, INPUT_TTL, platform::idle_seconds),
-            power: cached(&self.power, POWER_TTL, platform::power),
+            power,
             cpu_c,
             gpu_c,
+            // A Mac on mains reports power with no charge: only a charge means a battery.
+            form: Some(form::judge(self.facts.get_or_init(form::read), power.is_some_and(|p| p.percent.is_some()))),
         }
     }
 }

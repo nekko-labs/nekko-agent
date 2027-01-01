@@ -104,7 +104,7 @@ export interface EngineInstall {
 }
 
 /** The engines that can run a chat model. */
-export type ChatEngineId = 'llama' | 'mlx' | 'omlx' | 'basalt' | 'squid5090' | 'airllm' | 'flyx';
+export type ChatEngineId = 'llama' | 'mlx' | 'omlx' | 'basalt' | 'squid5090' | 'airllm' | 'flyx' | 'bloomery';
 
 /**
  * One row of the Models page's Engines block, as the daemon decides it for
@@ -126,7 +126,7 @@ export interface EngineOption {
   /** Among the usable engines; absent when there is only one to pick from. */
   labels?: Array<'fastest' | 'stable'>;
   /** The install channel's runtime id, when Nekko installs this engine itself. */
-  runtime?: 'llama' | 'mlx' | 'airllm' | 'flyx' | 'basalt';
+  runtime?: 'llama' | 'mlx' | 'airllm' | 'flyx' | 'basalt' | 'bloomery';
   installed?: boolean;
   version?: string;
   source?: EngineSource;
@@ -134,8 +134,8 @@ export interface EngineOption {
   inUse?: boolean;
 }
 
-/** The managed runtimes the model server installs: llama.cpp, stable-diffusion.cpp, MLX, AirLLM, flyx and Basalt. */
-export type EngineRuntime = 'llama' | 'diffusion' | 'mlx' | 'airllm' | 'flyx' | 'basalt';
+/** The managed runtimes the model server installs: llama.cpp, stable-diffusion.cpp, MLX, AirLLM, flyx, Basalt and Bloomery. */
+export type EngineRuntime = 'llama' | 'diffusion' | 'mlx' | 'airllm' | 'flyx' | 'basalt' | 'bloomery';
 
 export interface EngineInstallPreview {
   runtime: EngineRuntime;
@@ -179,6 +179,8 @@ export interface ImageCompanionStatus {
   }>;
   ready: boolean;
   missingBytes: number;
+  /** Optional licensed VAE, offered only while the full decoder is absent. */
+  officialDecoder?: { licenseUrl: string; bytes: number };
   /** Steps and CFG scale the family is tuned for. */
   defaults: { steps: number; cfgScale: number };
   /** Whether the family creates from text, edits a given image, or both. */
@@ -322,6 +324,8 @@ export interface EngineStatus {
   airllmInstall?: EngineInstall;
   /** flyx (NVIDIA RTX 30 series or newer on Windows/Linux); `available` is empty elsewhere. */
   flyxInstall?: EngineInstall;
+  /** Bloomery (NVIDIA RTX 30 series or newer on Windows/Linux, or a DGX Spark); `available` is empty elsewhere. */
+  bloomeryInstall?: EngineInstall;
   running: boolean;
   startedAt?: number;
   resident: ResidentModel[];
@@ -417,6 +421,13 @@ export interface CatalogQuant {
    */
   format?: 'mlx' | 'safetensors';
 }
+
+/**
+ * The order a catalog search is answered in. `best` alternates the most
+ * downloaded and the trending matches; `newest` is by when the repository was
+ * published; `downloads` is most downloaded first.
+ */
+export type CatalogSort = 'best' | 'newest' | 'downloads';
 
 /** A model as offered for download, before it exists on disk. */
 export interface CatalogModel {
@@ -557,7 +568,7 @@ const EMBEDDING_ARCHS = /bert|embed|bge|gte-?|roberta|xlm-?roberta|nomic|jina-?v
  * can be labelled and warned about before anyone tries to run one.
  */
 const VISION_ARCHS =
-  /llava|qwen\d*vl|gemma[3-9]|gemma3n|mllama|llama-?\d?.*vision|pixtral|moondream|minicpm-?v|internvl|deepseek.*(ocr|vl)|smolvlm|paligemma|idefics|phi-?\d*.*vision|kimi-?vl|glm-?\d*v|ovis|voxtral|ultravox|muse-?glimmer|nemotron.*omni/i;
+  /llava|qwen\d*vl|qwen35|qwen4exp|inkling2|gemma[3-9]|gemma3n|mllama|llama-?\d?.*vision|pixtral|moondream|minicpm-?v|internvl|deepseek.*(ocr|vl)|smolvlm|paligemma|idefics|phi-?\d*.*vision|kimi-?vl|glm-?\d*v|ovis|voxtral|ultravox|muse-?glimmer|nemotron.*omni/i;
 
 /**
  * What a model file is for, from the GGUF architecture, a projector sitting
@@ -902,6 +913,8 @@ export interface EngineLoadPreset {
   speculative?: boolean;
   draftModelId?: string;
   adapterModelId?: string;
+  /** The engine this model loads on, chosen in its setup. Unset, the engine in use decides. */
+  engine?: ChatEngineId;
   ttlSeconds?: number;
   cpuMoeLayers?: number;
   cpuFfnLayers?: number;

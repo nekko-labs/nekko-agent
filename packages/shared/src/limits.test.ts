@@ -4,18 +4,19 @@ import {
   estimateCost,
   estimateCostUSD,
   formatModelPriceLabel,
+  limitsKeyFor,
   MODEL_PRICING,
 } from './limits.js';
 
-import { MODEL_PRICING_SNAPSHOT } from './model-pricing-snapshot.js';
+import snapshot from './model-pricing-snapshot.json' with { type: 'json' };
 
 describe('published pricing lookup', () => {
   it('preserves first published route precedence for every exact and unqualified id', () => {
-    for (const entry of MODEL_PRICING_SNAPSHOT.models) {
+    for (const entry of snapshot.models) {
       for (const id of [entry.id, entry.id.split('/').slice(1).join('/')]) {
         const normalized = id.toLowerCase().replace(/^(claude-[a-z]+)-(\d+)-(\d+)(?=$|-)/, '$1-$2.$3')
           .replace(/^(qwen3|gpt-oss):(\d+b)(?=$|[-_])/, '$1-$2');
-        const expected = MODEL_PRICING_SNAPSHOT.models.find(p => p.id === normalized || p.id.split('/').slice(1).join('/') === normalized);
+        const expected = snapshot.models.find(p => p.id === normalized || p.id.split('/').slice(1).join('/') === normalized);
         expect(getModelPrice(id)?.modelId, id).toBe(expected?.id);
         expect(getModelPrice(id)?.input, id).toBe(expected?.input);
         expect(getModelPrice(id)?.output, id).toBe(expected?.output);
@@ -202,3 +203,13 @@ describe('current subscription API equivalents', () => {
  expect(getModelPrice('qwen3:8b-custom')).toBeUndefined();
  });
  });
+
+describe('limitsKeyFor another computer', () => {
+  const on = (id: string, kind: string) => ({ id, kind, label: 'P', baseUrl: '', enabled: true }) as Parameters<typeof limitsKeyFor>[0];
+  it('names the provider, since its token reference never crosses', () => {
+    expect(limitsKeyFor(on('@gomi1234:cc', 'claude-code'))).toBe('@gomi1234:cc');
+    expect(limitsKeyFor(on('@gomi1234:gpt', 'chatgpt'))).toBe('@gomi1234:gpt');
+    expect(limitsKeyFor(on('@gomi1234:engine', 'llamacpp'))).toBeNull();
+    expect(limitsKeyFor(on('cc', 'claude-code'))).toBe('claude-code:cc');
+  });
+});

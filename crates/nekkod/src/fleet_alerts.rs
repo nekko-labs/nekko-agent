@@ -1,6 +1,8 @@
-//! Fleet runner notifications (decision 0064): every minute this computer reads its
+//! Fleet runner notifications (decision 0064): this computer reads its
 //! organizations' CI runners (`fleet:runners`, sealed descriptors only) and tells the
 //! desktop when another Mac went offline with a job running or a runner went into Error.
+//! It reads every minute while another computer with runners is online, and every ten
+//! minutes otherwise: for almost everyone there is nothing to watch.
 //! The first read after start only sets the baseline, so nothing old is announced.
 
 use crate::hub::Hub;
@@ -12,6 +14,7 @@ use std::time::Duration;
 /// The desktop's notification watcher listens for this; the relay agent turns it into a phone push.
 pub const EVENT: &str = nekko_remote::RUNNER_ALERT;
 const EVERY: Duration = Duration::from_secs(60);
+const NOTHING_TO_WATCH: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Debug, PartialEq)]
 pub struct Alert {
@@ -66,7 +69,7 @@ pub fn alerts(before: &Value, after: &Value) -> Vec<Alert> {
                 id: format!("offline:{key}"),
                 title: "A Mac went offline mid-job".into(),
                 body: format!(
-                    "{name} went offline while running {}. GitHub will report {} as failed.",
+                    "{name} went offline while running {}. GitHub will report {} as failed",
                     if busy == 1 { "a CI job".to_string() } else { format!("{busy} CI jobs") },
                     if busy == 1 { "it" } else { "them" }
                 ),
@@ -81,7 +84,7 @@ pub fn alerts(before: &Value, after: &Value) -> Vec<Alert> {
                 out.push(Alert {
                     id: format!("error:{key}/{label}"),
                     title: "A CI runner needs attention".into(),
-                    body: format!("CI runner {label} on {name} stopped with an error."),
+                    body: format!("CI runner {label} on {name} stopped with an error"),
                 });
             }
         }
@@ -89,12 +92,22 @@ pub fn alerts(before: &Value, after: &Value) -> Vec<Alert> {
     out
 }
 
-/// Reads the fleet every minute while signed in to Nekko Cloud; a refusal (signed out,
+/// How long until the next read: only an online computer with runners can go wrong.
+fn wait_after(fleet: &Value) -> Duration {
+    if snapshot(fleet).values().any(|(online, _, runners)| *online && !runners.is_empty()) {
+        EVERY
+    } else {
+        NOTHING_TO_WATCH
+    }
+}
+
+/// Reads the fleet (see [`wait_after`]) while signed in to Nekko Cloud; a refusal (signed out,
 /// no organization) just waits for the next minute.
 pub fn spawn(cloud: Arc<nekko_cloud::Cloud>, hub: Hub) {
     tokio::spawn(async move {
         let mut last: Option<Value> = None;
         loop {
+            let mut wait = EVERY;
             match cloud.route("fleet:runners", &[]).await {
                 Ok(now) => {
                     if let Some(before) = &last {
@@ -102,11 +115,12 @@ pub fn spawn(cloud: Arc<nekko_cloud::Cloud>, hub: Hub) {
                             hub.publish(EVENT, json!({ "id": a.id, "title": a.title, "body": a.body }), false);
                         }
                     }
+                    wait = wait_after(&now);
                     last = Some(now);
                 }
                 Err(_) => last = None,
             }
-            tokio::time::sleep(EVERY).await;
+            tokio::time::sleep(wait).await;
         }
     });
 }
@@ -125,6 +139,16 @@ mod tests {
     }
 
     #[test]
+    fn only_another_online_computer_with_runners_is_read_every_minute() {
+        assert_eq!(wait_after(&fleet(true, "ready", 0)), EVERY);
+        assert_eq!(wait_after(&fleet(false, "ready", 0)), NOTHING_TO_WATCH);
+        assert_eq!(wait_after(&json!({ "orgs": [] })), NOTHING_TO_WATCH);
+        let mine = json!({ "orgs": [{ "orgId": "o1", "computers": [{ "deviceId": "me", "name": "This Mac",
+            "online": true, "you": true, "runners": [{ "label": "mine", "state": "running", "busy": 1 }] }] }] });
+        assert_eq!(wait_after(&mine), NOTHING_TO_WATCH, "this computer's own runners aren't told here");
+    }
+
+    #[test]
     fn a_mac_going_offline_mid_job_and_a_runner_entering_error_are_told_once() {
         let ids = |v: Vec<Alert>| v.into_iter().map(|a| a.id).collect::<Vec<_>>();
         assert_eq!(ids(alerts(&fleet(true, "running", 1), &fleet(true, "running", 1))), Vec::<String>::new());
@@ -132,11 +156,11 @@ mod tests {
         assert_eq!(ids(gone), vec!["offline:o1/d2"]);
         assert_eq!(
             alerts(&fleet(true, "running", 2), &fleet(false, "running", 2))[0].body,
-            "Office mini went offline while running 2 CI jobs. GitHub will report them as failed."
+            "Office mini went offline while running 2 CI jobs. GitHub will report them as failed"
         );
         assert!(alerts(&fleet(true, "ready", 0), &fleet(false, "ready", 0)).is_empty(), "an idle Mac may sleep");
         let broke = alerts(&fleet(true, "ready", 0), &fleet(true, "error", 0));
-        assert_eq!(broke[0].body, "CI runner office on Office mini stopped with an error.");
+        assert_eq!(broke[0].body, "CI runner office on Office mini stopped with an error");
         assert!(alerts(&fleet(true, "error", 0), &fleet(true, "error", 0)).is_empty(), "still in Error is old news");
         assert!(
             alerts(&json!(null), &fleet(true, "error", 0)).is_empty(),

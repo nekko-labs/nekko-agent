@@ -34,6 +34,6 @@ describe('next-turn context notice', () => {
     expect(text).toContain('role="switch"');
     expect(text).not.toContain('aria-checked="true"');
     expect(text).toContain('Don’t show me again');
-    expect(text).toContain('Settings → System → Developer');
+    expect(text).toContain('Settings → Developer');
   });
 });

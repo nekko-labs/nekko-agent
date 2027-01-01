@@ -2,6 +2,7 @@
 import NekkoKit
 import NekkoProtocol
 import SwiftUI
+import UIKit
 
 /// Real New chat, with an offline draft and no pairing or network side effects.
 struct NewChatFixture: View {
@@ -9,11 +10,33 @@ struct NewChatFixture: View {
     @State private var path: [Route] = []
     @State private var ready = false
 
-    var body: some View {
+    /// `-uiTestLimits 83`: the fixture account's session is that much spent, and its week less.
+    private var fixtureLimits: [String: JSONValue] {
+        guard let spent = UserDefaults.standard.object(forKey: "uiTestLimits").flatMap({ Double("\($0)") }) else { return [:] }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        return ["fixture": ["planType": "team", "windows": [
+            ["id": "session", "label": "Current session", "usedPercent": .double(spent), "resetAt": .int(now + 5_160_000), "status": "allowed"],
+            ["id": "week", "label": "This week", "usedPercent": 31, "resetAt": .int(now + 3 * 86_400_000), "status": "allowed"],
+        ]]]
+    }
+
+    @ViewBuilder var body: some View {
+        if ProcessInfo.processInfo.arguments.contains("-uiTestDraftSelection") {
+            DraftSelectionFixture()
+        } else {
+            composerFixture
+        }
+    }
+
+    private var composerFixture: some View {
         NavigationStack {
-            if ProcessInfo.processInfo.arguments.contains("-uiTestImageChat") {
+            if ProcessInfo.processInfo.arguments.contains("-uiTestVoiceChat") {
+                VoiceChatFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("-uiTestImageChat") {
                 ImageChatFixture()
-            } else if ProcessInfo.processInfo.arguments.contains("-uiTestAutomatic") {
+            } else if ProcessInfo.processInfo.arguments.contains("-uiTestReusableNewChat") {
+                AutomaticMachineFixture(reusable: true)
+            } else if ProcessInfo.processInfo.arguments.contains("-uiTestAutomatic") || firstModelLimitFixture {
                 AutomaticMachineFixture()
             } else if ready {
                 NewChatView(path: $path)
@@ -24,8 +47,49 @@ struct NewChatFixture: View {
             store.drafts.set(DraftStore.newChat, Draft(text: starred ? "Review both folders" : "", providerId: "fixture", modelId: "claude-opus-5-5",
                                                      workspaceId: starred ? "app" : nil, useDefaultFolders: starred ? true : nil,
                                                      supportingWorkspaceIds: starred ? ["docs"] : []))
+            let args = ProcessInfo.processInfo.arguments
+            if !["-uiTestImageChat", "-uiTestVoiceChat", "-uiTestReusableNewChat", "-uiTestAutomatic"].contains(where: args.contains) && !firstModelLimitFixture {
+                // The draft's model and its effort catalog: since #5122 the effort levels come from the catalog,
+                // so without it the model chip has no effort to show.
+                let level = { (e: String) -> JSONValue in ["effort": .string(e)] }
+                store.seedModelsForUITest(providers: [["id": "fixture", "kind": "anthropic", "label": "Claude API", "enabled": true]], models: [
+                    "fixture": [["id": "claude-opus-5-5", "name": "Claude Opus 5.5",
+                                 "effort": ["levels": [level("low"), level("medium"), level("high"), level("max")], "default": "medium"]]],
+                ], limits: fixtureLimits)
+            }
             ready = true
         }
+    }
+}
+
+/// Only supplies data. The actual root, stack, list and destination handle every tap.
+private struct DraftSelectionFixture: View {
+    @Environment(Prefs.self) private var prefs
+    @State private var store = ComputersStore(store: AutomaticMachineSecrets(),
+        makeConnection: { AutomaticMachineConnection(config: $0) }, deviceName: { "Test iPhone" })
+
+    var body: some View {
+        RootView().environment(store)
+            .task {
+                guard !store.ready else { return }
+                prefs.chatListView = .standard
+                store.load()
+                // `-uiTestManyChats 1500`: that many chats on each of three computers, and an unsent message with a photo (#5956).
+                let many = UserDefaults.standard.integer(forKey: "uiTestManyChats")
+                if many > 0 {
+                    prefs.firstPromptIntroSeen = true
+                    prefs.firstMessageSent = true
+                    store.seedManyChatsFixture(each: many)
+                    let photo = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 900)).jpegData(withCompressionQuality: 0.8) { c in
+                        UIColor.systemIndigo.setFill()
+                        c.fill(CGRect(x: 0, y: 0, width: 600, height: 900))
+                    }
+                    store.drafts.set(DraftStore.newChat, Draft(images: ["data:image/jpeg;base64," + photo.base64EncodedString()], providerId: "personal", modelId: "claude-opus-5-6"))
+                    return
+                }
+                store.seedParityFixture()
+                store.drafts.set("draft", Draft(text: "Reply only in A new idea"))
+            }
     }
 }
 
@@ -36,12 +100,13 @@ struct ModelTabsFixture: View {
     @State private var ready = false
     /// `-uiTestClaudeAccounts`: two Claude accounts on one login instead.
     private let accounts = ProcessInfo.processInfo.arguments.contains("-uiTestClaudeAccounts")
+    @State private var picked: (String, String)?
 
     var body: some View {
         // A ZStack, not a Group: an empty Group never appears, so its task would never run.
         ZStack {
             Color.clear
-            if ready { ModelPicker(selected: accounts ? ("personal", "opus") : ("anthropic", "claude-opus-5-5")) { _, _ in } }
+            if ready { ModelPicker(selected: picked ?? (accounts ? ("personal", "opus") : ("anthropic", "claude-opus-5-5"))) { picked = ($0, $1) } }
         }
         .task {
             if accounts {
@@ -55,6 +120,20 @@ struct ModelTabsFixture: View {
                 ], models: [
                     "personal": [["id": "opus", "name": "Claude Opus"], ["id": "sonnet", "name": "Claude Sonnet"]],
                     "acme": [["id": "opus", "name": "Claude Opus"], ["id": "sonnet", "name": "Claude Sonnet"]],
+                ], limits: [
+                    "personal": ["windows": [["id": "session", "label": "Current session", "usedPercent": 8, "status": "allowed"]]],
+                    "acme": ["windows": [["id": "session", "label": "Current session", "usedPercent": 88, "status": "allowed"]]],
+                ])
+                ready = true
+                return
+            }
+            if ProcessInfo.processInfo.arguments.contains("-uiTestModelSetup") {
+                store.seedModelsForUITest(providers: [
+                    ["id": "anthropic", "kind": "anthropic", "label": "Claude API", "enabled": true],
+                    ["id": "nekko-engine", "kind": "llamacpp", "label": "Model Server", "enabled": true],
+                ], models: [
+                    "anthropic": [["id": "claude-opus-5-5", "name": "Claude Opus 5.5"]],
+                    "nekko-engine": [["id": "qwen3:8b", "providerId": "nekko-engine", "name": "Qwen3 8B", "loaded": true]],
                 ])
                 ready = true
                 return
@@ -71,10 +150,15 @@ struct ModelTabsFixture: View {
     }
 }
 
+private var firstModelLimitFixture: Bool { ProcessInfo.processInfo.arguments.contains("-uiTestFirstModelLimit") }
+
 /// Two scripted fleet links; nothing reaches a relay, a model server or the Keychain.
 @MainActor
 private struct AutomaticMachineFixture: View {
+    var reusable = false
     @Environment(AppModel.self) private var app
+    @State private var cloud = reusableCloud()
+    @State private var openedChat: String?
     @State private var store = ComputersStore(
         store: AutomaticMachineSecrets(),
         makeConnection: { AutomaticMachineConnection(config: $0) },
@@ -87,7 +171,15 @@ private struct AutomaticMachineFixture: View {
     var body: some View {
         ZStack {
             Color.clear
-            if ready { NewChatView(path: $path).environment(store) }
+            if ready {
+                if reusable {
+                    Group {
+                        if let openedChat { ChatView(sessionId: openedChat) }
+                        else { NewChatView(path: $path, opened: { openedChat = $0 }) }
+                    }.environment(store).environment(cloud)
+                }
+                else { NewChatView(path: $path).environment(store) }
+            }
         }
         .task {
             guard !ready else { return }
@@ -95,7 +187,8 @@ private struct AutomaticMachineFixture: View {
             // Two computers, two host keys: a known host key is the same computer re-paired.
             let hostKeys = ["bbbb": "BJ7go4GGB9flqEQfjn77eO+WT5J+xi8WJkMUlZycp+JNohdWg8JmKM5w1b22gUGNVRucsADtge0BdgHP9q8HUaE=",
                             "aaaa": String(repeating: "A", count: 87) + "="]
-            for (room, name) in [("bbbb", "Studio Mac"), ("aaaa", "MacBook")] {
+            let hosts = firstModelLimitFixture ? [("bbbb", "Studio Mac")] : [("bbbb", "Studio Mac"), ("aaaa", "MacBook")]
+            for (room, name) in hosts {
                 let hostKey = hostKeys[room]!
                 let link = PairingLink(relayUrl: "wss://fixture.invalid", room: room,
                                        key: "00112233445566778899aabbccddeeff", hostKey: hostKey, pair: nil)
@@ -103,11 +196,39 @@ private struct AutomaticMachineFixture: View {
                 for _ in 0..<20 { await Task.yield() }
                 await store.refresh()
             }
-            app.prefs.chatsFilter = nil
+            // New Chat opens from the last paired computer, not Automatic routing.
+            app.prefs.chatsFilter = reusable ? store.activeId : nil
             if let id = store.activeId { app.prefs.lastFolder[id] = nil }
-            store.drafts.set(DraftStore.newChat, Draft(text: "Explain this local model", providerId: "mac-ollama", modelId: "qwen3:8b"))
+            if reusable {
+                app.prefs.firstPromptIntroSeen = true
+                app.prefs.firstMessageSent = true
+                store.drafts.clear(DraftStore.newChat)
+            } else if !firstModelLimitFixture {
+                store.drafts.set(DraftStore.newChat, Draft(text: "Explain this local model", providerId: "mac-ollama", modelId: "qwen3:8b"))
+            }
             ready = true
         }
+    }
+}
+
+@MainActor
+private func reusableCloud() -> CloudSync {
+    let secrets = AutomaticMachineSecrets()
+    if ProcessInfo.processInfo.arguments.contains("-uiTestReusableCasey") {
+        secrets.set("cloud.token", "fixture-token")
+        secrets.set("cloud.state", """
+        {"account":{"id":"fixture-account","email":"casey@example.test","plan":"free","canSync":false},"cursor":0,"revisions":{},"waiting":false,"machines":false}
+        """)
+    }
+    return CloudSync(api: URL(string: "https://fixture.invalid")!, http: ReusableProfileHTTP(),
+                     secrets: secrets, files: nil, deviceLabel: "Test iPhone",
+                     key: { fatalError("New Chat evidence does not use sync keys") })
+}
+
+private struct ReusableProfileHTTP: CloudHTTP {
+    func send(_ method: String, _ url: URL, headers: [String: String], body: Data?) async throws -> (Int, Data) {
+        guard method == "GET", url.path == "/v1/account/profile" else { return (404, Data()) }
+        return (200, Data(#"{"displayName":"Casey Example"}"#.utf8))
     }
 }
 
@@ -120,6 +241,7 @@ private final class AutomaticMachineSecrets: SecureStore, @unchecked Sendable {
 
 private final class AutomaticMachineConnection: RemoteConnection, @unchecked Sendable {
     let config: RelayConfig
+    private var fixtureSend: JSONValue?
     private let lock = NSLock()
     private var onStatus: (@Sendable (RelayStatus) -> Void)?
     private var onWelcome: (@Sendable (WelcomedDevice) -> Void)?
@@ -140,6 +262,24 @@ private final class AutomaticMachineConnection: RemoteConnection, @unchecked Sen
     func call(_ channel: String, _ args: [JSONValue], timeout: TimeInterval?) async throws -> JSONValue {
         let busy = config.room == "aaaa" || ProcessInfo.processInfo.arguments.contains("-uiTestAllBusy")
         let provider = config.room == "aaaa" ? "mac-ollama" : "studio-ollama"
+        if firstModelLimitFixture {
+            switch channel {
+            case Channels.providersList:
+                return [["id": "fixture-chatgpt", "kind": "chatgpt", "label": "ChatGPT subscription", "enabled": true]]
+            case Channels.modelsList:
+                return [["id": "gpt-6.2-astra", "name": "GPT-6.2 Astra"], ["id": "gpt-6.2-sol", "name": "GPT-6.2 Sol"]]
+            case Channels.limitsGet:
+                guard args.first?.string == "fixture-chatgpt" else { return .null }
+                let reset: JSONValue = 1796337600000
+                return ["windows": [
+                    ["id": "shared", "label": "7-day", "usedPercent": 12, "resetAt": reset],
+                    ["id": "astra", "label": "5-hour", "usedPercent": 35, "resetAt": reset, "scope": "model", "modelFamily": "astra"],
+                    ["id": "sol", "label": "1-day", "usedPercent": 42, "resetAt": reset, "scope": "model", "modelFamily": "sol"],
+                    ["id": "other", "label": "30-day", "usedPercent": 91, "resetAt": reset, "scope": "model", "modelFamily": "other"],
+                ]]
+            default: break
+            }
+        }
         switch channel {
         case "activity:state":
             // Long enough for a loaded runner to launch and read "Finding a free computer"
@@ -150,6 +290,34 @@ private final class AutomaticMachineConnection: RemoteConnection, @unchecked Sen
             return [["id": .string(provider), "kind": "ollama", "label": "Ollama", "enabled": true]]
         case Channels.modelsList:
             return [["id": "qwen3:8b", "name": "Qwen3 8B", "loaded": true]]
+        case Channels.skillsRunnable:
+            guard ProcessInfo.processInfo.arguments.contains("-uiTestReusableNewChat"), config.room == "aaaa" else { return [] }
+            return [["name": "review", "description": "Review a change", "category": "Skills", "source": "user"]]
+        case Channels.settingsGet:
+            guard ProcessInfo.processInfo.arguments.contains("-uiTestReusableNewChat") else { return .null }
+            let prompts: JSONValue = config.room == "aaaa" ? [["id": "outline", "name": "outline", "body": "Outline the next release."]] : []
+            return ["prompts": prompts, "defaultProviderId": .string(provider), "defaultModelId": "qwen3:8b"]
+        case Channels.sessionCreate, Channels.sessionSetOptions, Channels.sessionGet:
+            guard ProcessInfo.processInfo.arguments.contains("-uiTestReusableNewChat") else { return .null }
+            var session: JSONValue = ["id": "fixture-reusable-chat", "title": "Reuse fixture", "providerId": .string(provider), "modelId": "qwen3:8b"]
+            if let sent = lock.withLock({ fixtureSend }), let clientId = sent["clientMessageId"] {
+                let signature = "Host received \(sent["skill"]?.str("name") ?? "no skill"): \(sent["skill"]?.str("input") ?? "no input")"
+                session = ["id": "fixture-reusable-chat", "title": "Reuse fixture", "providerId": .string(provider), "modelId": "qwen3:8b",
+                           "clientMessageIds": .array([clientId]), "messages": [["id": "received", "role": "assistant", "content": .string(signature)]]]
+                // A plain first message, as a computer keeps it, with a reply that is already there (#5186).
+                if ProcessInfo.processInfo.arguments.contains("-uiTestChatStart") {
+                    let typed = sent.str("content") ?? sent.str("text") ?? sent.str("prompt") ?? ""
+                    session = ["id": "fixture-reusable-chat", "title": "Weekend in Kyoto", "providerId": .string(provider), "modelId": "qwen3:8b",
+                               "clientMessageIds": .array([clientId]),
+                               "messages": [["id": "first", "role": "user", "content": .string(typed)],
+                                            ["id": "reply", "role": "assistant", "content": "Start in Higashiyama before the crowds, then walk the Philosopher’s Path to Ginkaku-ji.\n\nOn the second day, take the train to Arashiyama and see the bamboo grove at opening time."]]]
+                }
+            }
+            return session
+        case Channels.chatSend:
+            guard ProcessInfo.processInfo.arguments.contains("-uiTestReusableNewChat") else { return .null }
+            lock.withLock { fixtureSend = args.first }
+            return .null
         case Channels.workspaceList:
             return [["id": "project", "name": "Project", "path": "/fixture/project"]]
         default: return .null

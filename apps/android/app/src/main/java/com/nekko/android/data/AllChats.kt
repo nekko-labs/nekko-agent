@@ -4,6 +4,7 @@ import com.nekko.protocol.Activity
 import com.nekko.protocol.ChatPlace
 import com.nekko.protocol.ComputerColors
 import com.nekko.protocol.PhoneChat
+import com.nekko.protocol.RelayState
 import com.nekko.protocol.SessionSummary
 import com.nekko.protocol.WorkspaceFolder
 
@@ -14,7 +15,7 @@ import com.nekko.protocol.WorkspaceFolder
  */
 data class AllChats(
     val chats: List<SessionSummary>,
-    /** Running or waiting, by chat id; the first place to say wins. */
+    /** Running or waiting, by chat id, from the computer contributing the row. */
     val activity: Map<String, Activity>,
     /** Project folders, each id once. */
     val folders: List<WorkspaceFolder>,
@@ -52,24 +53,57 @@ data class AllChats(
                 if (phoneSetUp || phoneChats.isNotEmpty()) listOf(ChatPlace(ChatPlace.PHONE, phoneName)) else emptyList()
             val shown = places.filter { it.id == filter }.ifEmpty { places }
             val wanted = shown.map { it.id }.toSet()
-            val chats = ArrayList<SessionSummary>()
+            val rows = LinkedHashMap<String, SessionSummary>()
             val owners = HashMap<String, String>()
             val activity = HashMap<String, Activity>()
             val folders = LinkedHashMap<String, WorkspaceFolder>()
             val subagents = HashMap<String, List<SessionSummary>>()
-            // The active computer first, as the list was; then the others in pairing order.
-            val order = listOfNotNull(s.activeId) + s.computers.map { it.id }.filter { it != s.activeId }
+            val order = s.chatComputerOrder().filter { it in wanted }
             for (id in order) {
-                if (id !in wanted) continue
-                val (list, act, dirs) = if (id == s.activeId) Triple(s.summaries, s.activity, s.workspaces)
-                    else s.peers[id]?.let { Triple(it.summaries, it.activity, it.workspaces) } ?: continue
-                val kids = if (id == s.activeId) s.subagents else s.peers[id]?.subagents.orEmpty()
-                // A sub-agent opens on its parent's computer: its owner is that computer too.
-                kids.forEach { (parent, children) -> if (subagents.putIfAbsent(parent, children) == null) children.forEach { owners.putIfAbsent(it.id, id) } }
-                for (c in list) if (owners.putIfAbsent(c.id, id) == null) chats += c
-                act.forEach { (k, v) -> activity.putIfAbsent(k, v) }
+                val (list, dirs) = if (id == s.activeId) s.summaries to s.workspaces
+                    else s.peers[id]?.let { it.summaries to it.workspaces } ?: continue
+                for (chat in list) {
+                    val first = rows[chat.id]
+                    if (first != null && (!first.isSyncedCopy || chat.isSyncedCopy)) continue
+                    // Move a replaced copy into the original computer's part of the list.
+                    rows.remove(chat.id)
+                    rows[chat.id] = chat
+                    owners[chat.id] = id
+                }
                 dirs.forEach { folders.putIfAbsent(it.id, it) }
             }
+            // An out-of-date original shows its newer copy's state, still as the original's row.
+            val newer = newerCopies(s, order)
+            for ((chatId, copy) in newer) {
+                val row = rows[chatId] ?: continue
+                if (!row.isSyncedCopy) rows[chatId] = copy.second.copy(homeDeviceId = row.homeDeviceId)
+            }
+            // Where a chat's state is read from: the copy's computer for one it replaced, and for
+            // the sub-agents the stale original last listed under it.
+            val stateFrom = HashMap<String, String>()
+            for ((chatId, copy) in newer) {
+                stateFrom[chatId] = copy.first
+                val original = owners[chatId] ?: continue
+                val kids = if (original == s.activeId) s.subagents else s.peers[original]?.subagents.orEmpty()
+                kids[chatId].orEmpty().forEach { stateFrom[it.id] = copy.first }
+            }
+            for (id in order) {
+                val kids = if (id == s.activeId) s.subagents else s.peers[id]?.subagents.orEmpty()
+                kids.forEach { (parent, children) ->
+                    if ((stateFrom[parent] ?: owners[parent]) == id) {
+                        subagents[parent] = children
+                        children.forEach { owners.putIfAbsent(it.id, id) }
+                    }
+                }
+            }
+            for (id in order) {
+                val act = if (id == s.activeId) s.activity else s.peers[id]?.activity.orEmpty()
+                act.forEach { (k, v) ->
+                    val from = stateFrom[k] ?: owners[k]
+                    if (from == null || from == id) activity.putIfAbsent(k, v)
+                }
+            }
+            val chats = rows.values.toMutableList()
             if (ChatPlace.PHONE in wanted) {
                 for (c in phoneChats.sortedByDescending { it.updatedAt }) {
                     if (owners.putIfAbsent(c.id, ChatPlace.PHONE) != null) continue
@@ -78,6 +112,27 @@ data class AllChats(
                 }
             }
             return AllChats(chats, activity, folders.values.toList(), owners, places, shown, subagents)
+        }
+
+        /**
+         * Chats whose original only a computer that isn't answering lists (the phone's memory of
+         * it), while another computer lists a copy that changed since: the newest such copy and the
+         * computer listing it. The copy heard what the saved list missed, such as a run that ended
+         * after the phone last read that computer. The iPhone's `Fleet.newerCopies`.
+         */
+        internal fun newerCopies(s: ComputersState, order: List<String>): Map<String, Pair<String, SessionSummary>> {
+            fun listed(id: String) = if (id == s.activeId) s.summaries else s.peers[id]?.summaries.orEmpty()
+            val stale = HashMap<String, Long>()
+            val live = HashSet<String>()
+            for (id in order) for (c in listed(id)) if (!c.isSyncedCopy) {
+                if (s.connOf(id) == RelayState.ONLINE) live += c.id else stale[c.id] = maxOf(stale[c.id] ?: 0, c.updatedAt)
+            }
+            val out = HashMap<String, Pair<String, SessionSummary>>()
+            for (id in order) for (c in listed(id)) if (c.isSyncedCopy && c.id !in live) {
+                val original = stale[c.id] ?: continue
+                if (c.updatedAt > maxOf(original, out[c.id]?.second?.updatedAt ?: 0)) out[c.id] = id to c
+            }
+            return out
         }
 
         /** A phone chat as a row of the list. */

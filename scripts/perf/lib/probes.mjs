@@ -238,5 +238,26 @@ export function locate(selector, text) {
   // Centred, not 'nearest': at the bottom edge a card sits under the floating resource HUD.
   el.scrollIntoView({ block: 'center' });
   const r = el.getBoundingClientRect();
-  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + Math.min(r.height / 2, 12)) };
+  const at = { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + Math.min(r.height / 2, 12)) };
+  const hit = document.elementFromPoint(at.x, at.y);
+  if (hit && !el.contains(hit)) {
+    const names = [];
+    for (let n = hit; n && n !== document.body && names.length < 3; n = n.parentElement) names.push(`${n.localName}.${n.getAttribute('class') ?? ''}`);
+    at.cover = names.join(' < ');
+  }
+  return at;
+}
+
+/**
+ * `locate`, once nothing lies over the element. The app rail stays open over the
+ * Agents sidebar for a moment after the pointer leaves it, longer on a busy
+ * runner; a click then lands on the rail's backdrop and opens no chat.
+ */
+export async function locateClear(cdp, selector, text, { timeoutMs = 10_000, stepMs = 50 } = {}) {
+  for (const end = Date.now() + timeoutMs; ;) {
+    const at = await cdp.call(locate, selector, text);
+    if (!at?.cover) return at;
+    if (Date.now() >= end) throw new Error(`${selector} "${text}" stayed covered by ${at.cover}`);
+    await new Promise((resolve) => setTimeout(resolve, stepMs));
+  }
 }

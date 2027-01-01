@@ -353,7 +353,9 @@ describe('compaction rows', () => {
     expect(rows.map((r) => r.kind)).toEqual(['msg', 'msg', 'compaction', 'msg', 'compaction', 'msg']);
     const summaries = rows.filter((r) => r.kind === 'compaction');
     expect(summaries.map((r) => r.kind === 'compaction' && r.latest)).toEqual([false, true]);
-    expect(estimateRowHeight(summaries[1], 600)).toBeGreaterThan(estimateRowHeight(summaries[0], 600));
+    // The latest and earlier sections both start closed, even for a long summary.
+    expect(estimateRowHeight(summaries[1], 600)).toBe(estimateRowHeight(summaries[0], 600));
+    expect(estimateRowHeight(summaries[1], 320)).toBeGreaterThan(estimateRowHeight(summaries[1], 600));
   });
 });
 
@@ -486,4 +488,17 @@ it('attaches a saved diagnostic to the matching failure, not its successful sibl
   ]);
   expect(block).toMatchObject({ type: 'activity', items: [{ failed: true, result: failure }, { call: calls[1] }] });
   if (block.type === 'activity') expect(block.items[1]).not.toHaveProperty('result');
+});
+
+it('folds successful page narration but keeps errors and answers visible', () => {
+  const lookup = (isError: boolean) => toStreamBlocks([
+    msg('a', 'assistant', 'Checking', { toolCalls: [{ id: 'x', name: 'fetch_url', input: {} }] }),
+    msg('t', 'tool', 'ok', { toolResult: { toolCallId: 'x', output: 'ok', isError } }),
+    msg('b', 'assistant', 'Answer'),
+  ]);
+  expect(lookup(false)).toMatchObject([
+    { type: 'activity', items: [{ kind: 'note', text: 'Checking' }, { kind: 'tool' }] },
+    { type: 'msg', message: { content: 'Answer' } },
+  ]);
+  expect(lookup(true)[0]).toMatchObject({ type: 'msg', message: { content: 'Checking' } });
 });

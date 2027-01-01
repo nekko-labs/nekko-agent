@@ -2,7 +2,6 @@
 <!-- The connection row under the Chats title (the iPhone's connection strip): words, lines and fixes. -->
 <resources>
     <string name="conn_tailscale">Tailscale</string>
-    <string name="conn_word_tailscale_off">Tailscale off</string>
     <string name="conn_word_offline">offline</string>
     <string name="conn_word_no_answer">no answer</string>
     <string name="conn_word_not_found">not found</string>
@@ -25,7 +24,7 @@
 
     <string name="conn_names_and">%1$s and %2$s</string>
     <string name="conn_names_list">%1$s, %2$s</string>
-    <string name="conn_tailscale_line">Turn on Tailscale to reach %1$s.</string>
+    <string name="conn_tailscale_fix">If it’s on, turn on Tailscale to reach it.</string>
     <string name="conn_waits_one">1 prompt waits to send.</string>
     <string name="conn_waits_other">%1$d prompts wait to send.</string>
     <string name="conn_stopped_line">You stopped remote access here.</string>

@@ -1,17 +1,15 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through layout-evidence-integration.cjs');
-app.setPath('userData', path.join(out, 'profile'));
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir();
+useProfile(app, out);
 fs.cpSync(path.join(process.env.NEKKO_TEST_SOURCE || path.resolve(__dirname, '../../..'), 'apps/desktop/src/renderer/public/providers'), path.join(out, 'providers'), { recursive: true });
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const report = { captures: [], metrics: {}, errors: [] };
 const assert = require('node:assert/strict');
 const js = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session, { devtools: true });
   const minX = Math.min(...screen.getAllDisplays().map(d => d.bounds.x)), minY = Math.min(...screen.getAllDisplays().map(d => d.bounds.y));
   const win = new BrowserWindow({ width: 1440, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: minX - 1700, y: minY - 1100, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.on('focus', () => { report.errors.push('took focus'); });

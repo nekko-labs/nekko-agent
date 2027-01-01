@@ -1,58 +1,75 @@
-# Nekko Agent CLI + MCP server (`nekko-agent`)
+# Nekko Agent CLI and MCP server
 
-Drive your local Nekko Agent agent from the terminal, or expose it to other tools
-(Claude Code, Codex, any MCP client) so they can trigger agents, make chat
-requests, spin up sessions, and read status. Without a running app it starts
-its own private engine (`nekkod`) on your data dir and stops it when it exits.
+`nekko-agent` is the official npm package for [Nekko Agent](https://nekkoagent.com), by Nekko Labs.
 
-Current published installation:
+**Give your terminal, Claude Code, Codex or Cursor a local AI teammate.** Ask Nekko Agent to trace a bug across files, propose a fix or run tests in a workspace you choose. Use a model on your computer or connect an online provider.
 
-```bash
-npm install -g nekko-agent   # publishing with the next release
-nekko-agent status
-```
+![Nekko Agent](https://raw.githubusercontent.com/nekko-labs/nekko-agent/main/docs/brand/nekko-banner-1280x640.png)
 
-The package name is **`nekko-agent`**. It has not reached the registry yet: the
-v0.7.0 release is blocked on macOS signing (see [TASKS.md](../../TASKS.md)) and
-the publish step runs only once the whole matrix passes. Until then, run it
-from a source checkout (below).
+[Website](https://nekkoagent.com) · [Install guide](https://nekkoagent.com/docs/npm) · [Documentation](https://nekkoagent.com/docs) · [Desktop app](https://github.com/nekko-labs/nekko-agent/releases/latest) · [Source](https://github.com/nekko-labs/nekko-agent)
 
-The package installs a single executable: `nekko-agent`.
+Free and open source (MIT). Local models can work offline after setup, without an account. If you choose an online provider, it receives the context you send.
 
-From a checkout:
+## Start in the terminal
+
+Use Node.js 22.12 or newer. The bundled engine supports Windows x64, Apple silicon and Linux x64 or arm64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or later; not Alpine). To run models in a slim Linux container, also install `libgomp1`. Keep npm optional dependencies enabled to install it.
 
 ```bash
-npm run build --workspace=apps/cli
-node apps/cli/dist/index.js status        # or: npm link, then `nekko-agent status`
+npm install --global nekko-agent
+nekko-agent setup
+nekko-agent chat "What can you do?" --new
 ```
+
+`setup` recommends models that fit your computer, with their download size and expected speed. Press Enter to take the first one. It downloads the model, and the engine that runs it, then makes it the default. If you already have a model, it offers that instead.
+
+- **In a script:** `nekko-agent setup --yes` takes the recommended model. `nekko-agent setup --model owner/repo --quant Q4_K_M` names one from Hugging Face.
+- **An online provider instead:** add it in the browser with `npx nekko-agent-local-web-ui`. The CLI uses the same settings.
+
+To let it work on a folder, add the folder and use its ID:
+
+```bash
+nekko-agent workspace add /path/to/my-project
+nekko-agent chat "Find the test commands" --workspace WORKSPACE_ID --new
+```
+
+### Usage reports are off
+
+The CLI sends no usage or crash reports unless you turn them on. `setup` asks once, and pressing Enter means no. Change it with `nekko-agent reports on` or `nekko-agent reports off`. [What a report contains](https://nekkoagent.com/docs/usage-reports).
 
 ### Where it connects
 
 - **Local (default)**: talks to the running app if there is one, else starts a
-  private `nekkod` on a data dir: `~/.nekko`
+  private `nekkod` on a data dir: `~/.nekko/nekko-agent`
   (shared with the web/Docker edition). Set `NEKKO_DATA_DIR` to the desktop app's
   dir to share that instead (`%APPDATA%/Nekko Agent/nekko-agent` on Windows,
   `~/Library/Application Support/Nekko Agent/nekko-agent` on macOS).
 - **Remote**: pass `--url http://host:1440` (or `NEKKO_URL`) to talk to a
-  **running** Nekko Agent (formerly Nekko Agent) server over HTTP+WS, your live instance, a Docker
+  **running** Nekko Agent server over HTTP+WS, your live instance, a Docker
   container, or another machine. Add `--token` (or `NEKKO_TOKEN`) if it's secured.
 
 Add `--json` to `status`/`sessions` for machine-readable output.
 
-## CLI
+## Run a task
+
+Replace `WORKSPACE_ID` and `SESSION_ID` with IDs from the lists below.
 
 ```bash
 nekko-agent status                          # providers, model, workspaces, sessions, relay
 nekko-agent sessions                        # list chats
-nekko-agent chat "summarize README.md" \    # run an agent turn (streams the reply)
-  --workspace <id> --new
-nekko-agent chat "and now add tests" --session <id>
+nekko-agent chat "Summarize README.md and list the test commands" --workspace WORKSPACE_ID --new
+nekko-agent chat "and now add tests" --session SESSION_ID
 ```
+
+New CLI chats on a local runtime or connected Model Server are temporary. Their
+IDs are for tracking the running turn, not for resuming it afterward. Use
+`--session` with an existing saved chat to keep the conversation.
 
 `chat` defaults to guardrails approval. Use `--approve yolo` only when you
 explicitly want unattended tool approval.
 
 ## MCP server
+
+Choose a model first with `nekko-agent setup`, or the first task your client sends has nothing to answer it.
 
 ```bash
 nekko-agent mcp        # JSON-RPC 2.0 over stdio
@@ -62,7 +79,6 @@ Register it in **Claude Code**:
 
 ```bash
 claude mcp add nekko-agent -- nekko-agent mcp
-# (or once published/linked: claude mcp add nekko-agent -- nekko-agent mcp)
 ```
 
 Or in any MCP client config:
@@ -73,15 +89,11 @@ Or in any MCP client config:
 
 ### Tools exposed
 
-Discovery lists canonical `nekko-agent_*` names only. Existing MCP configurations
-using the `nekko-agent` executable and calls to the corresponding `nekko-agent_*` tool
-names remain supported, with the same arguments and results. Environment
-variables, data directories, `nekko-agent/run` imports, and the `nekko-agent` skill
-installation target are unchanged.
+Start with `nekko-agent_status` to check available providers and workspaces. Use `nekko-agent_chat` for a task and pass the returned session ID to continue it.
 
 | Tool | What |
 | --- | --- |
-| `nekko-agent_chat` | Run an agent turn (reads/edits/runs in your workspace); returns the reply. Omit `sessionId` to start fresh. |
+| `nekko-agent_chat` | Run an agent turn (reads/edits/runs in your workspace) and wait for it, up to `timeoutSeconds` (default 3600); returns the reply. Omit `sessionId` to start fresh. `approve` defaults to guardrails, and a chat the call creates keeps that policy as its mode. |
 | `nekko-agent_list_sessions` | List sessions. |
 | `nekko-agent_new_session` | Create a session, returns its id. |
 | `nekko-agent_get_session` | Get a transcript. |

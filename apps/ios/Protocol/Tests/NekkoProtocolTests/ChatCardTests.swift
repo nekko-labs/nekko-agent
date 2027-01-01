@@ -71,6 +71,7 @@ final class ChatCardTests: XCTestCase {
         XCTAssertFalse(ChatCard.showsContext(used, activity: nil), "a finished reply has no context pressure")
         let watching = try chat(#"{"id":"s","title":"t","updatedAt":1,"activeWatchCount":1}"#)
         XCTAssertTrue(ChatCard.showsContext(watching, activity: nil))
+        XCTAssertTrue(ChatCard.showsContext(try chat(#"{"id":"s","title":"t","updatedAt":1,"backgroundWatchCount":1}"#), activity: nil))
         let archived = try chat(#"{"id":"s","title":"t","updatedAt":1,"archivedAt":5,"activeRun":{"id":"r"}}"#)
         XCTAssertFalse(ChatCard.showsContext(archived, activity: .running))
         let reported = try chat(#"{"id":"s","title":"t","updatedAt":1,"modelId":"opus","claudeCodeContext":{"modelId":"opus","used":180000,"window":200000}}"#)

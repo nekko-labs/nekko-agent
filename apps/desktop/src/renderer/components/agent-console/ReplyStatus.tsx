@@ -2,6 +2,9 @@ import { formatRate, shortLiveStatus, type LiveActivity } from '@nekko-agent/sha
 import { CheckIcon } from '../../icons.js';
 import { MiniNekko } from '../Mascot.js';
 import { fmtTok } from './transcript.js';
+import { HoverTip } from '../HoverTip.js';
+import { TokenRateTip } from './TokenRateTip.js';
+import type { TokenRate } from '../../tokenRate.js';
 
 export type ReplyIconState = 'idle' | 'thinking' | 'terminal';
 
@@ -73,7 +76,7 @@ export function sleepingLabel(nextWakeAt: number, now: number): string {
  * (TurnStatsLine), so once `persisted` is set this row only says what the chat
  * is doing (sleeping, blocked) and repeats no measurements.
  */
-export function ReplyStatus({ streaming, status, elapsed, tps, out, last, done, nextWakeAt, now = Date.now(), blocked, estimatedRate = false, persisted = false, iconState = 'idle', quiet = '' }: {
+export function ReplyStatus({ streaming, status, elapsed, tps, out, last, done, nextWakeAt, now = Date.now(), blocked, estimatedRate = false, persisted = false, iconState = 'idle', quiet = '', rate = null }: {
   streaming: boolean; status: string; elapsed: number; tps: number; out: number;
   last: { out: number; tps: number; secs: number } | null;
   done?: string | null;
@@ -87,6 +90,8 @@ export function ReplyStatus({ streaming, status, elapsed, tps, out, last, done, 
   iconState?: ReplyIconState;
   /** "Last activity 4m ago" once a live wait has gone quiet; see `quietFor`. */
   quiet?: string;
+  /** This chat's token rate, sub-agents included (`tokenRate.ts`); live row only. */
+  rate?: TokenRate | null;
 }) {
   const measured = streaming ? { out, tps, secs: elapsed } : last;
   const sleeping = !streaming && !blocked && nextWakeAt != null;
@@ -105,12 +110,41 @@ export function ReplyStatus({ streaming, status, elapsed, tps, out, last, done, 
     ...(measured.out > 0 ? [{ text: `${fmtTok(measured.out)} total tokens` }] : []),
     { text: fmtTurnElapsed(measured.secs), title: streaming ? 'Time since this reply started' : 'How long the reply took' },
   ] : [];
+  if (streaming && !blocked) {
+    // The live row: what Nekko is doing on the left, in the reading size, and
+    // the measurements pinned to the right edge so they hold still while the
+    // words change. Its icon hangs in the transcript's gutter, in line with the
+    // step icons above it, and its words start on the text column like theirs.
+    const stats: { text: string; title?: string; quiet?: boolean }[] = [...numbers, ...(quiet ? [{ text: quiet, quiet: true }] : [])];
+    // Everything every model call of this reply sent and received, cache
+    // reads included, per minute: what a plan meters. Its history and totals
+    // are in the tooltip.
+    const burn = rate && rate.total > 0 ? (
+      <HoverTip label={`${fmtTok(rate.perMin)} tokens in the last minute`} content={<TokenRateTip rate={rate} />} side="top">
+        <span tabIndex={0} className="rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-[var(--ring)]" data-reply-burn>{fmtTok(rate.perMin)} tok/min</span>
+      </HoverTip>
+    ) : null;
+    // A narrow chat moves the numbers under the words (`.reply-live-stats`).
+    return (
+      <div className="reply-live-row flex flex-wrap items-center gap-x-3 gap-y-1 pt-2 text-xs text-ink-faint" role="status" data-reply-status data-reply-live>
+        <span className="relative flex min-w-0 items-center text-sm text-ink-soft">
+          <span className="reply-live-icon flex shrink-0 text-accent" data-reply-tint><ReplyActivityIcon state={iconState} /></span>
+          <span className="flex min-w-0 items-baseline">
+            <span className="live-activity-label truncate">{status || 'Working'}</span>
+            <span className="dots" aria-hidden="true" />
+          </span>
+        </span>
+        <span className="reply-live-stats ml-auto flex shrink-0 items-center gap-x-3 tabular-nums" data-reply-stats>
+          {burn}
+          {stats.map((n, i) => <span key={i} title={n.title} data-reply-quiet={n.quiet || undefined}>{i > 0 || burn ? '· ' : ''}{n.text}</span>)}
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-ink-faint" role="status" data-reply-status>
       {/* A run waiting on the person says so, not the step it is paused before (#3288). */}
-      {streaming && !blocked ? (
-        <span className="flex items-center gap-2 text-ink-soft"><ReplyActivityIcon state={iconState} /><span className="dots dots-lead -mr-2" aria-hidden="true" />{status || 'Working'}</span>
-      ) : blocked ? (
+      {blocked ? (
         <span className={streaming ? 'text-ink-soft' : undefined} data-reply-blocked>{blocked}</span>
       ) : sleeping ? (
         <span className="basis-full" data-reply-sleeping>{sleepingLabel(nextWakeAt, now)}</span>
@@ -118,7 +152,6 @@ export function ReplyStatus({ streaming, status, elapsed, tps, out, last, done, 
         <span className="flex items-center gap-1" title={done ?? undefined}><CheckIcon className="h-3 w-3" />Done.</span>
       ) : null}
       {numbers.map((n, i) => <span key={i} className="tabular-nums" title={n.title}>{i > 0 ? '· ' : lead}{n.text}</span>)}
-      {streaming && quiet && <span className="tabular-nums" data-reply-quiet>· {quiet}</span>}
     </div>
   );
 }

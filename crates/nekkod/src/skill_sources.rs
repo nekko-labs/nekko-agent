@@ -7,21 +7,26 @@
 //! `githubRawUrl`, `classifyLicenseText`, `remoteCategory` and
 //! `remoteToMarketSkill`. `parseSkillMarkdown` is nekko-workspace's.
 //!
-//! The network is only touched when the user asks: loading or refreshing a
-//! shelf, previewing a URL, searching, or installing. A loaded shelf is cached
-//! in `skill-sources.json` in the data directory and shown from there
-//! afterwards. Unauthenticated GitHub API calls are limited to 60 an hour, so a
-//! shelf costs three (repo, tree, root license) plus one per skill folder with
-//! its own LICENSE file. With a GitHub token (Connectors, `GH_TOKEN`,
-//! `GITHUB_TOKEN`) the limit is 5,000 and search can look inside SKILL.md files.
+//! The default shelves come from the daily index (`skills-shelves.json`, see
+//! skill_shelves.rs): no GitHub call per user. Shelves a person adds are listed
+//! on their own, from GitHub only when the user loads or refreshes them, and
+//! cached in `skill-sources.json` in the data directory afterwards. Other
+//! network use: previewing a URL, searching, and installing. Unauthenticated
+//! GitHub API calls are limited to 60 an hour, so a user shelf costs three
+//! (repo, tree, root license) plus one per skill folder with its own LICENSE
+//! file. With a GitHub token (Connectors, `GH_TOKEN`, `GITHUB_TOKEN`) the limit
+//! is 5,000 and search can look inside SKILL.md files.
 
 use crate::routes::Ctx;
+use crate::skill_ranking::DATA_BASE;
+use crate::skill_shelves::{self, DEFAULT_SHELVES};
+use futures_util::{StreamExt, stream};
 use nekko_connectors::js::encode_uri_component as enc;
 use nekko_js as js;
 use nekko_workspace::skills::parse_skill_markdown;
 use regress::Regex;
 use serde_json::{Map, Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -33,6 +38,9 @@ pub const CHANNELS: &[&str] =
 const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 /// A SKILL.md larger than this is refused (same limit as imported skills).
 pub const MAX_REMOTE_SKILL_BYTES: usize = 256 * 1024;
+/// Most extra files one skill may install, and the most text it may carry in all.
+const MAX_INSTALL_FILES: usize = 100;
+const MAX_INSTALL_BYTES: usize = 1024 * 1024;
 /// Skills listed per shelf, at most.
 const MAX_PER_SOURCE: usize = 200;
 
@@ -79,7 +87,8 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Option<Result<Va
     if !CHANNELS.contains(&channel) {
         return None;
     }
-    let dir = ctx.workspace.data_dir().to_path_buf();
+    // Settings > Skills is the active profile's.
+    let dir = ctx.profiles.active_stores().1.scope.dir().to_path_buf();
     let settings = crate::settings::current(ctx).await;
     let gh = Gh::new(API_BASE, RAW_BASE, github_token(&settings, |k| std::env::var(k).ok()));
     let arg = args.first();
@@ -87,7 +96,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Option<Result<Va
     let text = || if js::nullish(arg) { String::new() } else { tpl(arg) };
     Some(match channel {
         "skillSources:list" => {
-            list_skill_sources(&gh, &dir, arg.unwrap_or(&Value::Null), &skill_sources(&settings)).await
+            list_skill_sources(&gh, &dir, DATA_BASE, arg.unwrap_or(&Value::Null), &skill_sources(&settings)).await
         }
         "skillSources:preview" => preview_skill_url(&gh, &text()).await,
         "skillSources:fetch" => fetch_remote_skill(&gh, arg).await,
@@ -99,11 +108,12 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Option<Result<Va
 fn skill_sources(settings: &Value) -> Value {
     match settings.get("skillSources") {
         Some(v) if !v.is_null() => v.clone(),
-        _ => json!([
-            { "repo": "anthropics/skills", "label": "Anthropic", "path": "skills" },
-            { "repo": "obra/superpowers", "label": "Superpowers", "path": "skills" },
-            { "repo": "addyosmani/agent-skills", "label": "Addy Osmani", "path": "skills" },
-        ]),
+        _ => Value::Array(
+            DEFAULT_SHELVES
+                .iter()
+                .map(|(repo, label, path)| json!({ "repo": repo, "label": label, "path": path }))
+                .collect(),
+        ),
     }
 }
 
@@ -455,6 +465,15 @@ fn remote_category(name: &str, description: &str) -> &'static str {
     "Automation"
 }
 
+/// The GitHub owner that publishes Nekko Labs' own skills (`nekko-labs/vaizer`).
+const NEKKO_LABS_OWNER: &str = "nekko-labs";
+
+/// Who a remote skill is credited to: Nekko Labs for our repo, else the repo owner.
+fn remote_author(repo: &str) -> String {
+    let owner = repo.split('/').next().unwrap_or_default();
+    if owner == NEKKO_LABS_OWNER { "Nekko Labs".to_string() } else { owner.to_string() }
+}
+
 /// `remoteToMarketSkill(r, skillMd)` with the SKILL.md (so its parse), key
 /// order as the TS object literal, `undefined` fields left out.
 fn remote_to_market_skill(r: &Map<String, Value>, md: &str, description: Option<String>, body: String) -> Value {
@@ -469,10 +488,11 @@ fn remote_to_market_skill(r: &Map<String, Value>, md: &str, description: Option<
     put(&mut m, "id", r.get("id"));
     put(&mut m, "name", name);
     put(&mut m, "description", description.as_ref());
-    let author = r.get("repo").map(js::display).unwrap_or_default();
-    m.insert("author".into(), json!(author.split('/').next().unwrap_or_default()));
+    let repo = r.get("repo").map(js::display).unwrap_or_default();
+    m.insert("author".into(), json!(remote_author(&repo)));
     m.insert("source".into(), json!("github"));
-    m.insert("tier".into(), json!("community"));
+    let nekko = repo.split('/').next() == Some(NEKKO_LABS_OWNER);
+    m.insert("tier".into(), json!(if nekko { "nekko-official" } else { "community" }));
     m.insert("category".into(), json!(remote_category(&tpl(name), &tpl(description.as_ref()))));
     put(&mut m, "url", r.get("sourceUrl"));
     put(&mut m, "stars", r.get("stars"));
@@ -540,6 +560,9 @@ struct Scan {
     spdx: Option<String>,
     folders: Vec<String>,
     files: HashSet<String>,
+    /// Blobs the tree marks executable (mode 100755) or as symlinks (120000).
+    executables: HashSet<String>,
+    more: bool,
 }
 
 /// `scanRepo(c, repo, ref, under)`: repo metadata and every SKILL.md folder in
@@ -556,25 +579,7 @@ async fn scan_repo(gh: &Gh, repo: &str, r#ref: Option<&Value>, under: &Value) ->
             json!(b.map_or_else(|| "main".to_string(), js::display))
         }
     };
-    let tree = gh.api(&format!("repos/{repo}/git/trees/{}?recursive=1", enc(&js::display(&branch)))).await?;
-    if tree.is_null() {
-        return Err(read_error(Some(&tree), "tree"));
-    }
-    let entries: &[Value] = tree.get("tree").and_then(Value::as_array).map_or(&[], Vec::as_slice);
-    let blobs: Vec<&str> = entries
-        .iter()
-        .filter(|e| e.get("type").and_then(Value::as_str) == Some("blob"))
-        .filter_map(|e| e.get("path").and_then(Value::as_str))
-        .collect();
-    let scoped = js::truthy(Some(under));
-    let prefix = if scoped { format!("{}/", js::display(under)) } else { String::new() };
-    let in_scope = |p: &str| !scoped || under.as_str() == Some(p) || p.starts_with(&prefix);
-    let folders = blobs
-        .iter()
-        .filter(|p| (**p == "SKILL.md" || p.ends_with("/SKILL.md")) && in_scope(p))
-        .map(|p| strip_skill_md(p).to_string())
-        .take(MAX_PER_SOURCE)
-        .collect();
+    let Tree { folders, files, executables, more } = read_tree(gh, repo, &js::display(&branch), under).await?;
     let spdx = meta
         .get("license")
         .and_then(|l| l.get("spdx_id"))
@@ -585,8 +590,80 @@ async fn scan_repo(gh: &Gh, repo: &str, r#ref: Option<&Value>, under: &Value) ->
         stars: meta.get("stargazers_count").filter(|s| s.is_number()).cloned(),
         spdx,
         folders,
-        files: blobs.into_iter().map(str::to_string).collect(),
+        files,
+        executables,
+        more,
     })
+}
+
+/// A repository's files at one branch or commit.
+struct Tree {
+    folders: Vec<String>,
+    files: HashSet<String>,
+    executables: HashSet<String>,
+    /// The repository has skills beyond `folders`: past the cap, or in a tree too large for GitHub to send whole.
+    more: bool,
+}
+
+async fn read_tree(gh: &Gh, repo: &str, at: &str, under: &Value) -> Result<Tree, String> {
+    let tree = gh.api(&format!("repos/{repo}/git/trees/{}?recursive=1", enc(at))).await?;
+    if tree.is_null() {
+        return Err(read_error(Some(&tree), "tree"));
+    }
+    let entries: &[Value] = tree.get("tree").and_then(Value::as_array).map_or(&[], Vec::as_slice);
+    let blobs: Vec<&str> = entries
+        .iter()
+        .filter(|e| e.get("type").and_then(Value::as_str) == Some("blob"))
+        .filter_map(|e| e.get("path").and_then(Value::as_str))
+        .collect();
+    let executables: HashSet<String> = entries
+        .iter()
+        .filter(|e| e.get("type").and_then(Value::as_str) == Some("blob"))
+        .filter(|e| matches!(e.get("mode").and_then(Value::as_str), Some("100755" | "120000")))
+        .filter_map(|e| e.get("path").and_then(Value::as_str).map(str::to_string))
+        .collect();
+    let scoped = js::truthy(Some(under));
+    let prefix = if scoped { format!("{}/", js::display(under)) } else { String::new() };
+    let in_scope = |p: &str| !scoped || under.as_str() == Some(p) || p.starts_with(&prefix);
+    let found = blobs
+        .iter()
+        .filter(|p| (**p == "SKILL.md" || p.ends_with("/SKILL.md")) && in_scope(p))
+        .map(|p| strip_skill_md(p).to_string());
+    let mut folders = one_per_skill(repo, found);
+    let more = folders.len() > MAX_PER_SOURCE || tree.get("truncated") == Some(&Value::Bool(true));
+    folders.truncate(MAX_PER_SOURCE);
+    Ok(Tree { folders, files: blobs.into_iter().map(str::to_string).collect(), executables, more })
+}
+
+/// One folder per skill id, in the order first seen. Repositories keep copies of a skill for several
+/// agents (`.claude/skills/x`, `.agents/skills/x`), and copies share an id, so only one can be picked or
+/// installed: a folder outside the hidden directories, else the first.
+fn one_per_skill(repo: &str, found: impl Iterator<Item = String>) -> Vec<String> {
+    let hidden = |f: &str| f.split('/').any(|p| p.starts_with('.'));
+    let mut at: HashMap<String, usize> = HashMap::new();
+    let mut folders: Vec<String> = Vec::new();
+    for folder in found {
+        match at.entry(remote_skill_id(repo, &folder)) {
+            Entry::Vacant(slot) => {
+                slot.insert(folders.len());
+                folders.push(folder);
+            }
+            Entry::Occupied(slot) => {
+                let kept = &mut folders[*slot.get()];
+                if hidden(kept) && !hidden(&folder) {
+                    *kept = folder;
+                }
+            }
+        }
+    }
+    folders
+}
+
+/// The commit a branch, tag or commit names now; `None` when GitHub doesn't say.
+async fn commit_of(gh: &Gh, repo: &str, at: &str) -> Option<String> {
+    let commit = gh.api(&format!("repos/{repo}/commits/{}", enc(at))).await.ok()?;
+    let sha = commit.get("sha")?.as_str()?;
+    (sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit())).then(|| sha.to_string())
 }
 
 /// `folderLicense(...)`: a skill folder's own LICENSE file wins over the repo's.
@@ -597,7 +674,6 @@ async fn folder_license(
     folder: &str,
     files: &HashSet<String>,
     repo_license: Option<&str>,
-    memo: &mut HashMap<String, (String, bool)>,
 ) -> (String, bool) {
     let own = ["LICENSE", "LICENSE.txt", "LICENSE.md"]
         .iter()
@@ -609,18 +685,13 @@ async fn folder_license(
             None => ("none declared".into(), false),
         };
     };
-    if let Some(hit) = memo.get(&own) {
-        return hit.clone();
-    }
-    let res = match gh.raw(repo, branch, &own).await.filter(|t| !t.is_empty()) {
+    match gh.raw(repo, branch, &own).await.filter(|t| !t.is_empty()) {
         Some(text) => {
             let (label, proprietary) = classify_license_text(&text);
             (label.to_string(), proprietary)
         }
         None => (repo_license.unwrap_or("unknown").to_string(), false),
-    };
-    memo.insert(own, res.clone());
-    res
+    }
 }
 
 /// One shelf as `listRepo` returns it.
@@ -628,68 +699,147 @@ struct Listing {
     skills: Vec<Value>,
     stars: Option<Value>,
     license: Option<String>,
+    more: bool,
 }
 
-/// `listRepo(c, source)`: one shelf's entries. Names and descriptions come
-/// from each SKILL.md's frontmatter, so every listed skill costs one raw fetch
-/// (not counted against the API limit).
-async fn list_repo(gh: &Gh, repo: &str, r#ref: Option<&Value>, under: &Value) -> Result<Listing, String> {
-    let scan = scan_repo(gh, repo, r#ref, under).await?;
-    let branch = js::display(&scan.branch);
-    let mut memo = HashMap::new();
-    let mut skills = Vec::new();
-    for folder in &scan.folders {
-        let file = if folder.is_empty() { "SKILL.md".to_string() } else { format!("{folder}/SKILL.md") };
-        let Some(md) = gh.raw(repo, &branch, &file).await.filter(|m| !m.is_empty()) else { continue };
-        let (name, description, _) = parse_skill_markdown(&md);
-        // `folder.split('/').pop()` is never undefined, so the repo-name fallback never runs.
-        let name = name.unwrap_or_else(|| folder.rsplit('/').next().unwrap_or_default().to_string());
-        if !valid_skill_name(&name) {
+/// The files under a skill folder, relative to it (SKILL.md included), for the
+/// file list on the Marketplace. Capped so a skill at a repo root stays small.
+const MAX_FOLDER_FILES: usize = 200;
+/// Code Nekko can copy as text. A skill with one of these runs code, so it is Full access.
+const CODE_EXTENSIONS: &[&str] =
+    &["py", "sh", "bash", "zsh", "js", "mjs", "cjs", "ts", "rb", "pl", "lua", "go", "rs", "ps1"];
+
+/// What a skill folder holds beyond SKILL.md: its level, and the files that are not plain documents.
+pub struct FolderFiles {
+    /// `mod` or `full`. Full when any file runs code, is executable, or is a type Nekko does not know.
+    pub level: &'static str,
+    /// Files beside SKILL.md and its licence, relative to the folder.
+    pub extra: Vec<String>,
+    /// Extra files that cannot be copied as text (images, binaries, unknown types): the skill cannot be installed.
+    pub uncopyable: Vec<String>,
+}
+
+/// The level of one skill folder, from every file under it. `folder` is '' for the repo root,
+/// where the folder is the whole repository and nothing beside SKILL.md is counted (as before).
+pub fn folder_files_level(folder: &str, all: &HashSet<String>, executables: &HashSet<String>) -> FolderFiles {
+    let mut out = FolderFiles { level: "mod", extra: Vec::new(), uncopyable: Vec::new() };
+    if folder.is_empty() {
+        return out;
+    }
+    let dir = format!("{folder}/");
+    let skill_md = format!("{folder}/SKILL.md");
+    let mut paths: Vec<&String> = all.iter().filter(|f| f.starts_with(&dir) && **f != skill_md).collect();
+    paths.sort();
+    for full_path in paths {
+        let rel = &full_path[dir.len()..];
+        let name = rel.rsplit('/').next().unwrap_or(rel);
+        if name == "LICENSE" || name == "LICENSE.txt" || name == "LICENSE.md" {
             continue;
         }
-        let (license, proprietary) =
-            folder_license(gh, repo, &branch, folder, &scan.files, scan.spdx.as_deref(), &mut memo).await;
-        let skill_md = format!("{folder}/SKILL.md");
-        let dir = format!("{folder}/");
-        let extra_files = !folder.is_empty()
-            && scan.files.iter().any(|f| {
-                *f != skill_md
-                    && f.starts_with(&dir)
-                    && !(f.ends_with("/LICENSE") || f.ends_with("/LICENSE.txt") || f.ends_with("/LICENSE.md"))
-            });
-        let mut s = Map::new();
-        s.insert("id".into(), json!(remote_skill_id(repo, folder)));
-        s.insert("name".into(), json!(name));
-        s.insert("description".into(), json!(description.unwrap_or_default()));
-        s.insert("repo".into(), json!(repo));
-        s.insert("ref".into(), scan.branch.clone());
-        s.insert("path".into(), json!(folder));
-        s.insert("sourceUrl".into(), json!(github_tree_url(repo, &branch, folder)));
-        s.insert("license".into(), json!(license));
-        if proprietary {
-            s.insert("blocked".into(), json!(PROPRIETARY_REASON));
+        let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+        let is_doc = nekko_plugins::skill_files::is_document(name);
+        let is_code = CODE_EXTENSIONS.contains(&ext.as_str());
+        if executables.contains(full_path) || is_code || !is_doc {
+            out.level = "full";
         }
-        s.insert("extraFiles".into(), json!(extra_files));
-        if let Some(stars) = &scan.stars {
-            s.insert("stars".into(), stars.clone());
+        if !is_doc && !is_code {
+            out.uncopyable.push(rel.to_string());
         }
-        skills.push(Value::Object(s));
+        out.extra.push(rel.to_string());
     }
-    Ok(Listing { skills, stars: scan.stars, license: scan.spdx })
+    out
 }
 
-/// `listSkillSources(refresh)`: every configured shelf. Without `refresh` this
-/// never touches the network: each shelf comes from the cache (`cached`) or is
-/// empty (`none`) until the user loads it. `refresh` re-fetches either one
-/// repo (its `owner/repo`) or all of them (`true`).
-async fn list_skill_sources(gh: &Gh, dir: &Path, refresh: &Value, sources: &Value) -> Result<Value, String> {
+fn folder_files(all: &std::collections::HashSet<String>, folder: &str) -> Vec<String> {
+    let dir = if folder.is_empty() { String::new() } else { format!("{folder}/") };
+    let mut files: Vec<String> =
+        all.iter().filter_map(|f| f.strip_prefix(dir.as_str())).filter(|f| !f.is_empty()).map(str::to_string).collect();
+    // The blob set is unordered; sort so the list (and its cap) is the same on every read.
+    files.sort();
+    files.truncate(MAX_FOLDER_FILES);
+    files
+}
+
+/// How many skills of one repository are read at the same time.
+const READS_AT_ONCE: usize = 12;
+
+/// `listRepo(c, source)`: one shelf's entries, in the repository's order. Names
+/// and descriptions come from each SKILL.md's frontmatter, so every listed skill
+/// costs one raw fetch (not counted against the API limit), a few at a time.
+async fn list_repo(gh: &Gh, repo: &str, r#ref: Option<&Value>, under: &Value) -> Result<Listing, String> {
+    let scan = scan_repo(gh, repo, r#ref, under).await?;
+    let reads: Vec<_> = scan.folders.iter().map(|folder| list_skill(gh, repo, &scan, folder)).collect();
+    let skills = stream::iter(reads).buffered(READS_AT_ONCE).filter_map(std::future::ready).collect().await;
+    Ok(Listing { skills, stars: scan.stars, license: scan.spdx, more: scan.more })
+}
+
+/// One skill folder as a listing shows it; `None` when its SKILL.md cannot be read or names no valid skill.
+async fn list_skill(gh: &Gh, repo: &str, scan: &Scan, folder: &str) -> Option<Value> {
+    let branch = js::display(&scan.branch);
+    let file = if folder.is_empty() { "SKILL.md".to_string() } else { format!("{folder}/SKILL.md") };
+    let md = gh.raw(repo, &branch, &file).await.filter(|m| !m.is_empty())?;
+    let (name, description, _) = parse_skill_markdown(&md);
+    // `folder.split('/').pop()` is never undefined, so the repo-name fallback never runs.
+    let name = name.unwrap_or_else(|| folder.rsplit('/').next().unwrap_or_default().to_string());
+    if !valid_skill_name(&name) {
+        return None;
+    }
+    let (license, proprietary) = folder_license(gh, repo, &branch, folder, &scan.files, scan.spdx.as_deref()).await;
+    let ff = folder_files_level(folder, &scan.files, &scan.executables);
+    let mut s = Map::new();
+    s.insert("id".into(), json!(remote_skill_id(repo, folder)));
+    s.insert("name".into(), json!(name));
+    s.insert("description".into(), json!(description.unwrap_or_default()));
+    s.insert("repo".into(), json!(repo));
+    s.insert("ref".into(), scan.branch.clone());
+    s.insert("path".into(), json!(folder));
+    s.insert("sourceUrl".into(), json!(github_tree_url(repo, &branch, folder)));
+    s.insert("license".into(), json!(license));
+    if proprietary {
+        s.insert("blocked".into(), json!(PROPRIETARY_REASON));
+    }
+    s.insert("extraFiles".into(), json!(!ff.extra.is_empty()));
+    s.insert("level".into(), json!(ff.level));
+    s.insert("files".into(), json!(folder_files(&scan.files, folder)));
+    if let Some(stars) = &scan.stars {
+        s.insert("stars".into(), stars.clone());
+    }
+    Some(Value::Object(s))
+}
+
+/// `listSkillSources(refresh)`: every configured shelf. A default shelf comes
+/// from the daily index (`shelves_base`), one download for all of them, and
+/// refreshing it refreshes that file. Any other shelf, without `refresh`, never
+/// touches the network: it comes from the cache (`cached`) or is empty (`none`)
+/// until the user loads it. `refresh` re-fetches either one repo (its
+/// `owner/repo`) or all of them (`true`).
+async fn list_skill_sources(
+    gh: &Gh,
+    dir: &Path,
+    shelves_base: &str,
+    refresh: &Value,
+    sources: &Value,
+) -> Result<Value, String> {
     let mut cache = read_cache(dir);
     let Some(sources) = sources.as_array() else { return Err("sources is not iterable".into()) };
     let fetch = js::truthy(Some(refresh));
+    let index_refresh = fetch
+        && (*refresh == Value::Bool(true)
+            || (refresh.is_string()
+                && sources.iter().any(|s| skill_shelves::is_default(s) && s.get("repo") == Some(refresh))));
+    let index = if sources.iter().any(skill_shelves::is_default) {
+        skill_shelves::load(dir, shelves_base, index_refresh).await
+    } else {
+        Value::Null
+    };
     let mut out = Vec::new();
     let mut dirty = false;
     for source in sources {
         let key = key_of(source)?;
+        if skill_shelves::is_default(source) {
+            out.push(skill_shelves::listing(source, &index));
+            continue;
+        }
         let cached = cache.get(&key).cloned();
         let cached_field = |k: &str| cached.as_ref().and_then(|c| c.get(k)).cloned();
         let wanted = *refresh == Value::Bool(true) || (refresh.is_string() && source.get("repo") == Some(refresh));
@@ -764,7 +914,19 @@ async fn preview_skill_url(gh: &Gh, input: &str) -> Result<Value, String> {
             let sub = if loc.path.is_empty() { String::new() } else { format!("/{}", loc.path) };
             json!({ "ok": false, "message": format!("No SKILL.md found in {}{sub}.", loc.repo), "repo": loc.repo, "skills": [] })
         }
-        Ok(l) => json!({ "ok": true, "repo": loc.repo, "skills": l.skills }),
+        Ok(l) => {
+            let mut found = json!({ "ok": true, "repo": loc.repo, "skills": l.skills });
+            if let Some(stars) = l.stars {
+                found["stars"] = stars;
+            }
+            if let Some(license) = l.license {
+                found["license"] = json!(license);
+            }
+            if l.more {
+                found["more"] = json!(true);
+            }
+            found
+        }
         Err(e) => json!({ "ok": false, "message": e, "repo": loc.repo, "skills": [] }),
     })
 }
@@ -795,7 +957,11 @@ async fn fetch_remote_skill(gh: &Gh, skill: Option<&Value>) -> Result<Value, Str
         return Ok(fetch_failed("Invalid skill name."));
     }
     let file = if path.is_empty() { "SKILL.md".to_string() } else { format!("{path}/SKILL.md") };
-    let Some(md) = gh.raw(&repo, &tpl(skill.get("ref")), &file).await.filter(|m| !js::trim(m).is_empty()) else {
+    // Everything is read at one commit, so the files belong together and the install can say which they are.
+    let named = skill.get("ref").filter(|r| js::truthy(Some(r))).map_or_else(|| "HEAD".to_string(), js::display);
+    let commit = commit_of(gh, &repo, &named).await;
+    let at = commit.clone().unwrap_or(named);
+    let Some(md) = gh.raw(&repo, &at, &file).await.filter(|m| !js::trim(m).is_empty()) else {
         return Ok(fetch_failed("Could not download SKILL.md from GitHub."));
     };
     if md.len() > MAX_REMOTE_SKILL_BYTES {
@@ -805,6 +971,33 @@ async fn fetch_remote_skill(gh: &Gh, skill: Option<&Value>) -> Result<Value, Str
     if body.is_empty() {
         return Ok(fetch_failed("SKILL.md has no instructions."));
     }
+    // The folder as it is on GitHub now, not as the listing saw it.
+    let tree = match read_tree(gh, &repo, &at, &json!(path)).await {
+        Ok(tree) => tree,
+        Err(e) => return Ok(fetch_failed(&e)),
+    };
+    let ff = folder_files_level(path, &tree.files, &tree.executables);
+    if !ff.uncopyable.is_empty() {
+        return Ok(fetch_failed(&format!(
+            "This skill has files Nekko Agent cannot install yet: {}.",
+            ff.uncopyable.join(", ")
+        )));
+    }
+    if ff.extra.len() > MAX_INSTALL_FILES {
+        return Ok(fetch_failed("This skill has too many files to install."));
+    }
+    let mut contents = Map::new();
+    let mut total = 0usize;
+    for rel in &ff.extra {
+        let Some(text) = gh.raw(&repo, &at, &format!("{path}/{rel}")).await else {
+            return Ok(fetch_failed(&format!("Could not download {rel} from GitHub.")));
+        };
+        total += text.len();
+        if text.len() > MAX_REMOTE_SKILL_BYTES || total > MAX_INSTALL_BYTES {
+            return Ok(fetch_failed("This skill's files are larger than Nekko Agent installs."));
+        }
+        contents.insert(rel.clone(), json!(text));
+    }
     // `{ ...skill, id, repo }`: the skill is an object here (anything else has no `repo`).
     let mut r = match js::js_order(skill.clone()) {
         Value::Object(m) => m,
@@ -812,7 +1005,15 @@ async fn fetch_remote_skill(gh: &Gh, skill: Option<&Value>) -> Result<Value, Str
     };
     r.insert("id".into(), json!(remote_skill_id(&repo, path)));
     r.insert("repo".into(), json!(repo));
-    Ok(json!({ "ok": true, "skill": remote_to_market_skill(&r, &md, description, body) }))
+    let mut market = remote_to_market_skill(&r, &md, description, body);
+    if let Value::Object(m) = &mut market {
+        m.insert("level".into(), json!(ff.level));
+        m.insert("contents".into(), Value::Object(contents));
+        if let (Some(sha), Some(remote)) = (commit, m.get_mut("remote").and_then(Value::as_object_mut)) {
+            remote.insert("commit".into(), json!(sha));
+        }
+    }
+    Ok(json!({ "ok": true, "skill": market }))
 }
 
 /// `res.items` when it is an array, else none; a `null` body throws.
@@ -919,6 +1120,39 @@ async fn search_skills(gh: &Gh, query: &str) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_folder_of_documents_is_mod_and_any_code_or_unknown_file_is_full() {
+        let set = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<HashSet<String>>();
+        let none = HashSet::new();
+        let docs =
+            set(&["skills/a/SKILL.md", "skills/a/reference.md", "skills/a/LICENSE.txt", "skills/a/notes/tips.txt"]);
+        let f = folder_files_level("skills/a", &docs, &none);
+        assert_eq!(f.level, "mod");
+        assert_eq!(f.extra, vec!["notes/tips.txt", "reference.md"], "SKILL.md and the licence are not extra files");
+        assert!(f.uncopyable.is_empty());
+
+        let script = set(&["skills/a/SKILL.md", "skills/a/run.py"]);
+        assert_eq!(folder_files_level("skills/a", &script, &none).level, "full", "a script runs code");
+        assert!(folder_files_level("skills/a", &script, &none).uncopyable.is_empty(), "a script is copied as text");
+
+        let exec = set(&["skills/a/SKILL.md", "skills/a/tool.md"]);
+        let marked = set(&["skills/a/tool.md"]);
+        assert_eq!(
+            folder_files_level("skills/a", &exec, &marked).level,
+            "full",
+            "an executable bit is code, whatever the name"
+        );
+
+        let image = set(&["skills/a/SKILL.md", "skills/a/diagram.png"]);
+        let f = folder_files_level("skills/a", &image, &none);
+        assert_eq!(f.level, "full");
+        assert_eq!(f.uncopyable, vec!["diagram.png"], "an image cannot be copied as text");
+
+        let other = set(&["skills/a/SKILL.md", "skills/b/run.py"]);
+        assert_eq!(folder_files_level("skills/a", &other, &none).level, "mod", "files of another folder do not count");
+        assert_eq!(folder_files_level("", &other, &none).level, "mod", "the repo root keeps its old rule");
+    }
+
     use super::*;
     use std::sync::Arc;
 
@@ -974,6 +1208,18 @@ mod tests {
     }
 
     #[test]
+    fn lists_the_files_of_a_skill_folder() {
+        let all: std::collections::HashSet<String> =
+            ["skills/pdf/SKILL.md", "skills/pdf/scripts/merge.py", "skills/pdf/README.md", "skills/other/x.md"]
+                .map(String::from)
+                .into_iter()
+                .collect();
+        assert_eq!(folder_files(&all, "skills/pdf"), vec!["README.md", "SKILL.md", "scripts/merge.py"]);
+        assert_eq!(folder_files(&all, "").len(), 4);
+        assert!(folder_files(&all, "skills/missing").is_empty());
+    }
+
+    #[test]
     fn builds_ids_and_urls() {
         assert_eq!(remote_skill_id("anthropics/skills", "skills/pdf"), "gh-anthropics-skills-pdf");
         assert_eq!(remote_skill_id("Obra/Super.Powers", ""), "gh-obra-super-powers-root");
@@ -1007,6 +1253,12 @@ mod tests {
         assert_eq!(remote_category("x", "runs ci for you"), "Delivery");
         assert_eq!(remote_category("x", "circle"), "Automation");
         assert_eq!(remote_category("brainstorming", "ideas"), "Research & planning");
+    }
+
+    #[test]
+    fn credits_nekko_labs_for_our_repo() {
+        assert_eq!(remote_author("nekko-labs/vaizer"), "Nekko Labs");
+        assert_eq!(remote_author("anthropics/skills"), "anthropics");
     }
 
     #[test]
@@ -1057,7 +1309,8 @@ mod tests {
         assert_eq!(key_of(&json!({ "repo": "o/r", "path": "skills" })).unwrap(), "o/r@:skills");
         assert_eq!(key_of(&json!({ "repo": "o/r", "ref": "v1", "path": null })).unwrap(), "o/r@v1:");
         assert!(key_of(&Value::Null).is_err());
-        assert_eq!(skill_sources(&json!({}))[0]["repo"], "anthropics/skills");
+        assert_eq!(skill_sources(&json!({}))[0]["repo"], "nekko-labs/vaizer");
+        assert_eq!(skill_sources(&json!({})).as_array().unwrap().len(), 1, "only Nekko Labs ships as a default");
         assert_eq!(skill_sources(&json!({ "skillSources": [] })), json!([]));
     }
 
@@ -1115,15 +1368,18 @@ mod tests {
         ]
     }
 
-    const ALPHA: &str = r#"{"id":"gh-o-r-alpha","name":"alpha","description":"Does A","repo":"o/r","ref":"main","path":"skills/alpha","sourceUrl":"https://github.com/o/r/tree/main/skills/alpha","license":"proprietary","blocked":"Its license reserves all rights, so Nekko Agent links to it instead of installing a copy.","extraFiles":true,"stars":7}"#;
-    const BETA: &str = r#"{"id":"gh-o-r-beta","name":"beta","description":"Does B","repo":"o/r","ref":"main","path":"skills/beta","sourceUrl":"https://github.com/o/r/tree/main/skills/beta","license":"MIT","extraFiles":false,"stars":7}"#;
+    const ALPHA: &str = r#"{"id":"gh-o-r-alpha","name":"alpha","description":"Does A","repo":"o/r","ref":"main","path":"skills/alpha","sourceUrl":"https://github.com/o/r/tree/main/skills/alpha","license":"proprietary","blocked":"Its license reserves all rights, so Nekko Agent links to it instead of installing a copy.","extraFiles":true,"level":"full","files":["LICENSE","SKILL.md","scripts/run.sh"],"stars":7}"#;
+    const BETA: &str = r#"{"id":"gh-o-r-beta","name":"beta","description":"Does B","repo":"o/r","ref":"main","path":"skills/beta","sourceUrl":"https://github.com/o/r/tree/main/skills/beta","license":"MIT","extraFiles":false,"level":"mod","files":["SKILL.md"],"stars":7}"#;
 
     #[tokio::test]
     async fn previews_a_pasted_location() {
         let (base, server) = github(repo_routes()).await;
         let gh = gh_at(&base, None);
         let all = preview_skill_url(&gh, "https://github.com/o/r/tree/main/skills").await.unwrap();
-        assert_eq!(js::stringify(&all), format!(r#"{{"ok":true,"repo":"o/r","skills":[{ALPHA},{BETA}]}}"#));
+        assert_eq!(
+            js::stringify(&all),
+            format!(r#"{{"ok":true,"repo":"o/r","skills":[{ALPHA},{BETA}],"stars":7,"license":"MIT"}}"#)
+        );
         let none = preview_skill_url(&gh, "github.com/o/r/tree/main/nothing").await.unwrap();
         assert_eq!(
             js::stringify(&none),
@@ -1142,6 +1398,70 @@ mod tests {
         server.abort();
     }
 
+    #[test]
+    fn a_skill_copied_for_several_agents_is_listed_once() {
+        let found = [".agents/skills/a", ".agents/skills/b", ".claude/skills/a", "skills/b", "skills/c"];
+        assert_eq!(
+            one_per_skill("o/r", found.iter().map(ToString::to_string)),
+            [".agents/skills/a", "skills/b", "skills/c"]
+        );
+    }
+
+    #[tokio::test]
+    async fn lists_the_first_skills_of_a_large_repository_in_order_and_says_there_are_more() {
+        let names: Vec<String> = (0..MAX_PER_SOURCE + 5).map(|i| format!("s{i:03}")).collect();
+        let blobs: Vec<Value> =
+            names.iter().map(|n| json!({ "path": format!("skills/{n}/SKILL.md"), "type": "blob" })).collect();
+        let files: Vec<String> = names.iter().map(|n| format!("/raw/o/big/main/skills/{n}/SKILL.md")).collect();
+        let mut routes: Vec<(&str, u16, String)> = vec![
+            ("/api/repos/o/big", 200, json!({ "default_branch": "main" }).to_string()),
+            ("/api/repos/o/big/git/trees/main?recursive=1", 200, json!({ "tree": blobs }).to_string()),
+        ];
+        routes.extend(files.iter().map(|f| (f.as_str(), 200, "---\ndescription: D\n---\nB".to_string())));
+        let (base, server) = github(routes).await;
+        let all = preview_skill_url(&gh_at(&base, None), "o/big").await.unwrap();
+        let listed: Vec<&str> = all["skills"].as_array().unwrap().iter().filter_map(|s| s["name"].as_str()).collect();
+        assert_eq!(listed, names[..MAX_PER_SOURCE].iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(all["more"], json!(true));
+        server.abort();
+    }
+
+    /// A shelves base nothing is served from: user shelves never ask for it.
+    const NO_INDEX: &str = "http://127.0.0.1:9/none";
+
+    #[tokio::test]
+    async fn default_shelves_come_from_the_index_and_need_no_github_call() {
+        let index = r#"{"schema":1,"generatedAt":"2026-12-18T04:00:00Z","shelves":[{"repo":"nekko-labs/vaizer","label":"Nekko Labs","ref":"main","path":"plugins/vaizer/skills","stars":90,"license":"MIT","stale":false,"skills":[{"id":"gh-nekko-labs-vaizer-brainstorm","name":"brainstorm","description":"Plan first","path":"plugins/vaizer/skills/brainstorm","license":"MIT"}]}]}"#;
+        let (index_base, index_hits, index_server) =
+            crate::skill_ranking::tests::host(crate::skill_ranking::tests::served(
+                skill_shelves::FEED.file,
+                index,
+                &format!("{}\n", crate::skill_ranking::tests::sha_hex(index.as_bytes())),
+            ))
+            .await;
+        // GitHub is unreachable here: a default shelf must not need it.
+        let gh = gh_at("http://127.0.0.1:9", None);
+        let dir = crate::skill_ranking::tests::dir("list-default-shelves");
+        let sources = json!([{ "repo": "nekko-labs/vaizer", "label": "Nekko Labs", "path": "plugins/vaizer/skills" }]);
+
+        let out = list_skill_sources(&gh, &dir, &index_base, &Value::Null, &sources).await.unwrap();
+        assert_eq!(out[0]["state"], "index", "{out}");
+        assert_eq!(out[0]["skills"][0]["id"], "gh-nekko-labs-vaizer-brainstorm");
+        assert_eq!(
+            out[0]["skills"][0]["sourceUrl"],
+            "https://github.com/nekko-labs/vaizer/tree/main/plugins/vaizer/skills/brainstorm"
+        );
+        assert_eq!(index_hits.load(std::sync::atomic::Ordering::SeqCst), 2, "the file and its sidecar, once");
+
+        // Refresh on the shelf refreshes the file: still one download, not one call per shelf.
+        let again = list_skill_sources(&gh, &dir, &index_base, &json!("nekko-labs/vaizer"), &sources).await.unwrap();
+        assert_eq!(again[0]["state"], "index", "{again}");
+        assert_eq!(index_hits.load(std::sync::atomic::Ordering::SeqCst), 4);
+
+        let _ = std::fs::remove_dir_all(&dir);
+        index_server.abort();
+    }
+
     #[tokio::test]
     async fn lists_shelves_from_the_cache_until_refreshed() {
         let (base, server) = github(repo_routes()).await;
@@ -1149,13 +1469,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("nekkod-skill-sources-{}", nekko_js::now_ms()));
         let sources = json!([{ "repo": "o/r", "label": "R", "path": "skills" }, { "repo": "o/gone" }]);
 
-        let first = list_skill_sources(&gh, &dir, &Value::Null, &sources).await.unwrap();
+        let first = list_skill_sources(&gh, &dir, NO_INDEX, &Value::Null, &sources).await.unwrap();
         assert_eq!(
             js::stringify(&first),
             r#"[{"source":{"repo":"o/r","label":"R","path":"skills"},"skills":[],"state":"none"},{"source":{"repo":"o/gone"},"skills":[],"state":"none"}]"#
         );
 
-        let live = list_skill_sources(&gh, &dir, &json!("o/r"), &sources).await.unwrap();
+        let live = list_skill_sources(&gh, &dir, NO_INDEX, &json!("o/r"), &sources).await.unwrap();
         assert_eq!(live[0]["state"], "live");
         assert_eq!(live[0]["license"], "MIT");
         assert_eq!(live[0]["stars"], 7);
@@ -1164,13 +1484,13 @@ mod tests {
         let keys: Vec<&String> = live[0].as_object().unwrap().keys().collect();
         assert_eq!(keys, ["source", "skills", "stars", "license", "fetchedAt", "state"]);
 
-        let cached = list_skill_sources(&gh, &dir, &json!(false), &sources).await.unwrap();
+        let cached = list_skill_sources(&gh, &dir, NO_INDEX, &json!(false), &sources).await.unwrap();
         assert_eq!(cached[0]["state"], "cached");
         assert_eq!(cached[0]["fetchedAt"], live[0]["fetchedAt"]);
         assert_eq!(js::stringify(&cached[0]["skills"]), format!("[{ALPHA},{BETA}]"));
 
         // A failed refresh keeps what was cached and says why.
-        let all = list_skill_sources(&gh, &dir, &json!(true), &sources).await.unwrap();
+        let all = list_skill_sources(&gh, &dir, NO_INDEX, &json!(true), &sources).await.unwrap();
         assert_eq!(all[0]["state"], "live");
         assert_eq!(
             js::stringify(&all[1]),
@@ -1179,6 +1499,35 @@ mod tests {
         let file = std::fs::read_to_string(dir.join("skill-sources.json")).unwrap();
         assert!(file.starts_with("{\n  \"o/r@:skills\": {\n    \"skills\": ["), "{file}");
         let _ = std::fs::remove_dir_all(&dir);
+        server.abort();
+    }
+
+    /// A branch can move between two reads: everything comes from the one commit it named, which the install keeps.
+    #[tokio::test]
+    async fn fetches_a_skill_at_one_commit() {
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        let tree =
+            r#"{"tree":[{"path":"skills/beta/SKILL.md","type":"blob"},{"path":"skills/beta/notes.md","type":"blob"}]}"#;
+        let routes = vec![
+            ("/api/repos/o/r/commits/main", 200, format!(r#"{{"sha":"{sha}"}}"#)),
+            ("/api/repos/o/r/git/trees/0123456789abcdef0123456789abcdef01234567?recursive=1", 200, tree.to_string()),
+            (
+                "/raw/o/r/0123456789abcdef0123456789abcdef01234567/skills/beta/SKILL.md",
+                200,
+                "Body at the commit".into(),
+            ),
+            ("/raw/o/r/0123456789abcdef0123456789abcdef01234567/skills/beta/notes.md", 200, "Notes".into()),
+            ("/raw/o/r/main/skills/beta/SKILL.md", 200, "Body that moved on".into()),
+        ];
+        let (base, server) = github(routes).await;
+        let beta: Value = serde_json::from_str(BETA).unwrap();
+        let got = fetch_remote_skill(&gh_at(&base, None), Some(&beta)).await.unwrap();
+        assert_eq!(got["skill"]["markdown"], "Body at the commit", "{got}");
+        assert_eq!(got["skill"]["contents"]["notes.md"], "Notes");
+        assert_eq!(
+            got["skill"]["remote"],
+            json!({ "repo": "o/r", "ref": "main", "path": "skills/beta", "commit": sha })
+        );
         server.abort();
     }
 
@@ -1197,7 +1546,7 @@ mod tests {
         let ok = fetch_remote_skill(&gh, Some(&beta)).await.unwrap();
         assert_eq!(
             js::stringify(&ok),
-            r#"{"ok":true,"skill":{"id":"gh-o-r-beta","name":"beta","description":"Does B","author":"o","source":"github","tier":"community","category":"Automation","url":"https://github.com/o/r/tree/main/skills/beta","stars":7,"template":"Use the beta skill. Does B\n\n","instructions":"Body B","markdown":"---\ndescription: >\n  Does\n  B\n---\nBody B","remote":{"repo":"o/r","ref":"main","path":"skills/beta"},"license":"MIT","extraFiles":false}}"#
+            r#"{"ok":true,"skill":{"id":"gh-o-r-beta","name":"beta","description":"Does B","author":"o","source":"github","tier":"community","category":"Automation","url":"https://github.com/o/r/tree/main/skills/beta","stars":7,"template":"Use the beta skill. Does B\n\n","instructions":"Body B","markdown":"---\ndescription: >\n  Does\n  B\n---\nBody B","remote":{"repo":"o/r","ref":"main","path":"skills/beta"},"license":"MIT","extraFiles":false,"level":"mod","contents":{}}}"#
         );
         let alpha: Value = serde_json::from_str(ALPHA).unwrap();
         assert_eq!(fetch_remote_skill(&gh, Some(&alpha)).await.unwrap()["message"], PROPRIETARY_REASON);

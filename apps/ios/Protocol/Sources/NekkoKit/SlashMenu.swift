@@ -1,4 +1,5 @@
 import Foundation
+import NekkoProtocol
 
 /// When the message box's `/` menu (the computer's skills and saved prompts)
 /// opens, and what picking from it leaves in the box. Mirrors the desktop's
@@ -20,7 +21,7 @@ public enum SlashMenu {
     /// break. `a/b`, `https://x.com/` and a `/` followed by a space do not.
     public static func trigger(_ draft: String) -> Trigger? {
         if draft.hasPrefix("/") {
-            return draft.contains(" ") ? nil : Trigger(query: String(draft.dropFirst()), before: "")
+            return draft.contains(where: \.isWhitespace) ? nil : Trigger(query: String(draft.dropFirst()), before: "")
         }
         guard let slash = draft.lastIndex(of: "/") else { return nil }
         let query = draft[draft.index(after: slash)...]
@@ -34,11 +35,12 @@ public enum SlashMenu {
         trigger(draft)?.before ?? draft
     }
 
-    /// The box's text once a saved prompt is picked after existing text: the
-    /// `/query` becomes the prompt's text. (A message that is only the `/query`
-    /// arms the prompt as a chip instead, and the box empties.)
-    public static func textAfterPrompt(_ draft: String, promptText: String) -> String {
-        guard let t = trigger(draft) else { return draft }
-        return t.atStart ? "" : t.before + promptText
+    /// Insert a saved prompt as editable text. The + menu prefixes it to the current draft;
+    /// a slash choice replaces just the trailing query, leaving preceding text intact.
+    public static func inserting(_ prompt: SavedPrompt, into draft: String, replacingSlash: Bool) -> String {
+        let body = prompt.text(input: "")
+        if replacingSlash { return trigger(draft).map { $0.before + body } ?? draft }
+        guard !body.isEmpty else { return draft }
+        return draft.isEmpty ? body : body + "\n\n" + draft
     }
 }

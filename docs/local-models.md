@@ -5,13 +5,19 @@ installed, or by driving a server you already run (Ollama, LM Studio, vLLM). Eit
 it loads a model with the settings you choose and tells you honestly whether it will fit
 before you wait through the load. This is what the Models page shows you and why.
 
-For supported models, the model's page shows **Ways to run**: a list of tested combinations of engine and drafter, each with our measured numbers. In the **Models** list, a model opens under its own row and its ways to run are ordered for the engine you use: that engine's ways first, fastest first, a line when another engine runs it faster, and the rest folded under **On other engines**. See [Drafters](drafters.md) for what a drafter is and how each one works.
+For supported models, the model's page shows **Ways to run**: a list of tested combinations of engine and drafter, each with our measured numbers. In the **Models** list, a model opens under its own row, with its file's load settings already showing, and its ways to run are ordered for the engine you use: that engine's ways first, fastest first, a line when another engine runs it faster, and the rest folded under **On other engines**. See [Drafters](drafters.md) for what a drafter is and how each one works.
+
+An opened model starts with its **setup**: the variant, the **Engine** it loads on and its **Draft model**, side by side. Each pick is saved for that file and used by every load, so different models can run on different engines (llama.cpp for one, flyx for another). The Engines block still sets the default a model uses until you pick. Search covers every file type by default (**All formats**), and **Drafts** lists draft models. A drafter downloads on its own even before its base model is here; opened, it links to the base models in the list it is made for, and once both are on disk you pick it as the base's **Draft model**.
+
+In the desktop chat picker, if a load setting fails to save, use **Retry save** or change another load setting to retry it. A newer choice saved in the model’s setup takes precedence for that setting.
 
 ## Create and edit photos
 
 Open **Photo** to make pictures from a prompt. If you do not have a picture model yet, choose one of the models picked for your computer and press **Download and set up**. Nekko handles the model and its supporting files; they are not separate models you need to choose yourself. The image engine is also installed when needed. Downloads are shared with the **Models** list, where they lead the list with their progress and a cancel button.
 
 You can also find **Create pictures** and **Edit photos** recommendations in Models, or filter the model library to **Pictures**. Pictures and Video list the models Nekko has set up, which download with their supporting files and start. A search can find others: they wait behind **Show more from Hugging Face**, limited to well-known publishers, and may need extra files or not start. Open a downloaded model to see its setup checklist: model, supporting files and image engine. **Finish photo setup** installs missing parts. “Ready” requires both supporting files and the engine; a custom model without a known file set remains an advanced, unverified setup. A model that only edits is labeled accordingly.
+
+**Qwen Image 2.1** downloads its text encoder and compact decoder as part of setup. If the weights are already on your computer, open the model in **Model Server** and choose **Finish photo setup**. Only missing supporting files are fetched. The compact decoder may produce slightly different detail from the official VAE. To use the official VAE instead, open **Official VAE (optional)** in the same panel, read the license, and confirm that your use is for noncommercial research or evaluation. Nekko fetches it directly from the publisher’s repository only after that confirmation. If the model is already loaded, unload and reopen it to use the official VAE. Models without a verified download recipe still need compatible files supplied manually.
 
 A new Photo chat opens on a message box with **Model**, **Shape** and **Advanced** in its bottom bar. Shapes are named for where the picture goes: Square for icons and profile pictures, Wide (16:9) for YouTube thumbnails and backgrounds, Tall (9:16) for phone wallpapers and stories, Landscape (4:3) for photos and slides, and Portrait (3:4) for posters and prints. Existing custom sizes stay unchanged. With no picture model yet, the box walks you through three steps first: choose a model, download it, then describe your picture. **Advanced** contains Steps, Prompt guidance (CFG) and Seed, with a short explanation and **Restore model defaults**. You do not need to adjust these to begin.
 
@@ -110,12 +116,15 @@ and links Microsoft's 25 MB redistributable.
 
 ### Engines
 
+On a paired iPhone or Android phone, changing **Engine** in a model’s settings updates the controls without saving. Compatible edits stay pending. To resolve incompatible edits, switch back or choose **Discard incompatible edits**. If a retained draft is unavailable for the new engine, choose **None** or a compatible draft before tapping **Save for next load**.
+
 An engine is the program that runs a model. **Models > Local model server > Engines** lists every engine Nekko knows, one group per kind of model. It starts folded and names the engine in use; click it, or **Engines** in the side menu, to open it.
 
 | Engine | Runs on | Runs |
 | --- | --- | --- |
 | llama.cpp | Every computer | Any GGUF model |
 | flyx | Windows or Linux with an NVIDIA RTX 30 series card or newer (driver 580 or newer) | GGUF models of the Qwen3.5, Qwen3.8, Qwen3, Qwen4Exp and Inkling 2 families; other GGUFs load on llama.cpp |
+| Bloomery | Windows or Linux with an NVIDIA RTX 30 series card or newer (driver 580 or newer), or a DGX Spark | Mixture-of-experts GGUF models bigger than the card (Qwen, DeepSeek, GLM, MiniMax and more); a GGUF it does not serve loads on llama.cpp |
 | MLX | Apple Silicon Macs | MLX models |
 | oMLX | Apple Silicon Macs | MLX models, with batching and a prompt cache kept on disk |
 | Basalt | NVIDIA RTX 50 series cards | Its own model packs |
@@ -134,7 +143,7 @@ Finding a new model follows the engine in use: press **Use** on MLX and a search
 
 **System models** is a separate section below Engines and above the local library, even before you download a chat model. It holds the on-device speech engines for dictation. Selecting a speech engine here does not change your default chat model.
 
-**One list, one search.** Under **Models**, one box searches both the models you have and Hugging Face. The list leads with anything downloading (with its progress and a cancel button), then the models on this machine that match, then, under **From Hugging Face**, the ones you can download. Any row opens in place: a model you have opens to its variants and settings, a new one to its builds, each with **Download**. Each installed row shows what it does, the parameter count when known, the disk size, and whether it fits on your GPU. A failed load shows a warning and its explanation. Use the **star** to put a model in your chat picker’s favorites, or the **check** to make a chat or vision model the default for new chats. The **trash** deletes files managed by Nekko that the engine can remove; files borrowed from another app stay untouched. When a family has more than one variant, choose the family and use the controls on the exact variant. Select a model for GPU and context details. Models currently in memory appear above the library under **Loaded models**. The agent server (for the CLI and MCP) is in **Settings > Server**.
+**One list, one search.** Under **Models**, one box searches both the models you have and Hugging Face. The list leads with anything downloading (with its progress and a cancel button), then the models on this machine that match, then, under **From Hugging Face**, the ones you can download. The menu beside that heading sorts them by **Best match**, **Newest** or **Most downloads**. Any row opens in place: a model you have opens to its variants and settings, a new one to its builds, each with **Download**. Each installed row shows what it does, the parameter count when known, the disk size, and whether it fits on your GPU. A failed load shows a warning and its explanation. Use the **star** to put a model in your chat picker’s favorites, or the **check** to make a chat or vision model the default for new chats. The **trash** deletes files managed by Nekko that the engine can remove; files borrowed from another app stay untouched. When a family has more than one variant, choose the family and use the controls on the exact variant. Select a model for GPU and context details. Models currently in memory appear above the library under **Loaded models**. The agent server (for the CLI and MCP) is in **Settings > Connectors and tools > Agent server**.
 
 **Best for this machine.** The **Best for this machine** tab after
 **Video** shows a pick per task (chat, coding, a small fast model for routing, embeddings,
@@ -488,6 +497,32 @@ thing holding port 11434 might be a service you depend on.
 LM Studio is the exception that needs no such warning, since it has a real shutdown
 command rather than a process to kill.
 
+## Watching the model server from a terminal
+
+If you run Nekko Agent as a model server and rarely open its window, the **Model Server
+Monitor** shows what it is doing in a terminal. Open it from the tray menu (**Open Model
+Server Monitor**), or run `nekko-agent monitor` in any terminal on the same computer.
+
+At the top, a box says how long Nekko Agent has been running, where the API and the
+model server listen, which phones and API clients are connected, and what the agents are
+doing. Each local model has a row: loaded models say where they run and how big they
+are, and a model that is loading shows a progress bar. Under each model is the last line
+it logged.
+
+Below the box, the live log scrolls. Each line is tagged with where it came from: the
+engine, an agent and its chat, an update, or an error in the app.
+
+| Key | What it does |
+| --- | --- |
+| `m` | Pick a loaded model and unload it |
+| `u` | Check for a new version, download it and install it (Nekko Agent restarts) |
+| `s` | Settings: turn the log on or off, and choose whether to show local model logs (there are a lot of them), error logs and app errors |
+| `↑` `↓` | Scroll back through the log; `End` follows it again |
+| `q` | Close the monitor. Nekko Agent keeps running |
+
+Closing the monitor does not stop anything, and while no monitor is open the app does
+no extra work for it.
+
 ## Long tasks on a small context window
 
 A local model is often loaded with an 8k or 32k context, and an agent fills that in a few
@@ -518,6 +553,17 @@ Only a vision model with its projector file (`mmproj-*.gguf`) beside it can look
 picture. The Nekko engine tells the app which of its models have one, so for a text-only
 model such as Qwen3 4B the composer greys out **Photo / Video** and says why.
 
+A vision model whose projector was never downloaded (common when the weights came from
+another app) answers text only. Add a photo to a chat with it and Nekko asks to download the
+file, with its size: **Download**, **Always install** or **Not now**. You can send the message
+right away. The reply waits for the download, then looks at the photo. If you cancel the
+download, or it fails, the reply goes on without the photo.
+
+**Always install** (also under **Models > System models**) downloads it without asking from
+then on, for messages sent from your phone too. The same file is under **Models**: open the
+row that says **No projector** and press **Fetch it now**. If the model is running, Nekko
+loads it again with the projector as soon as it finishes the reply it is on.
+
 A picture can still end up in a text-only chat: you attached it while a vision model was
 picked and then switched, or you used a server the app cannot classify. Such a server
 rejects every request that carries an image, and the image stays in the conversation, so
@@ -541,6 +587,12 @@ The microphone in the message box turns speech into draft text on this computer;
 
 The microphone stays on until you tap it again, and "Nekko, ..." phrases are commands. See [Voice](voice.md).
 
+## Scans and photos
+
+A scanned PDF is pictures of pages, and a model without vision can't view a photo. **OvisOCR3**, under **Models → System models**, reads the text in both on this computer; nothing is sent anywhere. It is optional: Nekko asks when you attach a file that needs it. **Install** installs it, and **Always install** also covers whatever later files need, without asking (the same switch is under **System models**). A message sent while it downloads waits for it. It is about 1 GB, uses llama.cpp (installed first if you don't have it), loads for the first page and unloads after two idle minutes. Nekko never removes it on its own; **Uninstall** frees the space.
+
+Up to 20 pages of a scan are read. A dense page took about 4 seconds on an RTX 5090, up to 15 with the card busy, and about 50 on the processor alone. A photo without clear text is said to have none, rather than guessed at. What was read is kept in memory until Nekko restarts, never saved.
+
 ## What is not here yet
 
 Browsing and downloading models from inside the app, and a bundled inference engine so a
@@ -554,3 +606,7 @@ Open **Models** in the app rail. **Local model server** contains the built-in en
 ## Automatic routing and local subagents
 
 Local models participate in cross-provider routing only when the chat explicitly enables Fusion. A saved prefer-local subagent preference does not grant permission. Classify models as Small/Medium/Large/Frontier and set a separate subagent capability target in Settings → Agents. See [Fusion routing and model tiers](fusion-routing.md) for strategies, provider boundaries and setup steps.
+
+## Compare local workflows
+
+Try the [offline coding task](/docs/claude-code-alternative), [offline ChatGPT comparison](/docs/private-chatgpt-alternative) or [local still-image trial](/docs/grok-imagine-alternative) to see what to check before switching.

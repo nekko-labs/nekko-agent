@@ -6,7 +6,7 @@ status: in-progress
 
 # Sign in with ChatGPT on the phone
 
-Issue: [#3244](https://github.com/nekko-labs/nekko-agent/issues/3244). Decision: [0118](../../docs/decisions/0118-phones-sign-in-to-chatgpt-themselves.md). Desktop: [signing in with a subscription](../models/signing-in-with-a-subscription.md).
+Issue: [#3244](https://github.com/nekko-labs/nekko-agent/issues/3244). Decision: [0118](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0118-phones-sign-in-to-chatgpt-themselves.md). Desktop: [signing in with a subscription](../models/signing-in-with-a-subscription.md).
 
 ## User intent
 
@@ -27,7 +27,7 @@ Philip (2026-11-23): "I want the phone ChatGPT provider to use the subscription 
 - While the sign-in is open, the app listens on the phone's loopback interface, port 1455: Network.framework (`NWListener`, loopback only) on the iPhone, a loopback `ServerSocket` on Android. It takes only `GET /auth/callback` carrying the sign-in's own random `state`; anything else gets a 404. It closes after the answer, on Cancel, or after ten minutes. The answer's page redirects the browser to `nekko-agent://chatgpt-signed-in`, which closes the iPhone's sheet and brings Android back to phone chats.
 - If something else holds port 1455, the form says so and nothing is opened.
 - The code is swapped at `https://auth.openai.com/oauth/token` (form-encoded). The account id comes from the id token's `chatgpt_account_id` claim; the expiry from the access token.
-- Chats go to `https://chatgpt.com/backend-api/codex/responses` (the Responses API) in the Codex CLI's request shape: `instructions`, `input`, `stream`, `store: false`, and no token cap or temperature, which the backend refuses. The model list is `GET /codex/models?client_version=0.171.0`, filtered and ordered as on the desktop.
+- Chats go to `https://chatgpt.com/backend-api/codex/responses` (the Responses API) in the Codex CLI's request shape: `instructions`, `input`, `stream`, `store: false`, and no token cap or temperature, which the backend refuses. The model list is `GET /codex/models?client_version=0.177.3`, filtered and ordered as on the desktop.
 - Five minutes before the access token runs out, the next request first renews it with the refresh token, one renewal at a time per provider.
 
 ## Privacy and security

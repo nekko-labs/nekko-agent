@@ -27,15 +27,24 @@ export interface SkillSourceRepo {
 }
 
 /**
- * Shelves shown before the user changes anything. Picked for being large,
- * maintained, and openly licensed (anthropics/skills is mixed: its document
- * skills are proprietary and show as link-only).
+ * Shelves shown before the user changes anything: Nekko Labs' own skills only.
+ * Other repositories are added by the user (or found by search). The daily job
+ * reads the same list from scripts/skill-shelves.json and publishes their skills
+ * in skills-shelves.json, so these shelves need no GitHub call per user. A test
+ * keeps this list and that file in step.
  */
 export const DEFAULT_SKILL_SOURCES: SkillSourceRepo[] = [
-  { repo: 'anthropics/skills', label: 'Anthropic', path: 'skills' },
-  { repo: 'obra/superpowers', label: 'Superpowers', path: 'skills' },
-  { repo: 'addyosmani/agent-skills', label: 'Addy Osmani', path: 'skills' },
+  { repo: 'nekko-labs/vaizer', label: 'Nekko Labs', path: 'plugins/vaizer/skills' },
 ];
+
+/** The GitHub owner that publishes Nekko Labs' own skills (`nekko-labs/vaizer`). */
+export const NEKKO_LABS_OWNER = 'nekko-labs';
+
+/** Who a remote skill is credited to: Nekko Labs for our repo, else the repo owner. */
+export function remoteAuthor(repo: string): string {
+  const owner = repo.split('/')[0] ?? '';
+  return owner === NEKKO_LABS_OWNER ? 'Nekko Labs' : owner;
+}
 
 /** The configured shelves (`settings.skillSources`, else the defaults). */
 export function skillSources(settings: { skillSources?: SkillSourceRepo[] } | null | undefined): SkillSourceRepo[] {
@@ -63,6 +72,8 @@ export interface RemoteSkill extends RemoteSkillRef {
   blocked?: string;
   /** The folder ships more than SKILL.md (scripts, references) that is not installed. */
   extraFiles?: boolean;
+  /** Every file in the skill folder, relative to it (SKILL.md included), capped by the daemon. */
+  files?: string[];
   /** Repository stars when the listing was fetched. */
   stars?: number;
 }
@@ -73,9 +84,16 @@ export interface SkillSourceListing {
   skills: RemoteSkill[];
   stars?: number;
   license?: string;
-  /** `none` until the user loads it for the first time. */
-  state: 'live' | 'cached' | 'none' | 'error';
+  /**
+   * `index`: a default shelf, from the daily skills index (no Load).
+   * `none`: a shelf the user added and has not loaded yet.
+   * `live` / `cached`: a user shelf loaded from GitHub / its saved copy.
+   * `error`: could not be read; `error` says why.
+   */
+  state: 'index' | 'live' | 'cached' | 'none' | 'error';
   fetchedAt?: number;
+  /** An `index` shelf whose newest copy could not be read: the saved copy is shown. */
+  stale?: boolean;
   error?: string;
 }
 
@@ -101,6 +119,10 @@ export interface SkillPreview {
   message?: string;
   repo?: string;
   skills: RemoteSkill[];
+  stars?: number;
+  license?: string;
+  /** The repository holds skills beyond the ones listed. */
+  more?: boolean;
 }
 
 export type SkillFetchResult = { ok: true; skill: MarketplaceSkill } | { ok: false; message: string };
@@ -137,9 +159,9 @@ export function remoteToMarketSkill(r: RemoteSkill, skillMd?: string): Marketpla
     id: r.id,
     name: r.name,
     description,
-    author: r.repo.split('/')[0],
+    author: remoteAuthor(r.repo),
     source: 'github',
-    tier: 'community',
+    tier: r.repo.split('/')[0] === NEKKO_LABS_OWNER ? 'nekko-official' : 'community',
     category: remoteCategory(r.name, description),
     url: r.sourceUrl,
     stars: r.stars,
@@ -150,6 +172,7 @@ export function remoteToMarketSkill(r: RemoteSkill, skillMd?: string): Marketpla
     license: r.license,
     blocked: r.blocked,
     extraFiles: r.extraFiles,
+    files: r.files,
   };
 }
 

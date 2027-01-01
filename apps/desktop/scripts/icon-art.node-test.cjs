@@ -105,6 +105,16 @@ for (const [file, size] of [
   });
 }
 
+test('macOS bundle tile occupies the centered 824px grid without a second backing', () => {
+  const { data, width } = checkPng(readFileSync(join(__dirname, '../build/icon-mac.png')), 1024);
+  const opaque = (x, y) => data[(y * width + x) * 4 + 3] >= 128;
+  for (let i = 0; i < width; i++) {
+    const inside = i >= 100 && i < 924;
+    assert.equal(opaque(i, 512), inside, 'horizontal tile bounds');
+    assert.equal(opaque(512, i), inside, 'vertical tile bounds');
+  }
+});
+
 test('desktop/PWA and iOS/Watch raster copies stay synchronized', () => {
   const same = (a, b) => assert.equal(hash(readFileSync(join(root, a))), hash(readFileSync(join(root, b))));
   same('apps/desktop/build/icon.png', 'apps/desktop/src/renderer/public/icon-512.png');

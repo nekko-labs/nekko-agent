@@ -35,9 +35,12 @@ describe('stopped service transport', () => {
     const api = createEngineSocket(async () => ({ url: 'http://127.0.0.1:1', token: 'test' }));
     await Promise.resolve();
     const call = expect(api.call('sessions:create', [])).rejects.toThrow('restarted');
+    const recovered = vi.fn();
+    api.on('daemon:lagged', recovered);
     sockets[0].onclose(); await call;
     await vi.advanceTimersByTimeAsync(100);
     sockets[1].onopen();
+    expect(recovered).toHaveBeenCalledOnce();
     expect(sockets[1].send).not.toHaveBeenCalled();
     vi.clearAllTimers();
   });
@@ -54,6 +57,26 @@ describe('the heartbeat', () => {
     constructor() { Socket.all.push(this); }
   }
   const endpoint = async () => ({ url: 'http://127.0.0.1:1', token: 'test' });
+
+  it('rejects a call with the code its reply names, beside the message', async () => {
+    Socket.all = [];
+    vi.stubGlobal('WebSocket', Socket);
+    const api = createEngineSocket(endpoint);
+    await Promise.resolve();
+    const ws = Socket.all[0];
+    ws.onopen!();
+    const coded = api.call('plugins:chatData:set', []).catch((e: Error & { code?: string }) => e);
+    const sent = JSON.parse(ws.send.mock.calls.at(-1)![0]);
+    ws.onmessage!({ data: JSON.stringify({ id: sent.id, error: 'that value is too large', code: 'too_large' }) });
+    expect(await coded).toMatchObject({ message: 'that value is too large', code: 'too_large' });
+    // A reply with no code, or a code that is not a chat store code, rejects without one.
+    const plain = api.call('settings:get', []).catch((e: Error & { code?: string }) => e);
+    const next = JSON.parse(ws.send.mock.calls.at(-1)![0]);
+    ws.onmessage!({ data: JSON.stringify({ id: next.id, error: 'nope', code: 'EACCES' }) });
+    const err = await plain;
+    expect(err).toMatchObject({ message: 'nope' });
+    expect(err).not.toHaveProperty('code');
+  });
 
   it('pings an open socket and keeps it while the engine answers, however long a call takes', async () => {
     vi.useFakeTimers();
@@ -87,10 +110,14 @@ describe('the heartbeat', () => {
     await vi.advanceTimersByTimeAsync(3000);
     await call;
     expect(Socket.all[0].close).toHaveBeenCalled();
+    const missed = vi.fn();
+    api.on('daemon:lagged', missed);
     // The late close event of the dead socket changes nothing; a new socket is opened.
     Socket.all[0].onclose!();
     await vi.advanceTimersByTimeAsync(100);
     expect(Socket.all).toHaveLength(2);
+    Socket.all[1].onopen!();
+    expect(missed).toHaveBeenCalledOnce();
     vi.clearAllTimers();
   });
 });

@@ -1,9 +1,9 @@
 //! The Agent apps page's daemon side (#3775): which agent apps are installed,
 //! and the environment a terminal gets when an app is opened on Nekko's models.
 //!
-//! - `agentapps:detect` takes `[{ id, bin }]` from the catalog and answers
+//! - `agentapps:metadata` takes `[{ id, bin }]` from the catalog and answers
 //!   `[{ id, installed, path?, version? }]`. It only looks for the binary and
-//!   runs `<bin> --version`; it never installs, updates or signs in.
+//!   reads metadata. Never execute even a version command here.
 //! - [`terminal_env`] turns the catalog's env templates (`{baseUrl}`,
 //!   `{baseUrlRoot}`, `{apiKey}`, `{model}`) into variables for one terminal
 //!   (`terminal:create` with `agentEnv`). The Model Server's key goes into that
@@ -14,40 +14,65 @@ use crate::routes::Ctx;
 use nekko_harness::{SearchEnv, detect_app, valid_bin_name};
 use serde_json::{Value, json};
 
-pub const CHANNELS: &[&str] = &["agentapps:detect"];
+pub const CHANNELS: &[&str] = &["agentapps:metadata", "agentapps:detect"];
 
-/// How many apps are probed at once: each probe starts the app's own binary.
+/// Bound work for older clients that still send the entire catalog.
 const MAX_APPS: usize = 32;
 
 pub async fn route(_ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
     match channel {
-        "agentapps:detect" => detect(args.first().unwrap_or(&Value::Null)).await,
+        "agentapps:metadata" | "agentapps:detect" => detect(args.first().unwrap_or(&Value::Null)).await,
         other => Err(format!("{other} is not an agent-apps channel")),
     }
 }
 
-async fn detect(apps: &Value) -> Result<Value, String> {
-    let rows = apps.as_array().ok_or("agentapps:detect takes a list of apps")?;
-    let env = SearchEnv::system();
-    let mut probes = Vec::new();
-    for row in rows.iter().take(MAX_APPS) {
-        let id = row.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
-        let bin = row.get("bin").and_then(Value::as_str).unwrap_or_default().to_string();
-        let env = env.clone();
-        probes.push(tokio::spawn(async move {
-            let found = if valid_bin_name(&bin) { detect_app(&bin, &env).await } else { None };
-            match found {
-                Some(d) => json!({
-                    "id": id, "installed": true,
-                    "path": d.path.to_string_lossy(), "version": d.version,
-                }),
-                None => json!({ "id": id, "installed": false }),
-            }
-        }));
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
+use tokio::sync::OnceCell;
+
+type Lookup = Arc<OnceCell<Option<nekko_harness::Detected>>>;
+static PENDING: LazyLock<Mutex<HashMap<String, Lookup>>> = LazyLock::new(Mutex::default);
+
+// Cache a snapshot across overlapping requests only. Every subsequent click
+// re-resolves PATH, including negative results and replaced Store aliases.
+async fn shared_lookup(
+    bin: &str,
+    read: impl FnOnce() -> Option<nekko_harness::Detected> + Send + 'static,
+) -> Result<Option<nekko_harness::Detected>, String> {
+    let lookup = {
+        let mut cache = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+        if cache.len() >= MAX_APPS {
+            cache.retain(|_, cell| Arc::strong_count(cell) > 1);
+        }
+        cache.entry(bin.to_owned()).or_default().clone()
+    };
+    let result = lookup.get_or_try_init(|| tokio::task::spawn_blocking(read)).await.cloned();
+    let mut cache = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+    if cache.get(bin).is_some_and(|c| Arc::ptr_eq(c, &lookup)) {
+        cache.remove(bin);
     }
+    result.map_err(|e| e.to_string())
+}
+
+async fn detect(apps: &Value) -> Result<Value, String> {
+    let rows = apps.as_array().ok_or("agentapps:metadata takes a list of apps")?;
     let mut out = Vec::new();
-    for probe in probes {
-        out.push(probe.await.map_err(|e| e.to_string())?);
+    for row in rows.iter().take(MAX_APPS) {
+        let id = row["id"].as_str().unwrap_or_default();
+        let bin = row["bin"].as_str().unwrap_or_default();
+        let found = if valid_bin_name(bin) {
+            let name = bin.to_owned();
+            shared_lookup(bin, move || detect_app(&name, &SearchEnv::system())).await?
+        } else {
+            None
+        };
+        out.push(match found {
+            Some(d) => {
+                let chat = nekko_acp::app(id).is_some_and(|a| a.bin == bin && (!nekko_acp::uses_adapter(a) || nekko_acp::which("npx").is_some()));
+                json!({ "id": id, "installed": true, "path": d.path.to_string_lossy(), "version": d.version, "chat": chat })
+            }
+            None => json!({ "id": id, "installed": false }),
+        });
     }
     Ok(Value::Array(out))
 }
@@ -172,6 +197,21 @@ mod tests {
         let mut v = values();
         v.api_key = "a\nb".into();
         assert!(expand_env(&json!({ "COPILOT_PROVIDER_API_KEY": "{apiKey}" }), &v).is_err());
+    }
+
+    #[tokio::test]
+    async fn windows_share_one_check_but_refresh_gets_new_metadata() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static READS: AtomicUsize = AtomicUsize::new(0);
+        let read = || {
+            READS.fetch_add(1, Ordering::SeqCst);
+            None
+        };
+        let (a, b) = tokio::join!(shared_lookup("fixture", read), shared_lookup("fixture", read));
+        assert_eq!(a.unwrap(), b.unwrap());
+        assert_eq!(READS.load(Ordering::SeqCst), 1);
+        shared_lookup("fixture", read).await.unwrap();
+        assert_eq!(READS.load(Ordering::SeqCst), 2);
     }
 
     #[tokio::test]

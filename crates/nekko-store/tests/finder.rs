@@ -45,7 +45,7 @@ fn keeps_only_what_the_finder_reads() {
     let messages = view["messages"].as_array().unwrap();
     let ids: Vec<&str> = messages.iter().map(|m| m["id"].as_str().unwrap()).collect();
     assert_eq!(ids, ["u1", "a1", "a2"], "tool results and blank replies are dropped");
-    assert_eq!(messages[0]["skill"], json!({ "input": "extra words" }));
+    assert_eq!(messages[0]["skill"], json!({ "input": "extra words", "names": ["s"] }));
     assert_eq!(
         messages[1]["toolCalls"],
         json!([{ "name": "write_file", "input": { "path": "docs/x.md" } }, { "name": "Write", "input": { "file_path": "/a/b.html" } }]),
@@ -95,4 +95,23 @@ fn reads_a_chat_once_per_file_version() {
     assert!(store.finder_text("../escape").is_none());
     assert!(store.finder_text("").is_none());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_view_carries_which_skills_ran_for_the_usage_count() {
+    let chat = json!({
+            "id": "c1", "title": "T", "updatedAt": 1, "approachSkills": ["plan", 7, "", "review"],
+            "messages": [
+                { "id": "a", "role": "user", "content": "x", "skill": { "name": "review", "names": ["review", "nyaa", null, 3], "input": "" }, "createdAt": 1 },
+                { "id": "b", "role": "user", "content": "y", "skill": { "name": "tidy", "input": "go" }, "createdAt": 2 }
+    ,
+                { "id": "c", "role": "user", "content": "z", "createdAt": 3 }
+            ]
+        });
+    let view = text_view(&serde_json::to_vec(&chat).unwrap()).unwrap();
+    assert_eq!(view["approachSkills"], json!(["plan", "review"]));
+    let m = view["messages"].as_array().unwrap();
+    assert_eq!(m[0]["skill"], json!({ "input": "", "names": ["review", "nyaa"] }));
+    assert_eq!(m[1]["skill"], json!({ "input": "go", "names": ["tidy"] }));
+    assert!(m[2].get("skill").is_none());
 }

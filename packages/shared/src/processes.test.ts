@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appTotal, browserName, chatGroups, formatProcessCpu, formatProcessGpu, processLines, processesTotal, runningBrowsers, type ProcessGroup, type ProcessesView } from './processes.js';
+import { appTotal, browserName, buildIdleLabel, chatGroups, formatProcessCpu, formatProcessGpu, processLines, processesTotal, runningBrowsers, runningBuilds, runningHarnesses, type ProcessGroup, type ProcessesView } from './processes.js';
 
 const view: ProcessesView = {
   window: { bytes: 1000, cpu: 1, count: 5 },
@@ -29,6 +29,20 @@ const chat: ProcessGroup = {
 };
 
 describe('processes', () => {
+  it('recognizes runner entry points, not shell arguments, browser helpers or unrelated paths', () => {
+    const row = (pid: number, name: string, command: string) => ({ pid, name, command, root: false, cpu: 1, bytes: pid });
+    const group = { ...chat, processes: [
+      row(1, 'node', 'node "C:/Nekko Agent/node_modules/vitest/vitest.mjs" run'),
+      row(2, 'python3', 'python3 -m pytest tests'), row(3, 'node', 'node scripts/layout-integration.cjs'),
+      row(4, 'node', 'node node_modules/playwright/cli.js test'), row(5, 'cargo', 'cargo test'),
+      row(6, 'cmd', 'cmd /c pytest'), row(7, 'node', 'node src/server.js jest'), row(8, 'git', 'git status'),
+      row(9, 'node', 'node /work/jest/dev.js'), { ...row(10, 'jest', 'jest'), browser: 10 },
+    ] };
+    const harnesses = runningHarnesses({ ...view, groups: [group] });
+    expect(harnesses.map(h => h.name)).toEqual(['Cargo test', 'Playwright', 'Test harness', 'pytest', 'Vitest']);
+    expect(harnesses.every(h => h.owner === chat.owner)).toBe(true);
+    expect(processLines(group).filter(l => l.kind === 'harness').map(l => l.pid)).toEqual([5, 4, 3, 2, 1]);
+  });
   it('totals the window, the service and every group', () => {
     expect(processesTotal(view)).toEqual({ bytes: 3050, cpu: 4.5, gpu: 40, count: 13 });
     expect(processesTotal({ ...view, window: undefined })).toEqual({ bytes: 2050, cpu: 3.5, gpu: 40, count: 8 });
@@ -73,11 +87,44 @@ describe('processes', () => {
     expect(browserName({ name: 'chrome' })).toBe('Chrome');
   });
 
+  /** An Android build after it ended: the Gradle and Kotlin daemons under the chat, and an MSBuild node nobody is named for. */
+  const gradle = { family: 'android', tool: 'gradle', label: 'Gradle daemon 9.8.1', stoppable: true };
+  const kotlin = { family: 'android', tool: 'kotlin', label: 'Kotlin compile daemon', stoppable: true };
+  const msbuild = { family: 'dotnet', tool: 'msbuild', label: 'MSBuild node', stoppable: true };
+  const built: ProcessGroup = {
+    owner: { kind: 'chat', sessionId: 'c2' }, bytes: 4047, cpu: 0, count: 2,
+    processes: [
+      { pid: 52, name: 'java', bytes: 2336, cpu: 0, root: false, build: kotlin, idleSecs: 1260 },
+      { pid: 51, name: 'java', bytes: 1711, cpu: 0, root: false, build: gradle, idleSecs: 1250, command: 'java org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.8.1' },
+    ],
+  };
+
+  it('names build daemons for what they are among a chat\'s processes', () => {
+    expect(processLines(built).map((l) => [l.label, l.kind, l.pid])).toEqual([['Kotlin compile daemon', 'build', 52], ['Gradle daemon 9.8.1', 'build', 51]]);
+  });
+
+  it('lists build daemons by family, largest first, the service\'s too', () => {
+    const service = { ...view.service, processes: [{ pid: 70, name: 'MSBuild', bytes: 90, cpu: 0, root: false, build: msbuild, idleSecs: 30 }] };
+    const got = runningBuilds({ ...view, service, groups: [chat, built] });
+    expect(got.map((f) => [f.family, f.builds.map((b) => b.pid)])).toEqual([['android', [52, 51]], ['dotnet', [70]]]);
+    expect(got[0].builds[1]).toEqual({ pid: 51, build: gradle, idleSecs: 1250, owner: built.owner, command: built.processes[1].command, bytes: 1711, cpu: 0, gpu: 0 });
+    expect(got[1].builds[0].owner).toBeUndefined();
+    expect(runningBuilds(view)).toEqual([]);
+  });
+
+  it('says how long a build daemon has idled', () => {
+    expect(buildIdleLabel(undefined)).toBe('');
+    expect(buildIdleLabel(45)).toBe('in use');
+    expect(buildIdleLabel(12 * 60 + 5)).toBe('idle 12 min');
+    expect(buildIdleLabel(65 * 60)).toBe('idle 1 h 5 min');
+    expect(buildIdleLabel(120 * 60)).toBe('idle 2 h');
+  });
+
   it('writes CPU and GPU the way the monitors do', () => {
     expect(formatProcessCpu(0)).toBe('');
-    expect(formatProcessCpu(0.04)).toBe('<0.1%');
-    expect(formatProcessCpu(2.345)).toBe('2.3%');
-    expect(formatProcessCpu(42.6)).toBe('43%');
+    expect(formatProcessCpu(0.04)).toBe('CPU <0.1%');
+    expect(formatProcessCpu(2.345)).toBe('CPU 2.3%');
+    expect(formatProcessCpu(42.6)).toBe('CPU 43%');
     expect(formatProcessGpu(undefined)).toBe('');
     expect(formatProcessGpu(0.4)).toBe('GPU <1%');
     expect(formatProcessGpu(41.2)).toBe('GPU 41%');

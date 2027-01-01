@@ -8,6 +8,15 @@ use std::path::Path;
 pub use nekko_js::num;
 
 /// `Math.max(a, b)`: `NaN` if either is.
+/// The profile an automation belongs to for life (spec/platform/profiles.md):
+/// the one its creator named (`input.profileId`), else the active one, as a
+/// new chat takes. `None` before profiles were made.
+pub fn creator_profile(input: &Value, settings: &Value) -> Option<Value> {
+    let named =
+        |v: Option<&Value>| v.and_then(Value::as_str).filter(|s| !s.is_empty()).map(|s| Value::String(s.into()));
+    named(input.get("profileId")).or_else(|| named(settings.get("activeProfileId")))
+}
+
 pub fn js_max(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) }
 }
@@ -82,6 +91,14 @@ pub fn write_json_private(path: &Path, value: &Value) -> std::io::Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn an_automation_belongs_to_its_creator_s_profile() {
+        let settings = json!({ "activeProfileId": "p_home" });
+        assert_eq!(creator_profile(&json!({ "profileId": "p_work" }), &settings), Some(json!("p_work")));
+        assert_eq!(creator_profile(&json!({}), &settings), Some(json!("p_home")), "the active one");
+        assert_eq!(creator_profile(&json!({ "profileId": "" }), &json!({})), None, "before profiles");
+    }
 
     #[test]
     fn finds_a_whole_phrase_in_any_case() {

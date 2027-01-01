@@ -70,15 +70,16 @@ class ConnectionNotesTest {
         assertEquals(listOf(Action.RETRY), silent.actions)
     }
 
-    @Test fun `only the tailnet-only computer says Tailscale off, and there is no page-wide item`() {
+    @Test fun `while Tailscale is off every computer says offline, and only the tailnet-only one offers Tailscale`() {
         val notes = make(
             facts("gomi", RelayState.CONNECTING, route = RelayRoute.TAILSCALE),
             facts("macbook", RelayState.OFFLINE, route = RelayRoute.TAILSCALE, offTailnet = true),
             tailscale = false,
         )
         assertEquals(listOf("gomi", "macbook"), notes.map { it.id })
-        assertEquals(R.string.conn_word_tailscale_off, word(notes[0]))
-        assertEquals(R.string.conn_word_offline, word(notes[1]))
+        assertEquals(listOf(R.string.conn_word_offline, R.string.conn_word_offline), notes.map(::word))
+        assertEquals(listOf(Action.OPEN_TAILSCALE), notes[0].actions)
+        assertEquals(listOf(Action.RETRY), notes[1].actions)
     }
 
     @Test fun `a Nekko Cloud Relay route reaches a computer off the tailnet, a LAN address does not`() {
@@ -109,42 +110,42 @@ class ConnectionNotesTest {
         val (studio, gomi) = notes
         assertEquals(Tone.WARNING, studio.tone)
         assertEquals(Tone.WARNING, studio.wordTone)
-        assertEquals(R.string.conn_word_tailscale_off, word(studio))
-        assertEquals(Msg.Res(R.string.conn_tailscale_line, listOf("Studio")), studio.line)
+        assertEquals(R.string.conn_word_offline, word(studio))
+        assertEquals(Msg.Res(R.string.conn_offline_line, listOf("Studio")), studio.line)
         assertEquals(listOf(Action.OPEN_TAILSCALE, Action.DETAILS), studio.actions)
-        assertEquals(listOf(R.string.conn_waits_one), studio.tail.map(::res))
+        assertEquals(listOf(R.string.conn_tailscale_fix, R.string.conn_waits_one), studio.tail.map(::res))
         assertTrue(studio.more)
         assertEquals(Tone.OK, gomi.tone)
         assertNull(gomi.word)
     }
 
-    @Test fun `Tailscale off only counts for enabled tailnet computers that are dialing or offline`() {
+    @Test fun `Tailscale is only offered for enabled tailnet computers that are dialing or offline`() {
         assertNull(make(facts("a", RelayState.ONLINE, RelayRoute.TAILSCALE), tailscale = false).single().word)
         assertEquals(R.string.conn_word_offline, word(make(facts("a", RelayState.OFFLINE, RelayRoute.INTERNET), tailscale = false).single()))
         assertEquals(Tone.OFF, make(facts("a", RelayState.OFFLINE, RelayRoute.TAILSCALE, disabled = true), tailscale = false).single().tone)
         assertEquals(R.string.conn_word_refused, word(make(facts("a", RelayState.DENIED, RelayRoute.TAILSCALE, denied = DenyReason.REVOKED), tailscale = false).single()))
-        assertEquals(R.string.conn_word_tailscale_off, word(make(facts("a", RelayState.OFFLINE, RelayRoute.TAILSCALE), tailscale = false).single()))
-        // Tailscale on: the ordinary words.
-        assertEquals(R.string.conn_word_offline, word(make(facts("a", RelayState.OFFLINE, RelayRoute.TAILSCALE), tailscale = true).single()))
+        assertEquals(listOf(Action.OPEN_TAILSCALE), make(facts("a", RelayState.OFFLINE, RelayRoute.TAILSCALE), tailscale = false).single().actions)
+        // Tailscale on: the ordinary fix.
+        assertEquals(listOf(Action.RETRY), make(facts("a", RelayState.OFFLINE, RelayRoute.TAILSCALE), tailscale = true).single().actions)
     }
 
     @Test fun `several blocked computers each say it themselves, Details only on the active one`() {
         val (a, b) = make(facts("a", RelayState.OFFLINE, RelayRoute.TAILSCALE, active = true), facts("b", RelayState.CONNECTING, RelayRoute.TAILSCALE), tailscale = false)
         assertEquals(listOf(Action.OPEN_TAILSCALE, Action.DETAILS), a.actions)
         assertEquals(listOf(Action.OPEN_TAILSCALE), b.actions)
-        assertEquals(Msg.Res(R.string.conn_tailscale_line, listOf("B")), b.line)
+        assertEquals(Msg.Res(R.string.conn_offline_line, listOf("B")), b.line)
     }
 
-    @Test fun `a tailnet computer reached only by the phone's choice of direct is blamed on Tailscale, cloud never`() {
+    @Test fun `a tailnet computer reached only by the phone's choice of direct offers Tailscale, cloud never`() {
         val tailnet = "ws://mac.tail1234.ts.net:4400"
         val cloud = "wss://nekko-agent-relay.fly.dev"
         fun computer(choice: RouteChoice) = Computer("m", "Mac", tailnet, 0, alts = listOf(cloud), routeChoice = choice)
         fun note(choice: RouteChoice) = ConnectionNotes.make(
             ConnectionNotes.facts(ComputersState(ready = true, computers = listOf(computer(choice)), activeId = "m", conn = RelayState.OFFLINE), 0, false), tailscaleOn = false,
         ).single()
-        assertEquals(R.string.conn_word_offline, word(note(RouteChoice.AUTO)))
-        assertEquals(R.string.conn_word_tailscale_off, word(note(RouteChoice.DIRECT)))
-        assertEquals(R.string.conn_word_offline, word(note(RouteChoice.CLOUD)))
+        assertFalse(Action.OPEN_TAILSCALE in note(RouteChoice.AUTO).actions)
+        assertTrue(Action.OPEN_TAILSCALE in note(RouteChoice.DIRECT).actions)
+        assertFalse(Action.OPEN_TAILSCALE in note(RouteChoice.CLOUD).actions)
     }
 
     @Test fun `a computer that only lets this phone in another way says refused with Pair again`() {

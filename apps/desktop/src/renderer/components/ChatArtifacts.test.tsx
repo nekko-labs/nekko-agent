@@ -1,7 +1,8 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ChatArtifacts, HtmlRenderingCard, LivePreviewCard, cardFileListed, htmlThumbnail, locateCardFile, THUMB_MAX_CHARS } from './ChatArtifacts.js';
+import { ChatArtifacts, DocumentCard, HtmlRenderingCard, LivePreviewCard, StoppedPreviewCard, cardFileListed, htmlThumbnail, locateCardFile, THUMB_MAX_CHARS } from './ChatArtifacts.js';
+import { ChatArtifactFooter, DownloadArtifactButton, OpenArtifactButton } from './ChatArtifactFooter.js';
 import { chatArtifacts } from '../chatArtifacts.js';
 import { sessionArtifacts } from '../artifactsIndex.js';
 
@@ -10,7 +11,7 @@ import { sessionArtifacts } from '../artifactsIndex.js';
 // Sandbox flag, so the cards render as plain functions with no DOM.
 const hooks = vi.hoisted(() => ({
   states: [] as unknown[], index: 0, set: vi.fn(), effects: [] as Array<() => void | (() => void)>,
-  sandbox: false, el: { clientWidth: 640 } as unknown, open: vi.fn(), library: vi.fn(),
+  sandbox: false, el: { clientWidth: 640 } as unknown, open: vi.fn(), library: vi.fn(), setStore: vi.fn(),
 }));
 vi.mock('react', async importOriginal => {
   const original = await importOriginal<typeof import('react')>();
@@ -18,11 +19,12 @@ vi.mock('react', async importOriginal => {
     useState: () => [hooks.index < hooks.states.length ? hooks.states[hooks.index++] : (hooks.index++, null), hooks.set],
     useEffect: (effect: () => void | (() => void)) => { hooks.effects.push(effect); },
     useRef: () => ({ current: hooks.el }),
+    useCallback: (fn: unknown) => fn,
     useContext: () => hooks.sandbox,
   };
   return { ...original, ...mocked, default: { ...original, ...mocked } };
 });
-vi.mock('../store.js', () => ({ useStore: { getState: () => ({ openFilePane: hooks.open, openInLibrary: hooks.library }) } }));
+vi.mock('../store.js', () => ({ useStore: Object.assign((pick: (s: unknown) => unknown) => pick({ sessions: [], computers: [] }), { getState: () => ({ openFilePane: hooks.open, openInLibrary: hooks.library }), setState: hooks.setStore }) }));
 afterEach(() => { hooks.states = []; hooks.index = 0; hooks.effects = []; hooks.sandbox = false; hooks.el = { clientWidth: 640 }; vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 const page = { path: 'C:/demo/pricing/index.html', title: 'Pricing page', filename: 'index.html' };
@@ -37,7 +39,9 @@ function elements(node: React.ReactNode, out: React.ReactElement<Record<string, 
   React.Children.forEach(node, child => {
     if (!React.isValidElement<Record<string, any>>(child)) return;
     out.push(child);
-    elements(child.props.children, out);
+    if (child.type === ChatArtifactFooter) elements(ChatArtifactFooter(child.props as Parameters<typeof ChatArtifactFooter>[0]), out);
+    else if (child.type === OpenArtifactButton) elements(OpenArtifactButton(child.props as Parameters<typeof OpenArtifactButton>[0]), out);
+    else elements(child.props.children, out);
   });
   return out;
 }
@@ -56,7 +60,7 @@ describe('HTML rendering card', () => {
     expect(readFile).not.toHaveBeenCalled();
     render(<HtmlRenderingCard artifact={page} sessionId="s" />, [true]);
     await runEffects();
-    expect(readFile).toHaveBeenCalledWith('C:/demo/pricing/index.html');
+    expect(readFile).toHaveBeenCalledWith('C:/demo/pricing/index.html', { kept: true });
     expect(hooks.set).toHaveBeenCalledWith({ path: page.path, source: '<h1>Hi</h1>' });
   });
 
@@ -86,49 +90,20 @@ describe('HTML rendering card', () => {
     expect(out).toContain('referrerPolicy="no-referrer"');
     expect(out).toContain('Pricing page');
     expect(out).toContain('index.html');
-    // Interactivity is not a button: a page that can be served runs in the card itself.
+    // Only an opened page is interactive.
     expect(out).not.toContain('Interactive');
     expect(out).toMatch(/data-open-card[^>]*>Open<span data-gf-icon="arrow-up-right"/);
   });
 
-  it('runs a page that can be served live in the card, a click on it opening the page, and reads nothing', async () => {
-    const readFile = vi.fn();
-    const serveHtmlPreview = vi.fn().mockResolvedValue({ id: 'p1', url: 'http://127.0.0.1:5000/p1/index.html' });
-    const releaseHtmlPreview = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal('window', { nekko: { readFile, serveHtmlPreview, releaseHtmlPreview } });
-    render(<HtmlRenderingCard artifact={page} sessionId="s" />, [true]);
-    const cleanups = await runEffects();
-    expect(serveHtmlPreview).toHaveBeenCalledWith(page.path, { internet: false });
-    expect(readFile).not.toHaveBeenCalled();
-    expect(hooks.set).toHaveBeenCalledWith({ path: page.path, url: 'http://127.0.0.1:5000/p1/index.html' });
-    // Leaving releases the served page.
-    cleanups.forEach(c => typeof c === 'function' && c());
-    expect(releaseHtmlPreview).toHaveBeenCalledWith('p1');
-
-    const out = render(<HtmlRenderingCard artifact={page} sessionId="s" />, [true, null, { path: page.path, url: 'http://127.0.0.1:5000/p1/index.html' }, null]);
-    expect(out).toContain('data-render-live');
-    expect(out).toContain('src="http://127.0.0.1:5000/p1/index.html"');
-    expect(out).toContain('sandbox="allow-scripts allow-forms allow-modals"');
-    expect(out).not.toContain('allow-same-origin');
-    // The page plays but takes no clicks (#3212): a click anywhere on the card opens it.
-    expect(out).toMatch(/src="http:\/\/127\.0\.0\.1:5000\/p1\/index\.html"[^>]*pointer-events:none/);
-    expect(out).toMatch(/data-render-card="true" style="cursor:pointer"/);
-    expect(out).not.toMatch(/data-render-live[^>]*aria-hidden/);
-    expect(out).toContain('width:1280px');
-    expect(out).not.toContain('Interactive');
-  });
-
-  it('falls back to the still picture when the page cannot be served', async () => {
+  it('reads a still and never serves a running page in the card, even on capable hosts', async () => {
     const readFile = vi.fn().mockResolvedValue({ content: '<p>x</p>', binary: false, truncated: false });
-    const serveHtmlPreview = vi.fn().mockRejectedValue(new Error('refused'));
+    const serveHtmlPreview = vi.fn();
     vi.stubGlobal('window', { nekko: { readFile, serveHtmlPreview } });
     render(<HtmlRenderingCard artifact={page} sessionId="s" />, [true]);
     await runEffects();
-    expect(hooks.set).toHaveBeenCalledWith(page.path);
-    render(<HtmlRenderingCard artifact={page} sessionId="s" />, [true, null, null, page.path]);
-    await runEffects();
-    expect(readFile).toHaveBeenCalledWith(page.path);
-    const out = render(<HtmlRenderingCard artifact={page} sessionId="s" />, [true, { path: page.path, source: '<p>x</p>' }, null, page.path]);
+    expect(serveHtmlPreview).not.toHaveBeenCalled();
+    expect(readFile).toHaveBeenCalledWith(page.path, { kept: true });
+    const out = render(<HtmlRenderingCard artifact={page} sessionId="s" />, [true, { path: page.path, source: '<p>x</p>' }]);
     expect(out).toContain('sandbox=""');
     expect(out).not.toContain('data-render-live');
   });
@@ -150,6 +125,7 @@ describe('HTML rendering card', () => {
     const card = HtmlRenderingCard({ artifact: page, sessionId: 's' }) as React.ReactElement<Record<string, any>>;
     const buttons = elements(card).filter(e => e.type === 'button');
     expect(buttons.map(b => text(b.props.children))).toEqual(['Open']);
+    expect(elements(card).some(e => e.type === DownloadArtifactButton)).toBe(true);
     // The Open button carries the arrow icon after its word.
     expect(elements(buttons[0].props.children).some((e) => typeof e.type === 'function')).toBe(true);
     buttons[0].props.onClick(click);
@@ -183,6 +159,7 @@ describe('HTML rendering card', () => {
     const design = { path: 'C:/demo/nekko-designs/checkout-design.html', title: 'Checkout design', filename: 'checkout-design.html' };
     const out = render(<HtmlRenderingCard artifact={design} sessionId="s" />);
     expect(out).toMatch(/disabled=""[^>]*data-open-in-library/);
+    expect(out).not.toContain('data-artifact-download');
   });
 
   it('keeps the card plain for large, binary, truncated or unreadable pages', async () => {
@@ -265,6 +242,48 @@ describe('HTML rendering card', () => {
   });
 });
 
+describe('document card', () => {
+  const doc = { path: '/repo/reports/credential-proxy.md', title: 'Credential proxy', filename: 'credential-proxy.md' };
+  it('reads the file only once it is near, and keeps the start of it', async () => {
+    const readFile = vi.fn().mockResolvedValue({ content: '# Proxy\n' + 'a'.repeat(50_000), binary: false, truncated: false });
+    vi.stubGlobal('window', { nekko: { readFile } });
+    render(<DocumentCard artifact={doc} sessionId="s" />);
+    await runEffects();
+    expect(readFile).not.toHaveBeenCalled();
+    render(<DocumentCard artifact={doc} sessionId="s" />, [true]);
+    await runEffects();
+    expect(readFile).toHaveBeenCalledWith(doc.path, { kept: true });
+    expect(hooks.set.mock.calls.at(-1)![0].content).toHaveLength(24_000);
+  });
+  it('shows the start of the document as text, never as markup', () => {
+    vi.stubGlobal('window', { nekko: {} });
+    const out = render(<DocumentCard artifact={doc} sessionId="s" />, [true, { path: doc.path, content: '# Proxy\n\nSee [docs](https://example.com) <img src=x>\n\n- one' }]);
+    expect(out).toContain('<p data-block="title">Proxy</p>');
+    expect(out).toContain('See docs &lt;img src=x&gt;');
+    expect(out).toContain('<p data-block="item">• one</p>');
+    expect(out).not.toContain('example.com');
+    expect(out).toContain('aria-label="Open credential-proxy.md"');
+  });
+  it('keeps its size and says so when there is nothing to show', () => {
+    vi.stubGlobal('window', { nekko: {} });
+    for (const [read, note] of [[{ path: doc.path, note: 'Could not read the file' }, 'Could not read the file'], [{ path: doc.path, content: '' }, 'Preview unavailable']] as const) {
+      const out = render(<DocumentCard artifact={doc} sessionId="s" />, [true, read]);
+      expect(out).toContain('h-[200px]');
+      expect(out).toContain(note);
+    }
+  });
+  it('reads nothing in Sandbox', async () => {
+    const readFile = vi.fn();
+    vi.stubGlobal('window', { nekko: { readFile } });
+    hooks.sandbox = true;
+    const out = render(<DocumentCard artifact={doc} sessionId="s" />, [true, { path: doc.path, content: 'secret' }]);
+    await runEffects();
+    expect(readFile).not.toHaveBeenCalled();
+    expect(out).not.toContain('secret');
+    expect(out).toContain('unavailable in Sandbox');
+  });
+});
+
 describe('live preview card', () => {
   const [live] = chatArtifacts('[Pricing on the dev server](http://localhost:5173/pricing)');
   it('is a link the app hands to the browser, with host, port and route, and no fetch', () => {
@@ -287,6 +306,69 @@ describe('live preview card', () => {
   });
 });
 
+describe('a dev server that stopped (#4740)', () => {
+  const [live] = chatArtifacts('[Pricing on the dev server](http://localhost:5173/pricing.html)');
+  const sandboxOff = () => vi.stubGlobal('window', { nekko: { probePreviewLink: vi.fn().mockResolvedValue(false) } });
+
+  it('says it stopped and offers to ask Nekko, with no frame and no link out', () => {
+    sandboxOff();
+    const out = render(<LivePreviewCard artifact={live} sessionId="s" />, ['down']);
+    expect(out).toContain('data-live-stopped');
+    expect(out).toContain('The preview server stopped');
+    expect(out).toContain('Ask Nekko to start it again');
+    expect(out).toContain('Check again');
+    expect(out).not.toContain('<iframe');
+    expect(out).not.toContain('href=');
+  });
+
+  it('serves the page itself when the chat made the file the link names', () => {
+    sandboxOff();
+    const out = render(<LivePreviewCard artifact={live} sessionId="s" knownPaths={['C:/demo/nekko-designs/pricing.html']} />, ['down']);
+    expect(out).toContain('data-render-card');
+    expect(out).not.toContain('data-live-stopped');
+  });
+
+  it('is still the plain link while the server answers, and while it is being checked', () => {
+    sandboxOff();
+    for (const phase of ['up', 'checking']) {
+      const out = render(<LivePreviewCard artifact={live} sessionId="s" />, [phase]);
+      expect(out).toContain('href="http://localhost:5173/pricing.html"');
+      expect(out).not.toContain('data-live-stopped');
+    }
+  });
+
+  it('shows real progress while Nekko restarts it, and no buttons to press twice', () => {
+    const asking = render(<StoppedPreviewCard artifact={live} phase="starting" working onAsk={() => {}} onCheck={() => {}} />);
+    expect(asking).toContain('Starting the preview server');
+    expect(asking).toContain('data-live-progress');
+    expect(asking).toContain('aria-valuenow="33"');
+    expect(asking).toContain('data-step-state="current"');
+    expect(asking).not.toContain('Ask Nekko to start it again');
+    const waiting = render(<StoppedPreviewCard artifact={live} phase="starting" working={false} onAsk={() => {}} onCheck={() => {}} />);
+    expect(waiting).toContain('aria-valuenow="67"');
+  });
+
+  it('says plainly when it did not come back, and lets the person ask again', () => {
+    const out = render(<StoppedPreviewCard artifact={live} phase="gave-up" working={false} onAsk={() => {}} onCheck={() => {}} />);
+    expect(out).toContain('The server did not come back');
+    expect(out).toContain('Ask Nekko to start it again');
+  });
+
+  it('asks through the chat so approvals apply, and starts waiting', () => {
+    sandboxOff();
+    hooks.states = ['down']; hooks.index = 0; hooks.effects = [];
+    const stopped = LivePreviewCard({ artifact: live, sessionId: 's' }) as React.ReactElement<Record<string, any>>;
+    stopped.props.onAsk();
+    const { composerInbox } = hooks.setStore.mock.calls[0]![0];
+    expect(composerInbox).toMatchObject({ sessionId: 's', run: true });
+    expect(composerInbox.text).toContain('http://localhost:5173/pricing.html');
+    // The card moves to waiting, which probes until it answers.
+    expect(hooks.set).toHaveBeenCalledWith(expect.any(Function));
+  });
+
+
+});
+
 describe('chat artifact list', () => {
   it('routes each kind to its card', () => {
     vi.stubGlobal('window', { nekko: {} });
@@ -295,7 +377,8 @@ describe('chat artifact list', () => {
     expect(out.match(/data-render-card/g)).toHaveLength(1);
     expect(out.match(/data-live-preview/g)).toHaveLength(1);
     expect(out).toContain('Open source');
-    expect(out).toContain('title="Open C:/d/notes.md"');
+    expect(out).toContain('aria-label="Open notes.md"');
+    expect(out).toContain('aria-label="Download a copy of notes.md"');
   });
   it('keeps live previews out of the global artifacts index, and counts files once', () => {
     const session = { id: 's', title: 'Chat', messages: [

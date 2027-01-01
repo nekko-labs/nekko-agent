@@ -34,6 +34,8 @@ pub const RUN_CODE: &str = "run_code";
 pub const DIRECT: &[&str] = &[
     "ask_user",
     "request_secret",
+    // It waits for a person.
+    "request_system_permission",
     "update_plan",
     "set_chat_title",
     "complete_session",
@@ -44,10 +46,25 @@ pub const DIRECT: &[&str] = &[
     // Behind `search_tools`, models went looking for the user's notes on disk and in
     // connectors instead (#4094).
     "recall_memory",
+    // The same lookup, over the person's other chats.
+    "search_chats",
+    "read_chat",
+    // A reminder the person asked for is one call, not a search.
+    "todos",
+    // The draft is shown to the person from the call itself; a script's result would lose it.
+    "propose_automation",
+    // It can wait minutes for a free device, longer than a script may run.
+    "simulator",
 ];
 
-/// Above this many estimated tokens, `run_code`'s index lists names only.
+/// Above this many estimated tokens, `run_code`'s index lists names only,
+/// except for [`CORE`].
 const INDEX_BUDGET: u64 = 1_200;
+
+/// The tools nearly every task needs. The index always shows how to call them:
+/// with many MCP servers connected it falls back to names, and a small model
+/// then guesses the fields instead of calling `search_tools`.
+pub(crate) const CORE: &[&str] = &["read_file", "write_file", "edit_file", "glob", "grep", "list_dir", "bash"];
 
 /// `estimateTokens`: about four UTF-16 code units a token.
 pub fn tokens(text: &str) -> u64 {
@@ -77,37 +94,65 @@ pub fn offer(direct: Vec<Value>, wrapped: &[Value]) -> Vec<Value> {
     tools
 }
 
+/// The same for a small local model, which also gets [`CORE`] as direct calls:
+/// written as JavaScript, a file's contents need quoting that it often gets
+/// wrong (#5977). Scripts can still call them.
+pub fn offer_with_core(direct: Vec<Value>, wrapped: &[Value]) -> Vec<Value> {
+    let mut tools = offer(direct, wrapped);
+    if let Some(run) = tools.iter_mut().find(|t| name(t) == RUN_CODE) {
+        let description = run["description"].as_str().unwrap_or_default();
+        run["description"] = json!(format!(
+            "For several calls at once, or for a tool that is not in your own list. To read, write or edit one file or run one command, call that tool directly instead. {description}"
+        ));
+    }
+    tools.extend(wrapped.iter().filter(|t| is_core(t)).cloned());
+    tools
+}
+
+/// Whether `t` is one of the tools nearly every task needs.
+pub fn is_core(t: &Value) -> bool {
+    CORE.contains(&name(t))
+}
+
 /// `search_tools` and `run_code`, with `run_code` naming what it can call.
 pub fn specs(wrapped: &[Value]) -> [Value; 2] {
     let search = json!({
         "name": SEARCH_TOOLS,
-        "description": "Find the tools run_code can call and see their TypeScript signatures. Search before calling a tool you have not seen the signature of. An empty query lists every tool.",
+        "description": "Find tools for run_code and their named input fields. Search before calling an unfamiliar tool. The TypeScript signatures are reference only; write plain JavaScript calls with one object argument. An empty query lists every tool.",
         "parameters": { "type": "object", "properties": {
             "query": { "type": "string", "description": "Words to match against tool names and descriptions, e.g. \"github pull request\"." },
             "limit": { "type": "integer", "description": "Most tools to return. Default 8." },
         } },
     });
+    let examples = run::examples(wrapped);
+    let examples = if examples.is_empty() { String::new() } else { format!(" Examples: {examples}.") };
     let run = json!({
         "name": RUN_CODE,
         "description": format!(
-            "Run JavaScript (not TypeScript) as the body of an async function. Call tools with `await tools.<name>(input)`: each returns the tool's output as a string (JSON.parse it when it is JSON) and throws a ToolError on failure, including when a command exits non-zero (grep finding nothing, a file missing). Wrap independent calls in try/catch; a thrown error aborts the whole script. The error has `.output` (the full output), `.tool` (the tool name), and `.exitCode` (when the output names one). Calls run one at a time. Use loops and filters to do several steps in one run, and `return` only what you need: the return value (JSON-encoded unless a string) and console.log lines are all you see. No network, files, or modules except through tools; `setTimeout` runs its callback when the script is waiting and `clearTimeout` cancels it (`setInterval` is not available). Each call is approved and guarded like a direct call. Tools:\n{}",
+            "Run a plain JavaScript async function body: use `await` and `return` directly, with no Markdown fences, TypeScript annotations, or imports. This is QuickJS, not Node.js: no `require`, `fs`, `process`, or direct filesystem or network access. Use `search_tools` for the exact input fields. Call `await tools.<name>({{ field: value }})` with one object of named fields.{examples} Each tool returns a string (JSON.parse it when it is JSON) or throws a ToolError (including on non-zero exit). Wrap independent calls in try/catch; the error has `.output`, `.tool`, and `.exitCode` (when known). Calls run one at a time and are approved and guarded like direct calls. Return only what you need: the return value (JSON-encoded unless a string) and console.log lines are all you see. `setTimeout` runs its callback when the script is waiting and `clearTimeout` cancels it (`setInterval` is not available). Tools:\n{}",
             index(wrapped)
         ),
         "parameters": { "type": "object", "required": ["code"], "properties": {
-            "code": { "type": "string", "description": "The function body. Example: const hits = await tools.grep({ pattern: 'TODO' }); return hits.split('\\n').length;" },
+            "code": { "type": "string", "description": "Plain JavaScript function body, not a command string. Example: return [1, 2, 3].length;" },
         } },
     });
     [search, run]
 }
 
-/// One line a tool, with its first sentence while that stays small.
+/// One line a tool: the core ones with their fields, the rest with their first
+/// sentence while that stays small.
 fn index(wrapped: &[Value]) -> String {
-    let full: Vec<String> = wrapped.iter().map(|t| format!("- {}: {}", name(t), decl::summary(t, 100))).collect();
-    let full = full.join("\n");
-    if tokens(&full) <= INDEX_BUDGET {
-        return full;
+    let (core, rest): (Vec<&Value>, Vec<&Value>) = wrapped.iter().partition(|t| CORE.contains(&name(t)));
+    let mut lines: Vec<String> =
+        core.iter().map(|t| format!("- {}: {}", decl::signature(t), decl::summary(t, 100))).collect();
+    let full: Vec<String> = rest.iter().map(|t| format!("- {}: {}", name(t), decl::summary(t, 100))).collect();
+    if tokens(&full.join("\n")) <= INDEX_BUDGET {
+        lines.extend(full);
+    } else {
+        let names = rest.iter().map(|t| name(t)).collect::<Vec<_>>().join(", ");
+        lines.push(format!("More tools, whose fields `search_tools` gives: {names}"));
     }
-    wrapped.iter().map(name).collect::<Vec<_>>().join(", ")
+    lines.join("\n")
 }
 
 /// `search_tools`: the declarations of the best matches for `query`.
@@ -151,7 +196,10 @@ pub fn search(wrapped: &[Value], input: &Value) -> String {
     } else {
         String::new()
     };
-    format!("{}{more}", shown.join("\n\n"))
+    format!(
+        "// JavaScript calls: await the tool with one object of named fields. Copy the fields, not the type annotations.\n{}{more}",
+        shown.join("\n\n")
+    )
 }
 
 /// What code mode saved over one turn, as estimated tokens.
@@ -243,21 +291,46 @@ mod tests {
             offered.iter().map(name).collect::<Vec<_>>(),
             ["search_tools", "run_code", "update_plan", "ask_user"]
         );
-        assert!(offered[1]["description"].as_str().unwrap().contains("- read_file: Read a file."));
+        assert!(offered[1]["description"].as_str().unwrap().contains("- tools.read_file({ path }): Read a file."));
         assert_eq!(offer(vec![json!({ "name": "ask_user" })], &[]).len(), 1);
+        // A small local model also calls the everyday tools directly.
+        let mut many = wrapped.clone();
+        many.push(tool("mcp__x__y", "Other."));
+        let offered = offer_with_core(vec![], &many);
+        assert_eq!(offered.iter().map(name).collect::<Vec<_>>(), ["search_tools", "run_code", "read_file", "grep"]);
+        assert!(offered[1]["description"].as_str().unwrap().contains("- tools.read_file({ path }): Read a file."));
         // The user's notes are one call away, not behind `search_tools` (#4094).
         let (direct, _) = split(vec![json!({ "name": "recall_memory" }), tool("grep", "Search.")]);
         assert_eq!(direct.iter().map(name).collect::<Vec<_>>(), ["recall_memory"]);
+        // So is drafting an automation, which the system prompt names.
+        let (direct, _) = split(vec![json!({ "name": "propose_automation" }), tool("grep", "Search.")]);
+        assert_eq!(direct.iter().map(name).collect::<Vec<_>>(), ["propose_automation"]);
+    }
+
+    #[test]
+    fn guidance_shows_named_object_calls_only_for_available_builtins() {
+        let [search, run] = specs(&[tool("read_file", "Read a file."), tool("bash", "Run a command.")]);
+        let d = run["description"].as_str().unwrap();
+        assert!(d.contains("plain JavaScript async function body"));
+        assert!(d.contains("QuickJS, not Node.js"));
+        assert!(d.contains("one object of named fields"));
+        assert!(d.contains(run::input_example("read_file").unwrap()));
+        assert!(d.contains(run::input_example("bash").unwrap()));
+        assert!(!d.contains("tools.write_file"));
+        assert!(search["description"].as_str().unwrap().contains("reference only"));
     }
 
     #[test]
     fn a_long_index_lists_names_only() {
-        let many: Vec<Value> =
+        let mut many: Vec<Value> =
             (0..300).map(|i| tool(&format!("mcp__gh__tool_{i}"), "Does a thing on GitHub. More words.")).collect();
+        many.insert(150, tool("read_file", "Read a file."));
         let [_, run] = specs(&many);
         let d = run["description"].as_str().unwrap();
         assert!(d.contains("mcp__gh__tool_0, mcp__gh__tool_1"));
         assert!(!d.contains("Does a thing"));
+        // However many servers are connected, the core tools keep their fields.
+        assert!(d.contains("- tools.read_file({ path }): Read a file."));
     }
 
     #[test]
@@ -268,6 +341,7 @@ mod tests {
             tool("github_search", "Search code."),
         ];
         let out = search(&tools, &json!({ "query": "github" }));
+        assert!(out.starts_with("// JavaScript calls: await the tool with one object of named fields."));
         assert!(out.find("tools.github_search").unwrap() < out.find("tools.list_pulls").unwrap());
         assert!(!out.contains("read_file"));
         let out = search(&tools, &json!({ "query": "github", "limit": 1 }));

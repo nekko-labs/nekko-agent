@@ -69,7 +69,7 @@ struct FirstRunIntroView: View {
 private struct FirstRunExperienceView: View {
     var next: () -> Void
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var player: AVPlayer?
 
     var body: some View {
@@ -82,8 +82,8 @@ private struct FirstRunExperienceView: View {
                     VideoPlayer(player: player)
                         .aspectRatio(640.0 / 380.0, contentMode: .fit)
                         .clipShape(RoundedRectangle(cornerRadius: 16))
-                        .accessibilityLabel("Simple and Detailed output example")
-                        .accessibilityHint("An illustrative keyboard-button fix. Simple folds the three working steps. Detailed shows reading, editing code and a passing test. Both end with the same result.")
+                        .accessibilityLabel("Simple and Advanced output example")
+                        .accessibilityHint("An illustrative keyboard-button fix. Simple folds the three working steps. Advanced shows reading, editing code and a passing test. Both end with the same result.")
                         .accessibilityIdentifier("experience.video")
                 }
                 ExperienceModePicker()

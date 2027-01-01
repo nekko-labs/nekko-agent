@@ -2,6 +2,7 @@ import NekkoKit
 import NekkoProtocol
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// One chat on the computer: the transcript as it streams, tool steps, the
 /// computer's approvals and questions, and the composer.
@@ -11,11 +12,21 @@ struct ChatView: View {
     @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
     @Environment(\.displayScale) private var displayScale
+    @State private var listening = false
+    @State private var nekkoTurn = false
+    @State private var glowBox = GlowBox()
     @State private var chat: ChatModel?
     @State private var showModels = false
+    /// A new Voice chat opens its settings once, by itself; closing them saves, so it does not open again.
+    @State private var voiceSheetShown = false
+    /// A Video chat's Configurations panel, and whether a photo is waiting in the message box (the task row follows it).
+    @State private var showMedia = false
+    @State private var photoInBox = false
+    @State private var mediaSheetShown = false
     @State private var showChanges = false
     @State private var showAudit = false
     @State private var changedFiles = 0
+    /// The chat's folder is in a git repository (`workspace:gitStatus`).
     @State private var renaming = false
     @State private var renameText = ""
     @State private var actionError: String?
@@ -28,18 +39,25 @@ struct ChatView: View {
     @State private var showGitScreen = false
     @State private var showTerminals = false
     @State private var showFiles = false
+    /// The chat's folder, under its title; tapping it opens Files (a phone can't move a chat to another folder).
+    private func folderName(_ chat: ChatModel) -> String? {
+        chat.session?.workspaceId.map { id in store.workspaces.first { $0.id == id }?.name ?? String(localized: "Saved folder") }
+    }
     /// The photos open full screen.
     @State private var viewing: PhotoSet?
     /// Whether the end of the transcript is on screen: only then does it follow new output.
     @State private var atBottom = true
+    /// Load earlier messages is on screen, and how often a load has left it there.
+    @State private var earlierInView = false
+    @State private var earlierAgain = 0
     /// The `blocksLayout` the transcript last followed: a new one means rows were added or replaced.
     @State private var followedLayout = -1
     /// The pending scroll to the end once new rows are laid out (see `settleAtEnd`).
     @State private var settling: Task<Void, Never>?
-    @State private var pull = PawPull()
+    @State private var pull = PagePull()
     /// The transcript's rows between renders (a streamed token patches only the last one).
     @State private var rowCache = TranscriptRowCache()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @Environment(Prefs.self) private var prefs
     /// Expert mode's hardware and loaded models, read while the chat is on screen.
     @State private var monitor: HardwareMonitorModel?
@@ -59,6 +77,7 @@ struct ChatView: View {
     @State private var dropping = false
     /// The GitHub star ask under the reply that reached 10 (then 50) prompts, until the next send or a choice.
     @State private var starAsk = false
+    @State private var suggestions = ResponseSuggestionState()
 
     var body: some View {
         Group {
@@ -68,7 +87,10 @@ struct ChatView: View {
                 TranscriptSkeleton().padding(.horizontal, 16).padding(.top, 20).frame(maxHeight: .infinity, alignment: .top)
             }
         }
-        .background { AppBackdrop() }
+        // Paper that glows at both ends, brighter where the turn is (design v3); the rest of the app keeps its wash.
+        .background { ChatGlow(agentTurn: chat?.running == true || nekkoTurn, listening: listening, box: glowBox) }
+        .onPreferenceChange(ListeningKey.self) { listening = $0 }
+        .onPreferenceChange(NekkoTurnKey.self) { nekkoTurn = $0 }
         .navigationBarTitleDisplayMode(.inline)
         .task(id: sessionId) {
             // Coming back to the same chat (a pushed screen popped) keeps the
@@ -79,84 +101,146 @@ struct ChatView: View {
             if chat?.sessionId != sessionId {
                 chat?.stop()
                 starAsk = false
+                suggestions = ResponseSuggestionState()
                 chat = ChatModel(sessionId: sessionId, store: store)
             }
             chat?.start()
             app.notifier.clear(sessionId: sessionId)
-            if let first = app.firstMessages.removeValue(forKey: sessionId), let chat {
+            if let chat, let computer = store.activeId, chat.isOnActiveComputer,
+               let first = app.firstMessages.removeValue(forKey: .init(computerId: computer, sessionId: sessionId)) {
                 await chat.reload()
                 do {
-                    try await chat.send(first.text, images: first.images)
-                    if chat.isImageChat && store.drafts.draft(sessionId).text == first.text { store.drafts.clear(sessionId) }
+                    try await chat.send(first.text, skill: first.skill, images: first.images)
+                    Haptics.tap()
+                    if chat.isMediaChat && store.drafts.draft(sessionId).text == first.text { store.drafts.clear(sessionId) }
                 } catch {
                     chat.handBack(first)
+                    // It is back in the message box, so not at the top too.
+                    endStart()
                     actionError = error.localizedDescription
                 }
             }
         }
-        .onDisappear { chat?.stop() }
-        .onChange(of: store.conn) { _, s in chat?.connectionChanged(s) }
+        .onDisappear { chat?.stop(); endStart() }
+        .onChange(of: store.conn) { _, s in
+            chat?.connectionChanged(s)
+            // The chat says itself that the computer is out of reach.
+            if s != .online { endStart() }
+        }
     }
 
+    /// This chat was just started in New chat and its first message is still on its way.
+    private var start: ChatStart? { app.chatStart.flatMap { $0.sessionId == sessionId ? $0 : nil } }
+    private func endStart() { if start != nil { app.chatStart = nil } }
+
     /// The room the transcript leaves at its top for the pill in its standard place.
-    private var pillRoom: CGFloat { AgentPillLayer.room(prefs.pillPlacement, gauges: gauges) }
+    /// Above the first message: the pill's room, or enough to clear the header's fade.
+    private var topRoom: CGFloat { max(HeaderBlurFade.topRoom, AgentPillLayer.room(prefs.pillPlacement, gauges: gauges)) }
+
+    private func isCodingChat(_ chat: ChatModel) -> Bool {
+        let opening = store.chats(on: nil).first { $0.id == sessionId }?.firstUserText
+        let local = chat.session.flatMap { session in
+            session.omittedMessages == 0 ? session.messages.first { $0.role == "user" }?.content : nil
+        }
+        return WorkingSteps.isCodingRequest(opening ?? local)
+    }
 
     /// The readings the floating pill shows, while the hardware shows; no pill otherwise.
     private var gauges: HardwareMonitorModel? {
         prefs.shows("hardware", localModelLoaded: monitor?.localModelLoaded ?? false) ? monitor : nil
     }
 
+    /// Up to this many blocks the transcript is a plain stack, not a lazy one.
+    private static let eagerBlocks = 80
+
+    /// The transcript's column. A short chat draws every row, because on iOS 27.2 a
+    /// `LazyVStack` leaves some rows (a prompt bubble and its strategy line) out of the
+    /// accessibility tree while they are drawn, so VoiceOver and XCTest can't reach them
+    /// (#2547, #2993). A long chat keeps the lazy stack: drawing hundreds of rows costs more.
+    @ViewBuilder private func transcriptStack<C: View>(blocks: Int, @ViewBuilder content: () -> C) -> some View {
+        if blocks <= Self.eagerBlocks {
+            VStack(alignment: .leading, spacing: 12, content: content).drawnFrameAnchor()
+        } else {
+            LazyVStack(alignment: .leading, spacing: 12, content: content)
+        }
+    }
+
     @ViewBuilder private func content(_ chat: ChatModel) -> some View {
         let flex = self.flex
+        let suggestion = suggestions.visible(in: chat)
         ScrollViewReader { proxy in
          // Tabletop (FD-6): the transcript above the hinge, the composer and cards below it.
          // One structure either way, so the transcript keeps its place when the phone folds.
          VStack(spacing: 0) {
-          // At least as tall as the space above the bottom bar, bottom-aligned:
-          // a short transcript then moves up when an approval or question card
-          // grows the bar, instead of staying pinned where the card now covers it.
+          // At least as tall as the space above the bottom bar, and from the top: a short chat
+          // starts under the title and grows down to the reading line, then the text moves up under it.
           GeometryReader { geo in
             // Round inward in window coordinates: a fractional viewport origin
             // must not let Text's pixel rounding consume the 16pt gutters.
             let bounds = geo.frame(in: .global)
-            let left = ceil((bounds.minX + 16) * displayScale) / displayScale
-            let right = floor((bounds.maxX - 16) * displayScale) / displayScale
+            let gutter = PromptBubbleWidth.transcriptGutter
+            let left = ceil((bounds.minX + gutter) * displayScale) / displayScale
+            let right = floor((bounds.maxX - gutter) * displayScale) / displayScale
+            // Folded in half, the transcript is only the part above the hinge.
+            let tail = ReadingLine.tail(floor: bounds.maxY, chat: flex.map { CGRect(x: windowFrame.minX, y: windowFrame.minY, width: windowFrame.width, height: CGFloat($0.top)) } ?? windowFrame)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    if let n = chat.session?.omittedMessages, n > 0 {
-                        Text("\(n) earlier messages are on \(store.active?.name ?? "your computer").")
-                            .font(.footnote).foregroundStyle(palette.inkFaint).frame(maxWidth: .infinity)
-                    }
-                    // A chat with nothing to show yet types in its shape; one showing its saved messages keeps the small spinner.
-                    if !chat.ready { if chat.blocks.isEmpty { TranscriptSkeleton().padding(.top, 20) } else { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) } }
+                transcriptStack(blocks: chat.blocks.count) {
                     // Simple folds each turn's reasoning and tool steps to one line, unless chosen in Settings.
                     let rows = rowCache.rows(chat)
                     let footers = chat.turnDetails
                     let strategies = chat.turnStrategies
-                    let items = prefs.shows("thinking") ? TranscriptRow.detailed(rows, footers: footers, strategies: strategies)
-                        : TranscriptRow.folded(rows, open: openSteps, running: chat.turn.running, footers: footers, strategies: strategies)
+                    // Working steps: Smart shows coding steps and folds other conversations.
+                    let reasoning = prefs.shows("thinking")
+                    let foldsSteps = prefs.workingSteps.folded(coding: isCodingChat(chat))
+                    let planMoment = PlanLine.moment(chat)
+                    // The plan's line says Done for the last reply, so that reply's own line leaves it out.
+                    let planEnding = planMoment == .done && PlanLine.shows(chat, store, prefs) ? AgentPlan.ending(chat.blocks, chat.turnDetails)?.id : nil
+                    let items = foldsSteps
+                        ? TranscriptRow.folded(rows, open: openSteps, live: chat.turn, footers: footers, strategies: strategies,
+                                               voices: rowCache.voices, reasoning: reasoning, unconfirmed: chat.sync != .synced, wasRunning: chat.wasRunning)
+                        : TranscriptRow.detailed(rows, footers: footers, strategies: strategies, reasoning: reasoning)
+                    if let n = chat.session?.omittedMessages, n > 0 {
+                        if chat.paged && chat.savedAt == nil && store.conn == .online {
+                            earlierButton(chat, anchor: TranscriptRow.firstKept(items) ?? chat.blocks.first?.id, proxy: proxy)
+                        } else {
+                            Text("\(n) earlier messages are on \(store.active?.name ?? "your computer").")
+                                .font(.footnote).foregroundStyle(palette.inkFaint).frame(maxWidth: .infinity)
+                        }
+                    }
+                    // A chat with nothing to show yet types in its shape; one showing its saved messages keeps the small spinner.
+                    if !chat.ready { if chat.blocks.isEmpty { TranscriptSkeleton().padding(.top, 20) } else { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) } }
                     ForEach(items) { item in
                         switch item {
                         case .strategy(_, let strategy):
                             TurnStrategyView(strategy: strategy)
-                        case .details(let details):
-                            TurnDetailsView(details: details)
-                        case .summary(let turn, let steps, let thought, let running):
-                            StepsSummaryRow(text: StepFold.summary(steps: steps, thought: thought, running: running),
-                                            open: openSteps.contains(turn), running: running) {
+                        case .details(let details, let showsStatus):
+                            TurnDetailsView(details: details, showsStatus: showsStatus && details.id != planEnding)
+                        case .summary(let turn, let status):
+                            StepsSummaryRow(status: status, open: openSteps.contains(turn)) {
                                 if openSteps.contains(turn) { openSteps.remove(turn) } else { openSteps.insert(turn) }
                             }
                             .id("steps-\(turn)")
+                        case .milestones(_, let items):
+                            MilestoneList(items: items)
                         case .row(let row, let reasoning):
                         switch row {
                         case .block(let b):
-                            BlockView(block: b, chat: chat, voice: rowCache.voices[b.id], photos: chat.photos(b.id), reasoning: reasoning,
-                                      openPhoto: { i in viewing = PhotoSet(photos: chat.photos(b.id), index: i, messageId: b.id) },
-                                      editPicture: chat.canEdit(b.id) ? { i in editPicture(chat, b.id, i) } : nil)
-                            .id(b.id)
-                            // Drag a message to the other pane's composer (FD-4); it lands as text, never sent.
-                            .modifier(PaneDraggable(text: inPanes ? b.copyText : nil))
-                            .contextMenu { blockMenu(chat, b) }
+                            let followUp = suggestion.flatMap { $0.blockID == b.id ? $0 : nil }
+                            VStack(alignment: .leading, spacing: 8) {
+                                BlockView(block: b, chat: chat, voice: rowCache.voices[b.id], sources: rowCache.sources[b.id] ?? [], photos: chat.photos(b.id), reasoning: reasoning,
+                                          openPhoto: { i in viewing = PhotoSet(photos: chat.photos(b.id), index: i, messageId: b.id) },
+                                          editPicture: chat.canEdit(b.id) ? { i in editPicture(chat, b.id, i) } : nil)
+                                .id(b.id)
+                                // Drag a message to the other pane's composer (FD-4); it lands as text, never sent.
+                                .modifier(PaneDraggable(text: inPanes ? b.copyText : nil))
+                                .contextMenu { blockMenu(chat, b) }
+                                if let followUp {
+                                    ResponseSuggestionRow(suggestion: followUp, use: { suggestions.selection = followUp },
+                                                          dismiss: { suggestions.hide(followUp) })
+                                        .transition(.opacity)
+                                }
+                            }
+                            .animation(.easeOut(duration: 0.16), value: followUp?.replyID)
                         case .agents(let blocks):
                             // Consecutive delegations read as one group, as on the desktop.
                             SubagentGroup(blocks: blocks, chat: chat)
@@ -181,22 +265,25 @@ struct ChatView: View {
                     // Prompts written here that the computer doesn't have yet.
                     ForEach(chat.waiting) { item in
                         WaitingRow(item: item, sending: store.outbox.sendingId == item.id, online: store.conn == .online,
-                                   edit: { _ = store.outbox.takeBack(item.id) },
+                                   // One whose settings still wait for Face ID goes back to New chat with them.
+                                   edit: { if store.outbox.takeBack(item.id) == DraftStore.newChat { app.newChatRequested = true } },
                                    delete: { _ = store.outbox.remove(item.id) },
                                    sendNow: { sendNow() })
                             .id("waiting-\(item.id)")
                     }
-                    // The running turn's folded steps line already says it is working, with the spinner:
-                    // no second line. The chat belongs to its computer, so neither names it (#4181).
-                    let stepsLineRunning = items.contains { if case .summary(_, _, _, true) = $0 { true } else { false } }
-                    if chat.turn.running && chat.turn.approval == nil && chat.turn.question == nil
-                        && (chat.turn.compacting || !stepsLineRunning) {
+                    // Before the first foldable step, or when steps are shown in full, use the standalone status.
+                    // A plan that names the step being worked says it already.
+                    let stepsLineRunning = items.contains { if case .summary(_, let status) = $0 { status.active } else { false } }
+                    if chat.sync != .synced {
+                        // Steps shown in full have no line of their own to say it.
+                        if chat.wasRunning && !foldsSteps {
+                            Text("Was working").font(.footnote).foregroundStyle(palette.inkSoft).frame(minHeight: 44).id("working")
+                        }
+                    } else if chat.turn.running && chat.turn.approval == nil && chat.turn.question == nil && !stepsLineRunning
+                                && !(planMoment == .working && prefs.planDisplay != .hidden && AgentPlan.named(PlanLine.plan(chat, store), planMoment) != nil) {
                         // A compaction holds the whole turn until it ends, however long it takes (as on the desktop).
                         let working = chat.turn.compacting ? String(localized: "Compacting context") : String(localized: "Working…")
-                        HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
-                            Text(working).font(.footnote).foregroundStyle(palette.inkSoft)
-                        }
+                        Text(working).font(.footnote).modifier(ActivityInk(active: true))
                         // A status line a full row tall: the audit measures it as a target.
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
@@ -210,16 +297,22 @@ struct ChatView: View {
                             .font(.footnote).foregroundStyle(palette.inkSoft)
                             .accessibilityIdentifier("compaction-failed")
                     }
-                    if let e = chat.error {
+                    // The stopped-reply notice says a saved failure itself, so the live error doesn't say it twice.
+                    if let e = chat.error, !chat.stoppedReplySays(e) {
                         Label(e, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger)
                     }
+                    StoppedReplyRow(chat: chat)
+                    // The agent's plan is the last thing in the chat, after the activity row and the reply.
+                    PlanLine(chat: chat, moment: planMoment, didChange: { if atBottom { settleAtEnd(proxy) } })
+                        .id(chat.session?.id)
                     // Under the reply, never over a question, an approval, a failure or a saved copy.
                     if starAsk && !chat.running && chat.turn.approval == nil && chat.turn.question == nil && chat.error == nil && chat.savedAt == nil {
                         GitHubStarAsk(stop: { prefs.stopStarAsk() }, close: { withAnimation(.easeOut(duration: 0.16)) { starAsk = false } })
                             .id("starAsk")
                             .transition(.opacity)
                     }
-                    Color.clear.frame(height: 1).id("bottom")
+                    // The end is under the empty space, so scrolling to it rests the newest line on the reading line.
+                    Color.clear.frame(height: 1).padding(.bottom, tail).id("bottom")
                         .onAppear { if #unavailable(iOS 18.0) { atBottom = true } }
                         .onDisappear { if #unavailable(iOS 18.0) { atBottom = false } }
                 }
@@ -229,30 +322,41 @@ struct ChatView: View {
                 .frame(width: max(0, right - left), alignment: .leading)
                 .padding(.leading, left - bounds.minX)
                 .padding(.trailing, bounds.maxX - right)
-                .padding(.vertical, 12)
-                .frame(minHeight: max(0, geo.size.height - pillRoom), alignment: .bottom)
+                .padding(.top, ReadingLine.top)
+                .frame(minHeight: max(0, geo.size.height - topRoom), alignment: .top)
             }
             .accessibilityIdentifier("chat.transcript")
             #if DEBUG
             .modifier(TurnDetailsMeasureFrame(name: "transcript"))
             #endif
-            .pawRefreshableFromEnd(pull) {
+            .modifier(ChatStartStage(start: start, arrived: chat.blocks.contains(where: \.isPrompt) || !chat.waiting.isEmpty,
+                                     insets: EdgeInsets(top: topRoom + ReadingLine.top, leading: left - bounds.minX, bottom: 0, trailing: bounds.maxX - right),
+                                     done: endStart) { start in
+                BlockView(block: .user(id: "chat-start", text: start.text, at: nil, images: start.images.count), chat: chat, photos: start.images)
+            } status: {
+                Text("Working…").font(.footnote).modifier(ActivityInk(active: true)).frame(minHeight: 44)
+            })
+            .refreshesFromEnd(pull) {
                 await chat.reload()
-                guard !Task.isCancelled else { return }
-                // The gesture starts at the end; retain it after the new transcript lays out.
-                scrollAfterLayout(proxy)
+                guard !Task.isCancelled else { return false }
+                // Keep the end in view after the new transcript lays out, unless the reader has left it since.
+                if atBottom { scrollAfterLayout(proxy) }
+                // A failed read keeps the chat and says why in it, or shows the saved copy.
+                return chat.loadError == nil && chat.savedAt == nil
             }
             .scrollDismissesKeyboard(.interactively)
             .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
             .defaultScrollAnchor(.bottom)
              .modifier(TranscriptFollow(atBottom: $atBottom,
                  readerScrolled: { settling?.cancel() }))
-            .contentMargins(.top, pillRoom, for: .scrollContent)
+            .contentMargins(.top, topRoom, for: .scrollContent)
             .hidesPillOnScroll($pillHidden)
           }
-            // The bar has no background to hide what scrolls behind it: stop the transcript at the
-            // bar's top edge, and leave the top open so it still runs under the navigation glass.
-            .clipShape(Rectangle().scale(x: 1, y: 2, anchor: .bottom))
+            // The message box is the only glass: the transcript runs on behind it and fades softly
+            // into the bar's top edge, as it does under the header, with no clip line.
+            .modifier(BottomBarFade())
+            .modifier(HeaderBlurFade())
+            .nekkoPage()
             // Follow streamed output only while the reader is at the end, and
             // without animating every token (overlapping animations shudder).
             // Rows added or replaced (the transcript arriving, a re-read, a new step)
@@ -267,6 +371,10 @@ struct ChatView: View {
                     proxy.scrollTo("bottom", anchor: .bottom)
                     if layoutChanged { settleAtEnd(proxy) }
                 }
+            }
+            .onChange(of: suggestion?.replyID) { _, reply in
+                // iOS 18+ follows changes in laid-out height through TranscriptFollow.
+                if #unavailable(iOS 18.0) { if reply != nil && atBottom { settleAtEnd(proxy) } }
             }
             // A chat that opens with its transcript already there (the saved copy) settles too.
             .onAppear {
@@ -287,28 +395,16 @@ struct ChatView: View {
             }
             // The next send takes it away; unanswered, it was Not now.
             .onChange(of: chat.promptsSent) { _, _ in starAsk = false }
-            .overlay(alignment: .bottomTrailing) {
-                // Fades in and out (a fade, so also with Reduce Motion) rather than popping:
-                // `atBottom` changes outside any animation, as the end scrolls in or out of view.
-                ZStack {
-                    if !atBottom && chat.running {
-                        Button { scrollToEnd(proxy) } label: {
-                            Label("Jump to latest", systemImage: "arrow.down").labelStyle(.iconOnly)
-                                .font(.body.weight(.semibold)).frame(width: 44, height: 44)
-                                .background(.regularMaterial, in: Circle())
-                        }
-                        .padding(16)
-                        .transition(.opacity)
-                    }
-                }
-                .animation(.smooth(duration: 0.2), value: !atBottom && chat.running)
+            .overlay(alignment: .bottom) {
+                ScrollToLatestChip(visible: !atBottom && !chat.blocks.isEmpty) { scrollToEnd(proxy) }
             }
             // The minimal monitor while the hardware shows, floating over the
             // transcript; tapped, it opens into the agent's details.
             .agentPill(gauges: gauges, monitor: monitor, chat: chat, hidden: pillHidden, expanded: $showPanel)
             .safeAreaInset(edge: .bottom) {
-                if flex == nil { bottomBar(chat) }
+                if flex == nil { bottomBar(chat).modifier(BoxSettles(from: start?.boxTop)) }
             }
+            .nekkoUnderPage(pull)
             .frame(height: flex.map { CGFloat($0.top) })
           if let flex {
               // Nothing sits on the hinge.
@@ -340,29 +436,57 @@ struct ChatView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 6) {
-                    ChatMascot(working: chat.running, pull: pull, refresh: {
-                        Task { await pull.reload { await chat.reload() } }
-                    })
+                    ChatMascot(working: chat.running, page: pull)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(chat.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        if prefs.shows("ph-subtitle") {
-                            Text([chat.modelId, store.active?.name].compactMap { $0 }.joined(separator: " · "))
-                                .font(.caption2).foregroundStyle(palette.inkFaint).lineLimit(1)
+                        // The computer and the chat's folder: the model is on the message box's mode line now,
+                        // and the folder moved up from it (iphone-composer-mode-line-design.html).
+                        let folderName = folderName(chat)
+                        if prefs.shows("ph-subtitle") || folderName != nil {
+                            HStack(spacing: 3) {
+                                if prefs.shows("ph-subtitle"), let computer = store.active?.name {
+                                    Text(folderName == nil ? computer : "\(computer) ·").foregroundStyle(palette.inkFaint)
+                                }
+                                if let folderName {
+                                    Button { showFiles = true } label: {
+                                        HStack(spacing: 3) {
+                                            ComposerGlyph(name: "folder", size: 11)
+                                            Text(folderName).truncationMode(.middle)
+                                        }
+                                        .foregroundStyle(palette.inkSoft)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(chat.savedAt != nil)
+                                    .accessibilityLabel("Folder")
+                                    .accessibilityValue(folderName)
+                                    .accessibilityHint("Opens its files")
+                                    .accessibilityIdentifier("chat.folder")
+                                }
+                            }
+                            .font(.caption2).lineLimit(1)
                         }
                     }
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    // Simple or Detailed is this phone's own, so it works on a saved copy too.
+                    // Simple or Advanced is this phone's own, so it works on a saved copy too.
                     ModeMenuPicker()
                     // A saved copy is read-only: changing the chat needs the computer.
                     Group {
-                        if chat.isImageChat || ModelEffortButton.parts(prefs, chat).model {
-                            Button { showModels = true } label: { Label(chat.isImageChat ? "Image settings" : "Model", systemImage: chat.isImageChat ? "photo.badge.plus" : "cpu") }
+                        if chat.isVideoChat {
+                            Button { showMedia = true } label: { Label("Video settings", systemImage: "film") }
+                                .accessibilityIdentifier("chat.videoSettings")
+                        }
+                        if chat.isMediaChat || ModelEffortButton.parts(prefs, chat).model {
+                            Button { showModels = true } label: {
+                                Label(chat.isVoiceChat ? "Voice settings" : chat.isImageChat ? "Image settings" : "Model",
+                                      systemImage: chat.isVoiceChat ? "waveform" : chat.isImageChat ? "photo.badge.plus" : "cpu")
+                            }
+                            .accessibilityIdentifier(chat.isVoiceChat ? "chat.voiceSettings" : "chat.modelMenu")
                         }
                         // Simple shows this under the message box, in plain words.
-                        if !chat.isImageChat && prefs.expertMode && prefs.shows("asks") {
+                        if !chat.isMediaChat && prefs.expertMode && prefs.shows("asks") {
                             Menu {
                                 ForEach(PcSettings.ChatMode.allCases, id: \.self) { m in
                                     Button {
@@ -400,22 +524,33 @@ struct ChatView: View {
                         Button { act { try await store.archiveChat(sessionId) } } label: { Label("Archive", systemImage: "archivebox") }
                     }
                     .disabled(chat.savedAt != nil)
-                    Button { Task { await pull.reload { await chat.reload() } } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                    Button { pull.refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                 } label: { Label("More", systemImage: "ellipsis.circle") }
                 .accessibilityIdentifier("chat.more")
             }
         }
         .sheet(isPresented: $showModels) {
-            if chat.isImageChat { ImageChatSettingsSheet(chat: chat) }
+            if chat.isVoiceChat { VoiceChatSettingsSheet(chat: chat) }
+            else if chat.isImageChat { MediaChatSettingsSheet(chat: chat, hasPhoto: photoInBox) }
             else {
-                ModelPicker(selected: (chat.session?.providerId, chat.modelId)) { p, m in
-                    act { try await chat.setOptions(providerId: p, modelId: m) }
-                }
+                ChatModelPicker(chat: chat)
             }
+        }
+        .sheet(isPresented: $showMedia) { MediaChatSettingsSheet(chat: chat, hasPhoto: photoInBox) }
+        // A chat left with its panel open opens it again; closing it remembers that it is folded.
+        .task(id: chat.session?.id) {
+            guard (chat.isImageChat || chat.isVideoChat), chat.savedAt == nil, !mediaSheetShown, chat.session?.configurationsOpen == true else { return }
+            mediaSheetShown = true
+            if chat.isVideoChat { showMedia = true } else { showModels = true }
         }
         .sheet(isPresented: $showChanges) { ChangesView(chat: chat) }
         .sheet(isPresented: $showAudit) {
             AuditTrailView(load: { try await chat.auditTrail() }, incognito: chat.session?.runOptions["incognito"]?.bool == true)
+        }
+        .task(id: chat.isVoiceChat) {
+            guard chat.isVoiceChat, chat.savedAt == nil else { return }
+            _ = try? await store.voiceOptions()
+            if chat.session?.voiceParams == nil && !voiceSheetShown { voiceSheetShown = true; showModels = true }
         }
         // Read with the chat and after each turn: Changes shows only with something in it.
         .task(id: chat.session?.updatedAt) {
@@ -453,40 +588,53 @@ struct ChatView: View {
 
     /// The approval and question cards, the queue, the PR chip and the composer.
     private func bottomBar(_ chat: ChatModel) -> some View {
-        VStack(spacing: 8) {
+        // With no card in the way Nekko stands on the message box, and the quiet lines over it fade for him.
+        let clear = chat.responseApproval == nil && chat.responseQuestion == nil && chat.queuedPrompts.isEmpty
+        return VStack(spacing: 8) {
             if let a = chat.responseApproval {
                 ApprovalCard(approval: a, answer: { ok in try await chat.approve(ok) },
                              alwaysAllow: ChatModel.offersAlwaysAllow(a.call) ? { try await chat.alwaysAllowTool() } : nil,
                              startAlways: alwaysNow == a.call.id, startedAlways: { alwaysNow = nil })
-                    .id(a.call.id)
+                    .id(a.call.id).nekkoLedge()
             }
             if let q = chat.responseQuestion {
                 // A new question starts with nothing picked.
                 if let offer = q.clip {
-                    ClipPickerCard(request: q, offer: offer) { answers in try await chat.answer(answers) }.id(q.callId)
+                    ClipPickerCard(request: q, offer: offer) { answers in try await chat.answer(answers) }.id(q.callId).nekkoLedge()
                 } else {
                     QuestionCard(request: q, actions: .init(addFolder: { try await chat.addFolder(path: $0) },
                                                             addRepo: { try await chat.addRepository($0) },
                                                             foldersToPick: { try await chat.foldersToPick() },
                                                             addSavedFolder: { try await chat.addSavedFolder($0) },
-                                                            addTypedFolder: { try await chat.addTypedFolder($0) })) { answers in try await chat.answer(answers) }.id(q.callId)
+                                                            addTypedFolder: { try await chat.addTypedFolder($0) })) { answers in try await chat.answer(answers) }.id(q.callId).nekkoLedge()
                 }
             }
-            if !chat.queuedPrompts.isEmpty { QueueList(chat: chat) }
-            ClipChips(chat: chat)
-            if prefs.shows("pr-status", pr: true) { PrChip(chat: chat).frame(maxWidth: .infinity, alignment: .leading) }
-            // The phone's saved copy (OF-5): read-only until the computer answers.
-            if let at = chat.savedAt {
-                Label(SavedListNote.copy(savedAt: at, computer: store.active?.name ?? "your computer"), systemImage: "clock.arrow.circlepath")
-                    .font(.footnote).foregroundStyle(palette.inkSoft)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
-                    .accessibilityIdentifier("chat.savedCopy")
+            if !chat.queuedPrompts.isEmpty { QueueList(chat: chat).nekkoLedge() }
+            WatcherLines(watches: chat.watches) { try await chat.cancelWatch($0) }
+                .givesWayToNekko(pull, clear)
+            if prefs.shows("pr-status", pr: true) { PrChip(chat: chat).frame(maxWidth: .infinity, alignment: .leading).givesWayToNekko(pull, clear) }
+            // What the chat last said (the saved copy, OF-5, or this screen before the connection
+            // dropped) until the computer answers.
+            if chat.sync != .synced {
+                ChatSyncLine(phase: chat.sync, readAt: chat.lastReadAt, computer: store.active?.name ?? String(localized: "your computer"))
+                    .givesWayToNekko(pull, clear)
             }
             // Always there while the provider reports limits, quiet until they near (#2923).
-            if !chat.isImageChat && chat.savedAt == nil {
-                ComputerLimitLine(providerId: chat.providerId, modelId: chat.modelId) { showModels = true }.padding(.horizontal, 4)
+            if !chat.isMediaChat && chat.savedAt == nil {
+                ComputerLimitLine(providerId: chat.providerId, modelId: chat.modelId) { showModels = true }.padding(.horizontal, 4).givesWayToNekko(pull, clear)
             }
-            Composer(chat: chat, openTerminals: { showTerminals = true }, openFiles: { showFiles = true })
+            if chat.blocked == nil, let note = chat.offlineNote {
+                Text(note).font(.caption).foregroundStyle(palette.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("chat.offlineNote")
+                    .givesWayToNekko(pull, clear)
+            }
+            Composer(chat: chat, suggestions: suggestions, openTerminals: { showTerminals = true }, openVoiceSettings: { showModels = true },
+                     openVideoSettings: { showMedia = true }, openModels: { showModels = true }, photoInBox: { photoInBox = $0 })
+                .glowBox(glowBox)
+                .nekkoLedge()
         }
         .padding(.horizontal, 12).padding(.bottom, 8).padding(.top, 6)
     }
@@ -514,6 +662,38 @@ struct ChatView: View {
             }
             .accessibilityIdentifier("chat.fork")
         }
+    }
+
+    /// `anchor`: the first row that is still there once older messages come in, which the reader's place is held by.
+    private func earlierButton(_ chat: ChatModel, anchor: String?, proxy: ScrollViewProxy) -> some View {
+        func load(_ anchor: String?) {
+            guard !chat.loadingEarlier else { return }
+            let count = chat.session?.omittedMessages ?? 0
+            Task { @MainActor in
+                await chat.loadEarlier()
+                guard let anchor, (chat.session?.omittedMessages ?? count) < count, !atBottom else { return }
+                await Task.yield()
+                proxy.scrollTo(anchor, anchor: .top)
+                // Still at the top: what came in folded into a line or two, so the button never left the screen.
+                try? await Task.sleep(for: .milliseconds(300))
+                if earlierInView && !atBottom && !chat.earlierFailed { earlierAgain += 1 }
+            }
+        }
+        return Button { load(anchor) } label: {
+            if chat.loadingEarlier { Text("Loading earlier messages…") }
+            else if chat.earlierFailed { Text("Try again") }
+            else { Text("Load earlier messages") }
+        }
+        .disabled(chat.loadingEarlier)
+        .font(.footnote).frame(maxWidth: .infinity, minHeight: 44)
+        .background(GeometryReader { g in
+            Color.clear.onChange(of: g.frame(in: .scrollView).minY >= 0, initial: true) { _, visible in
+                earlierInView = visible
+                if visible && !atBottom && !chat.earlierFailed { load(anchor) }
+            }
+        })
+        .onChange(of: earlierAgain) { load(anchor) }
+        .onDisappear { earlierInView = false }
     }
 
     private func scrollToEnd(_ proxy: ScrollViewProxy) {
@@ -563,7 +743,7 @@ struct ChatView: View {
 
     /// Send now on a waiting prompt: deliver at once, or dial the computer now rather than after the backoff.
     private func sendNow() {
-        if store.conn == .online { store.flushOutbox() } else { store.reconnect() }
+        if store.conn == .online { store.flushOutbox(asking: true) } else { store.reconnect() }
     }
 }
 
@@ -579,38 +759,41 @@ struct WaitingRow: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack {
-            Spacer(minLength: 48)
-            VStack(alignment: .trailing, spacing: 6) {
-                VStack(alignment: .trailing, spacing: 4) {
+        VStack(alignment: .trailing, spacing: 6) {
+            VStack(alignment: .trailing, spacing: 4) {
+                // Markdown as the sent bubble draws it; `preview` folds the lines, so a list read as dashes.
+                if item.skill == nil, item.text.contains(where: { !$0.isWhitespace }) {
+                    MarkdownText(text: item.text).foregroundStyle(palette.ink)
+                } else {
                     Text(item.preview).foregroundStyle(palette.ink).textSelection(.enabled)
-                    if !item.images.isEmpty {
-                        Label(item.images.count == 1 ? "1 photo" : "\(item.images.count) photos", systemImage: "photo")
-                            .font(.caption2).foregroundStyle(palette.inkSoft)
-                    }
                 }
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(palette.surface, in: RoundedRectangle(cornerRadius: 18))
-                .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(palette.line, style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
-                HStack(spacing: 6) {
-                    if sending {
-                        ProgressView().controlSize(.mini)
-                        Text("Sending…")
-                    } else {
-                        Image(systemName: "clock").accessibilityHidden(true)
-                        Text("Waiting to send")
-                    }
+                if !item.images.isEmpty {
+                    Label(item.images.count == 1 ? "1 photo" : "\(item.images.count) photos", systemImage: "photo")
+                        .font(.caption2).foregroundStyle(palette.inkSoft)
                 }
-                .font(.caption2).foregroundStyle(palette.inkSoft)
-                if let e = item.lastError, !sending {
-                    Text(e).font(.caption2).foregroundStyle(palette.inkFaint).multilineTextAlignment(.trailing)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(palette.line, style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+            .promptBubbleWidth()
+            HStack(spacing: 6) {
+                if sending {
+                    ProgressView().controlSize(.mini)
+                    Text("Sending…")
+                } else {
+                    Image(systemName: "clock").accessibilityHidden(true)
+                    Text("Waiting to send")
                 }
-                if !sending {
-                    HStack(spacing: 2) {
-                        action("Edit", palette.accent, edit)
-                        action("Delete", palette.danger, delete)
-                        action(online ? "Send now" : "Try now", palette.accent, sendNow)
-                    }
+            }
+            .font(.caption2).foregroundStyle(palette.inkSoft)
+            if let e = item.lastError, !sending {
+                Text(e).font(.caption2).foregroundStyle(palette.inkFaint).multilineTextAlignment(.trailing)
+            }
+            if !sending {
+                HStack(spacing: 2) {
+                    action("Edit", palette.accent, edit)
+                    action("Delete", palette.danger, delete)
+                    action(online ? "Send now" : "Try now", palette.accent, sendNow)
                 }
             }
         }
@@ -652,10 +835,15 @@ enum TranscriptRow: Identifiable {
     }
 
     /// Simple's transcript: each turn's tool steps and reasoning folded behind one
-    /// summary line at the first of them, unless the turn is in `open`. The
-    /// last turn is the running one while `running`.
-    static func folded(_ rows: [TranscriptRow], open: Set<String>, running: Bool = false, footers: [String: TurnDetails] = [:],
-                       strategies: [String: TurnStrategy] = [:]) -> [FoldItem] {
+    /// summary line at the first of them. Opening the turn reveals the steps and
+    /// progress notes (the `working` voice); the live turn's line says the latest note.
+    static func folded(_ rows: [TranscriptRow], open: Set<String>, live: LiveTurn = LiveTurn(), footers: [String: TurnDetails] = [:],
+                       strategies: [String: TurnStrategy] = [:], voices: [String: Voice] = [:], reasoning: Bool = true,
+                       unconfirmed: Bool = false, wasRunning: Bool = false) -> [FoldItem] {
+        func note(_ row: TranscriptRow) -> String? {
+            guard case .block(.assistant(let id, let text, _, _, _)) = row, voices[id] == .working else { return nil }
+            return text
+        }
         // Turns start at each prompt; rows before the first one are turn "start".
         var turnOf: [Int] = []
         var turnIds: [String] = ["start"]
@@ -666,31 +854,90 @@ enum TranscriptRow: Identifiable {
         var steps = Array(repeating: 0, count: turnIds.count)
         var thought = Array(repeating: false, count: turnIds.count)
         var first = Array(repeating: Int?.none, count: turnIds.count)
+        var latest = Array(repeating: String?.none, count: turnIds.count)
+        var endings = Array(repeating: TurnDetails?.none, count: turnIds.count)
+        var unfinished = Array(repeating: false, count: turnIds.count)
+        var interrupted = Array(repeating: false, count: turnIds.count)
+        var work = Array(repeating: [TurnMilestones.Work](), count: turnIds.count)
         for (i, row) in rows.enumerated() {
             let t = turnOf[i]
+            // Only an anchored saved ending can confirm success. Any newer reply or work
+            // in the same prompt group makes an earlier ending insufficient evidence.
+            if !footers.isEmpty, row.isStep || row.isAssistant {
+                endings[t] = row.anchoredDetails(footers).last
+            }
+            unfinished[t] = unfinished[t] || row.unfinished
+            if case .block(.assistant(_, _, _, _, true)) = row { interrupted[t] = true }
+            if let w = row.work { work[t].append(w) }
             if row.isStep {
                 steps[t] += row.stepCount
                 if first[t] == nil { first[t] = i }
-            } else if case .block(.assistant(_, _, let r, _, _)) = row, let r, !r.isEmpty {
+            } else if let text = note(row) {
+                latest[t] = text
+                if first[t] == nil { first[t] = i }
+            } else if case .block(.assistant(_, _, let r, _, _)) = row, let r, !r.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 thought[t] = true
                 if first[t] == nil { first[t] = i }
             }
+        }
+        // A turn's approach line opens with its steps; a turn with none to fold keeps it under the prompt.
+        var approach = Array(repeating: FoldItem?.none, count: turnIds.count)
+        for (i, row) in rows.enumerated() where first[turnOf[i]] != nil {
+            if let section = row.strategyItem(strategies) { approach[turnOf[i]] = section }
         }
         var out: [FoldItem] = []
         for (i, row) in rows.enumerated() {
             let t = turnOf[i]
             let isOpen = open.contains(turnIds[t])
             if first[t] == i {
-                out.append(.summary(turn: turnIds[t], steps: steps[t], thought: thought[t], running: running && t == turnIds.count - 1))
+                let isLatest = t == turnIds.count - 1
+                let state: StepFold.State
+                if isLatest && unconfirmed && wasRunning { state = .wasWorking }
+                else if isLatest && (live.approval != nil || live.question != nil) { state = .waiting }
+                else if isLatest && live.compacting { state = .compacting }
+                else if isLatest && live.running { state = .working }
+                else if steps[t] > 0 && endings[t]?.successful == true && !unfinished[t] && !(isLatest && live.error != nil) { state = .completed }
+                else if interrupted[t] || (isLatest && live.error != nil) { state = .stopped }
+                else { state = .settled }
+                out.append(.summary(turn: turnIds[t], status: StepFold(steps: steps[t], thought: thought[t], state: state,
+                                                                      wallMs: endings[t]?.stats.wallMs, note: latest[t])))
+                if isOpen, let section = approach[t] { out.append(section) }
+                // A larger task says what it got done; the opened steps say it themselves.
+                let milestones = isOpen ? [] : TurnMilestones.of(work[t])
+                if !milestones.isEmpty { out.append(.milestones(turn: turnIds[t], milestones)) }
             }
-            if !row.isStep || isOpen {
-                out.append(.row(row, reasoning: isOpen))
-                if let section = row.strategyItem(strategies) { out.append(section) }
+            if !(row.isStep || note(row) != nil) || isOpen {
+                out.append(.row(row, reasoning: isOpen && reasoning))
+                if first[t] == nil, let section = row.strategyItem(strategies) { out.append(section) }
             }
-            // End-of-turn details stay visible even when Simple folds the tool-only turn.
-            out += row.footerItems(footers)
+            // Keep the metrics visible, but the folded line owns this turn's status.
+            out += row.footerItems(footers, showsStatus: first[t] == nil)
         }
         return out
+    }
+
+    /// The first message drawn as itself. A turn's steps line and groups change as earlier steps join them.
+    static func firstKept(_ items: [FoldItem]) -> String? {
+        for case .row(let row, _) in items {
+            if case .block(let b) = row, !row.isStep { return b.id }
+        }
+        return nil
+    }
+
+    /// Its calls as milestones weigh them; nil for a row that is not a tool step.
+    var work: TurnMilestones.Work? {
+        let calls = blocks.compactMap { b -> (PurposeCall, Bool)? in
+            guard case .tool(_, let name, _, let status, _, let input) = b else { return nil }
+            return (PurposeCall(name: name, input: input, failed: status == .error), status == .running)
+        }
+        guard let first = calls.first?.0 else { return nil }
+        let purpose: ToolPurpose
+        switch self {
+        case .purpose(let p, _, _): purpose = p
+        case .agents: purpose = .delegate
+        case .block: purpose = Purpose.of(name: first.name, input: first.input)
+        }
+        return .init(id: id, purpose: purpose, calls: calls.map(\.0), running: calls.contains { $0.1 })
     }
 
     /// How many tool calls a step row holds.
@@ -717,9 +964,11 @@ enum TranscriptRow: Identifiable {
         return false
     }
 
-    static func detailed(_ rows: [TranscriptRow], footers: [String: TurnDetails], strategies: [String: TurnStrategy] = [:]) -> [FoldItem] {
+    /// Every row, steps open. `reasoning`: the Reasoning piece, what the model thought inside the steps.
+    static func detailed(_ rows: [TranscriptRow], footers: [String: TurnDetails], strategies: [String: TurnStrategy] = [:],
+                         reasoning: Bool = true) -> [FoldItem] {
         rows.flatMap { row in
-            var items: [FoldItem] = [.row(row, reasoning: true)]
+            var items: [FoldItem] = [.row(row, reasoning: reasoning)]
             if let section = row.strategyItem(strategies) { items.append(section) }
             return items + row.footerItems(footers)
         }
@@ -730,13 +979,35 @@ enum TranscriptRow: Identifiable {
         return .strategy(promptId: id, strategy)
     }
 
-    private func footerItems(_ footers: [String: TurnDetails]) -> [FoldItem] {
-        let blocks: [Block]
+    private var blocks: [Block] {
         switch self {
-        case .block(let b): blocks = [b]
-        case .agents(let bs), .purpose(_, let bs, _): blocks = bs
+        case .block(let b): return [b]
+        case .agents(let bs), .purpose(_, let bs, _): return bs
         }
-        return blocks.compactMap { footers[$0.id].map { .details($0) } }
+    }
+
+    private var isAssistant: Bool {
+        if case .block(.assistant) = self { return true }
+        return false
+    }
+
+    private var unfinished: Bool {
+        blocks.contains {
+            switch $0 {
+            case .assistant(_, _, _, let streaming, let interrupted): return streaming || interrupted
+            case .tool(_, _, _, let status, _, _): return status == .running || status == .waiting
+            default: return false
+            }
+        }
+    }
+
+    private func anchoredDetails(_ footers: [String: TurnDetails]) -> [TurnDetails] {
+        blocks.compactMap { footers[$0.id] }
+    }
+
+    private func footerItems(_ footers: [String: TurnDetails], showsStatus: Bool = true) -> [FoldItem] {
+        guard !footers.isEmpty else { return [] }
+        return anchoredDetails(footers).map { .details($0, showsStatus: showsStatus) }
     }
 
     static func of(_ blocks: [Block], footers: [String: TurnDetails] = [:]) -> [TranscriptRow] {
@@ -782,6 +1053,8 @@ final class TranscriptRowCache {
     private var running = false
     /// How each reply reads in its turn (spec/chat/thinking-and-replies.md), as of the last `rows`.
     private(set) var voices: [String: Voice] = [:]
+    /// Each turn's sources by its reply's id (#4677), as of the last `rows`.
+    private(set) var sources: [String: [ReplySource]] = [:]
 
     func rows(_ chat: ChatModel) -> [TranscriptRow] {
         let blocks = chat.blocks
@@ -797,6 +1070,7 @@ final class TranscriptRowCache {
         running = chat.turn.running
         rows = TranscriptRow.of(blocks, footers: chat.turnDetails)
         voices = Dictionary(zip(blocks.map(\.id), ReplyTopics.voices(blocks, running: running)).compactMap { id, v in v.map { (id, $0) } }) { a, _ in a }
+        sources = ReplySources.byReply(blocks)
         return rows
     }
 
@@ -819,6 +1093,8 @@ struct BlockView: View {
     var chat: ChatModel? = nil
     /// How a reply reads in its turn: a note, something left for the reader, or the reply.
     var voice: Voice? = nil
+    /// The pages the turn read, when this is its reply (#4677).
+    var sources: [ReplySource] = []
     /// A prompt's photos as the computer sent them (small copies; `""` for one it kept back).
     var photos: [String] = []
     /// Simple mode hides what the model thought (`thinking`).
@@ -827,9 +1103,14 @@ struct BlockView: View {
     /// An image chat's made picture: Edit puts picture `i` in the message box. Nil: no Edit (a clip, or no picture).
     var editPicture: ((Int) -> Void)? = nil
     @Environment(\.palette) private var palette
+    @Environment(AppModel.self) private var app
     @State private var showReasoning = false
-    @State private var showProgress = false
     @State private var showContext = false
+
+    /// The chat's folder on its computer, for relative links and named files in a reply (#5181).
+    private func folderPath(_ chat: ChatModel) -> String? {
+        chat.session?.workspaceId.flatMap { id in app.store.workspaces.first { $0.id == id }?.path }
+    }
 
     var body: some View {
         switch block {
@@ -850,29 +1131,28 @@ struct BlockView: View {
                     MarkdownText(text: prompt, bubble: true, selectable: false)
                         .foregroundStyle(palette.userInk)
                         .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .background(palette.userBubble, in: RoundedRectangle(cornerRadius: 18))
+                        .userBubble(palette)
+                        .promptBubbleWidth()
                 }
             } else {
-                HStack {
-                    Spacer(minLength: 48)
-                    VStack(alignment: .trailing, spacing: 4) {
-                        // Markdown, as on the desktop (T101). No text selection here: touch and
-                        // hold opens the menu (Copy, Edit in a new chat); a table keeps its own menu.
-                        if block.id.hasPrefix("ask-answer:") {
-                            Text(text).foregroundStyle(palette.userInk)
-                        } else {
-                            MarkdownText(text: text, bubble: true, selectable: false).foregroundStyle(palette.userInk)
-                        }
-                        if photos.contains(where: { !$0.isEmpty }) {
-                            PhotoStrip(photos: photos, open: openPhoto)
-                        } else if images > 0 {
-                            Label(images == 1 ? "1 image" : "\(images) images", systemImage: "photo").font(.caption2).foregroundStyle(palette.userInk.opacity(0.8))
-                        }
+                VStack(alignment: .trailing, spacing: 4) {
+                    // Markdown, as on the desktop (T101). No text selection here: touch and
+                    // hold opens the menu (Copy, Edit in a new chat); a table keeps its own menu.
+                    if block.id.hasPrefix("ask-answer:") {
+                        Text(text).foregroundStyle(palette.userInk)
+                    } else {
+                        MarkdownText(text: text, bubble: true, selectable: false).foregroundStyle(palette.userInk)
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(palette.userBubble, in: RoundedRectangle(cornerRadius: 18))
+                    if photos.contains(where: { !$0.isEmpty }) {
+                        PhotoStrip(photos: photos, open: openPhoto)
+                            .fittingPromptPhotos()
+                    } else if images > 0 {
+                        Label(images == 1 ? "1 image" : "\(images) images", systemImage: "photo").font(.caption2).foregroundStyle(palette.userInk.opacity(0.8))
+                    }
                 }
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .userBubble(palette)
+                .promptBubbleWidth()
                 // A text-only prompt is one leaf element that says everything it shows. A merged
                 // element can come out of the lazy transcript missing from the accessibility tree
                 // while its bubble is on screen (#2547: the first prompt, then the second, in the
@@ -882,29 +1162,23 @@ struct BlockView: View {
                 .accessibilityLabel(images > 0 ? "You: \(text), with \(images == 1 ? "1 image" : "\(images) images")" : "You: \(text)")
                 .accessibilityAddTraits(.isStaticText)
             }
+        case .compaction(let id, let text, let at, let result):
+            CompactionSection(summary: text, at: at, result: result).id(id)
         case .assistant(_, let text, let reasoning, let streaming, let interrupted):
             VStack(alignment: .leading, spacing: 6) {
                 if self.reasoning, let reasoning, !reasoning.isEmpty {
                     DisclosureGroup(isExpanded: $showReasoning) {
-                        Text(reasoning).font(.footnote).foregroundStyle(palette.inkSoft).textSelection(.enabled)
+                        MarkdownText(text: reasoning).font(.footnote).foregroundStyle(palette.inkSoft)
                     } label: {
                         Label(streaming && text.isEmpty ? "Thinking…" : "Thought", systemImage: "brain").font(.footnote).foregroundStyle(palette.inkFaint)
                     }
                 }
-                if !text.isEmpty {
-                    if voice == .working {
-                        DisclosureGroup(isExpanded: $showProgress) {
-                            replyText(text, streaming: streaming)
-                        } label: {
-                            Label("Progress note", systemImage: "brain")
-                                .font(.footnote).foregroundStyle(palette.inkSoft)
-                                .frame(minHeight: 44)
-                        }
-                        .accessibilityIdentifier("chat.progressNote")
-                    } else {
-                        replyText(text, streaming: streaming)
-                            .modifier(Voiced(voice: voice))
-                    }
+                // A progress note shows in full wherever it shows: the folded turn's line already holds it.
+                // The text still being written streams by whole words (#4676).
+                let shown = streaming ? StreamingText.wholeWords(text) : text
+                if !shown.isEmpty {
+                    replyText(shown, streaming: streaming)
+                        .modifier(Voiced(voice: voice))
                 }
                 if !photos.isEmpty {
                     if photos.contains(where: { !$0.isEmpty }) {
@@ -914,6 +1188,8 @@ struct BlockView: View {
                 } else if let count = chat?.session?.messages.first(where: { $0.id == block.id })?.imageCount, count > 0 {
                     Label("Reconnect to view generated images", systemImage: "photo")
                 }
+                if let chat, let reply = chat.voiceReply(block.id) { VoiceReplyCard(chat: chat, messageId: block.id, reply: reply) }
+                if !sources.isEmpty { ReplySourcesRow(sources: sources).padding(.top, 4) }
                 if interrupted { Label("Interrupted", systemImage: "pause.circle").font(.caption).foregroundStyle(palette.warning) }
             }
         case .tool(_, let name, let label, let status, let output, let input):
@@ -932,13 +1208,33 @@ struct BlockView: View {
         }
     }
 
+    /// What this reply's choices block sends into: only a saved reply in a chat that can be written in.
+    private func choices(_ chat: ChatModel, _ text: String, streaming: Bool) -> ReplyChoicesContext? {
+        guard text.localizedCaseInsensitiveContains("choices") else { return nil }
+        let id = chat.savedMessageId(block.id)
+        guard !streaming, let session = chat.session, session.messages.contains(where: { $0.id == id }) else { return ReplyChoicesContext() }
+        var context = ReplyChoicesContext(next: session.nextUserMessage(after: id))
+        if !chat.readOnly { context.send = { text in _ = try await chat.send(text) } }
+        return context
+    }
+
+    /// What ends this reply's secure-run card. Nothing runs from an archived chat, so there the block stays code.
+    private func secureRunReplies(_ chat: ChatModel, _ text: String, streaming: Bool) -> [String]? {
+        guard !streaming, text.localizedCaseInsensitiveContains("secure-run"), !chat.readOnly || chat.savedAt != nil else { return nil }
+        return chat.session?.saidAfter(chat.savedMessageId(block.id))
+    }
+
     @ViewBuilder
     private func replyText(_ text: String, streaming: Bool) -> some View {
         if let chat {
-            AssistantReply(text: text, streaming: streaming, sessionId: chat.sessionId, voice: voice)
+            AssistantReply(text: text, streaming: streaming, sessionId: chat.sessionId, voice: voice, folder: folderPath(chat))
+                .modifier(StreamingReply(active: streaming, text: text))
+                .environment(\.replyChoices, choices(chat, text, streaming: streaming))
+                .environment(\.secureRunReplies, secureRunReplies(chat, text, streaming: streaming))
         } else {
-            MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention)
+            MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention, streaming: streaming)
                 .foregroundStyle(voice == .working ? palette.inkSoft : palette.ink)
+                .modifier(StreamingReply(active: streaming, text: text))
         }
     }
 }
@@ -1136,6 +1432,9 @@ struct QuestionCard: View {
                         TextField("Your answer", text: Binding(get: { notes[q.id] ?? "" }, set: { notes[q.id] = $0 }),
                                   prompt: Text("Your answer").foregroundStyle(palette.inkFaint), axis: .vertical)
                             .font(.subheadline).foregroundStyle(palette.ink)
+                            // With the keyboard up the bottom bar is short, and the field was the view
+                            // that gave way: it stayed one line and cut the answer off. It keeps its height now.
+                            .lineLimit(1...6).fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 12).padding(.vertical, 8)
                             .background(palette.surface2, in: RoundedRectangle(cornerRadius: 8))
                     }
@@ -1281,34 +1580,66 @@ struct FlowOptions: View {
 /// Text, the computer's skills (`/`), photos, dictation, Send / Stop, with + and Send inside the box.
 struct Composer: View {
     let chat: ChatModel
+    let suggestions: ResponseSuggestionState
     /// + → Terminal: the chat's terminals sheet.
     var openTerminals: () -> Void = {}
-    /// The folder after + → Files: the chat's files sheet.
-    var openFiles: () -> Void = {}
+    /// A Voice chat's chip under the message box: its settings sheet.
+    var openVoiceSettings: () -> Void = {}
+    /// A Video chat's chip under the message box: its Configurations panel.
+    var openVideoSettings: () -> Void = {}
+    /// The photo note's way to another model: the chat's model picker.
+    var openModels: () -> Void = {}
+    /// Told when a photo comes into or leaves the box, so the panel's task row can follow.
+    var photoInBox: (Bool) -> Void = { _ in }
     @Environment(AppModel.self) private var app
     @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
     @State private var text = ""
     @State private var skill: SkillSummary?
-    /// A saved prompt from the computer, run with what's typed after it.
-    @State private var prompt: SavedPrompt?
     @State private var photos: [PhotosPickerItem] = []
     @State private var pickingPhotos = false
+    @State private var pickingFiles = false
+    /// Files picked from + → Files: they go to the computer at once and attach to this chat.
+    @State private var fileTray = FileTray()
+    /// A file already attached to this Voice chat, picked to be used again instead of uploading it twice.
+    @State private var pickedAttachment: String?
     /// The repository list is open, and the last repository added (shown briefly).
     @State private var pickingRepo = false
     @State private var repoAdded: String?
     @State private var images: [String] = []
     @State private var loadingPhotos = false
     @State private var error: String?
-    @State private var dictation = Dictation()
+    /// Listening, its commands and Talk are held by the app, per chat: turning a large iPhone rebuilds this box,
+    /// and what is being said carries on (#6077).
+    private var voiceKey: String { VoiceSessions.chat(chat.sessionId) }
+    private var dictation: Dictation { app.voices.dictation(for: voiceKey) }
     /// "Nekko, ..." commands in what is dictated, and the words for the message box.
-    @State private var voice = VoiceRunner()
-    /// The first tap of the mic shows the how-voice-works video instead of listening.
+    private var voice: VoiceRunner { app.voices.runner(for: voiceKey) }
+    /// Transcribed segments can still be applying to the box after the microphone and spinner stop.
+    @State private var suggestionVoiceWork = 0
+    /// The first tap of the mic opens the first-use sheet instead of listening.
     @State private var intro = VoiceIntroGate()
+    /// The mic: when it was last tapped (a second tap within `MicTaps.window` is Talk), and the tip.
+    @State private var lastMicTap: Date?
+    /// The first-use sheet waits out the double tap, so it knows which of the two was asked for.
+    @State private var firstTap: Task<Void, Never>?
+    /// The spoken conversation in the message box's place.
+    private var talk: Talk { app.voices.talk(for: voiceKey) }
+    @Environment(PhoneChats.self) private var phone
+    @State private var voiceTip = false
+    /// Talk was opened by a double tap once on this iPhone: the tip stops showing.
+    @AppStorage("talkLearned") private var talkLearned = false
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.scenePhase) private var phase
     @Environment(Prefs.self) private var prefs
-    /// The message box has the keyboard (its formatting toolbar shows then).
+    /// The message box has the keyboard (its formatting keys show in the panel then).
     @State private var focused = false
+    /// The formatting keys' state, shared with the field: the keys sit in the panel, not on the keyboard.
+    @State private var editor = MarkdownEditorState()
+    /// *Aa*: the formatting keys in place of the mode line while typing, remembered as before.
+    @AppStorage("composerToolbar") private var formatting = true
+    /// The mode chip's change is on its way to the computer.
+    @State private var changingMode = false
     /// Why the computer turned down the prompt now in the box (it came back from the outbox).
     @State private var refusal: String?
     /// The draft as last saved from here: a different one in the store was handed back (Edit, a refusal).
@@ -1318,12 +1649,6 @@ struct Composer: View {
         VStack(alignment: .leading, spacing: 6) {
             if let blocked = chat.blocked {
                 Text(blocked).font(.caption).foregroundStyle(palette.warning)
-            } else if let note = chat.offlineNote {
-                Text(note).font(.caption).foregroundStyle(palette.inkSoft)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("chat.offlineNote")
             }
             if let refusal {
                 HStack(alignment: .top, spacing: 6) {
@@ -1346,35 +1671,20 @@ struct Composer: View {
                 }
                 .padding(.horizontal, 10).padding(.vertical, 4).background(palette.accent.opacity(0.15), in: Capsule()).foregroundStyle(palette.accent)
             }
-            if let prompt {
-                HStack(spacing: 6) {
-                    Label("/\(prompt.name)", systemImage: "text.badge.star").font(.caption.weight(.semibold))
-                    Button { self.prompt = nil } label: { Image(systemName: "xmark.circle.fill") }.accessibilityLabel("Remove saved prompt")
-                }
-                .padding(.horizontal, 10).padding(.vertical, 4).background(palette.accent.opacity(0.15), in: Capsule()).foregroundStyle(palette.accent)
-                .accessibilityIdentifier("chat.savedPrompt")
-            }
             if !skillMatches.isEmpty || !promptMatches.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(promptMatches) { p in
                             Button {
-                                // After existing text the prompt's text replaces the `/query`; alone it becomes the chip.
-                                if SlashMenu.trigger(text)?.atStart == false {
-                                    text = SlashMenu.textAfterPrompt(text, promptText: p.text(input: ""))
-                                } else {
-                                    prompt = p
-                                    skill = nil
-                                    text = ""
-                                }
+                                insertSavedPrompt(p, replacingSlash: true)
                             } label: {
                                 slashChip("/\(p.name)", p.body, saved: true)
                             }.buttonStyle(.plain)
                         }
                         ForEach(skillMatches) { s in
                             Button {
+                                guard availableSkills.contains(s) else { return }
                                 skill = s
-                                prompt = nil
                                 text = SlashMenu.textAfterSkill(text)
                             } label: {
                                 slashChip("/\(s.name)", s.description, saved: false)
@@ -1393,18 +1703,23 @@ struct Composer: View {
             if let said = voice.notice {
                 Text(said.text).font(.caption2).foregroundStyle(palette.inkSoft).accessibilityIdentifier("composer.voiceNotice")
             }
-            if dictation.recording || dictation.transcribing { Text(dictation.status).font(.caption2).foregroundStyle(palette.inkFaint) }
+            if dictation.recording {
+                VoiceTurnLine(turn: chat.running ? .nekko : .you,
+                              detail: chat.running ? String(localized: "Still listening: what you say waits in the message box") : dictation.status)
+            } else if dictation.transcribing { Text(dictation.status).font(.caption2).foregroundStyle(palette.inkFaint) }
             else if let n = dictation.notice { Text(n).font(.caption2).foregroundStyle(palette.inkSoft) }
-            // The agent's plan, tucked behind the box's top edge (drawn first, so the box covers its foot).
-            if prefs.planDisplay != .hidden, !PlanSheet.plan(chat, store).isEmpty {
-                PlanSheet(chat: chat).id(chat.session?.id).padding(.bottom, -(PlanSheet.tuck + 6))
-            }
-            // One box the width of the screen: the message on top, + and Send below it, then model and context.
+            // The desktop's box (phone-composer-configurations-design.html): the message on top, then + · the mode
+            // chip · mic · Send, and on the shelf under it the configuration, the model and the context.
+            if talk.open {
+                TalkBar(talk: talk, owner: voiceKey)
+            } else {
+            if let pair = chat.interpret { TranslatingChip(pair: pair, stop: stopTranslating) }
+            VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 if loadingPhotos {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
-                        Text("Adding photos…").font(.caption)
+                        Text(photos.contains(where: \.isVideo) ? "Adding video…" : "Adding photos…").font(.caption)
                     }
                     .foregroundStyle(palette.inkSoft)
                     .padding(.horizontal, 12).padding(.top, 10)
@@ -1415,40 +1730,67 @@ struct Composer: View {
                         photos = []
                     }
                     .padding(.horizontal, 12).padding(.top, 10)
-                }
-                // Markdown source with a formatting toolbar in the card (MD-3); VoiceOver's
-                // "Hide keyboard" action is on the text view itself.
-                MarkdownComposerField(text: $text, focused: $focused,
-                                      placeholder: ghost ?? (chat.isImageChat ? (images.isEmpty ? "Describe an image to generate" : "Describe the change") : chat.running ? "Queue a follow-up" : "Message"),
-                                      onPasteImages: pasteImages, boxed: false, privacyMarks: chat.privacyMarks,
-                                      useSuggestion: ghost == nil ? nil : { text = ghost ?? "" })
-                    .padding(.horizontal, 12).padding(.top, 10)
-                    // Privacy Shield's marks, asked of the computer once typing pauses (decision 0141).
-                    .task(id: text) {
-                        guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
-                        await chat.previewPrivacy(text)
+                    if let note = photoNote {
+                        PhotoNoteLine(note: note, model: chat.modelName ?? "", use: { useModel($0.id) }, choose: openModels)
+                            .padding(.horizontal, 12).padding(.top, 4)
                     }
-                actionRow
-                .padding(.horizontal, 4)
-                // The desktop's details row: effort and model, then the context ring at the right.
-                let parts = ModelEffortButton.parts(prefs, chat)
-                if parts.model || parts.effort || prefs.shows("context") {
-                    HStack(spacing: 0) {
-                        if parts.model || parts.effort { ModelEffortButton(chat: chat) }
-                        Spacer(minLength: 8)
-                        if prefs.shows("context") {
-                            ContextGauge(reading: chat.contextReading(draft: ContextReading.draftTokens(text)), countShown: prefs.expertMode, animated: !chat.running)
-                                // The catalog's window for the chat's model, read once per provider.
-                                .task(id: chat.providerId) { if let p = chat.providerId { _ = try? await store.loadModels(p) } }
+                }
+                if let why = fileTray.error {
+                    Text(why).font(.caption).foregroundStyle(palette.danger).padding(.horizontal, 12).padding(.top, 10)
+                }
+                if let name = pickedAttachment, chat.isVoiceChat {
+                    HStack(spacing: 8) {
+                        Label(name, systemImage: VoiceAttachments.isScript(name) ? "doc.text" : "waveform").font(.footnote.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                            .foregroundStyle(palette.ink)
+                        Spacer(minLength: 4)
+                        Button { pickedAttachment = nil } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(palette.inkFaint).frame(width: 44, height: 44).contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain).accessibilityLabel("Use the newest file instead")
                     }
-                    .padding(.horizontal, 4).padding(.top, -6)
+                    .padding(.horizontal, 12).padding(.top, 4)
+                    .accessibilityIdentifier("composer.pickedAttachment")
                 }
+                if !fileTray.files.isEmpty {
+                    ComposerFiles(tray: fileTray, retry: { fileTray.retry($0); uploadFiles() })
+                        .padding(.horizontal, 12).padding(.top, 10)
+                }
+                field
+                    .padding(.horizontal, 14).padding(.top, 11).padding(.bottom, 2)
+                HStack(spacing: 2) {
+                    addMenu
+                    if chat.savedAt == nil {
+                        ComposerModeChip(kind: NewChatKind(chatType: chat.session?.chatType), scope: "chat", choose: changeMode)
+                            .disabled(chat.running || chat.sending || changingMode || store.conn != .online)
+                    }
+                    Spacer(minLength: 0)
+                    micButton
+                    sendButton
+                }
+                .padding(.horizontal, 3).padding(.bottom, 2)
             }
             .frame(maxWidth: .infinity)
             .composerPanel(.solid)
+            .listeningGlow(dictation.recording)
+            .overlay(alignment: .topTrailing) {
+                if voiceTip { VoiceTip { voiceTip = false }.offset(y: -44).transition(.opacity.animation(.easeOut(duration: 0.2))) }
+            }
+            .zIndex(1)
+            modeLine.padding(.horizontal, 6).composerDrawer()
+            }
+            }
         }
-        .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4, matching: .images)
+        .modifier(SwipeHidesKeyboard(editor: editor, focused: $focused))
+        .preference(key: ListeningKey.self, value: dictation.recording || talk.turn != nil)
+        .preference(key: NekkoTurnKey.self, value: talk.turn == .nekko)
+        .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4,
+                      matching: takesFiles ? .any(of: [.images, .videos]) : .images)
+        .fileImporter(isPresented: $pickingFiles, allowedContentTypes: chat.isVoiceChat ? [.audio, .movie, .plainText, .text, UTType(filenameExtension: "md") ?? .plainText, UTType(filenameExtension: "markdown") ?? .plainText] : [.item], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            guard store.conn == .online else { fileTray.error = String(localized: "Files go only while your computer is connected."); return }
+            fileTray.add(urls)
+            uploadFiles()
+        }
         .sheet(isPresented: $pickingRepo) {
             RepositoryPicker { repo in
                 _ = try await chat.addRepository(repo)
@@ -1464,6 +1806,18 @@ struct Composer: View {
         .task(id: photos) {
             guard !photos.isEmpty else { return }
             loadingPhotos = true
+            // Videos go as files. Leaving the selection runs this again for the photos alone.
+            let videos = photos.filter(\.isVideo)
+            if !videos.isEmpty {
+                if store.conn == .online {
+                    await fileTray.add(videos: videos)
+                    guard !Task.isCancelled else { return }
+                    uploadFiles()
+                } else { fileTray.error = String(localized: "Files go only while your computer is connected.") }
+                loadingPhotos = false
+                photos.removeAll(where: \.isVideo)
+                return
+            }
             let loaded = await ImageAttachments.load(photos, toEdit: chat.isImageChat)
             if !Task.isCancelled { images = loaded }
             loadingPhotos = false
@@ -1471,9 +1825,20 @@ struct Composer: View {
         .onChange(of: dictation.error) { _, e in if let e { error = e } }
         // What is typed is kept on the phone (drafts survive leaving the chat and iOS ending the app).
         .onAppear(perform: restoreDraft)
+        .onChange(of: canUseSuggestion, initial: true) { _, canUse in suggestions.canUse = canUse }
+        .onChange(of: suggestions.selection) { _, selected in
+            guard let selected else { return }
+            suggestions.selection = nil
+            // The row can be a render behind: recheck both the live composer and the reply before writing.
+            guard canUseSuggestion, suggestions.visible(in: chat) == selected else { return }
+            text = selected.text
+            saveDraft()
+            suggestions.hide(selected)
+        }
+        .onDisappear { suggestions.canUse = false; suggestions.selection = nil }
         .onChange(of: text) { _, _ in saveDraft() }
         .onChange(of: skill) { _, _ in saveDraft() }
-        .onChange(of: images) { _, _ in saveDraft() }
+        .onChange(of: images) { _, now in saveDraft(); photoInBox(!now.isEmpty) }
         .onChange(of: refusal) { _, _ in saveDraft() }
         // Edit on a waiting prompt, or a refusal: the prompt comes back into the box.
         .onChange(of: store.drafts.drafts[chat.sessionId]) { _, d in adopt(d) }
@@ -1485,8 +1850,14 @@ struct Composer: View {
         .onChange(of: store.summariesLoaded) { _, _ in takeListen() }
         .sheet(isPresented: $intro.showing, onDismiss: {
             // Turn on is the one way out that listens: in hold mode there is no hold to start from.
-            intro.closed(prefs) { if !prefs.dictationHold { Task { await dictation.startListening(store: store) } } }
-        }) { VoiceIntroView(onTurnOn: intro.turnOn) }
+            intro.closed(prefs) { mode in
+                if mode == .talk { startTalk() }
+                else if !prefs.dictationHold { Task { await dictation.startComposerListening(store: store) } }
+            }
+        }) { VoiceFirstUseSheet(allowComputer: true, onStart: intro.turnOn) }
+        // New chat made this chat to talk in.
+        .onChange(of: app.talkIn, initial: true) { _, _ in if app.takeTalk(chat.sessionId) { openTalk() } }
+        .onChange(of: chat.interpret, initial: true) { _, pair in dictation.pair = pair }
         .onChange(of: dictation.recording) { _, on in
             if on { return voice.started() }
             let afterHold = dictation.released
@@ -1517,135 +1888,286 @@ struct Composer: View {
         // A prompt that never reached the computer comes back, with its skill and photos.
         .onChange(of: chat.unsent) { _, u in
             guard u != nil, let back = chat.takeUnsent() else { return }
-            if text.isEmpty { text = back.text }
+            text = text.isEmpty ? back.text : "\(back.text)\n\n\(text)"
             if skill == nil { skill = back.skill }
             if images.isEmpty { images = back.images }
         }
     }
 
-    /// +, the folder and the mode, the action row's left end.
-    private func leading(modeNamed: Bool) -> some View {
-        HStack(spacing: 4) {
-                Menu {
-                    // As on the desktop's create menu: another agent, a photo or a video chat, or a terminal beside this one.
-                    Button { app.requestNewChat(.agent) } label: { Label(NewChatKind.agent.title, systemImage: NewChatKind.agent.symbol) }
-                        .accessibilityIdentifier("composer.newAgent")
-                    Button { app.requestNewChat(.photo) } label: { Label(NewChatKind.photo.title, systemImage: NewChatKind.photo.symbol) }
-                        .accessibilityIdentifier("composer.newPhoto")
-                    Button { app.requestNewChat(.video) } label: { Label(NewChatKind.video.title, systemImage: NewChatKind.video.symbol) }
-                        .accessibilityIdentifier("composer.newVideo")
-                    if prefs.shows("terminal") {
-                        Button(action: openTerminals) { Label("Terminal", systemImage: "terminal") }
-                            .disabled(chat.savedAt != nil)
-                            .accessibilityIdentifier("composer.terminal")
-                    }
-                    if !chat.isImageChat {
-                        Button { pickingRepo = true } label: { Label("Add repository", systemImage: "arrow.down.to.line") }
-                            .disabled(chat.savedAt != nil || store.conn != .online)
-                            .accessibilityIdentifier("composer.addRepository")
-                    }
-                    Divider()
-                    if !store.pcSettings.prompts.isEmpty {
-                        Menu {
-                            ForEach(store.pcSettings.prompts) { p in Button("/\(p.name)") { prompt = p; skill = nil } }
-                        } label: { Label("Saved prompts", systemImage: "text.badge.star") }
-                    }
-                    if !chat.isImageChat && !chat.skills.isEmpty {
-                        Menu {
-                            ForEach(chat.skills) { s in Button("/\(s.name)") { skill = s; prompt = nil } }
-                        } label: { Label("Skills on \(store.active?.name ?? "computer")", systemImage: "wand.and.stars") }
-                    }
-                    // A PhotosPicker inside a Menu never opens its sheet: the menu closing dismisses it.
-                    Button { pickingPhotos = true } label: {
-                        Label(chat.isImageChat ? "Photos to edit" : "Photos", systemImage: "photo.on.rectangle")
-                    }
-                    // Asked for by the user, so iOS shows its paste prompt only then.
-                    Button { pasteImages() } label: { Label("Paste image", systemImage: "doc.on.clipboard") }
-                        .disabled(!UIPasteboard.general.hasImages)
-                } label: {
-                    ComposerGlyph(name: "plus").foregroundStyle(palette.inkSoft)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .accessibilityLabel("Add")
-                .accessibilityIdentifier("composer.add")
-                // The desktop composer's order: +, the folder, the mode by name (its icon alone when the
-                // row is narrow), in Simple and Expert alike; mic and Send at the right.
-                ComposerFolderMenu(chat: chat, openFiles: openFiles)
-                if !chat.isImageChat && prefs.shows("asks") { AsksFirstMenu(chat: chat, iconOnly: !modeNamed) }
-            }
-    }
+    /// Files, and so videos: not in a Photo or Voice chat, nor a saved copy.
+    private var takesFiles: Bool { !chat.isMediaChat && chat.savedAt == nil }
 
-    /// The box's action row: +, the folder and the mode at the left, mic and Send at the right.
-    private var actionRow: some View {
-        HStack(alignment: .center, spacing: 4) {
-            // The mode goes by name when the row has room for it, else as its icon.
-            ViewThatFits(in: .horizontal) {
-                leading(modeNamed: true)
-                leading(modeNamed: false)
+    private var addMenu: some View {
+        ComposerAddMenu(identifier: "composer.add") {
+            // What to attach first, then this chat's tools; a new chat of each kind last (composer-add-menu-design.html).
+            if chat.isVoiceChat {
+                // A recording or video goes to the computer at once, as a file does; the task reads the newest one.
+                if chat.savedAt == nil {
+                    AddMenuRow(title: "Attach a file", detail: "Recording, video, text or Markdown, up to 50 MB", symbol: "waveform.badge.plus", identifier: "composer.recordings") { pickingFiles = true }
+                    // Earlier uploads of this chat that the task can use again, without sending them twice.
+                    let earlier = chat.attachedNames(for: chat.session?.voiceParams?.task ?? .narrate)
+                    if !earlier.isEmpty {
+                        AddMenuSubmenu(title: "Earlier files", detail: "\(earlier.count) in this chat", symbol: "clock.arrow.circlepath", identifier: "composer.earlierFiles") {
+                            ForEach(earlier.prefix(12), id: \.self) { name in
+                                AddMenuRow(title: LocalizedStringKey(name), symbol: VoiceAttachments.isScript(name) ? "doc.text" : "waveform", selected: pickedAttachment == name, identifier: "composer.earlier.\(name)") { pickedAttachment = name }
+                            }
+                        }
+                    }
+                }
+            } else {
+                AddMenuRow(title: chat.isImageChat ? "Photos to edit" : takesFiles ? "Photos and videos" : "Photos", detail: "From your library", symbol: "photo.on.rectangle", identifier: "composer.pickPhotos") { pickingPhotos = true }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-                // Listening (tap mode) keeps its stop button while earlier segments are transcribed.
-                if dictation.recording && !prefs.dictationHold {
-                    Button { dictation.stopListening() } label: {
-                        Image(systemName: "stop.circle.fill").font(.title2).foregroundStyle(palette.danger)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
+            if takesFiles {
+                AddMenuRow(title: "Files", detail: "Any file up to 50 MB", symbol: "doc", identifier: "composer.files") { pickingFiles = true }
+            }
+            // Asked for by the user, so iOS shows its paste prompt only then.
+            if !chat.isVoiceChat && UIPasteboard.general.hasImages {
+                AddMenuRow(title: "Paste image", detail: "From the clipboard", symbol: "doc.on.clipboard", identifier: "composer.paste") { pasteImages() }
+            }
+            let terminal = prefs.shows("terminal") && chat.savedAt == nil
+            let repository = !chat.isMediaChat && chat.savedAt == nil && store.conn == .online
+            let prompts = availablePrompts
+            let skills = availableSkills
+            if terminal || repository || !prompts.isEmpty || !skills.isEmpty { AddMenuRule() }
+            if repository {
+                AddMenuRow(title: "Add repository", detail: "Work on it in this chat", symbol: "arrow.down.to.line", identifier: "composer.addRepository") { pickingRepo = true }
+            }
+            if terminal {
+                AddMenuRow(title: "Terminal", detail: "Beside this chat", symbol: "terminal", identifier: "composer.terminal", action: openTerminals)
+            }
+            if !prompts.isEmpty {
+                AddMenuSubmenu(title: "Saved prompts", detail: "\(prompts.count) on \(store.active?.name ?? String(localized: "your computer"))", symbol: "text.badge.star", identifier: "composer.savedPrompts") {
+                    ForEach(prompts) { p in
+                        AddMenuRow(title: "/\(p.name)", symbol: "text.badge.star", identifier: "composer.prompt.\(p.name)") { insertSavedPrompt(p, replacingSlash: false) }
                     }
-                    .accessibilityLabel("Stop dictation")
-                    .accessibilityIdentifier("composer.stopDictation")
-                } else if dictation.starting && !prefs.dictationHold {
-                    // Permissions or the computer are being asked; a second tap would open a second microphone.
-                    ProgressView().frame(width: 44, height: 44).accessibilityLabel("Starting dictation")
-                        .accessibilityIdentifier("composer.dictationStarting")
-                } else if dictation.transcribing {
-                    ProgressView().frame(width: 44, height: 44).accessibilityLabel("Transcribing")
-                } else {
-                    // One mic: the voice conversation. Dictation into the box is the keyboard's own mic.
-                    VoiceConversationButton(makeTarget: {
-                        guard let id = store.activeId else { throw RelayError("Choose a computer first.") }
-                        return .computer(chat, computerId: id)
-                    })
-                    .disabled(chat.isImageChat || chat.savedAt != nil || chat.sendsLater)
                 }
-                // Stop while running with nothing to queue; a photo or skill alone can be queued.
-                if chat.running && (!hasContent || chat.isImageChat) {
-                    Button { chat.abort() } label: {
-                        Image(systemName: "stop.fill").font(.body.weight(.bold)).frame(width: 36, height: 36)
-                            .background(palette.danger, in: Circle()).foregroundStyle(.white)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.accessibilityLabel("Stop")
-                } else if chat.sendsLater {
-                    // Offline: the prompt waits on this iPhone (the outbox) and goes when the computer is back.
-                    Button { send() } label: {
-                        Text("Send when online").font(.footnote.weight(.semibold)).lineLimit(1)
-                            .padding(.horizontal, 12).frame(minHeight: 36)
-                            .background(canSend ? palette.accent : palette.surface2, in: RoundedRectangle(cornerRadius: 8))
-                            .foregroundStyle(canSend ? palette.onAccent : palette.inkFaint)
-                            .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            if !skills.isEmpty {
+                AddMenuSubmenu(title: "Skills", detail: "\(skills.count) on \(store.active?.name ?? String(localized: "your computer"))", symbol: "wand.and.stars", identifier: "composer.skills") {
+                    ForEach(skills) { s in
+                        AddMenuRow(title: "/\(s.name)", detail: s.description.isEmpty ? nil : "\(s.description)", symbol: "wand.and.stars", identifier: "composer.skill.\(s.name)") { if availableSkills.contains(s) { skill = s } }
                     }
-                    .buttonStyle(.plain)
-                    .disabled(!canSend)
-                    .accessibilityIdentifier("chat.sendLater")
-                } else {
-                    Button { send() } label: {
-                        Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 36, height: 36)
-                            .background(canSend ? palette.accent : palette.surface2, in: Circle())
-                            .foregroundStyle(canSend ? palette.onAccent : palette.inkFaint)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .disabled(!canSend)
-                    .accessibilityLabel(chat.running ? "Queue" : "Send")
                 }
+            }
+            AddMenuRule()
+            // As on the desktop's create menu: another agent, a photo or a video chat.
+            AddMenuSubmenu(title: "New chat", detail: "Chat, Photo, Video or Voice", symbol: "plus.bubble", identifier: "composer.newChat") {
+                AddMenuRow(title: NewChatKind.agent.title, detail: NewChatKind.agent.detail, symbol: NewChatKind.agent.symbol, identifier: "composer.newAgent") { app.requestNewChat(.agent) }
+                AddMenuRow(title: NewChatKind.photo.title, detail: NewChatKind.photo.detail, symbol: NewChatKind.photo.symbol, identifier: "composer.newPhoto") { app.requestNewChat(.photo) }
+                AddMenuRow(title: NewChatKind.video.title, detail: NewChatKind.video.detail, symbol: NewChatKind.video.symbol, identifier: "composer.newVideo") { app.requestNewChat(.video) }
+                AddMenuRow(title: NewChatKind.voice.title, detail: NewChatKind.voice.detail, symbol: NewChatKind.voice.symbol, identifier: "composer.newVoice") { app.requestNewChat(.voice) }
+            }
         }
     }
 
-    /// The desktop's ghost suggestion: the box's placeholder while it is empty and the chat has a next message to offer.
-    private var ghost: String? {
-        guard text.isEmpty, error == nil, skill == nil, prompt == nil, chat.savedAt == nil, !chat.isImageChat else { return nil }
-        return chat.suggestedNext
+    /// Sends the picked files to this chat on the computer, one after another.
+    private func uploadFiles() {
+        guard let remote = try? store.remote() else { fileTray.error = String(localized: "Files go only while your computer is connected."); return }
+        Task { await fileTray.upload(to: chat.sessionId, via: remote) }
+    }
+
+    /// The mode chip: Photo, Video and Voice open their Configurations, as a new chat of that kind does.
+    private func changeMode(_ kind: NewChatKind) {
+        changingMode = true
+        error = nil
+        Task {
+            do {
+                try await chat.setChatType(kind.chatType)
+                if kind == .video { openVideoSettings() } else if kind != .agent { openVoiceSettings() }
+            } catch { self.error = error.localizedDescription }
+            changingMode = false
+        }
+    }
+
+    /// Markdown source; its formatting keys are drawn in the panel's second row (`modeLine`), not on the
+    /// keyboard. VoiceOver's "Hide keyboard" action is on the text view itself.
+    private var field: some View {
+        MarkdownComposerField(text: $text, focused: $focused,
+                              placeholder: chat.isVoiceChat ? (chat.session?.voiceParams?.task.needsRecording == true ? "Attach a recording, then send" : "Write or paste what to read aloud") : chat.isImageChat ? (images.isEmpty ? "Describe an image to generate" : "Describe the change") : chat.running ? "Queue a follow-up" : "Message",
+                              onPasteImages: pasteImages, boxed: false, privacyMarks: chat.privacyMarks,
+                              keyboardBar: false, state: editor, preview: dictation.preview)
+            // Privacy Shield's marks, asked of the computer once typing pauses (decision 0141).
+            .task(id: text) {
+                guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
+                await chat.previewPrivacy(text)
+            }
+    }
+
+    /// The row under the box. Keyboard down: the configuration, the model and effort, and the context count.
+    /// Keyboard up: *Aa*, then the formatting keys or (with them folded) the same chips, then Hide keyboard.
+    private var modeLine: some View {
+        HStack(spacing: 0) {
+            if focused {
+                MarkdownToolbar(editor: editor, text: text, shown: $formatting) { lineControls(compact: true) }
+                Button { focused = false } label: {
+                    Image(systemName: "keyboard.chevron.compact.down").font(.system(size: 18))
+                        .foregroundStyle(palette.inkSoft)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Hide keyboard")
+                .accessibilityIdentifier("composer.hideKeyboard")
+            } else {
+                lineControls(compact: false)
+            }
+        }
+        .frame(minHeight: 44)
+    }
+
+    /// The configuration (a Photo, Video or Voice chat's own settings), the model and the context.
+    @ViewBuilder private func lineControls(compact: Bool) -> some View {
+        HStack(spacing: 0) {
+            ComposerChipRow {
+                if chat.isVoiceChat { VoiceSettingsChip(chat: chat, open: openVoiceSettings) }
+                else if chat.isImageChat { MediaSettingsChip(chat: chat, open: openVoiceSettings) }
+                else {
+                    if chat.isVideoChat { MediaSettingsChip(chat: chat, open: openVideoSettings) }
+                    ChatConfigurationsButton(chat: chat, compact: compact)
+                    ModelEffortButton(chat: chat)
+                }
+            }
+            if prefs.shows("context") && !chat.isVoiceChat {
+                ContextGauge(reading: chat.contextReading(draft: ContextReading.draftTokens(text)), animated: !chat.running)
+            }
+        }
+        // The chip's name, effort and usage, and the catalog's context window (#5568).
+        .watchingProvider(chat.providerId)
+    }
+
+    /// Send (or Queue), beside the mic at all times as on the desktop; Stop while the agent works with
+    /// nothing to queue. Changing, the old glyph shrinks to 0.6 and fades as the new one grows in.
+    private var sendButton: some View {
+        Group { roundContent }.transition(Self.morph)
+    }
+
+    private static let morph: AnyTransition = .asymmetric(
+        insertion: .scale(scale: 0.6).combined(with: .opacity).animation(.easeOut(duration: 0.2)),
+        removal: .scale(scale: 0.6).combined(with: .opacity).animation(.easeOut(duration: 0.16)))
+
+    @ViewBuilder private var micButton: some View {
+        // Listening (tap mode) keeps its stop button while earlier segments are transcribed.
+        if dictation.recording && !prefs.dictationHold {
+            Button { if !secondMicTap() { voiceTip = false; dictation.stopComposerListening() } } label: {
+                Image(systemName: "stop.circle.fill").font(.title2).foregroundStyle(palette.danger)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Stop dictation")
+            .accessibilityIdentifier("composer.stopDictation")
+        } else if dictation.starting && !prefs.dictationHold {
+            // Permissions or the computer are being asked; a second tap would open a second microphone,
+            // so only a double tap (Talk) does anything here.
+            Button { _ = secondMicTap() } label: { ProgressView().frame(width: 44, height: 44) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Starting dictation")
+                .accessibilityIdentifier("composer.dictationStarting")
+        } else if dictation.transcribing {
+            ProgressView().frame(width: 44, height: 44).accessibilityLabel("Transcribing")
+        } else if !chat.isMediaChat && chat.savedAt == nil {
+            // One tap dictates after what is typed, a double tap talks (design v3, Voice).
+            Button(action: micTapped) {
+                ComposerGlyph(name: "voice-mic")
+                    .foregroundStyle(palette.inkSoft).frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(PressScale())
+            .accessibilityLabel("Dictate")
+            .accessibilityHint("Double-tap the mic quickly to talk instead.")
+            .accessibilityIdentifier("composer.mic")
+            // VoiceOver's double tap is one press: Talk is the mic's named action.
+            .accessibilityAction(named: "Talk") { openTalk() }
+        }
+    }
+
+    @ViewBuilder private var roundContent: some View {
+        if chat.running && (!hasContent || chat.isMediaChat) {
+            // Stop while running with nothing to queue; a photo or skill alone can be queued.
+            Button { chat.abort() } label: {
+                Image(systemName: "stop.fill").font(.footnote.weight(.bold)).frame(width: 32, height: 32)
+                    .background(palette.danger, in: Circle()).foregroundStyle(.white)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("Stop")
+        } else if chat.sendsLater {
+            // Offline: the prompt waits on this iPhone (the outbox) and goes when the computer is back.
+            Button { send() } label: {
+                Text("Send when online").font(.footnote.weight(.semibold)).lineLimit(1)
+                    .padding(.horizontal, 12).frame(minHeight: 32)
+                    .background(sendReady ? palette.accent : palette.surface2, in: Capsule())
+                    .foregroundStyle(sendReady ? palette.onAccent : palette.inkFaint)
+                    .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!sendReady)
+            .accessibilityIdentifier("chat.sendLater")
+        } else {
+            Button { send() } label: {
+                Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 32, height: 32)
+                    .background(sendReady ? palette.accent : palette.surface2, in: Circle())
+                    .foregroundStyle(sendReady ? palette.onAccent : palette.inkFaint)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .disabled(!sendReady)
+            .accessibilityLabel(chat.running ? "Queue" : "Send")
+        }
+    }
+
+    /// One tap on the mic: dictation starts at once. In hold mode there is no tap to listen, so it talks.
+    private func micTapped() {
+        guard !prefs.dictationHold else { return openTalk() }
+        if firstTap != nil, secondMicTap() { return }
+        lastMicTap = .now
+        if !prefs.voiceIntroSeen {
+            firstTap?.cancel()
+            firstTap = Task {
+                guard (try? await Task.sleep(for: .seconds(MicTaps.window))) != nil else { return }
+                firstTap = nil
+                _ = intro.intercept(prefs)
+            }
+            return
+        }
+        Task { await dictation.startComposerListening(store: store) }
+        if !intro.showing && !talkLearned && !voiceOver && !chat.sendsLater { voiceTip = true }
+    }
+
+    /// The tap after the mic's: within `MicTaps.window` it drops that dictation and opens Talk.
+    private func secondMicTap() -> Bool {
+        guard MicTaps.isSecond(lastMicTap), !chat.sendsLater else { return false }
+        dictation.discard()
+        openTalk()
+        return true
+    }
+
+    private func openTalk() {
+        // Offline, a spoken turn has nowhere to go.
+        guard !chat.sendsLater else { return }
+        lastMicTap = nil
+        firstTap?.cancel()
+        firstTap = nil
+        voiceTip = false
+        talkLearned = true
+        if !intro.intercept(prefs, for: .talk) { startTalk() }
+    }
+
+    private func stopTranslating() {
+        Task { do { try await chat.setInterpret(nil) } catch { self.error = error.localizedDescription } }
+    }
+
+    private func startTalk() {
+        guard let computer = store.activeId else { return }
+        focused = false
+        talk.start(.computer(chat, computerId: computer), store: store, phone: phone)
+    }
+
+    /// A suggestion cannot replace a local or just-restored draft, attachments, or words still arriving.
+    private var canUseSuggestion: Bool {
+        let stored = store.drafts.draft(chat.sessionId)
+        return phase == .active && !app.lock.locked && text.isEmpty && stored.text.isEmpty && stored.isEmpty
+            && skill == nil && photos.isEmpty && images.isEmpty && !loadingPhotos && fileTray.files.isEmpty
+            && error == nil && refusal == nil && !talk.open && !intro.showing && voice.pending == nil
+            && !dictation.starting && !dictation.recording && !dictation.transcribing && dictation.preview.isEmpty
+            && suggestionVoiceWork == 0
     }
 
     private var hasContent: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || skill != nil || prompt != nil || !images.isEmpty
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || skill != nil || !images.isEmpty || !fileTray.arrived.isEmpty || (chat.isVoiceChat && pickedAttachment != nil)
     }
 
     private func slashChip(_ name: String, _ detail: String, saved: Bool) -> some View {
@@ -1659,10 +2181,24 @@ struct Composer: View {
         .accessibilityHint(saved ? "A saved prompt from your computer" : "A skill on your computer")
     }
 
+    private var availablePrompts: [SavedPrompt] {
+        chat.isOnActiveComputer && !chat.isMediaChat ? store.pcSettings.prompts : []
+    }
+
+    private var availableSkills: [SkillSummary] {
+        chat.isOnActiveComputer && !chat.isMediaChat ? chat.skills : []
+    }
+
+    private func insertSavedPrompt(_ prompt: SavedPrompt, replacingSlash: Bool) {
+        guard availablePrompts.contains(prompt) else { return }
+        skill = nil
+        text = SlashMenu.inserting(prompt, into: text, replacingSlash: replacingSlash)
+    }
+
     /// `/fi` → the computer's saved prompts starting with "fi", at the start or after what's typed.
     private var promptMatches: [SavedPrompt] {
-        guard skill == nil, prompt == nil, let q = SlashMenu.trigger(text)?.query.lowercased() else { return [] }
-        return store.pcSettings.prompts.filter { q.isEmpty || $0.name.lowercased().hasPrefix(q) }.prefix(6).map { $0 }
+        guard skill == nil, let q = SlashMenu.trigger(text)?.query.lowercased() else { return [] }
+        return availablePrompts.filter { q.isEmpty || $0.name.lowercased().hasPrefix(q) }.prefix(6).map { $0 }
     }
 
     /// Images on the clipboard, scaled like picked photos (at most four in the message).
@@ -1679,7 +2215,22 @@ struct Composer: View {
         images += added
     }
 
-    private var canSend: Bool { chat.blocked == nil && !loadingPhotos && hasContent && (!chat.isImageChat || (!chat.running && !chat.sending && skill == nil)) }
+    /// Send waits for what is being said, so no word lands after the message went.
+    private var sendReady: Bool { canSend && !dictation.blocksComposerSend }
+
+    private var canSend: Bool { chat.blocked == nil && !loadingPhotos && !fileTray.sending && hasContent && (!chat.isMediaChat || (!chat.running && !chat.sending && skill == nil)) }
+
+    /// The chat's model can't see the photos in the box (#6060).
+    private var photoNote: PhotoNote? {
+        guard !chat.isMediaChat, let provider = chat.providerId else { return nil }
+        return PhotoNote.of(store.models[provider], modelId: chat.modelId, installsForFiles: store.pcSettings.installsForFiles)
+    }
+
+    private func useModel(_ id: String) {
+        Task {
+            do { try await chat.setOptions(providerId: chat.providerId, modelId: id) } catch { self.error = error.localizedDescription }
+        }
+    }
 
     private var current: Draft { Draft(text: text, skill: skill, images: images, refusal: refusal) }
 
@@ -1704,7 +2255,7 @@ struct Composer: View {
     private func adopt(_ stored: Draft?) {
         // Initial image generation keeps its prompt durable while authorization
         // is open. Clear that box only when the same saved draft was accepted.
-        if chat.isImageChat, stored == nil, store.drafts.drafts[chat.sessionId] == nil, current == lastSaved {
+        if chat.isMediaChat, stored == nil, store.drafts.drafts[chat.sessionId] == nil, current == lastSaved {
             lastSaved = Draft()
             text = ""; skill = nil; images = []; refusal = nil
             return
@@ -1720,8 +2271,8 @@ struct Composer: View {
 
     /// `/re` → the computer's skills starting with "re", at the start or after what's typed.
     private var skillMatches: [SkillSummary] {
-        guard skill == nil, prompt == nil, let q = SlashMenu.trigger(text)?.query.lowercased() else { return [] }
-        return chat.isImageChat ? [] : chat.skills.filter { q.isEmpty || $0.name.lowercased().hasPrefix(q) }.prefix(8).map { $0 }
+        guard skill == nil, let q = SlashMenu.trigger(text)?.query.lowercased() else { return [] }
+        return availableSkills.filter { q.isEmpty || $0.name.lowercased().hasPrefix(q) }.prefix(8).map { $0 }
     }
 
     /// A confirm or a choice from a voice command: answered by voice or a tap.
@@ -1735,6 +2286,7 @@ struct Composer: View {
                 }
                 .frame(minHeight: 44)
             } else {
+                // A question answered by voice has only Cancel.
                 ForEach(Array(p.options.enumerated()), id: \.offset) { i, o in
                     Button { answer(.pick(i + 1)) } label: {
                         Text(o.label).font(.footnote).lineLimit(1).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
@@ -1753,24 +2305,41 @@ struct Composer: View {
     /// Each segment once, in order, while this composer is on screen: words into the message, "Nekko, ..." commands run.
     private func bindVoice() {
         let store = store, id = chat.sessionId
+        app.voices.attach(voiceKey, "composer")
+        dictation.previewEnabled = true
         voice.park = nil
         dictation.park = { Self.park($0, in: id, store.drafts) }
-        dictation.sink = { words in
+        // A Talk turn that was going on when the screen was rebuilt goes on with this screen's model of the chat.
+        if talk.open, let computer = store.activeId { talk.retarget(.computer(chat, computerId: computer)) }
+        // Words kept while the screen was rebuilt come first.
+        dictation.attach { words in
             voice.host = voiceHost
-            Task { await voice.hear([words]) }
+            suggestionVoiceWork += 1
+            Task {
+                defer { suggestionVoiceWork -= 1 }
+                await voice.hear([words])
+            }
         }
     }
 
     private func takeListen() {
         guard app.takeListen(chat.sessionId) else { return }
-        if !prefs.dictationHold, dictation.available, !intro.intercept(prefs) { Task { await dictation.startListening(store: store) } }
+        if !prefs.dictationHold, dictation.available, !intro.intercept(prefs) { Task { await dictation.startComposerListening(store: store) } }
     }
 
     /// The chat closed: listening stops, and words still on their way go to its saved draft as plain text.
+    ///
+    /// A rotation rebuilds this box and brings it back at once (#6077): the listening ends only if no box for this chat
+    /// is on screen a moment later.
     private func unbindVoice() {
-        dictation.sink = nil
-        voice.park = dictation.park
-        dictation.stopListening()
+        let dictation = dictation, voice = voice
+        app.voices.leave(voiceKey, "composer", now: {
+            dictation.detachSink()
+            voice.park = dictation.park
+        }, stop: {
+            dictation.releaseSink()
+            dictation.stopListening()
+        })
     }
 
     /// Words for a chat whose composer is not on screen: after its saved draft, which the composer shows when it opens.
@@ -1816,7 +2385,15 @@ struct Composer: View {
             },
             answer: { q, note in try await chat.answer(q.questions.map { AskAnswer(questionId: $0.id, labels: [], note: note) }) },
             archive: { try await store.archiveChat(chat.sessionId) },
-            title: { chat.title })
+            title: { chat.title },
+            commands: { app.voice.lists.commands },
+            saveCommand: { say, text in
+                var saved = false
+                try await app.voice.change { saved = $0.save(say: say, text: text) }
+                return saved
+            },
+            lastSent: { chat.session?.messages.last { $0.role == "user" }?.content ?? "" },
+            interpret: { try await chat.setInterpret($0) })
     }
 
     /// The chat's context window, or (screenshot captures, `-uiTestLongChat`) a nearly full one.
@@ -1851,31 +2428,37 @@ struct Composer: View {
         var body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var s = skill
         // "/name rest" typed out in full runs that skill.
-        if !chat.isImageChat, s == nil, body.hasPrefix("/"), let space = body.firstIndex(of: " ") ?? Optional(body.endIndex) {
+        if !chat.isMediaChat, s == nil, body.hasPrefix("/"), let space = body.firstIndex(of: " ") ?? Optional(body.endIndex) {
             let name = String(body[body.index(after: body.startIndex)..<space])
-            if let match = chat.skills.first(where: { $0.name == name }) {
+            if let match = availableSkills.first(where: { $0.name == name }) {
                 s = match
                 body = String(body[space...]).trimmingCharacters(in: .whitespaces)
-            } else if prompt == nil, let saved = store.pcSettings.prompts.first(where: { $0.name == name }) {
+            } else if let saved = availablePrompts.first(where: { $0.name == name }) {
                 body = saved.text(input: String(body[space...]))
             }
         }
-        // A saved prompt sends its text, then what was typed: an ordinary prompt the computer runs.
-        if s == nil, let prompt { body = prompt.text(input: body) }
-        let sentPrompt = prompt
+        // Files alone: the chat shows what went. They're already attached on the computer.
+        if body.isEmpty && s == nil && images.isEmpty && !chat.isVoiceChat { body = fileTray.onlyFilesText }
+        // A Voice chat names the file it should read: the one picked, else the one just uploaded (a script for Narrate).
+        let voiceTask = chat.session?.voiceParams?.task ?? .narrate
+        let voiceFile: String? = chat.isVoiceChat
+            ? (pickedAttachment ?? fileTray.arrived.last { voiceTask == .narrate ? VoiceAttachments.isScript($0.name) : VoiceAttachments.isRecording($0.name) }?.name)
+            : nil
+        fileTray.sent()
         let sentImages = images
         let sentBody = body
         let sentSkill = s
         let saved = text
-        if chat.isImageChat {
+        if chat.isMediaChat {
             // Unlike text turns there is no exactly-once image outbox. Keep the
             // prompt durable during authorization/generation and never replay it.
             saveDraft()
             return Task {
                 do {
-                    try await chat.send(sentBody, skill: sentSkill, images: sentImages)
+                    try await chat.send(sentBody, skill: sentSkill, images: sentImages, attachment: voiceFile)
+                    pickedAttachment = nil
                     if text == saved {
-                        text = ""; prompt = nil
+                        text = ""
                         // The photos were edited: they leave the box with the prompt.
                         if images == sentImages { images = []; photos = [] }
                         saveDraft()
@@ -1887,7 +2470,6 @@ struct Composer: View {
         }
         text = ""
         skill = nil
-        prompt = nil
         images = []
         photos = []
         error = nil
@@ -1905,7 +2487,6 @@ struct Composer: View {
                 // Words dictated since stay after the refused message.
                 text = text.isEmpty ? saved : saved + " " + text
                 skill = sentSkill
-                prompt = sentPrompt
                 images = sentImages
                 return false
             }
@@ -1991,73 +2572,112 @@ struct LongChatNote: View {
 /// or Simple's one-line summary of a turn's steps.
 enum FoldItem: Identifiable {
     case row(TranscriptRow, reasoning: Bool)
-    case summary(turn: String, steps: Int, thought: Bool, running: Bool)
-    case details(TurnDetails)
+    case summary(turn: String, status: StepFold)
+    case milestones(turn: String, [TurnMilestone])
+    case details(TurnDetails, showsStatus: Bool)
     case strategy(promptId: String, TurnStrategy)
 
     var id: String {
         switch self {
         case .row(let row, _): return row.id
-        case .summary(let turn, _, _, _): return "steps-" + turn
-        case .details(let details): return "turn-details-" + details.id
+        case .summary(let turn, _): return "steps-" + turn
+        case .milestones(let turn, _): return "milestones-" + turn
+        case .details(let details, _): return "turn-details-" + details.id
         case .strategy(let promptId, _): return "turn-strategy-" + promptId
         }
     }
 }
 
-/// The words on Simple's folded steps line.
-enum StepFold {
-    static func summary(steps: Int, thought: Bool, running: Bool, seconds: Int? = nil) -> String {
-        var text: String
-        if running {
+/// The status and words on Simple's single turn disclosure.
+struct StepFold {
+    /// `wasWorking`: running when last heard from, and the computer has not answered since.
+    /// `stopped`: cut short. `settled`: over, with nothing saved that proves how it went.
+    enum State { case working, wasWorking, waiting, compacting, completed, stopped, settled }
+
+    let steps: Int
+    let thought: Bool
+    let state: State
+    var wallMs: Double? = nil
+    var note: String? = nil
+
+    var active: Bool { state == .working || state == .waiting || state == .compacting }
+
+    var text: String {
+        if state == .waiting { return String(localized: "Needs you") }
+        if state == .compacting { return String(localized: "Compacting context") }
+        if state == .wasWorking {
+            return steps == 0 ? String(localized: "Was working") : String(localized: "Was working · \(steps) steps so far")
+        }
+        if state == .stopped {
+            return withDuration(steps == 0 ? String(localized: "Stopped") : String(localized: "Stopped after \(steps) steps"))
+        }
+        // Say the latest useful progress note in plain words. A settled turn with
+        // only notes still has something more informative than an empty step count.
+        if state == .working || steps == 0,
+           let line = note.flatMap({ MarkdownParser.plainText($0).split(whereSeparator: \.isNewline)
+               .first(where: { $0.contains(where: { !$0.isWhitespace }) }) }) {
+            return withDuration(String(line).trimmingCharacters(in: .whitespaces))
+        }
+        if state == .working {
             switch steps {
-            case 0: text = String(localized: "Working")
-            case 1: text = String(localized: "Working · 1 step so far")
-            default: text = String(localized: "Working · \(steps) steps so far")
+            case 0: return String(localized: "Working")
+            case 1: return String(localized: "Working · 1 step so far")
+            default: return String(localized: "Working · \(steps) steps so far")
             }
-            return text
         }
-        switch steps {
-        case 0: text = thought ? String(localized: "Thought it through") : String(localized: "No steps")
-        case 1: text = String(localized: "Took 1 step")
-        default: text = String(localized: "Took \(steps) steps")
-        }
-        if let seconds, seconds > 0 {
-            text += " · " + Duration.seconds(seconds).formatted(.units(allowed: [.minutes, .seconds], width: .narrow))
-        }
-        return text
+        if state == .completed { return withDuration(String(localized: "Completed \(steps) tasks")) }
+        if steps == 0 { return withDuration(thought ? String(localized: "Thought it through") : String(localized: "No steps")) }
+        return withDuration(String(localized: "Finished \(steps) steps"))
+    }
+
+    private func withDuration(_ text: String) -> String {
+        guard !active, let wallMs, wallMs > 0,
+              let seconds = Int(exactly: max(1, (wallMs / 1000).rounded())) else { return text }
+        let elapsed = Duration.seconds(seconds).formatted(.units(allowed: [.minutes, .seconds], width: .narrow))
+        return String(localized: "\(text) · \(elapsed)")
     }
 }
 
-/// Simple's one line for a turn's reasoning and tool steps, with Show steps.
+/// The whole status row opens the turn's reasoning and tool steps.
 struct StepsSummaryRow: View {
-    let text: String
+    let status: StepFold
     let open: Bool
-    /// The turn is still going: the line carries the spinner the separate working line used to.
-    var running = false
     var toggle: () -> Void
     @Environment(\.palette) private var palette
+    @Environment(\.reduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: 8) {
-            Group {
-                if running {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Image(systemName: "list.bullet").font(.caption).foregroundStyle(palette.inkFaint)
+        let text = status.text
+        Button {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { toggle() }
+        } label: {
+            HStack(spacing: 8) {
+                if status.state == .completed {
+                    Image(systemName: "checkmark").font(.footnote.weight(.semibold))
+                        .foregroundStyle(palette.inkFaint).accessibilityHidden(true)
                 }
+                Text(text).font(.subheadline).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .modifier(ActivityInk(active: status.active))
+                Image(systemName: open ? "chevron.down" : "chevron.forward")
+                    .font(.caption.weight(.semibold)).foregroundStyle(palette.inkSoft).accessibilityHidden(true)
             }
-            .frame(width: 18)
-            .accessibilityHidden(true)
-            Text(text).font(.footnote).foregroundStyle(palette.inkSoft).lineLimit(1)
-            Spacer(minLength: 8)
-            Button(action: toggle) {
-                Text(open ? LocalizedStringKey("Hide steps") : "Show steps").font(.footnote.weight(.semibold)).foregroundStyle(palette.accent)
-                    .padding(.horizontal, 4).frame(minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("chat.steps")
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        .accessibilityElement(children: .contain)
+        .buttonStyle(.plain)
+        .accessibilityLabel(text)
+        .accessibilityValue(open ? Text("Expanded") : Text("Collapsed"))
+        .accessibilityHint(open ? Text("Hide steps") : Text("Show steps"))
+        .accessibilityIdentifier("chat.steps")
+    }
+}
+
+extension View {
+    /// A prompt's bubble: the user colour, a touch lighter at the top, lifted off the page.
+    func userBubble(_ palette: Palette, radius: CGFloat = 18) -> some View {
+        background(LinearGradient(colors: [palette.userBubble.opacity(0.8), palette.userBubble], startPoint: .top, endPoint: .bottom),
+                   in: RoundedRectangle(cornerRadius: radius))
+            .shadow(color: palette.userBubble.opacity(0.3), radius: 10, y: 5)
     }
 }

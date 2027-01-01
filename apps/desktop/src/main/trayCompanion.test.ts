@@ -48,11 +48,12 @@ describe('tray companion', () => {
     vi.advanceTimersByTime(1999); expect(win.destroy).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1); expect(win.destroy).toHaveBeenCalledOnce(); companion.dispose();
   });
-  it('honors shutdown and disabled farewell independently of mascot visibility', async () => {
+  it('shuts down on close when asked to, and otherwise always says goodbye', async () => {
     const a = setup({ desktopCloseBehavior: 'shutdown' }); await a.companion.closeWindow(a.hide);
     expect(a.options.quit).toHaveBeenCalledOnce(); expect(a.hide).not.toHaveBeenCalled();
-    const b = setup({ trayCloseHintSeen: true, trayFarewellEnabled: false }); await b.companion.closeWindow(b.hide);
-    expect(b.hide).toHaveBeenCalledOnce(); expect(mock.windows).toHaveLength(0);
+    const b = setup({ trayCloseHintSeen: true, trayFarewellEnabled: false } as Partial<AppSettings>); await b.companion.closeWindow(b.hide);
+    // A farewell switched off before its setting was removed (2026-12-25) plays again.
+    expect(b.hide).toHaveBeenCalledOnce(); expect(mock.windows).toHaveLength(1); b.companion.dispose();
   });
   it('does not hide on settings failure or repeat concurrent closes', async () => {
     const a = setup(); a.options.settings.mockRejectedValue(Error('offline'));
@@ -66,10 +67,9 @@ describe('tray companion', () => {
     expect(companionBounds({ x: 0, y: 0, width: 0, height: 0 }, work)).toEqual({ x: -352, y: 802, width: 340, height: 230 });
   });
   it('respects reduced motion and does not promise running agents with a stopped service', () => {
-    expect(companionHtml(true, false, false)).not.toContain('<svg');
-    expect(companionHtml(true, true, false)).toContain('service is currently stopped');
-    expect(companionHtml(false, true, true)).toContain('prefers-reduced-motion');
+    expect(companionHtml(true, false)).toContain('service is currently stopped');
+    expect(companionHtml(false, true)).toContain('prefers-reduced-motion');
     // Clipped rather than scrolled: the window is sized to fit its content.
-    expect(companionHtml(true, true, true)).toContain('html,body{height:100%;overflow:hidden}');
+    expect(companionHtml(true, true)).toContain('html,body{height:100%;overflow:hidden}');
   });
 });

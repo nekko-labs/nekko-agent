@@ -3,6 +3,7 @@ package com.nekko.android
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -92,6 +93,38 @@ class DraftsTest {
         shot("draft-2-reopened")
     }
 
+    @Test fun unstartedNewDraftRowReopensNewWithoutTouchingSessionDraft() {
+        val repo = repo()
+        val prompt = "New prompt, not a session yet"
+        val sessionDraft = com.nekko.protocol.Draft(text = "Only for the existing chat")
+        repo.drafts.set("s1", sessionDraft)
+        var composing by mutableStateOf(true)
+        compose.setContent {
+            NekkoTheme(dark = false) {
+                if (composing) com.nekko.android.ui.screens.NewChatScreen(repo, onBack = { composing = false },
+                    onPair = {}, onCreated = { error("Opening a draft must not create a chat") })
+                else ChatsScreen(repo, onOpenChat = { error("Draft opened a session: $it") },
+                    onNewChat = { composing = true }, onPair = {}, onComputers = {}, onSettings = {})
+            }
+        }
+        val box = compose.onAllNodes(hasSetTextAction()).onFirst()
+        box.performTextReplacement(prompt)
+        compose.runOnIdle { composing = false }
+        // The slim bar holds the unsent message; the list gets no row for it outside a search.
+        compose.onNodeWithTag("chats.newDraft").assertDoesNotExist()
+        val bar = compose.onNodeWithTag("agents.compose")
+        bar.assert(hasText(prompt))
+        shot("new-draft-list")
+        bar.performClick()
+        box.assert(hasText(prompt))
+        shot("new-draft-reopened")
+        box.performTextReplacement("")
+        compose.runOnIdle { composing = false }
+        compose.onNodeWithTag("agents.compose").assert(hasText("Ask anything"))
+        assertEquals(sessionDraft, repo.drafts.draft("s1"))
+        assertEquals(false, computer.calls.contains(Channels.SESSION_CREATE))
+    }
+
     private fun repo(): ComputersRepository {
         val repo = ComputersRepository(
             store = MemoryStore(),
@@ -127,14 +160,14 @@ class DraftsTest {
         File(dir, "$name-$device.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private class MemoryStore : SecureStore {
+    internal class MemoryStore : SecureStore {
         private val map = HashMap<String, String>()
         override suspend fun get(key: String) = map[key]
         override suspend fun set(key: String, value: String?) { if (value == null) map.remove(key) else map[key] = value }
     }
 
     /** One chat, whose title, pin and mode follow `session:setOptions`; the computer's default mode is Guardrails. */
-    private class FakeComputer {
+    internal class FakeComputer {
         val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
         @Volatile var title = "Tidy the release notes"
         @Volatile var pinned = false

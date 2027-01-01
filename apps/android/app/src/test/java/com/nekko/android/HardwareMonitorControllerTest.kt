@@ -11,6 +11,7 @@ import com.nekko.protocol.ContextUsage
 import com.nekko.protocol.ENGINE_PROVIDER_ID
 import com.nekko.protocol.Effort
 import com.nekko.protocol.LiveTurn
+import com.nekko.protocol.ModelEffort
 import com.nekko.protocol.ModelInfo
 import com.nekko.protocol.RelayException
 import com.nekko.protocol.RelayState
@@ -176,7 +177,7 @@ class HardwareMonitorControllerTest {
     }
 
     @Test fun `the chat reads its context, counts the streaming reply and sets its effort`() = runTest {
-        val session = buildJsonObject { put("id", "s1"); put("title", "t"); put("providerId", "anthropic"); put("modelId", "claude-opus-4-7"); put("effort", "high") }
+        val session = buildJsonObject { put("id", "s1"); put("title", "t"); put("providerId", "anthropic"); put("modelId", "claude-opus-4-7"); put("effort", "xhigh") }
         val caller = FakeCaller {
             when (it.channel) {
                 Channels.SESSION_GET -> session
@@ -187,14 +188,16 @@ class HardwareMonitorControllerTest {
                 else -> JsonNull
             }
         }
-        val env = ChatEnv(RelayState.ONLINE, null, RemoteDefaults(), "Mac", mapOf("anthropic" to listOf(ModelInfo("claude-opus-4-7", "anthropic", "Claude Opus 4.7", false))))
+        val model = ModelInfo("claude-opus-4-7", "anthropic", "Claude Opus 4.7", false,
+            effort = ModelEffort.of(listOf(Effort.XHIGH, Effort.MAX)))
+        val env = ChatEnv(RelayState.ONLINE, null, RemoteDefaults(), "Mac", mapOf("anthropic" to listOf(model)))
         val c = ChatController("s1", caller, backgroundScope, { env })
         c.reload()
         runCurrent()
         val ui = ChatController.project(c.state.value, env)
         assertEquals(4000L, ui.context!!.usedTokens)
         assertEquals(4000L, ui.contextTokens)
-        assertEquals(Effort.HIGH, ui.effort)
+        assertEquals(Effort.XHIGH, ui.effort)
         assertEquals("Claude Opus 4.7", ui.modelName)
 
         // While a reply streams, about one token per four characters.

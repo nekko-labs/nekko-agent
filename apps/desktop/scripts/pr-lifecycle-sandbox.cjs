@@ -2,14 +2,12 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through layout-evidence-integration.cjs');
-app.setPath('userData', path.join(out, 'profile'));
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir();
+useProfile(app, out);
 const report = { captures: [], checks: [], errors: [], safety: {} };
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((details, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(details.url) }));
-  session.defaultSession.setPermissionRequestHandler((_web, _permission, done) => done(false));
+  isolate(session, { devtools: true });
   const minX = Math.min(...screen.getAllDisplays().map(display => display.bounds.x));
   const minY = Math.min(...screen.getAllDisplays().map(display => display.bounds.y));
   const win = new BrowserWindow({ width: 1000, height: 1100, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: minX - 1700, y: minY - 1500, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });

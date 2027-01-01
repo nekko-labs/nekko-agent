@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { DownloadJob, EngineSettings } from '@nekko-agent/shared';
-import { ModelsHome } from './ModelsHome.js';
+import type { CatalogModel, DownloadJob, EngineSettings } from '@nekko-agent/shared';
+import { mergeCatalogs, ModelsHome, sortFact } from './ModelsHome.js';
 import { downloadMatches, listedDownloads } from './DownloadsPanel.js';
 import { groupDownloads } from './downloadGroups.js';
 import { modelsInFolder } from './ModelFolders.js';
@@ -22,6 +22,14 @@ describe('the Models list', () => {
     expect(html).not.toContain('data-models-mode');
   });
 
+  it('offers alternative model catalogs without changing the default', () => {
+    const html = home([local('Qwen3-8B-Q4_K_M.gguf')]);
+    expect(html).toContain('aria-label="Model source"');
+    expect(html).toContain('<option value="huggingface" selected="">Hugging Face</option>');
+    for (const label of ['Docker Hub', 'ModelScope', 'Kaggle Models']) expect(html).toContain(`>${label}</option>`);
+    expect(html).not.toContain('Browse Docker Hub');
+  });
+
   it('leads with a download in its downloading state, then the models on this machine', () => {
     const html = home(
       [local('Qwen3-8B-Q4_K_M.gguf'), local('gemma-4-E4B-Q4_K_M.gguf')],
@@ -40,6 +48,26 @@ describe('the Models list', () => {
     const html = home([], [job({ id: 'g', label: 'Qwen4' })]);
     expect(html.indexOf('data-download-group')).toBeLessThan(html.indexOf('data-best-tab'));
     expect(html).toContain('data-empty-library');
+  });
+});
+
+describe('the order of the Hugging Face results', () => {
+  const repo = (id: string, downloads?: number, createdAt?: number): CatalogModel => ({ id, name: id, owner: 'o', tags: [], quants: [], downloads, createdAt });
+  const gguf = [repo('a', 50, 1), repo('b', 10, 9)];
+  const mlx = [repo('c', 90, 5), repo('a', 50, 1), repo('d')];
+  const ids = (list: CatalogModel[]) => list.map(m => m.id);
+
+  it('alternates the formats for best match and goes by the figure otherwise', () => {
+    expect(ids(mergeCatalogs([gguf, mlx]))).toEqual(['a', 'c', 'b', 'd']);
+    expect(ids(mergeCatalogs([gguf, mlx], 'newest'))).toEqual(['b', 'c', 'a', 'd']);
+    expect(ids(mergeCatalogs([gguf, mlx], 'downloads'))).toEqual(['c', 'a', 'b', 'd']);
+  });
+
+  it('says the figure a row is placed by, the top one of its repositories', () => {
+    expect(sortFact({ catalog: gguf }, 'downloads')).toBe('50 downloads');
+    expect(sortFact({ catalog: [repo('n', 0, Date.now())] }, 'newest')).toMatch(/^added /);
+    expect(sortFact({ catalog: gguf }, 'best')).toBeNull();
+    expect(sortFact({ catalog: [repo('d')] }, 'downloads')).toBeNull();
   });
 });
 

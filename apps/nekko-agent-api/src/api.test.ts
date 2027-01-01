@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "./db.js";
@@ -33,7 +34,7 @@ describe("migrations", () => {
       [],
     );
     expect(rows.map((r) => r.table_name)).toEqual([
-      "api_tokens", "cloud_machines", "donations", "email_suppressions", "feature_flags", "feedback", "feedback_screenshots", "fleet_computers", "github_app_token_mints", "hypergate_oauth_clients", "hypergate_oauth_grants", "hypergate_oauth_tokens", "hypergate_setups", "library_share_versions", "library_shares", "machine_usage", "org_activity", "org_fleet_computers", "org_invites", "org_members", "orgs", "pending_auth_deletions", "privacy_case_events", "privacy_cases", "referral_credits", "schema_migrations", "signups", "sync_devices", "sync_key_wraps", "sync_keyrings", "sync_object_history", "sync_objects", "sync_usage", "used_unsubscribe_tokens", "users",
+      "api_failures", "api_leader", "api_tokens", "cloud_machines", "consent_history", "donations", "email_suppressions", "feature_flags", "feedback", "feedback_replies", "feedback_screenshots", "feedback_triage", "fleet_computers", "github_app_token_mints", "github_daily_reply_log", "github_webhook_deliveries", "hypergate_oauth_clients", "hypergate_oauth_grants", "hypergate_oauth_tokens", "hypergate_setups", "invite_allow_list", "invoice_counters", "invoice_download_tokens", "library_guests", "library_review_marks", "library_share_people", "library_share_versions", "library_shares", "lifecycle_email_log", "machine_usage", "newsletter_send_items", "newsletter_sends", "newsletter_unsubscribe_tokens", "org_activity", "org_fleet_computers", "org_invites", "org_members", "orgs", "outreach_contacts", "passkey_challenges", "passkeys", "pending_auth_deletions", "pending_github_requests", "plugin_install_counts", "plugin_install_receipts", "privacy_case_events", "privacy_cases", "referral_credits", "schema_migrations", "share_invite_emails", "share_visitors", "signups", "sim_billing_details", "sim_invoice_lines", "sim_invoices", "sim_payment_methods", "sim_subscriptions", "staff_audit_log", "staff_members", "staff_notification_defaults", "staff_notification_prefs", "staff_push_subscriptions", "sync_blob_deletes", "sync_blob_refs", "sync_blobs", "sync_devices", "sync_key_wraps", "sync_keyrings", "sync_object_history", "sync_objects", "sync_usage", "trial_email_hashes", "used_unsubscribe_tokens", "users",
     ]);
   });
 
@@ -49,6 +50,7 @@ describe("parseSignup", () => {
     expect(parseSignup({ email: "a@b.co", list: "Bad List" }).ok).toBe(false);
     expect(parseSignup({ email: "a@b.co", list: "made-up" }).ok).toBe(false);
     expect(parseSignup({ email: "a@b.co", list: "app" }).ok).toBe(true);
+    expect(parseSignup({ email: "a@b.co", list: "cloud" }).ok).toBe(true);
   });
 
   it("keeps only a path for source and only utm_* keys", () => {
@@ -146,10 +148,125 @@ describe("POST /v1/signups", () => {
     expect(no.statusCode).toBe(403);
   });
 
+  // The browser saw a 204 while the service answered twice, logged a 500 and emailed an alert.
+  // Over a real socket: inject() hides the second answer.
+  it("answers a CORS preflight once, with no alert", async () => {
+    const alerts: string[] = [];
+    const app = buildServer({ db, allowedOrigins: [ORIGIN], alert: (summary) => alerts.push(summary) });
+    const base = await app.listen({ port: 0, host: "127.0.0.1" });
+    try {
+      for (const url of ["/v1/signups", "/v1/cloud/availability", "/v1/orgs"]) {
+        const res = await fetch(base + url, { method: "OPTIONS", headers: { origin: ORIGIN } });
+        expect(res.status, url).toBe(204);
+        expect(res.headers.get("access-control-allow-origin"), url).toBe(ORIGIN);
+      }
+      await new Promise((r) => setTimeout(r, 20)); // the second answer came after the first was out
+      expect(alerts).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("rate-limits per IP", async () => {
     const app = server({ max: 2, windowMs: 60_000 });
     expect((await post(app, { email: "a1@b.co" })).statusCode).toBe(202);
     expect((await post(app, { email: "a2@b.co" })).statusCode).toBe(202);
     expect((await post(app, { email: "a3@b.co" })).statusCode).toBe(429);
+  });
+
+  it("stores a cloud waitlist signup and validates the source from CLOUD_SOURCES", async () => {
+    const app = server();
+    const res = await post(app, { email: "cloud@example.com", list: "cloud", source: "pricing", marketing: true, policyVersion: "2026-12-07" });
+    expect(res.statusCode).toBe(202);
+    const { rows } = await db.query("select email, list, source, early_access from signups", []);
+    expect(rows).toEqual([{ email: "cloud@example.com", list: "cloud", source: "pricing", early_access: true }]);
+  });
+
+  it("tags cloud waitlist signups early_access when the account gate is set", async () => {
+    const app = buildServer({ db, allowedOrigins: [ORIGIN], accountsAllowedDomains: ["nekkolabs.com"] });
+    await post(app, { email: "early@example.com", list: "cloud" });
+    const { rows } = await db.query("select email, early_access from signups where list = 'cloud'", []);
+    expect(rows).toEqual([{ email: "early@example.com", early_access: true }]);
+  });
+
+  it("tags cloud signups early_access when NEKKO_CLOUD_SIGNUP_MODE=waitlist even without a gate", async () => {
+    const app = buildServer({ db, allowedOrigins: [ORIGIN], cloudSignupMode: "waitlist" });
+    await post(app, { email: "ea@example.com", list: "cloud" });
+    const { rows } = await db.query("select email, early_access from signups where list = 'cloud'", []);
+    expect(rows).toEqual([{ email: "ea@example.com", early_access: true }]);
+  });
+
+  it("rejects an unknown source for the cloud list but accepts known ones", async () => {
+    const app = server();
+    const withBadSource = await post(app, { email: "bad@example.com", list: "cloud", source: "/beta" });
+    expect(withBadSource.statusCode).toBe(202);
+    const { rows: rows1 } = await db.query("select source from signups where email = 'bad@example.com'", []);
+    expect(rows1).toEqual([{ source: null }]);
+    const withGoodSource = await post(app, { email: "good@example.com", list: "cloud", source: "account" });
+    expect(withGoodSource.statusCode).toBe(202);
+    const { rows: rows2 } = await db.query("select source from signups where email = 'good@example.com'", []);
+    expect(rows2).toEqual([{ source: "account" }]);
+  });
+});
+
+describe("GET /v1/cloud/availability", () => {
+  it("returns waitlist by default when no gate and no explicit mode (safe deploy default)", async () => {
+    const app = server();
+    const res = await app.inject({ method: "GET", url: "/v1/cloud/availability" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ signups: "waitlist" });
+  });
+
+  it("returns waitlist when the account gate is set", async () => {
+    const app = buildServer({ db, allowedOrigins: [ORIGIN], accountsAllowedDomains: ["nekkolabs.com"] });
+    const res = await app.inject({ method: "GET", url: "/v1/cloud/availability" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ signups: "waitlist" });
+  });
+
+  it("honours NEKKO_CLOUD_SIGNUP_MODE=waitlist even without a gate", async () => {
+    const app = buildServer({ db, allowedOrigins: [ORIGIN], cloudSignupMode: "waitlist" });
+    const res = await app.inject({ method: "GET", url: "/v1/cloud/availability" });
+    expect(res.json()).toEqual({ signups: "waitlist" });
+  });
+
+  it("honours NEKKO_CLOUD_SIGNUP_MODE=open even with a gate set", async () => {
+    const app = buildServer({ db, allowedOrigins: [ORIGIN], accountsAllowedDomains: ["nekkolabs.com"], cloudSignupMode: "open" });
+    const res = await app.inject({ method: "GET", url: "/v1/cloud/availability" });
+    expect(res.json()).toEqual({ signups: "open" });
+  });
+
+  it("returns CORS headers for any origin", async () => {
+    const app = server();
+    const res = await app.inject({ method: "GET", url: "/v1/cloud/availability", headers: { origin: "https://app.example.com" } });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["access-control-allow-origin"]).toBe("https://app.example.com");
+  });
+});
+
+describe("response headers", () => {
+  it("keep pages out of frames and run only the scripts we ship, and stop type guessing everywhere", async () => {
+    const app = buildServer({ db, allowedOrigins: [] });
+    for (const url of ["/v1/signups/confirm?token=x", "/v1/signups/unsubscribe?token=x", "/v1/newsletters/unsubscribe?token=x"]) {
+      const res = await app.inject({ method: "GET", url });
+      expect(res.headers["content-type"], url).toContain("text/html");
+      expect(res.headers["content-security-policy"], url).toMatch(/default-src 'none'.*form-action 'self'.*frame-ancestors 'none'/);
+      expect(res.headers["x-content-type-options"], url).toBe("nosniff");
+      // Only our own inline scripts, each allowed by its hash; from elsewhere, only the website's fonts.
+      const policy = String(res.headers["content-security-policy"]);
+      expect(policy, url).not.toMatch(/script-src[^;]*(unsafe|https?:|\*|'self')/);
+      const scripts = res.body.split("<script").slice(1);
+      for (const s of scripts) {
+        const code = s.slice(1, s.indexOf("</script>"));
+        expect(s[0], url).toBe(">");
+        expect(policy, url).toContain(`'sha256-${createHash("sha256").update(code).digest("base64")}'`);
+      }
+      expect(res.body).not.toMatch(/@import/);
+      for (const l of res.body.split("<link").slice(1)) expect(l, url).toMatch(/^ rel="preload" as="font" [^>]*href="https:\/\/nekkoagent\.com\/fonts\//);
+    }
+    const json = await app.inject({ method: "GET", url: "/healthz" });
+    expect(json.headers["x-content-type-options"]).toBe("nosniff");
+    expect(json.headers["content-security-policy"]).toBeUndefined();
+    await app.close();
   });
 });

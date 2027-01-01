@@ -61,7 +61,7 @@ class ImageChatEvidenceTest {
         compose.setContent { NekkoTheme(dark = false) { NewChatScreen(repo, onBack = {}, onPair = {}, onCreated = { created = it }) } }
         settle()
         if (!before) {
-            compose.onNode(androidx.compose.ui.test.hasContentDescription("Add")).performClick()
+            compose.onNodeWithTag("newChat.mode").performClick()
             compose.onNodeWithTag("newChat.kind.photo").performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("image.model.flux").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("image.model.flux").performClick()

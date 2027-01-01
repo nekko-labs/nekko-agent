@@ -10,25 +10,19 @@ import {
   DEFAULT_TURN_WRAPPER,
   LEGACY_ACCENTS,
   MARKET_SKILLS,
-  MODEL_PRICING,
   OFFLINE_BLOCKED_AGENT_TOOLS,
   ORCHESTRATION_STRATEGIES,
   SKILLS,
   SPEC_METHODOLOGIES,
   TOOL_CATEGORY_OF,
-  VAIZER_CATALOG_URL,
-  VAIZER_REPO,
-  VAIZER_SNAPSHOT,
   WORKFLOW_ACTIONS,
   WORKFLOW_TEMPLATES,
   ANSWER_MENTIONS_TEMPLATE_ID,
-  workModePrompts,
 } from './index.js';
-import { MODEL_PRICING_SNAPSHOT } from './model-pricing-snapshot.js';
 
 /**
  * Data the engine crates embed whose source is this package: the skills
- * catalog, the spec methodologies, the accents, model pricing, the turn
+ * catalog, the spec methodologies, the accents, the turn
  * catalog's shared parts and the workflow catalog. Each crate file must hold
  * these keys exactly as this package defines them; its other keys are the
  * engine's own (recorded from the deleted TS engine) and are not checked here.
@@ -50,14 +44,11 @@ function embedded(file: string, keys: Record<string, unknown>): void {
 }
 
 describe('engine data from this package', () => {
-  it('skills: the catalog, the built-ins and the Vaizer snapshot', () => {
+  it('skills: the catalog and the built-ins', () => {
     embedded('nekko-workspace/src/skills-data.json', {
       market: MARKET_SKILLS,
       builtin: SKILLS,
       builtinNames: SKILLS.map((s) => s.name),
-      vaizerSnapshot: VAIZER_SNAPSHOT,
-      vaizerCatalogUrl: VAIZER_CATALOG_URL,
-      vaizerRepo: VAIZER_REPO,
     });
   });
 
@@ -69,10 +60,6 @@ describe('engine data from this package', () => {
     embedded('nekko-settings/src/defaults.json', { defaultAccent: DEFAULT_ACCENT, legacyAccents: LEGACY_ACCENTS });
   });
 
-  it('model pricing', () => {
-    embedded('nekko-usage/src/pricing.json', { family: MODEL_PRICING, published: MODEL_PRICING_SNAPSHOT.models });
-  });
-
   it("the turn catalog's shared parts", () => {
     embedded('nekko-turn/src/catalog.json', {
       defaultTurnWrapper: DEFAULT_TURN_WRAPPER,
@@ -82,13 +69,12 @@ describe('engine data from this package', () => {
       askUnattended: ASK_UNATTENDED,
       toolCategories: TOOL_CATEGORY_OF,
       offlineBlockedTools: OFFLINE_BLOCKED_AGENT_TOOLS,
-      workModePrompts: workModePrompts(),
     });
   });
 
   it('the workflow catalog', () => {
     embedded('nekko-automation/src/catalog.json', {
-      actions: WORKFLOW_ACTIONS.map((a) => ({ op: a.op, connector: a.connector ?? null })),
+      actions: WORKFLOW_ACTIONS.map((a) => ({ op: a.op, connector: a.connector ?? null, ...(a.sends ? { sends: true } : {}) })),
       connectors: CONNECTOR_CATALOG.map((c) => ({ kind: c.kind, label: c.label })),
     });
   });

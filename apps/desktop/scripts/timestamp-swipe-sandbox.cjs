@@ -6,19 +6,16 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through chat-search-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Launch through chat-search-integration.cjs');
 const base = !!process.env.NEKKO_TEST_REVISION;
 const dir = path.join(out, base ? 'timing-before' : 'timing-after');
 fs.rmSync(dir, { recursive: true, force: true });
 fs.mkdirSync(dir, { recursive: true });
-app.setPath('userData', path.join(dir, 'profile'));
-app.setPath('sessionData', path.join(dir, 'profile'));
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+useProfile(app, dir, { sessionData: true });
 
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((request, done) => done({ cancel: !/^(file:|data:|blob:)/.test(request.url) }));
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, done) => done(false));
+  isolate(session);
   const left = Math.min(...screen.getAllDisplays().map(d => d.bounds.x));
   // macOS moves a shown off-screen window back onto a display, so it is never shown.
   const win = new BrowserWindow({
@@ -61,9 +58,9 @@ app.whenReady().then(async () => {
       win.webContents.sendInputEvent({type:'mouseDown',...origin,button:'left',clickCount:1});
       win.webContents.sendInputEvent({type:'mouseMove',x:origin.x-112,y:origin.y,button:'left'});
       await sleep(900);
-      const state = await run(`(()=>{const s=document.querySelector('[data-transcript-scroll]');return {reveal:s.style.getPropertyValue('--vt-reveal'),swiping:s.classList.contains('vt-swiping'),scrollLeft:s.scrollLeft}})()`);
+      const state = await run(`(()=>{const s=document.querySelector('[data-transcript-scroll]');const l=s.querySelector('[data-vt-shift]')||s.querySelector('.vt-list');return {reveal:l.style.transform,swiping:s.classList.contains('vt-swiping'),scrollLeft:s.scrollLeft}})()`);
       report.measures['held-'+width] = state;
-      if (!base) check('stationary drag stays revealed at '+width, state.reveal==='112px' && state.swiping);
+      if (!base) check('stationary drag stays revealed at '+width, state.reveal==='translateX(-112px)' && state.swiping);
       await capture('held-'+width);
       if (!base) check('no horizontal scroll at '+width, state.scrollLeft===0);
       // Measure the actual pseudo-element text, not just its opacity.

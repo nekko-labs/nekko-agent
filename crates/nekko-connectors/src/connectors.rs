@@ -45,6 +45,11 @@ pub async fn fetch(
     let query = query.filter(|q| !q.is_empty());
     match kind {
         "github" => github_fetch(http, token, query, settings).await,
+        "ghe" => ghe_fetch(http, token, query, settings).await,
+        "gitea" => gitea_fetch(http, token, query, settings, "gitea").await,
+        "forgejo" => gitea_fetch(http, token, query, settings, "forgejo").await,
+        "bitbucket" => bitbucket_fetch(http, token, query, settings).await,
+        "azure" => azure_fetch(http, token, query, settings).await,
         "linear" => linear_fetch(http, token, query).await,
         "slack" => slack_fetch(http, token, query).await,
         "discord" => {
@@ -76,6 +81,7 @@ pub async fn fetch(
         "todoist" => todoist_fetch(http, token, query).await,
         "clickup" => clickup_fetch(http, token, query, settings).await,
         "tasksfile" => tasks_file_fetch(query, settings),
+        "applenotes" | "applereminders" => crate::apple::fetch(kind, query).await,
         "floop" => floop_fetch(http, token, query, settings).await,
         "gmail" => {
             let url = format!(
@@ -364,7 +370,14 @@ fn slack_error(json: &Value) -> String {
     format!("Slack: {}", json.get("error").filter(|e| !e.is_null()).map_or("error".into(), nekko_js::display))
 }
 
-async fn slack_fetch(http: &dyn Http, token: &str, query: Option<&str>) -> Result<Value, String> {
+/// Whether an answer says Slack no longer takes the token.
+pub fn slack_signed_out(text: &str) -> bool {
+    ["invalid_auth", "not_authed", "token_expired", "token_revoked", "account_inactive"]
+        .iter()
+        .any(|w| text.contains(w))
+}
+
+pub(crate) async fn slack_fetch(http: &dyn Http, token: &str, query: Option<&str>) -> Result<Value, String> {
     let url = match query {
         Some(q) => format!("https://slack.com/api/search.messages?query={}&count=20", encode_uri_component(q)),
         None => "https://slack.com/api/conversations.list?limit=50&exclude_archived=true".to_string(),
@@ -412,6 +425,9 @@ async fn slack_fetch(http: &dyn Http, token: &str, query: Option<&str>) -> Resul
     ))
 }
 
+/// Most pages of channels one name is looked for in.
+const SLACK_CHANNEL_PAGES: usize = 10;
+
 async fn slack_poll(http: &dyn Http, token: &str, settings: &Value, cursor: f64) -> Result<Value, String> {
     let want = setting(Some(settings), "channel");
     if want.is_empty() {
@@ -419,17 +435,25 @@ async fn slack_poll(http: &dyn Http, token: &str, settings: &Value, cursor: f64)
     }
     let mut channel_id = want.strip_prefix('#').unwrap_or(&want).to_string();
     if want.starts_with('#') {
-        let list = slack_get(
-            http,
-            token,
-            "https://slack.com/api/conversations.list?limit=200&exclude_archived=true&types=public_channel,private_channel".into(),
-        )
-        .await?;
-        if !nekko_js::truthy(list.get("ok")) {
-            return Err(slack_error(&list));
+        let (mut found, mut next) = (None, String::new());
+        // 200 at a time: a workspace with more has the rest on the pages after.
+        for _ in 0..SLACK_CHANNEL_PAGES {
+            let mut url = "https://slack.com/api/conversations.list?limit=200&exclude_archived=true&types=public_channel,private_channel".to_string();
+            if !next.is_empty() {
+                url.push_str(&format!("&cursor={}", encode_uri_component(&next)));
+            }
+            let list = slack_get(http, token, url).await?;
+            if !nekko_js::truthy(list.get("ok")) {
+                return Err(slack_error(&list));
+            }
+            found = arr(list.get("channels"))
+                .into_iter()
+                .find(|c| c.get("name").and_then(Value::as_str) == Some(&channel_id));
+            next = or_empty(at(&list, &["response_metadata", "next_cursor"]));
+            if found.is_some() || next.is_empty() {
+                break;
+            }
         }
-        let found =
-            arr(list.get("channels")).into_iter().find(|c| c.get("name").and_then(Value::as_str) == Some(&channel_id));
         let Some(found) = found else { return Err(format!("Slack channel \"{want}\" not found.")) };
         channel_id = string(found.get("id"));
     }
@@ -775,6 +799,41 @@ async fn teams_fetch(
     Err("Teams needs an incoming webhook URL or a Microsoft Graph token.".into())
 }
 
+/// One connector entry's read. A key-based entry is `fetch`; an entry an
+/// account serves (`accountRead`: `{ label, selection, appKey }`, the token
+/// already renewed by the daemon) reads through its sign-in and labels each
+/// item's subtitle with the account.
+pub async fn fetch_entry(http: &dyn Http, c: &Value, query: Option<&str>) -> Result<Value, String> {
+    let kind = c.get("kind").and_then(Value::as_str).unwrap_or("");
+    let token = c.get("token").map(nekko_js::display).unwrap_or_default();
+    let Some(read) = c.get("accountRead").filter(|r| r.is_object()) else {
+        return fetch(http, kind, &token, query, c.get("settings")).await;
+    };
+    let selection = read.get("selection").cloned().unwrap_or(json!({}));
+    let app_key = read.get("appKey").and_then(Value::as_str).unwrap_or("");
+    let now_ms = read.get("nowMs").and_then(Value::as_f64).unwrap_or_else(nekko_js::now_ms_f64);
+    let r = crate::account_reads::Read {
+        kind,
+        token: &token,
+        query: query.filter(|q| !q.is_empty()),
+        selection: &selection,
+        app_key,
+        now_ms,
+    };
+    let mut items = crate::account_reads::fetch(http, &r).await?;
+    let label = read.get("label").and_then(Value::as_str).unwrap_or("");
+    if !label.is_empty()
+        && let Value::Array(list) = &mut items
+    {
+        for item in list {
+            let sub = item.get("subtitle").and_then(Value::as_str).unwrap_or("");
+            let labelled = if sub.is_empty() { label.to_string() } else { format!("{label} \u{b7} {sub}") };
+            item["subtitle"] = json!(labelled);
+        }
+    }
+    Ok(items)
+}
+
 /// `collectConnectorSnippets(query)`: up to five resources from every
 /// connected connector with a token, as context snippets. A connector that
 /// fails adds nothing; if they all take longer than `timeout`, none are used.
@@ -793,8 +852,7 @@ pub async fn snippets(
     }
     let fetches = live.iter().map(|c| async move {
         let kind = c.get("kind").and_then(Value::as_str).unwrap_or("");
-        let token = c.get("token").map(nekko_js::display).unwrap_or_default();
-        match fetch(http, kind, &token, query, c.get("settings")).await {
+        match fetch_entry(http, c, query).await {
             Ok(Value::Array(resources)) => resources
                 .iter()
                 .take(5)
@@ -957,14 +1015,8 @@ async fn todoist_fetch(http: &dyn Http, token: &str, query: Option<&str>) -> Res
     Ok(matching(items, query))
 }
 
-/// A Floop server (github.com/nekko-labs/floop): the token owner's open tasks, people's and
-/// agents' alike, newest work first as the server orders them. `settings.url` is the server.
-async fn floop_fetch(
-    http: &dyn Http,
-    token: &str,
-    query: Option<&str>,
-    settings: Option<&Value>,
-) -> Result<Value, String> {
+/// The Floop server from `settings.url`, without a trailing slash: https, or http on this computer.
+pub(crate) fn floop_site(settings: Option<&Value>) -> Result<String, String> {
     let site = setting(settings, "url").trim_end_matches('/').to_string();
     if site.is_empty() {
         return Err("Floop needs the server URL as well as the token.".into());
@@ -974,6 +1026,18 @@ async fn floop_fetch(
     if u.protocol != "https:" && !(local && u.protocol == "http:") {
         return Err("Floop server URL must be https.".into());
     }
+    Ok(site)
+}
+
+/// A Floop server (github.com/nekko-labs/floop): the token owner's open tasks, people's and
+/// agents' alike, newest work first as the server orders them. `settings.url` is the server.
+async fn floop_fetch(
+    http: &dyn Http,
+    token: &str,
+    query: Option<&str>,
+    settings: Option<&Value>,
+) -> Result<Value, String> {
+    let site = floop_site(settings)?;
     let search = query.map(|q| format!("&q={}", encode_uri_component(q))).unwrap_or_default();
     let url = format!("{site}/api/v1/items?assignee=me&open=true&limit=100{search}");
     let auth = format!("Bearer {token}");
@@ -1094,6 +1158,151 @@ pub fn parse_tasks_markdown(text: &str, path: &str) -> Vec<Value> {
         ]));
     }
     out
+}
+
+/// GitHub Enterprise Server: validates by hitting `{site}/api/v3/user`.
+async fn ghe_fetch(
+    http: &dyn Http,
+    token: &str,
+    _query: Option<&str>,
+    settings: Option<&Value>,
+) -> Result<Value, String> {
+    let raw_site = setting(settings, "site");
+    let site = raw_site.trim_end_matches('/');
+    if site.is_empty() {
+        return Err("GitHub Enterprise Server needs the instance URL.".into());
+    }
+    let u = js::parse_url(site).ok_or_else(|| format!("GHE instance URL \"{site}\" isn't a valid URL."))?;
+    if u.protocol != "https:" {
+        return Err("The GHE instance URL must be https.".into());
+    }
+    let url = format!("{site}/api/v3/user");
+    let res = send(http, with_headers(Request::get(url, &[]), github_headers(token))).await?;
+    ok_or(&res, "GitHub Enterprise Server")?;
+    let user = js::parse_json(&res.body)?;
+    Ok(Value::Array(vec![obj(vec![
+        ("id", Some(json!(string(user.get("id"))))),
+        ("title", user.get("login").cloned()),
+        ("subtitle", Some(json!("GitHub Enterprise Server account"))),
+        ("body", Some(json!(""))),
+    ])]))
+}
+
+/// Gitea/Forgejo: validates by hitting `{site}/api/v1/user`.
+async fn gitea_fetch(
+    http: &dyn Http,
+    token: &str,
+    _query: Option<&str>,
+    settings: Option<&Value>,
+    kind: &str,
+) -> Result<Value, String> {
+    let raw_site = setting(settings, "site");
+    let site = raw_site.trim_end_matches('/');
+    if site.is_empty() {
+        return Err(format!("{} needs the instance URL.", capitalize_kind(kind)));
+    }
+    let u = js::parse_url(site).ok_or_else(|| format!("{kind} instance URL \"{site}\" isn't a valid URL."))?;
+    let local = matches!(u.hostname.as_str(), "localhost" | "127.0.0.1" | "[::1]");
+    if u.protocol != "https:" && !(local && u.protocol == "http:") {
+        return Err(format!("{} instance URL must be https.", capitalize_kind(kind)));
+    }
+    let url = format!("{site}/api/v1/user");
+    let res = send(
+        http,
+        with_headers(
+            Request::get(url, &[("Authorization", &format!("token {token}"))]),
+            vec![("User-Agent".into(), "nekko-agent".into())],
+        ),
+    )
+    .await?;
+    ok_or(&res, capitalize_kind(kind))?;
+    let user = js::parse_json(&res.body)?;
+    Ok(Value::Array(vec![obj(vec![
+        ("id", Some(json!(string(user.get("id"))))),
+        ("title", user.get("login").cloned()),
+        ("subtitle", Some(json!(format!("{} account", capitalize_kind(kind))))),
+        ("body", Some(json!(""))),
+    ])]))
+}
+
+/// Bitbucket Cloud: validates by hitting `https://api.bitbucket.org/2.0/user`.
+async fn bitbucket_fetch(
+    http: &dyn Http,
+    token: &str,
+    _query: Option<&str>,
+    settings: Option<&Value>,
+) -> Result<Value, String> {
+    let workspace = setting(settings, "workspace");
+    if workspace.is_empty() {
+        return Err("Bitbucket Cloud needs a workspace name as well as an app password.".into());
+    }
+    // Bitbucket Cloud Basic auth uses an empty username with the app password.
+    let creds = base64::engine::general_purpose::STANDARD.encode(format!(":{token}"));
+    let auth = format!("Basic {creds}");
+    let res = send(
+        http,
+        with_headers(
+            Request::get("https://api.bitbucket.org/2.0/user".to_string(), &[]),
+            vec![("Authorization".into(), auth), ("User-Agent".into(), "nekko-agent".into())],
+        ),
+    )
+    .await?;
+    ok_or(&res, "Bitbucket")?;
+    let user = js::parse_json(&res.body)?;
+    let display = or_empty(user.get("display_name"));
+    Ok(Value::Array(vec![obj(vec![
+        ("id", user.get("account_id").cloned()),
+        ("title", Some(json!(display))),
+        ("subtitle", Some(json!("Bitbucket Cloud account"))),
+        ("body", Some(json!(""))),
+    ])]))
+}
+
+/// Azure DevOps: validates by hitting the profile API.
+async fn azure_fetch(
+    http: &dyn Http,
+    token: &str,
+    _query: Option<&str>,
+    settings: Option<&Value>,
+) -> Result<Value, String> {
+    let org_url = setting(settings, "orgUrl");
+    let org_url = org_url.trim_end_matches('/');
+    if org_url.is_empty() {
+        return Err("Azure DevOps needs the organization URL as well as a PAT.".into());
+    }
+    let creds = base64::engine::general_purpose::STANDARD.encode(format!(":{token}"));
+    let auth = format!("Basic {creds}");
+    let res = send(
+        http,
+        with_headers(
+            Request::get(
+                "https://app.vssps.visualstudio.com/_apis/profile/profiles/me?api-version=7.0".to_string(),
+                &[],
+            ),
+            vec![("Authorization".into(), auth), ("User-Agent".into(), "nekko-agent".into())],
+        ),
+    )
+    .await?;
+    ok_or(&res, "Azure DevOps")?;
+    let profile = js::parse_json(&res.body)?;
+    let display = or_empty(profile.get("displayName"));
+    Ok(Value::Array(vec![obj(vec![
+        ("id", profile.get("id").cloned()),
+        ("title", Some(json!(display))),
+        ("subtitle", Some(json!("Azure DevOps account"))),
+        ("body", Some(json!(""))),
+    ])]))
+}
+
+fn capitalize_kind(kind: &str) -> &'static str {
+    match kind {
+        "gitea" => "Gitea",
+        "forgejo" => "Forgejo",
+        "bitbucket" => "Bitbucket",
+        "azure" => "Azure DevOps",
+        "ghe" => "GitHub Enterprise Server",
+        _ => "Unknown",
+    }
 }
 
 fn tasks_file_fetch(query: Option<&str>, settings: Option<&Value>) -> Result<Value, String> {

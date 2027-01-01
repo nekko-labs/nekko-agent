@@ -27,9 +27,9 @@ const a: WbPane = { id: 'a', kind: 'chat', refId: 'chat-a' };
 const b: WbPane = { id: 'b', kind: 'chat', refId: 'chat-b' };
 const t: WbPane = { id: 't', kind: 'terminal', refId: 'term' };
 const root: WbSplit = { id: 'split', dir: 'row', children: [a, b, t], sizes: [0.5, 0.3, 0.2] };
-const state = (patch: Partial<CommandWallState> = {}): CommandWallState => ({ ...DEFAULT_WALL_STATE, root, layout: { mode: 'grid', cols: 3, rows: 2, fixedGrid: false }, folded: {}, ...patch });
+const state = (patch: Partial<CommandWallState> = {}): CommandWallState => ({ ...DEFAULT_WALL_STATE, root, layout: { mode: 'grid', fixedGrid: false }, folded: {}, ...patch });
 /** `fixed` is Dynamic with Fixed grid on. */
-const layout = (mode: 'grid' | 'focus' | 'fixed', cols = 2, rows = 1) => ({ mode: mode === 'fixed' ? 'grid' as const : mode, cols, rows, fixedGrid: mode === 'fixed' });
+const layout = (mode: 'grid' | 'focus' | 'fixed') => ({ mode: mode === 'fixed' ? 'grid' as const : mode, fixedGrid: mode === 'fixed' });
 
 function wall(s: CommandWallState, addContent?: React.ReactNode) {
   return <CommandWall state={s} setState={vi.fn()} sessions={[]} terminals={[]} running={new Set()} pending={{}} childrenOf={new Map()} projects={[]} flash={null} selectedId={null} onSelect={vi.fn()} onAspect={vi.fn()} onOpenChat={vi.fn()} onOpenTerminal={vi.fn()} onNewChat={vi.fn()} onNewTerminal={vi.fn()} onAddWindow={vi.fn()} addContent={addContent} />;
@@ -38,7 +38,7 @@ function wall(s: CommandWallState, addContent?: React.ReactNode) {
 describe('empty zone', () => {
   it('shows the sleeping Nekko and the plus menu options, Agent in the accent colour', () => {
     const z: WbPane = { id: 'z', kind: 'zone', refId: 'z', zone: 'Zone 1' };
-    const html = renderToStaticMarkup(wall(state({ root: z, layout: layout('grid', 1, 1) })));
+    const html = renderToStaticMarkup(wall(state({ root: z, layout: layout('grid') })));
     expect(html).toContain('wall-zone-art pixel-sleeping');
     expect([...html.matchAll(/data-zone-create="(\w+)"/g)].map((m) => m[1])).toEqual(['chat', 'image', 'video', 'terminal']);
     expect(html).toMatch(/class="btn btn-ghost wall-zone-option text-accent" data-zone-create="chat"/);
@@ -58,7 +58,7 @@ describe('command wall geometry', () => {
   });
   it.each(['grid', 'fixed'] as const)('fits %s windows into the space remaining above the composer', (mode) => {
     const before = JSON.stringify(root);
-    const g = commandWallGeometry(state({ layout: layout(mode, 3, 2) }), 2400, 600);
+    const g = commandWallGeometry(state({ layout: layout(mode) }), 2400, 600);
     expect(g.stageHeight).toBeLessThanOrEqual(600);
     for (const pane of g.panes.values()) expect(pane.y + pane.height).toBeLessThanOrEqual(600);
     expect(JSON.stringify(root)).toBe(before);
@@ -169,19 +169,39 @@ describe('command wall geometry', () => {
   });
 
   it('keeps Grid (fixed) overflow scrollable without a deck or an Add rail', () => {
-    const g = commandWallGeometry(state({ layout: layout('fixed') }), 1000, 700);
-    expect(g.add).toEqual({ x: 1000, y: 1408, width: 0, height: 0 });
-    expect(g.height).toBe(1408);
+    // Twelve windows make 6 x 2; on a short stage the rows stay 160 px and scroll.
+    const many: WbSplit = { id: 'many', dir: 'row', children: Array.from({ length: 12 }, (_, i): WbPane => ({ id: `w${i}`, kind: 'chat', refId: `w${i}` })), sizes: Array(12).fill(1 / 12) };
+    const g = commandWallGeometry(state({ root: many, layout: layout('fixed') }), 1000, 240);
+    expect(g.add).toEqual({ x: 1000, y: 328, width: 0, height: 0 });
+    expect(g.height).toBe(328);
     expect(g.deck.size).toBe(0);
     const opened = commandWallGeometry(state({ layout: layout('fixed') }), 1000, 700, new Set(), true);
     // Opening Add takes the next free cell, beside the last window.
-    expect(opened.add).toEqual({ x: 504, y: 708, width: 496, height: 700 });
+    expect(opened.add).toEqual({ x: 504, y: 354, width: 496, height: 346 });
+  });
+
+  it('picks the fixed grid from how many windows are open and the shape of the wall', () => {
+    const shape = (count: number, width: number, height: number) => {
+      const children = Array.from({ length: count }, (_, i): WbPane => ({ id: `w${i}`, kind: 'chat', refId: `w${i}` }));
+      const tree: WbSplit = { id: 'many', dir: 'row', children, sizes: children.map(() => 1 / count) };
+      const g = commandWallGeometry(state({ root: tree, layout: layout('fixed') }), width, height);
+      const panes = [...g.panes.values()];
+      return [new Set(panes.map((p) => p.x)).size, new Set(panes.map((p) => p.y)).size, g.empty.length];
+    };
+    expect(shape(2, 1600, 900)).toEqual([2, 1, 0]);
+    // Side panels leave an almost square wall: still two columns, not two strips.
+    expect(shape(2, 1108, 842)).toEqual([2, 1, 0]);
+    expect(shape(4, 1600, 900)).toEqual([2, 2, 0]);
+    expect(shape(5, 1600, 900)).toEqual([3, 2, 1]);
+    expect(shape(6, 1600, 900)).toEqual([3, 2, 0]);
+    // A tall wall stacks where a wide one goes side by side.
+    expect(shape(2, 700, 1100)).toEqual([1, 2, 0]);
   });
 
   it('lists the unfilled Grid squares for placeholders, and none in Dynamic or on a phone', () => {
-    // Three windows in a 3×2 Grid leave the bottom row empty.
-    const g = commandWallGeometry(state({ layout: layout('fixed', 3, 2) }), 1000, 700);
-    expect(g.empty).toHaveLength(3);
+    // Three windows in a 2 x 2 grid leave one square empty.
+    const g = commandWallGeometry(state({ layout: layout('fixed') }), 1000, 700);
+    expect(g.empty).toHaveLength(1);
     expect(g.empty.every((r) => r.y > 0 && r.width > 0 && r.height > 0)).toBe(true);
     for (const cell of g.empty) for (const pane of g.panes.values()) {
       const overlapW = Math.min(pane.x + pane.width, cell.x + cell.width) - Math.max(pane.x, cell.x);
@@ -189,8 +209,8 @@ describe('command wall geometry', () => {
       expect(overlapW > 0 && overlapH > 0).toBe(false);
     }
     expect(commandWallGeometry(state(), 1000, 700).empty).toEqual([]);
-    expect(commandWallGeometry(state({ layout: layout('fixed', 3, 2) }), 400, 700).empty).toEqual([]);
-    const html = renderToStaticMarkup(wall(state({ layout: layout('fixed', 3, 2) })));
+    expect(commandWallGeometry(state({ layout: layout('fixed') }), 400, 700).empty).toEqual([]);
+    const html = renderToStaticMarkup(wall(state({ layout: layout('fixed') })));
     expect(html).not.toContain('data-wall-empty-cell'); // unmeasured: nothing drawn yet
   });
 
@@ -333,7 +353,9 @@ describe('click-only wall insertion and composer framing', () => {
     const css = stylesheet('styles.css');
     expect(cssRule(css, '.wall-composer')).toMatchObject({ position: 'relative', width: '75%', 'max-width': '100%', 'flex-shrink': '0', background: 'transparent', 'box-shadow': 'none' });
     expect(cssRule(css, '.wall-composer .composer').background).toBe('var(--win)');
-    expect(cssRule(css, '.send-avatar')['margin-right']).toBe('4px');
+    // Send ends on the bar's 8px edge, the same edge as the context meter under it (#4851).
+    expect(cssRule(css, '.send-avatar')['margin-right']).toBeUndefined();
+    expect(cssRule(css, '.wall-send')['margin-right']).toBeUndefined();
   });
 });
 
@@ -409,6 +431,7 @@ describe('focus full-height chat', () => {
 // effects (a timer and a layout cleanup) that a server render never runs.
 it('never saves or flushes a draft from a transcript surface (source pin)', () => {
   const source = readFileSync(new URL('./ChatPane.tsx', import.meta.url), 'utf8');
-  expect(source).toMatch(/if \(readOnly \|\| surface === 'transcript'\) return;\s*const t = setTimeout\(\(\) => saveDraft\(/);
-  expect(source).toMatch(/if \(surface === 'transcript' \|\| readOnly\) return;[^]{0,400}const flush = \(\) => saveDraft\(/);
+  expect(source).toContain("const editableComposer = !readOnly && surface !== 'transcript';");
+  expect(source).toMatch(/if \(!editableComposer \|\| !current\) return;[^]{0,250}current\.update\(next\)/);
+  expect(source).toMatch(/if \(!editableComposer\) return;\s*const current = attachHostDraft\([^]{0,150}const flush = \(\) => current\.flush\(\)/);
 });

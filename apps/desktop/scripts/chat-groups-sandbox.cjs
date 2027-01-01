@@ -1,23 +1,21 @@
 // Chat groups evidence: clusters, tags on cards, the Groups and Tags picker, the create
-// form and colour picker, the menus, the header crumb, the composer button, empty
+// form and colour picker, the menus, the header crumb, empty
 // buckets and a drag-over, in the default (dark) theme; NEKKO_THEMES=dark,light adds light. Synthetic chats only; hidden, off-screen, non-focusable,
 // isolated profile. Launch through layout-evidence-integration.cjs with
 // NEKKO_LAYOUT_FIXTURE=chat-groups-fixture.tsx and NEKKO_LAYOUT_SANDBOX=chat-groups-sandbox.cjs.
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through layout-evidence-integration.cjs');
-app.setPath('userData', path.join(out, 'profile'));
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir();
+useProfile(app, out);
 app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('force-device-scale-factor', '1');
 // Values put into page code: JSON, with the characters that could end a script or a line escaped.
 const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const report = { captures: [], errors: [] };
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session, { devtools: true });
   const minX = Math.min(...screen.getAllDisplays().map(d => d.bounds.x)), minY = Math.min(...screen.getAllDisplays().map(d => d.bounds.y));
   const win = new BrowserWindow({ width: 800, height: 1500, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: minX - 2000, y: minY - 1700, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.on('focus', () => report.errors.push('took focus'));
@@ -126,21 +124,6 @@ app.whenReady().then(async () => {
       // The chat header's crumb: a named group in its colour, an unnamed group's dot.
       await load(`${q}&view=header`);
       await shot('17-header-breadcrumb-named-and-unnamed-group', pad(union(await rectOf('[data-crumb-strip="h1"]'), await rectOf('[data-crumb-strip="h2"]')), 16));
-
-      // The composer button on a new chat: empty, picker open, a held choice.
-      await load(`${q}&view=composer`);
-      await shot('18-composer-button-empty', pad(await rectOf('[data-composer-bar]'), 16));
-      await click('[data-chat-group-tag-button]'); await sleep(600);
-      await shot('19-composer-picker-open', pad(union(await rectOf('[data-composer-bar]'), await rectOf('[data-chat-group-tag-popover]')), 16));
-      await click('[data-picker-group]'); await sleep(400);
-      if (await rectOf('[data-chat-group-tag-popover]')) {
-        await run(`document.querySelector('[data-picker-tag="urgent"]')?.click()`); await sleep(300);
-      } else {
-        await click('[data-chat-group-tag-button]'); await sleep(500);
-        await click('[data-picker-tag="urgent"]'); await sleep(300);
-      }
-      await closeMenus();
-      await shot('20-composer-button-with-held-choice', pad(await rectOf('[data-composer-bar]'), 16));
     }
   } catch (e) { report.errors.push(String(e && e.stack || e)); process.exitCode = 1; }
   fs.writeFileSync(path.join(out, 'report.json'), js(report, null, 2));

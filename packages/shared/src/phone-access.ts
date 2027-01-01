@@ -12,11 +12,27 @@
  * phone's own app lock is not a boundary; this is.
  */
 
+import { SHAPE_APPS } from './workflows.js';
 import { clientMessageIdOf } from './chat.js';
 import { PHONE_IMAGE_POLICY, phoneImageModels, phoneImageParamsProblem, phoneImageRequestProblem } from './phone-access-image.js';
+import {
+  PHONE_VOICE_POLICY,
+  phoneVoiceFetchProblem,
+  phoneVoiceFetchView,
+  phoneVoiceMessage,
+  phoneVoiceOptionsView,
+  phoneVoiceParamsProblem,
+  phoneVoiceRedoProblem,
+  phoneVoiceRequestProblem,
+  PHONE_VOICE_REDO_CHANNELS,
+} from './phone-access-voice.js';
+import type { ImageCompanionRole } from './engine.js';
+import { interpretOk, voiceListOk } from './voice.js';
 import { SERVICE_CHANNELS, SERVICE_READ_CHANNELS, SERVICE_CHANGE_CHANNELS } from './service-management.js';
 import { COMPUTER_ICONS } from './computers.js';
+import { PHONE_AUTOMATION_CHANNELS, PHONE_AUTOMATION_READ_CHANNELS, phoneAutomationAnswersOk, phoneAutomationsPolicy } from './phone-automations.js';
 import { skillTurnText } from './skills.js';
+import { isTone, readTone, TONES, withTone } from './tone.js';
 import { stepUpPolicy, STEP_UP_CHALLENGE } from './step-up.js';
 import { phoneChangesView, PHONE_CHANGES_VIEW } from './phone-changes.js';
 import {
@@ -67,6 +83,8 @@ import {
   PHONE_MONITOR_VIEW,
   PHONE_PR_VIEW,
   PHONE_PROMPT_VIEW,
+  PHONE_MCP_SERVER_VIEW,
+  PHONE_CONNECTOR_VIEW,
   PHONE_QUEUE_EDIT_KEYS,
   PHONE_TASK_VIEW,
   PHONE_VIEWS,
@@ -92,6 +110,8 @@ import {
   phoneMachineView,
   phoneMonitorView,
   phonePromptsView,
+  phoneMcpServersView,
+  phoneConnectorsView,
   phonePrsView,
   phoneQueueView,
   phoneWatchesView,
@@ -111,6 +131,11 @@ import {
   phoneArtifactsView,
   screenPhoneArtifacts,
 } from './phone-artifacts.js';
+import {
+  PHONE_MEDIA_CONFIGURATIONS, phoneMediaApplyProblem, phoneMediaConfigurationsView, phoneMediaDeleteProblem, phoneMediaSaveProblem,
+  phoneMediaSetDefaultProblem,
+} from './phone-access-media.js';
+import { PHONE_SAVED_MODES, phoneSavedModesView, screenPhoneSavedModes } from './phone-saved-modes.js';
 import { CHAT_ASSET_EXT, CHAT_LINK_EXT, LOOPBACK_HOSTS } from './chat-links.js';
 
 /**
@@ -137,7 +162,8 @@ import { CHAT_ASSET_EXT, CHAT_LINK_EXT, LOOPBACK_HOSTS } from './chat-links.js';
  * (`PHONE_MONITOR_READ_CHANNELS`, `model:unload`).
  * Issue #1095 adds what the agent linked in a chat, read only: its files
  * (`artifact:read`) and its local preview servers (`preview:fetch`),
- * phone-artifacts.ts and chat-links.ts.
+ * phone-artifacts.ts and chat-links.ts. Issue #5366 adds Next up's own to-dos
+ * and notes (`notebook:get`, `notebook:update`): the free way to have them on a phone.
  */
 export const PHONE_CHANNELS = [
   ...SERVICE_CHANNELS,
@@ -147,6 +173,9 @@ export const PHONE_CHANNELS = [
   'artifact:read',
   'attachment:upload',
   'audit:read',
+  // #5832: one automation to draw, and changing them after the owner's yes for this phone (phone-automations.ts).
+  ...PHONE_AUTOMATION_READ_CHANNELS,
+  ...PHONE_AUTOMATION_CHANNELS,
   'changes:list',
   'chat:abort',
   'chat:answer',
@@ -158,6 +187,8 @@ export const PHONE_CHANNELS = [
   'chat:send',
   'chat:steer',
   'chat:suggest',
+  'chat:voiceTurn',
+  ...PHONE_VOICE_REDO_CHANNELS,
   'context:preview',
   'device:signOut',
   'engine:models',
@@ -166,7 +197,10 @@ export const PHONE_CHANNELS = [
   'files:read',
   'files:search',
   'files:write',
+  'fleet:allocation',
+  'fleet:openSetup',
   'fleet:runners',
+  'fleet:setAllocation',
   'git:branches',
   'git:commit',
   'git:commitMessage',
@@ -184,6 +218,9 @@ export const PHONE_CHANNELS = [
   'logs:list',
   'logs:read',
   'machine:summary',
+  'notebook:get',
+  'notebook:update',
+  'engine:modelSetup',
   'engine:saveModelPreset',
   'engine:settings',
   'engine:unloadAll',
@@ -205,15 +242,23 @@ export const PHONE_CHANNELS = [
   'remote:stop',
   'repos:clone',
   'repos:list',
+  'mediaConfigurations:apply',
+  'mediaConfigurations:delete',
+  'mediaConfigurations:save',
+  'mediaConfigurations:setDefault',
+  'savedModes:apply',
+  'savedModes:edit',
   'security:challenge',
   'session:cancelWatch',
   'session:create',
   'session:delete',
   'session:fork',
   'session:get',
+  'session:page',
   'session:photo',
   'session:setOptions',
   'session:setSupportingWorkspaces',
+  'session:truncate',
   'session:watches',
   'sessions:finderText',
   'sessions:summaries',
@@ -235,8 +280,11 @@ export const PHONE_CHANNELS = [
   'tool:approve',
   'tools:list',
   'usage:summary',
+  'voice:phoneOptions',
+  'voice:resultFetch',
   'voice:status',
   'voice:transcribe',
+  'voice:words',
   'workflow:run',
   'workflows:list',
   'workspace:addByPath',
@@ -265,6 +313,12 @@ export const PHONE_DENIED_FOREVER: PhoneDeniedGroup = {
     'connector:disconnect',
     // Reads the GitHub CLI's sign-in on the computer and stores it as a connector.
     'connector:importCli',
+    // Signing in to a service, picking inside it, changing or removing an account: only the person at the computer.
+    'connectorAccount:begin',
+    'connectorAccount:cancel',
+    'connectorAccount:choices',
+    'connectorAccount:remove',
+    'connectorAccount:update',
     'data:wipe',
     // Closes another app on the computer: only the person at it decides that.
     'memory:closeApp',
@@ -272,9 +326,14 @@ export const PHONE_DENIED_FOREVER: PhoneDeniedGroup = {
     'providers:remove',
     'providers:save',
     'settings:reset',
-    // Removes checkouts on the computer to free its disk: only the person at it decides that.
+    // Removes checkouts, caches or Docker data on the computer to free its disk: only the person at it decides that.
+    'storage:cleanDevTool',
+    'storage:compactDocker',
+    'storage:dockerPrune',
+    'storage:removeAgentItem',
     'storage:removeRunnerImage',
     'storage:removeWorktrees',
+    'storage:worktreeOutputs',
   ],
   // `cloud:` / `sync:`: the computer's Nekko Cloud token and sync keys. A phone signs in to Nekko Cloud itself.
   prefixes: ['cloud:', 'dialog:', 'oauth:', 'remote:', 'shell:', 'sync:', 'update:'],
@@ -315,22 +374,18 @@ export const PHONE_DENIED_FOR_NOW: Record<'files' | 'git' | 'terminal' | 'undeci
   terminal: { channels: [], prefixes: ['terminal:', 'terminals:'] },
   undecided: {
     channels: [
+      // Connector accounts without tokens (decision 0183): opens with the phone screens that show them (#4983).
+      'connectorAccounts:list',
+      'connectorAccounts:providers',
       // Makes this computer fetch an arbitrary URL; a phone shows remote images itself.
       'image:fetch',
-      // Making, changing or deleting automations stays on the computer; a phone may run one.
-      'task:create',
-      'task:delete',
-      'task:update',
       'voice:cancel',
       'voice:install',
       'voice:permission',
       'voice:uninstall',
-      'workflow:cancel',
-      'workflow:create',
-      'workflow:delete',
+      // The rest of an automation's calls are `PHONE_AUTOMATION_CHANNELS`: a phone copies one by making it, and never fakes an event.
       'workflow:duplicate',
       'workflow:event',
-      'workflow:update',
     ],
     /** MCP servers. */
     prefixes: ['mcp:'],
@@ -364,12 +419,24 @@ export const COMPUTER_ACCESS = {
    * Phone channels a computer does not get. A phone's change proof means Face
    * ID; a computer signs with no presence check, so what a phone reaches behind
    * that prompt, a shell above all, is not the computer's by inheritance.
+   * The yes for automations (#5832) is given to a phone, never to a computer.
+   * Adding a folder and cloning a repository are allowed (decision 0204): a chat there needs code to work on.
    */
-  refused: ['providers:saveSealed', 'providers:setEnabled', 'ssh:open', 'terminal:close', 'terminal:create', 'terminal:open', 'terminal:signal', 'workspace:addByPath', 'repos:clone'],
+  refused: [...PHONE_AUTOMATION_CHANNELS, ...PHONE_AUTOMATION_READ_CHANNELS, 'providers:saveSealed', 'providers:setEnabled', 'ssh:open', 'terminal:close', 'terminal:create', 'terminal:open', 'terminal:signal', 'plugins:setEnabled'],
   // `model:next` and `model:cancel` carry a reply `model:open` already started: not logged per piece.
-  read: ['agent:replay', 'chat:running', 'model:cancel', 'model:next', 'session:images', 'session:page'],
-  agent: ['attachment:import', 'changes:accept', 'changes:acceptAll', 'chat:cancelCompaction', 'chat:compact', 'chat:dequeue', 'model:open', 'session:setAttachments', 'session:truncate'],
-  sendKeys: ['clientMessageId', 'images', 'maxHistoryTurns', 'modelId', 'noTools', 'providerId', 'regenerate', 'resume', 'sessionId', 'skill', 'text', 'videos'],
+  // `gitPanel:worktreesByRepo`: read-only repo+worktree summary for cross-computer hygiene (#4259).
+  read: ['agent:replay', 'chat:running', 'gitPanel:worktreesByRepo', 'model:cancel', 'model:next', 'session:getComposerDraft', 'session:images', 'session:toolOutput'],
+  agent: ['attachment:import', 'changes:accept', 'changes:acceptAll', 'chat:cancelCompaction', 'chat:compact', 'chat:dequeue', 'model:open', 'session:setAttachments', 'session:setComposerDraft', 'session:setWorkspace', 'session:truncate'],
+  /**
+   * For a computer proven to be on this computer's own Nekko Cloud account
+   * (`PhoneDevice.owner`), never one that is only paired: its models, managed
+   * as from the window here. Changes take ids only and are in the activity list.
+   */
+  ownerRead: ['engine:catalog', 'engine:catalogDetail', 'engine:downloads', 'engine:models'],
+  ownerChange: ['engine:cancelDownload', 'engine:deleteModel', 'engine:dismissDownload', 'engine:downloadModel'],
+  /** What `settings:update` may set from such a computer, beyond `PHONE_SETTINGS_KEYS`. */
+  ownerSettings: ['defaultModelId', 'defaultProviderId', 'favoriteModels'],
+  sendKeys: ['clientMessageId', 'images', 'maxHistoryTurns', 'modelId', 'noTools', 'providerId', 'regenerate', 'resume', 'route', 'sessionId', 'skill', 'text', 'videos'],
 } as const;
 
 /**
@@ -409,6 +476,7 @@ export const PHONE_CHAT_READ_CHANNELS: readonly string[] = [
   // The connected GitHub or GitLab account's repositories, for a chat's environment (decision 0136).
   'repos:list',
   'session:get',
+  'session:page',
   'session:photo',
   'session:watches',
   'sessions:finderText',
@@ -418,7 +486,10 @@ export const PHONE_CHAT_READ_CHANNELS: readonly string[] = [
   'tasks:list',
   'tools:list',
   'usage:summary',
+  'voice:phoneOptions',
+  'voice:resultFetch',
   'voice:status',
+  'voice:words',
   'workflows:list',
   'workspace:list',
 ];
@@ -433,7 +504,20 @@ export const PHONE_MONITOR_READ_CHANNELS: readonly string[] = ['context:preview'
  * been idle, its battery or its temperatures.
  */
 export const PHONE_ACTIVITY_READ_CHANNELS: readonly string[] = ['activity:state'];
-export const PHONE_ACTIVITY_VIEW = ['chatActive', 'headless', 'strain', 'userActive'] as const;
+/**
+ * Fleet's Allocation (#6197): `fleet:allocation` is each computer's part and where the next task of each size
+ * goes, or null while Fleet is off. `fleet:setAllocation` changes one part or who goes first: settings a tap puts
+ * back, so agent class, as the model server's are.
+ */
+export const PHONE_FLEET_READ_CHANNELS: readonly string[] = ['fleet:allocation'];
+export const PHONE_FLEET_ALLOCATION = {
+  computerView: ['form', 'hours', 'id', 'live', 'loaded', 'model', 'name', 'tier', 'when'],
+  hoursView: ['days', 'from', 'to'],
+  sizeView: ['can', 'first', 'size', 'state'],
+  changeKeys: ['hosts', 'preference', 'profile'],
+  partKeys: ['hours', 'model', 'tier', 'when'],
+} as const;
+export const PHONE_ACTIVITY_VIEW = ['chatActive', 'form', 'headless', 'strain', 'userActive'] as const;
 /**
  * `privacy:preview(chatId, draft)` from a phone (decision 0141): Privacy Shield's
  * marks in the draft. The phone sends its draft, up to `draftChars`, and reads
@@ -442,11 +526,16 @@ export const PHONE_ACTIVITY_VIEW = ['chatActive', 'headless', 'strain', 'userAct
  * findings, allowed values and terms stay on the computer.
  */
 export const PHONE_PRIVACY_PREVIEW = { draftChars: 20_000, findingView: ['kind', 'token', 'value'] } as const;
+/** Next up's own to-dos and notes (#5366). Changing them is agent class: logged, no proof per tick. */
+export const PHONE_NOTEBOOK_READ_CHANNELS: readonly string[] = ['notebook:get'];
 export const PHONE_READ_CHANNELS: readonly string[] = [
   ...SERVICE_READ_CHANNELS,
+  ...PHONE_NOTEBOOK_READ_CHANNELS,
   ...PHONE_CHAT_READ_CHANNELS,
+  ...PHONE_AUTOMATION_READ_CHANNELS,
   ...PHONE_MONITOR_READ_CHANNELS,
   ...PHONE_ACTIVITY_READ_CHANNELS,
+  ...PHONE_FLEET_READ_CHANNELS,
   ...PHONE_GIT_READ_CHANNELS,
   ...PHONE_FILES_READ_CHANNELS,
   ...PHONE_TERMINAL_READ_CHANNELS,
@@ -491,16 +580,25 @@ export const PHONE_AGENT_CHANNELS: readonly string[] = [
   'engine:unloadAll',
   'model:load',
   'model:unload',
+  'mediaConfigurations:apply',
+  'notebook:update',
+  'savedModes:apply',
+  'savedModes:edit',
   'session:cancelWatch',
   'session:create',
   'session:delete',
   'session:fork',
   'session:setOptions',
+  // Edit message cuts the chat back to the message it replaces: less than `session:delete`, which is here too.
+  'session:truncate',
   'settings:update',
   'task:runNow',
   'tool:approve',
   'voice:transcribe',
   'workflow:run',
+  // Shows Fleet setup on the computer (#5794). It carries nothing and changes nothing; the person sets it up there.
+  'fleet:openSetup',
+  'fleet:setAllocation',
 ];
 /** Any paired phone, whatever its switches: which Nekko Agent version it talks to. */
 export const PHONE_OPEN_CHANNELS: readonly string[] = ['app:info'];
@@ -512,7 +610,14 @@ export const PHONE_OPEN_CHANNELS: readonly string[] = ['app:info'];
  */
 export const PHONE_PROVIDER_CHANGE_CHANNELS: readonly string[] = ['providers:saveSealed', 'providers:setEnabled'];
 export const PHONE_CHANGE_CHANNELS: readonly string[] = [
+  'engine:modelSetup',
   'chat:generateImage',
+  // A voice turn on the computer (Narrate, Voice over, Edit, Convert, Transcribe): phone-access-voice.ts.
+  'chat:voiceTurn',
+  // Read a part or line of a voice reply again, or pick an earlier take (no speed, no path): phone-access-voice.ts.
+  ...PHONE_VOICE_REDO_CHANNELS,
+  // Save, star and delete a saved Voice, Photo or Video configuration: only that list, never other settings.
+  ...PHONE_MEDIA_CONFIGURATIONS.changeChannels,
   ...SERVICE_CHANGE_CHANNELS,
   // Saved-folder access changes need a signed proof, including revocation.
   'session:setSupportingWorkspaces',
@@ -535,17 +640,30 @@ export const PHONE_TOKEN_CHANNELS: readonly string[] = [...PHONE_TERMINAL_TOKEN_
 /**
  * `change`: Change level with a proof per call. `agent`: Change level, no
  * proof (except a mode raise). `token`: Change level, with a terminal session
- * token. `open`: no switch. `null`: unclassified, so refused.
+ * token. `automation`: as `change`, and then the owner's yes for this phone
+ * (phone-automations.ts). `open`: no switch. `null`: unclassified, so refused.
  */
-export type PhoneChannelClass = 'read' | 'change' | 'agent' | 'token' | 'open' | null;
+export type PhoneChannelClass = 'read' | 'change' | 'automation' | 'agent' | 'token' | 'open' | null;
 
 export function phoneChannelClass(channel: string): PhoneChannelClass {
   if (PHONE_CHANGE_CHANNELS.includes(channel)) return 'change';
+  if (PHONE_AUTOMATION_CHANNELS.includes(channel)) return 'automation';
   if (PHONE_AGENT_CHANNELS.includes(channel)) return 'agent';
   if (PHONE_TOKEN_CHANNELS.includes(channel)) return 'token';
   if (PHONE_READ_CHANNELS.includes(channel)) return 'read';
   if (PHONE_OPEN_CHANNELS.includes(channel)) return 'open';
   return null;
+}
+
+/** `fleet:allocation` field by field: null while Fleet is off on the computer. */
+export function phoneFleetAllocationView(result: unknown): unknown {
+  if (!isObj(result)) return null;
+  const rows = (v: unknown, keys: readonly string[]) => (Array.isArray(v) ? v.filter(isObj).map((r) => pick(r, keys) as Record<string, unknown>) : []);
+  return {
+    ...(pick(result, ['preference', 'profile']) as object),
+    sizes: rows(result.sizes, PHONE_FLEET_ALLOCATION.sizeView),
+    computers: rows(result.computers, PHONE_FLEET_ALLOCATION.computerView).map((c) => (own(c, 'hours') ? { ...c, hours: pick(c.hours, PHONE_FLEET_ALLOCATION.hoursView) } : c)),
+  };
 }
 
 /**
@@ -635,7 +753,7 @@ export function checkPhoneAccess(channel: string, access: PhoneDeviceAccess): vo
   if (cls === null) throw new PhoneAccessError('channel-denied', channel);
   if (cls === 'read' && !access.read) throw new PhoneAccessError('read-off', channel);
   if (PHONE_SAFETY_EXIT_CHANNELS.includes(channel)) return;
-  if ((cls === 'change' || cls === 'agent' || cls === 'token') && !access.change) throw new PhoneAccessError('change-off', channel);
+  if ((cls === 'change' || cls === 'automation' || cls === 'agent' || cls === 'token') && !access.change) throw new PhoneAccessError('change-off', channel);
 }
 
 /**
@@ -644,6 +762,8 @@ export function checkPhoneAccess(channel: string, access: PhoneDeviceAccess): vo
  * patch refuses the whole update: nothing is applied.
  */
 export const PHONE_SETTINGS_KEYS = [
+  // One of `TONES` by name; saved as its block in `systemInstructions`, which a phone never sends or reads.
+  'agentTone',
   'chatPaneAction',
   'defaultChatMode',
   'defaultWorkspaceIds',
@@ -651,6 +771,9 @@ export const PHONE_SETTINGS_KEYS = [
   'skipDeleteConfirmation',
   'voice.enabled',
   'voice.language',
+  'voice.words',
+  'voice.ignoredWords',
+  'voice.commands',
 ] as const;
 
 /**
@@ -662,15 +785,22 @@ export const PHONE_SETTINGS_KEYS = [
 export const PHONE_SETTINGS_VIEW = [
   'accent',
   'accent2',
+  // The tone's name, read out of the instructions (never the instructions).
+  'agentTone',
   // Whether the computer's automations are paused (read only; set on the computer).
   'automationsPaused',
   'chatPaneAction',
   'defaultChatMode',
+  'defaultSavedModeId',
   'defaultWorkspaceIds',
   'defaultModelId',
   'defaultProviderId',
   'machineIcon',
   'favoriteModels',
+  // Read-only: a local model fetches the file it needs to see a photo by itself.
+  'installForFiles',
+  // Read-only: whether this computer shows Fleet, so the phone offers its setup.
+  'experimental.fleet',
   // Read-only: Solo hides the composer's "In a subagent" (set on the computer only).
   'orchestration.strategy',
   // Read-only: show the computer's effort before the phone has a saved choice.
@@ -679,11 +809,19 @@ export const PHONE_SETTINGS_VIEW = [
   'phoneChanges',
   // The saved prompts, as names and text (`PHONE_PROMPT_VIEW`).
   'prompts',
+  // The effective list of saved modes (the starters until the first write), as `PHONE_SAVED_MODES.view`.
+  'savedModes',
+  // Saved Voice, Photo and Video configurations and each mode's starred one (read only; `phoneMediaConfigurationsView`).
+  'mediaConfigurations',
+  'defaultMediaConfigurations',
   'skipDeleteConfirmation',
   'theme',
   'themePreset',
   'voice.enabled',
   'voice.language',
+  'voice.words',
+  'voice.ignoredWords',
+  'voice.commands',
 ] as const;
 
 /** The kinds a phone may add (`providers:saveSealed`): API-key clouds and the local servers a computer reaches itself. */
@@ -749,11 +887,25 @@ export function phoneProviderResultView(result: unknown): Obj {
  * personal plan and organization seat apart.
  */
 /**
- * Per-chat fields of `sessions:summaries` a phone never reads. `recentTurns` and
- * `agentPlan` were most of the list, so a long history passed the frame limit and
+ * Per-chat fields of `sessions:summaries` a phone never reads. `agentPlan` and
+ * the since-removed `recentTurns` were most of the list, so a long history passed the frame limit and
  * the phone lost its models with it (#3913). A phone reads a chat's plan from `session:get`.
  */
-export const PHONE_SUMMARY_OMIT = ['agentPlan', 'recentTurns'] as const;
+export const PHONE_SUMMARY_OMIT = ['agentPlan', 'latestReply'] as const;
+
+/**
+ * Profiles on a phone (spec/platform/profiles.md, slice 4; #3680, #3681). With
+ * Experimental profiles on and more than one profile, `settings:get` adds
+ * `profiles` (these fields of each) and `activeProfileId`; otherwise neither.
+ * An uploaded picture icon longer than `iconChars` is left out. A phone's
+ * `session:create` may name a profile as `[workspaceId, { profileId }]`.
+ */
+export const PHONE_PROFILES = {
+  view: ['color', 'icon', 'id', 'name'],
+  createKeys: ['profileId'],
+  idChars: 64,
+  iconChars: 131072,
+} as const;
 
 export const PHONE_PROVIDER_VIEW = ['account.email', 'account.name', 'account.plan', 'account.scope', 'account.signedIn', 'enabled', 'id', 'kind', 'label'] as const;
 
@@ -764,36 +916,52 @@ export const PHONE_PROVIDER_VIEW = ['account.email', 'account.name', 'account.pl
  */
 export const PHONE_SESSION_OPTION_KEYS = [
   'allowedMcpTools',
+  // The saved skills this chat always runs (Configurations > Skills). The store checks the list.
+  'approachSkills',
   'archivedAt',
   'autoModel',
   'autoProviderSwitch',
   'autoQuality',
+  // What the person did with the automations drafted in the chat (`phoneAutomationAnswersOk`); a phone only.
+  'automationAnswers',
   'chatGroup',
   'chatType',
   'cloudOnly',
+  // Whether Voice, Photo or Video's Configurations panel is unfolded (kept per chat, as on the computer).
+  'configurationsOpen',
   'disabledConnectors',
   'disabledMcpServers',
   'disabledTools',
   'effort',
   'executionMode',
   'gitIsolation',
+  'fusionPrimary',
   'guidance',
   'imageParams',
   'incognito',
+  // Live translation between two languages; null turns it off.
+  'interpret',
   'knownRecipients',
   'memory',
   'mode',
   'modelId',
   'offline',
   'orchestrate',
+  // No subagents, Optimized or Swarm only (Configurations > Orchestration mode); replaces `orchestrate`.
+  'orchestrationMode',
   'order',
   'pinned',
   'privacy',
   'providerId',
+  // Whether the agent may search and read the person's other chats (Configurations > Read other chats).
+  'readOtherChats',
+  // Saved prompts added to this chat's system prompt (Configurations > Saved prompt). The store checks the list.
+  'savedPromptIds',
   'tags',
   'thinking',
   'title',
   'toolApproach',
+  'voiceParams',
   'workMode',
 ] as const;
 
@@ -804,16 +972,19 @@ export const PHONE_SESSION_OPTION_KEYS = [
  * the same signed proof as raising a mode, in either direction, since the gate
  * can't always rank two values.
  */
-export const PHONE_GUARDED_OPTION_KEYS = ['allowedMcpTools', 'cloudOnly', 'disabledConnectors', 'disabledMcpServers', 'disabledTools', 'executionMode', 'gitIsolation', 'guidance', 'incognito', 'knownRecipients', 'memory', 'offline', 'privacy'] as const;
+export const PHONE_GUARDED_OPTION_KEYS = ['allowedMcpTools', 'cloudOnly', 'disabledConnectors', 'disabledMcpServers', 'disabledTools', 'executionMode', 'gitIsolation', 'guidance', 'incognito', 'knownRecipients', 'memory', 'offline', 'privacy', 'readOtherChats'] as const;
 
 /** The values a closed chat option may take (the store checks the rest). */
 export const PHONE_OPTION_VALUES = {
   autoQuality: ['cheap', 'normal', 'quality'],
-  chatType: ['image', 'multimodal', 'video'],
+  chatType: ['image', 'multimodal', 'video', 'voice'],
   executionMode: ['sandbox', 'unified', 'worktree'],
   guidance: ['off', 'root', 'rules'],
   memory: ['all', 'off', 'project'],
+  orchestrationMode: ['balanced', 'solo', 'swarm'],
   toolApproach: ['code', 'list'],
+  // Retired: older phones still send it, so it stays accepted. The daemon reads it as the skills the mode
+  // named and adds them to `approachSkills` (`default` changes nothing): see crates/nekko-js/src/work_modes.rs.
   workMode: ['best-output', 'better-review', 'default', 'design'],
 } as const;
 
@@ -828,12 +999,16 @@ export const PHONE_OPTION_VALUES = {
 export const PHONE_ENGINE_KEYS = ['autoStart', 'autoload', 'idleTtlSeconds', 'jitLoad', 'maxLoaded', 'overloadGuard'] as const;
 export const PHONE_MODEL_SERVER_VIEW = [...PHONE_ENGINE_KEYS, 'clientModelSettings', 'shareWithComputers', 'overloadReserveMB'] as const;
 /** Refused with `server-locked` while the Model Server sets its own. */
-export const PHONE_MODEL_SETTING_CHANNELS = ['engine:saveModelPreset', 'engine:settings', 'engine:unloadAll', 'model:load'] as const;
+export const PHONE_MODEL_SETTING_CHANNELS = ['engine:modelSetup', 'engine:saveModelPreset', 'engine:settings', 'engine:unloadAll', 'model:load'] as const;
 /** A preset's keys that name files on the machine, which stay there. */
-export const PHONE_PRESET_PATH_KEYS = ['clip_g', 'clip_l', 'llm', 't5xxl', 'taesd', 'vae'] as const;
+export const PHONE_PRESET_PATH_KEYS = ['clip_g', 'clip_l', 'llm', 'llm_vision', 't5xxl', 'taesd', 'vae'] as const satisfies readonly ImageCompanionRole[];
+// A new companion role fails to compile here until a phone is refused its path too.
+type UnlistedRole = Exclude<ImageCompanionRole, (typeof PHONE_PRESET_PATH_KEYS)[number]>;
+const _everyRoleListed: [UnlistedRole] extends [never] ? true : UnlistedRole = true;
+void _everyRoleListed;
 
 /** Chat options that are on or off. */
-export const PHONE_OPTION_SWITCHES = ['autoModel', 'autoProviderSwitch', 'cloudOnly', 'gitIsolation', 'incognito', 'offline', 'orchestrate'] as const;
+export const PHONE_OPTION_SWITCHES = ['autoModel', 'autoProviderSwitch', 'cloudOnly', 'configurationsOpen', 'gitIsolation', 'incognito', 'offline', 'orchestrate', 'readOtherChats'] as const;
 
 /** The effort levels a phone may set on a chat (`EffortLevel`, settings.ts). */
 export const PHONE_EFFORT_LEVELS = ['low', 'medium', 'normal', 'high', 'xhigh', 'max'] as const;
@@ -863,7 +1038,6 @@ export const PHONE_SKILL_VIEW = ['category', 'description', 'name', 'source'] as
 
 /** What a phone receives of each tool (`tools:list`): the name a chat's `disabledTools` holds, and what it does. */
 export const PHONE_TOOL_VIEW = ['description', 'name'] as const;
-
 /** What a phone receives of a fleet computer that runs CI runners (`fleet:runners`, decision 0064), and of each runner. */
 export const PHONE_FLEET_COMPUTER_VIEW = ['deviceId', 'name', 'online', 'os', 'seenAt', 'you'] as const;
 
@@ -941,10 +1115,17 @@ export const PHONE_CHAT_MODES = ['ask', 'guardrails', 'yolo'] as const;
  *   the stored photo when it fits `photoSide` and `photoChars`, else a JPEG
  *   copy with its long side at most `photoSide` px, so a phone screen shows it
  *   sharp and it still fits one relay frame.
+ * `session:page [chatId, before?, limit?]` (#3439) reads the same chat a page at a time, redacted
+ * the same: the chat's fields and its newest messages, or, with `before` (a message id), only the
+ * messages older than it. A page is `pageMessages` messages unless `limit` says (at most
+ * `messages`), and stops at `pageBytes` with at least one; `omittedMessages` counts those older still.
+ *
  * The computer keeps the whole chat; the desktop is where the full detail lives.
  */
 export const PHONE_SESSION_VIEW = {
   messages: 300,
+  pageMessages: 40,
+  pageBytes: 1024 * 1024,
   textChars: 4000,
   images: 40,
   thumbSide: 384,
@@ -1005,7 +1186,10 @@ export type PhoneAccessCode =
   | 'step-up-invalid'
   | 'step-up-stale'
   | 'step-up-replayed'
-  | 'quit-disabled';
+  | 'quit-disabled'
+  // #5832: changing automations waits for the owner's yes for this phone, or was turned down a moment ago.
+  | 'automations-ask'
+  | 'automations-refused';
 
 /** Why the computer refused a phone's request. The wire carries `message`. */
 export class PhoneAccessError extends Error {
@@ -1059,6 +1243,9 @@ function chatMode(value: unknown, what: string): void {
 /** One phone-settable setting's value, or why not. */
 function settingValue(path: string, value: unknown): void {
   switch (path) {
+    case 'agentTone':
+      if (isTone(value)) return;
+      break;
     case 'defaultWorkspaceIds':
       if (Array.isArray(value) && value.length <= 100 && value.every((id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(id))) return;
       break;
@@ -1073,6 +1260,11 @@ function settingValue(path: string, value: unknown): void {
     case 'skipDeleteConfirmation':
     case 'voice.enabled':
       if (typeof value === 'boolean') return;
+      break;
+    case 'voice.words':
+    case 'voice.ignoredWords':
+    case 'voice.commands':
+      if (voiceListOk(path.slice(6) as 'words' | 'ignoredWords' | 'commands', value)) return;
       break;
     case 'voice.language':
       if (typeof value === 'string' && /^[A-Za-z0-9_-]{1,16}$/.test(value)) return;
@@ -1112,6 +1304,8 @@ export function screenPhoneCall(
   args: unknown[],
 ): { settingsPatch?: Array<[string, unknown]>; skill?: { name: string; input: string }; callArgs?: unknown[] } {
   if (!phoneChannelAllowed(channel)) throw new PhoneAccessError('channel-denied', channel);
+  // Only the daemon's gate holds the owner's yes, so nothing passes here without it.
+  if (PHONE_AUTOMATION_CHANNELS.includes(channel) || PHONE_AUTOMATION_READ_CHANNELS.includes(channel)) throw new PhoneAccessError('automations-ask', channel);
   if ((PHONE_TERMINAL_CHANNELS as readonly string[]).includes(channel)) {
     const problem = phoneTerminalProblem(channel, args);
     if (problem) throw new PhoneAccessError(problem[0] as PhoneAccessCode, problem[1]);
@@ -1148,6 +1342,44 @@ export function screenPhoneCall(
     case 'chat:generateImage': {
       if (args.length !== 1) throw new PhoneAccessError('value-invalid', 'image request');
       const problem = phoneImageRequestProblem(args[0]);
+      if (problem) throw new PhoneAccessError('value-invalid', problem);
+      return {};
+    }
+    case 'chat:voiceTurn': {
+      if (args.length !== 1) throw new PhoneAccessError('value-invalid', 'voice request');
+      const problem = phoneVoiceRequestProblem(args[0]);
+      if (problem) throw new PhoneAccessError('value-invalid', problem);
+      return {};
+    }
+    case 'chat:narrateRedo':
+    case 'chat:narrateRedoAll':
+    case 'chat:narrateVersion':
+    case 'chat:voiceOverRedo':
+    case 'chat:voiceOverRedoAll':
+    case 'chat:voiceOverVersion':
+    case 'chat:voiceOverFit': {
+      const problem = phoneVoiceRedoProblem(channel, args);
+      if (problem) throw new PhoneAccessError('value-invalid', problem);
+      return {};
+    }
+    case 'mediaConfigurations:apply': {
+      const problem = phoneMediaApplyProblem(args);
+      if (problem) throw new PhoneAccessError(problem === 'extra argument' ? 'option-denied' : 'value-invalid', problem);
+      return { callArgs: [args[0], args[1]] };
+    }
+    case 'mediaConfigurations:save':
+    case 'mediaConfigurations:setDefault':
+    case 'mediaConfigurations:delete': {
+      const problem = channel === 'mediaConfigurations:save' ? phoneMediaSaveProblem(args)
+        : channel === 'mediaConfigurations:setDefault' ? phoneMediaSetDefaultProblem(args) : phoneMediaDeleteProblem(args);
+      if (problem) throw new PhoneAccessError(problem === 'extra argument' ? 'option-denied' : 'value-invalid', problem);
+      return {};
+    }
+    case 'voice:phoneOptions':
+      if (args.length) throw new PhoneAccessError('option-denied', 'extra argument');
+      return {};
+    case 'voice:resultFetch': {
+      const problem = phoneVoiceFetchProblem(args);
       if (problem) throw new PhoneAccessError('value-invalid', problem);
       return {};
     }
@@ -1210,6 +1442,12 @@ export function screenPhoneCall(
       if (args.length > 1) throw new PhoneAccessError('option-denied', 'extra argument');
       return {};
     }
+    case 'session:page':
+      if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'chat id');
+      if (args[1] !== undefined && args[1] !== null && (typeof args[1] !== 'string' || args[1] === '')) throw new PhoneAccessError('value-invalid', 'message id');
+      if (args[2] !== undefined && (!Number.isInteger(args[2]) || (args[2] as number) < 1)) throw new PhoneAccessError('value-invalid', 'page limit');
+      if (args.length > 3) throw new PhoneAccessError('option-denied', 'extra argument');
+      return {};
     case 'session:photo':
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'chat id');
       if (typeof args[1] !== 'string' || args[1] === '') throw new PhoneAccessError('value-invalid', 'message id');
@@ -1220,11 +1458,20 @@ export function screenPhoneCall(
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'chat id');
       if (args[1] !== undefined && args[1] !== null && (typeof args[1] !== 'string' || args[1] === '')) throw new PhoneAccessError('value-invalid', 'message id');
       return {};
+    case 'session:truncate':
+      if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'chat id');
+      if (typeof args[1] !== 'string' || args[1] === '') throw new PhoneAccessError('value-invalid', 'message id');
+      if (args.length > 2) throw new PhoneAccessError('option-denied', 'extra argument');
+      return {};
     case 'model:load':
     case 'model:unload':
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'provider id');
       // Passed to a runtime's own CLI on the computer: a leading dash would read as a flag.
       if (typeof args[1] !== 'string' || args[1] === '' || args[1].startsWith('-')) throw new PhoneAccessError('value-invalid', 'model id');
+      return {};
+    case 'engine:modelSetup':
+      if (typeof args[0] !== 'string' || !args[0]) throw new PhoneAccessError('value-invalid', 'model id');
+      if (args.length > 2 || (args.length === 2 && !isObj(args[1]))) throw new PhoneAccessError('value-invalid', 'preset');
       return {};
     case 'engine:saveModelPreset': {
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'model id');
@@ -1233,6 +1480,20 @@ export function screenPhoneCall(
       for (const key of PHONE_PRESET_PATH_KEYS) {
         if (isObj(diffusion) && own(diffusion, key)) throw new PhoneAccessError('option-denied', key);
       }
+      return {};
+    }
+    case 'fleet:setAllocation': {
+      const keys = (v: unknown, allowed: readonly string[], what: string) => {
+        if (!isObj(v)) throw new PhoneAccessError('value-invalid', what);
+        for (const key of Object.keys(v)) if (!allowed.includes(key)) throw new PhoneAccessError('option-denied', key);
+        return v;
+      };
+      const change = keys(args[0], PHONE_FLEET_ALLOCATION.changeKeys, 'allocation');
+      if (own(change, 'hosts')) {
+        if (!isObj(change.hosts)) throw new PhoneAccessError('value-invalid', 'computers');
+        for (const part of Object.values(change.hosts)) keys(part, PHONE_FLEET_ALLOCATION.partKeys, 'computer');
+      }
+      if (args.length > 1) throw new PhoneAccessError('option-denied', 'extra argument');
       return {};
     }
     case 'engine:settings': {
@@ -1285,6 +1546,12 @@ export function screenPhoneCall(
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'chat id');
       if (typeof args[1] !== 'string' || args[1].length > PHONE_PRIVACY_PREVIEW.draftChars) throw new PhoneAccessError('value-invalid', 'draft');
       return {};
+    case 'savedModes:apply':
+    case 'savedModes:edit': {
+      const checked = screenPhoneSavedModes(channel, args);
+      if ('problem' in checked) throw new PhoneAccessError(checked.problem[0], checked.problem[1]);
+      return { callArgs: checked.callArgs };
+    }
     case 'settings:update':
       return { settingsPatch: checkPhoneSettingsPatch(args[0]) };
     case 'session:setOptions': {
@@ -1293,13 +1560,25 @@ export function screenPhoneCall(
       for (const key of Object.keys(patch)) {
         if (!(PHONE_SESSION_OPTION_KEYS as readonly string[]).includes(key)) throw new PhoneAccessError('option-denied', key);
       }
+      const primary = patch.fusionPrimary;
+      if (own(patch, 'fusionPrimary') && primary !== null && (
+        !isObj(primary) || Object.keys(primary).length !== 2 ||
+        typeof primary.providerId !== 'string' || !primary.providerId.trim() ||
+        typeof primary.modelId !== 'string' || !primary.modelId.trim()
+      )) throw new PhoneAccessError('value-invalid', 'fusionPrimary');
       if (own(patch, 'imageParams')) {
         const problem = phoneImageParamsProblem(patch.imageParams, false);
         if (problem) throw new PhoneAccessError('value-invalid', problem);
       }
+      if (own(patch, 'voiceParams')) {
+        const problem = phoneVoiceParamsProblem(patch.voiceParams);
+        if (problem) throw new PhoneAccessError('value-invalid', problem);
+      }
+      if (own(patch, 'interpret') && patch.interpret !== null && !interpretOk(patch.interpret)) throw new PhoneAccessError('value-invalid', 'interpret');
       if (own(patch, 'mode')) chatMode(patch.mode, 'mode');
       if (own(patch, 'allowedMcpTools') && !isMcpToolList(patch.allowedMcpTools)) throw new PhoneAccessError('value-invalid', 'allowedMcpTools');
       if (own(patch, 'knownRecipients') && !isRecipientList(patch.knownRecipients)) throw new PhoneAccessError('value-invalid', 'knownRecipients');
+      if (own(patch, 'automationAnswers') && !phoneAutomationAnswersOk(patch.automationAnswers)) throw new PhoneAccessError('value-invalid', 'automationAnswers');
       if (own(patch, 'effort') && !(PHONE_EFFORT_LEVELS as readonly unknown[]).includes(patch.effort)) throw new PhoneAccessError('value-invalid', 'effort');
       for (const [key, allowed] of Object.entries(PHONE_OPTION_VALUES)) {
         if (own(patch, key) && !(allowed as readonly unknown[]).includes(patch[key])) throw new PhoneAccessError('value-invalid', key);
@@ -1394,6 +1673,8 @@ function expandPhoneSkill(
   return { ...base, text: skillTurnText(found.template as string, skill.input), skill };
 }
 
+const instructionsOf = (settings: unknown): string => (isObj(settings) && typeof settings.systemInstructions === 'string' ? settings.systemInstructions : '');
+
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
@@ -1406,6 +1687,10 @@ export function phoneSettingsUpdate(sets: Array<[string, unknown]>, current: unk
   for (const [path, value] of sets) {
     if (!(PHONE_SETTINGS_KEYS as readonly string[]).includes(path)) continue;
     const [head, sub] = path.split('.', 2);
+    if (path === 'agentTone') {
+      if (isTone(value)) patch.systemInstructions = withTone(instructionsOf(current), value);
+      continue;
+    }
     if (UNSAFE_KEYS.has(head) || (sub !== undefined && UNSAFE_KEYS.has(sub))) continue;
     if (sub === undefined) {
       patch[head] = value;
@@ -1447,13 +1732,53 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
     case 'engine:models':
       return phoneImageModels(result);
     case 'chat:generateImage':
+    case 'chat:voiceTurn':
       return null;
+    // The updated reply, as a phone reads a reply: no recordings, no paths.
+    case 'chat:narrateRedo':
+    case 'chat:narrateRedoAll':
+    case 'chat:narrateVersion':
+    case 'chat:voiceOverRedo':
+    case 'chat:voiceOverRedoAll':
+    case 'chat:voiceOverVersion':
+    case 'chat:voiceOverFit':
+      return isObj(result) ? phoneVoiceMessage(result) : null;
+    case 'mediaConfigurations:apply':
+      return phoneSessionView(result);
+    // The saved list as `settings:get` shows it, so a phone updates without asking again.
+    case 'mediaConfigurations:save':
+    case 'mediaConfigurations:setDefault':
+    case 'mediaConfigurations:delete':
+      return phoneMediaConfigurationsView(isObj(result) ? { mediaConfigurations: [], ...result } : null) ?? { mediaConfigurations: [], defaultMediaConfigurations: {} };
+    case 'voice:phoneOptions':
+      return phoneVoiceOptionsView(result);
+    case 'voice:resultFetch':
+      return phoneVoiceFetchView(result);
     case 'settings:get':
     case 'settings:update': {
       const view = pick(result, PHONE_SETTINGS_VIEW);
       if (own(view, 'prompts')) view.prompts = phonePromptsView(view.prompts);
+      if (isObj(result)) {
+        // Names and on/off only, for a chat's Configurations (never a server's command or a connector's account).
+        if (own(result, 'mcpServers')) view.mcpServers = phoneMcpServersView(result.mcpServers);
+        if (own(result, 'connectors')) view.connectors = phoneConnectorsView(result.connectors);
+        const modes = phoneSavedModesView(result);
+        view.savedModes = modes.savedModes;
+        const media = phoneMediaConfigurationsView(result);
+        if (media) Object.assign(view, media);
+        if (modes.defaultSavedModeId !== undefined) view.defaultSavedModeId = modes.defaultSavedModeId;
+        else delete view.defaultSavedModeId;
+        view.agentTone = readTone(instructionsOf(result));
+        // Once a switch: phones read it as "this computer's agent can draft and change automations" (#5829).
+        view.experimental = { ...(isObj(view.experimental) ? view.experimental : {}), newAutomations: true };
+      }
       return view;
     }
+    case 'savedModes:edit':
+      return phoneSavedModesView(result);
+    case 'savedModes:apply':
+      // The chat as `session:get` shows it, with the computer's notes (`needsComputer`, `skipped`) beside it.
+      return phoneSessionView(result);
     case 'sessions:summaries':
       return Array.isArray(result)
         ? result.map((s) => (isObj(s) ? Object.fromEntries(Object.entries(s).filter(([k]) => !(PHONE_SUMMARY_OMIT as readonly string[]).includes(k))) : s))
@@ -1469,6 +1794,8 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
     case 'session:get':
     case 'chat:steer':
       return phoneSessionView(result);
+    case 'session:page':
+      return phonePageView(result);
     case 'session:photo':
       // One photo's data URL, nothing else.
       return typeof result === 'string' && result.startsWith('data:image/') ? result : null;
@@ -1480,6 +1807,12 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
       return isObj(result) ? pick(result, ['id', 'title']) : null;
     case 'engine:settings':
       return pick(result, PHONE_MODEL_SERVER_VIEW);
+    case 'fleet:openSetup':
+      return pick(result, ['shown']);
+    case 'fleet:allocation':
+      return phoneFleetAllocationView(result);
+    case 'fleet:setAllocation':
+      return { saved: true };
     case 'activity:state':
       return pick(result, PHONE_ACTIVITY_VIEW);
     case 'tasks:list':
@@ -1490,6 +1823,8 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
       return isObj(result) ? pick(result, PHONE_WORKFLOW_RUN_VIEW) : null;
     case 'task:runNow':
     case 'session:cancelWatch':
+    // The phone reads the chat again; a device with Read off learns nothing.
+    case 'session:truncate':
       return null;
     case 'pr:sessionList':
       return phonePrsView(result);
@@ -1566,9 +1901,12 @@ function cutInput(input: unknown, n: number): { input: unknown; cut: boolean } {
 /** One message as the phone receives it (see `PHONE_SESSION_VIEW`). */
 function phoneMessage(m: unknown, n: number): unknown {
   if (!isObj(m)) return m;
-  const out: Obj = { ...m };
+  const out: Obj = phoneVoiceMessage(m);
   if (isObj(m.toolResult)) {
     const r: Obj = { ...m.toolResult };
+    // An automation the agent drafted (#5804). Only the daemon can tell what in it is secret, so only its gate
+    // (`draft_view`, phone_automations.rs) sends one to a phone.
+    delete r.automation;
     if (Array.isArray(r.images)) {
       if (r.images.length) r.omittedImages = r.images.length;
       delete r.images;
@@ -1679,6 +2017,22 @@ export function phoneSessionView(session: unknown): unknown {
   return out;
 }
 
+/** One `session:page` reply as a phone receives it: `phoneSessionView`, cut to `pageBytes`. */
+function phonePageView(page: unknown): Obj | null {
+  const view = phoneSessionView(page);
+  if (!isObj(view) || !Array.isArray(view.messages)) return null;
+  let used = 0;
+  let first = view.messages.length;
+  for (let i = view.messages.length - 1; i >= 0; i--) {
+    const size = jsonBytes(view.messages[i]);
+    if (used > 0 && used + size > PHONE_SESSION_VIEW.pageBytes) break;
+    used += size;
+    first = i;
+  }
+  const older = typeof view.omittedMessages === 'number' ? view.omittedMessages : 0;
+  return { ...view, messages: view.messages.slice(first), omittedMessages: older + first };
+}
+
 /** Shrinks one image data URL to a thumbnail, or returns `''` when it can't. */
 export type PhoneThumbnailer = (dataUrl: string) => Promise<string>;
 
@@ -1737,9 +2091,11 @@ export async function callFromPhone(
   // Only what the computer's own call takes: an id, or nothing.
   if (channel === 'task:runNow' || channel === 'workflow:run') callArgs = [args[0]];
   if (channel === 'tasks:list' || channel === 'workflows:list' || channel === 'usage:summary') callArgs = [];
+  // The active profile's settings: the phone never names another profile.
+  if (channel === 'settings:get') callArgs = [];
   if (channel === 'system:stats' || channel === 'gpu:stats' || channel === 'engine:status') callArgs = [];
   // The computer's own idle threshold: the phone never sets it.
-  if (channel === 'activity:state') callArgs = [];
+  if (channel === 'activity:state' || channel === 'fleet:allocation') callArgs = [];
   // A chat's own context only: the phone never attaches a path.
   if (channel === 'context:preview') callArgs = [args[0], []];
   if (channel === 'privacy:preview') callArgs = [args[0], args[1]];
@@ -1763,7 +2119,7 @@ export async function callFromPhone(
     callArgs = [key, false];
   }
   if (settingsPatch) {
-    const nested = settingsPatch.some(([path]) => path.includes('.'));
+    const nested = settingsPatch.some(([path]) => path.includes('.') || path === 'agentTone');
     const current = nested ? await dispatch('settings:get', []) : undefined;
     callArgs = [phoneSettingsUpdate(settingsPatch, current)];
   }
@@ -1774,7 +2130,7 @@ export async function callFromPhone(
       : [args[0], expandPhoneSkill(skill, runnable, args[1] as Obj), ...args.slice(2)];
   }
   const result = await dispatch(channel, callArgs);
-  if (channel === 'session:get' && thumb) return redactPhoneResult(channel, await thumbnailPhoneImages(result, thumb));
+  if ((channel === 'session:get' || channel === 'session:page') && thumb) return redactPhoneResult(channel, await thumbnailPhoneImages(result, thumb));
   return redactPhoneResult(channel, result);
 }
 
@@ -1795,7 +2151,11 @@ export function phonePrivacyPreviewView(result: unknown): Obj | null {
 export function phoneAccessPolicy() {
   return {
     image: PHONE_IMAGE_POLICY,
+    voice: PHONE_VOICE_POLICY,
     repo: PHONE_REPO_POLICY,
+    savedModes: PHONE_SAVED_MODES,
+    mediaConfigurations: PHONE_MEDIA_CONFIGURATIONS,
+    shapeApps: [...SHAPE_APPS],
     channels: [...PHONE_CHANNELS],
     alwaysDenied: PHONE_ALWAYS_DENIED,
     readChannels: [...PHONE_READ_CHANNELS],
@@ -1811,8 +2171,10 @@ export function phoneAccessPolicy() {
     activityLimit: PHONE_ACTIVITY_LIMIT,
     settingsKeys: [...PHONE_SETTINGS_KEYS],
     settingsView: [...PHONE_SETTINGS_VIEW],
+    tones: { ...TONES },
     providerView: [...PHONE_PROVIDER_VIEW],
     summaryOmit: [...PHONE_SUMMARY_OMIT],
+    profiles: { view: [...PHONE_PROFILES.view], createKeys: [...PHONE_PROFILES.createKeys], idChars: PHONE_PROFILES.idChars, iconChars: PHONE_PROFILES.iconChars },
     providerKinds: [...PHONE_PROVIDER_KINDS],
     providerCloudKinds: [...PHONE_PROVIDER_CLOUD_KINDS],
     providerSaveKeys: [...PHONE_PROVIDER_SAVE_KEYS],
@@ -1832,6 +2194,7 @@ export function phoneAccessPolicy() {
     engineKeys: [...PHONE_ENGINE_KEYS],
     modelServerView: [...PHONE_MODEL_SERVER_VIEW],
     activityView: [...PHONE_ACTIVITY_VIEW],
+    fleetAllocation: PHONE_FLEET_ALLOCATION,
     privacyPreview: { draftChars: PHONE_PRIVACY_PREVIEW.draftChars, findingView: [...PHONE_PRIVACY_PREVIEW.findingView] },
     modelSettingChannels: [...PHONE_MODEL_SETTING_CHANNELS],
     presetPathKeys: [...PHONE_PRESET_PATH_KEYS],
@@ -1842,6 +2205,8 @@ export function phoneAccessPolicy() {
     changesView: { ...PHONE_CHANGES_VIEW },
     views: { ...PHONE_VIEWS },
     promptView: [...PHONE_PROMPT_VIEW],
+    mcpServerView: [...PHONE_MCP_SERVER_VIEW],
+    connectorView: [...PHONE_CONNECTOR_VIEW],
     taskView: [...PHONE_TASK_VIEW],
     workflowView: [...PHONE_WORKFLOW_VIEW],
     workflowRunView: [...PHONE_WORKFLOW_RUN_VIEW],
@@ -1893,5 +2258,6 @@ export function phoneAccessPolicy() {
     finderView: { ...PHONE_FINDER_VIEW },
     upload: { ...PHONE_UPLOAD },
     stepUp: stepUpPolicy(),
+    automations: phoneAutomationsPolicy(),
   };
 }

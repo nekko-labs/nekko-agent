@@ -1,0 +1,23 @@
+{
+  "$schema": "https://nekkoagent.com/schemas/package-2.json",
+  "format": 2,
+  "kind": "plugin",
+  "id": "nekko.italiano",
+  "name": "Italiano",
+  "version": "1.0.0",
+  "description": "Nekko Agent in Italian: pages, menus and notifications.",
+  "author": {
+    "name": "Nekko Labs",
+    "url": "https://nekkoagent.com"
+  },
+  "license": "MIT",
+  "contributes": {
+    "languages": [
+      {
+        "id": "it",
+        "label": "Italiano",
+        "file": "it.json"
+      }
+    ]
+  }
+}

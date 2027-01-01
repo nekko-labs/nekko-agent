@@ -9,10 +9,14 @@ enum Route: Hashable {
     case computers
     /// One paired computer's page: round trip, models, providers, hardware, connection.
     case computer(String)
+    /// *Set up now on my computer*: opens Fleet setup on one of them (#5794).
+    case fleetSetup
     case settings
     case pair
     case connection
     case automations
+    /// What one waiting run asks, and the answer (#5806).
+    case automationQuestion(String)
     case usage
     case files
     case logs
@@ -24,6 +28,8 @@ enum Route: Hashable {
     case security
     /// Settings → Live Activities: the card's level, with a preview.
     case liveActivities
+    /// Settings → Accessibility: Reduce motion.
+    case accessibility
     /// Settings → Simple mode: what Simple and Expert show, with a preview.
     case customize
     case simpleMode
@@ -33,8 +39,16 @@ enum Route: Hashable {
     case phoneProvider(String)
     /// Connectors: a git provider and project tools, connected on this iPhone itself (decision 0058).
     case connectors
+    /// Settings → Dictation: names speech should spell the user's way, and the commands they added.
+    case voiceWords, voiceCommands
     /// The selected git provider's pull requests, with one-tap prompts (decision 0058).
     case pullRequests
+    /// Settings → Account: plan (read-only), manage billing, download data, devices, close/delete account.
+    case account
+    /// Library: the artifacts synced through Nekko Cloud (#4388).
+    case library
+    /// Next up: the computer's own to-dos and notes (#5368).
+    case nextUp
 }
 
 struct RootView: View {
@@ -44,10 +58,17 @@ struct RootView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.palette) private var palette
     @State private var path: [Route] = []
+    @State private var nextUpOpen = false
+    /// The Agents bar's open composer. Turning a large iPhone swaps the list for the panes, so it can't live in the list.
+    @State private var morph = ComposerMorph()
     /// Regular width (an open folding phone, iPad): the two panes (FD-3).
     @State private var panes = PaneHost()
     /// First run: step 1 was passed with Continue (this launch).
     @State private var introDone = false
+    /// Pairing pushed over the unpaired welcome after the Side button could not start Talk.
+    @State private var pairFromSideButton = false
+    /// A share link opened before any computer or phone chat: Library over the welcome, full screen.
+    @State private var libraryCover = false
     @Environment(\.horizontalSizeClass) private var size
 
     /// The lock cover's own window, above sheets and alerts.
@@ -55,6 +76,7 @@ struct RootView: View {
 
     var body: some View {
         content
+            .environment(morph)
             // A pairing just worked: celebrate over whatever screen is now underneath.
             .overlay {
                 if let id = app.justPaired, !covered {
@@ -83,7 +105,10 @@ struct RootView: View {
                     return false
                 }) { path.removeSubrange(cut...) }
                 let focused = panes.layout.focusedChatId
+                let composing = panes.composing
                 panes.sync(computer: id, prefs: app.prefs)
+                // New chat is the phone's, not one computer's: choosing where it runs (by hand or Auto) keeps it open.
+                if composing, !panes.composing { panes.open(.newChat) }
                 if let focused, store.computerId(ofChat: focused) == id, panes.layout.focusedChatId != focused {
                     panes.open(.chat(focused))
                 }
@@ -95,11 +120,16 @@ struct RootView: View {
             // phone's open screens into the panes, so a rotation never closes
             // the screen in use, such as the Pair scanner mid-scan.
             .onChange(of: size) { old, new in
+                nextUpOpen = false
                 if old == .regular && new == .compact {
-                    let pushed = panes.paths[panes.layout.focusedId] ?? []
-                    path = (panes.layout.focusedChatId.map { [Route.chat($0)] } ?? []) + pushed
-                } else if old == .compact && new == .regular, !path.isEmpty {
-                    let carried = path
+                    // A composer open over the list pane stays open over the list.
+                    path = morph.isOpen ? panes.paths[panes.layout.focusedId] ?? [] : panes.compactPath
+                } else if old == .compact && new == .regular, morph.isOpen || !path.isEmpty {
+                    // The bar's open composer becomes New chat's pane; its words, photos and files are kept outside it.
+                    let carried = (morph.isOpen ? [Route.newChat] : []) + path
+                    // The bar's composer closes for the pane's one: what is being said carries on (#6077).
+                    if morph.isOpen { app.voices.handOver(VoiceSessions.newChat()) }
+                    morph.finish()
                     path = []
                     panes.sync(computer: store.activeId, prefs: app.prefs)
                     for r in carried {
@@ -114,9 +144,15 @@ struct RootView: View {
             .onChange(of: store.ready, initial: true) { _, _ in
                 app.takeShare()
                 takeNewChat()
+                takeLibrary()
             }
+            // A share link (#4729): Library, where its card and then the file show.
+            .onChange(of: app.openLibrary, initial: true) { _, _ in takeLibrary() }
+            .fullScreenCover(isPresented: $libraryCover) { LibraryCover() }
+            .onChange(of: app.backgroundReturn.pending, initial: true) { _, _ in takeNewChat() }
             // The Control Center control: New chat on the active computer, nothing typed.
             .onChange(of: app.newChatRequested, initial: true) { _, _ in takeNewChat() }
+            .onChange(of: app.sideButtonFallbackRequested, initial: true) { _, _ in takeNewChat() }
             .onChange(of: app.openSettings) { _, on in
                 guard on else { return }
                 app.openSettings = false
@@ -127,12 +163,18 @@ struct RootView: View {
                 app.openPair = false
                 open(.pair)
             }
-            .onChange(of: app.openComputer) { _, id in
+            .onChange(of: app.openComputer, initial: true) { _, id in
                 guard let id else { return }
                 app.openComputer = nil
                 open(.computer(id))
             }
-            .onChange(of: app.openChat) { _, id in
+            // The notification of a waiting automation: its question, once the app is unlocked.
+            .onChange(of: app.openQuestion, initial: true) { _, id in
+                guard let id else { return }
+                app.openQuestion = nil
+                open(.automationQuestion(id))
+            }
+            .onChange(of: app.openChat, initial: true) { _, id in
                 guard let id else { return }
                 // A `?listen=1` for another chat is stale once this one opens.
                 if app.listenIn != id { app.listenIn = nil }
@@ -156,13 +198,45 @@ struct RootView: View {
             // SK-6 / SK-8: the step-up sheet, and the safety exits' confirmations.
             .stepUpSheet()
             .safetyExitDialogs()
+            .modifier(CrashOffer(covered: covered))
     }
 
     /// A cold launch from the control waits until the computers are loaded.
     private func takeNewChat() {
-        guard app.newChatRequested, store.ready else { return }
+        guard store.ready else { return }
+        let timedReturn = app.backgroundReturn.take()
+        let sideButtonFallback = app.sideButtonFallbackRequested
+        guard app.newChatRequested || timedReturn || sideButtonFallback else { return }
         app.newChatRequested = false
-        if !store.computers.isEmpty || phoneRuns { open(.newChat) } else { app.newChatKind = nil }
+        app.sideButtonFallbackRequested = false
+        guard !store.computers.isEmpty || phoneRuns else {
+            app.newChatKind = nil
+            if sideButtonFallback { pairFromSideButton = true }
+            return
+        }
+        // At Agents, a timed relaunch uses the same bar as the pencil. Only push
+        // over an existing screen, so Back can still return to its draft.
+        if !timedReturn || (path.isEmpty && size != .regular && UIDevice.current.userInterfaceIdiom == .phone) {
+            if size != .regular { path = []; app.composerEntry = .text } else { open(.newChat) }
+            return
+        }
+        // A timeout layers New chat over the draft rather than replacing its route.
+        if size == .regular {
+            panes.sync(computer: store.activeId, prefs: app.prefs)
+            let id = panes.layout.focusedId
+            let top = panes.paths[id]?.last ?? panes.layout.pane(id).flatMap { PaneHost.route($0.content) }
+            if top != .newChat { panes.push(.newChat) }
+        } else if path.last != .newChat {
+            path.append(.newChat)
+        }
+    }
+
+    /// Library for a share link, once the computers are loaded. With nothing to show behind it yet (the welcome),
+    /// it opens over the welcome instead of in the stack.
+    private func takeLibrary() {
+        guard store.ready, app.openLibrary else { return }
+        app.openLibrary = false
+        if store.computers.isEmpty && !phoneRuns { libraryCover = true } else { open(.library) }
     }
 
     /// This iPhone runs chats of its own, so the chat list shows with no computer paired.
@@ -175,7 +249,7 @@ struct RootView: View {
         // the animation underneath takes over without a seam; after that it is the dissolving cat.
         let lock = LockView(phase: phase, cat: app.lock.everUnlocked, opening: !covered) { cover.opened() }
             .environment(app)
-            .modifier(Themed(choice: app.prefs.theme, appearance: store.appearance))
+            .modifier(Themed(choice: app.prefs.theme, appearance: store.appearance, reduceMotion: app.prefs.reduceMotion))
         if covered { cover.show(lock) } else { cover.open(lock) }
     }
 
@@ -184,22 +258,49 @@ struct RootView: View {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background { AppBackdrop() }
         } else if store.computers.isEmpty && !phoneRuns {
             NavigationStack {
-                if app.prefs.onboarded || introDone { WelcomeView() } else { FirstRunIntroView { introDone = true } }
+                Group {
+                    if app.prefs.onboarded || introDone { WelcomeView() } else { FirstRunIntroView { introDone = true } }
+                }
+                .navigationDestination(isPresented: $pairFromSideButton) {
+                    PairView { pairFromSideButton = false }
+                }
             }
         } else if size == .regular {
             // An open folding phone, iPad, large landscape: two panes by posture
             // (Chats + Chat until another arrangement is picked).
-            PanesView(host: panes)
-        } else {
-            NavigationStack(path: $path) {
-                ChatsView(path: $path)
-                    .navigationDestination(for: Route.self) { destination($0) }
+            SidePanelHost(go: { r in if let r { open(r) } }, edgeSwipe: false) {
+                if UIDevice.current.userInterfaceIdiom == .phone {
+                    NextUpPanelHost(available: nextUpAvailable(panes.compactPath.last), open: $nextUpOpen) {
+                        PanesView(host: panes)
+                    }
+                } else {
+                    PanesView(host: panes)
+                }
             }
+        } else {
+            // The glass side panel (#4273) over the phone's screens; the edge swipe opens it on the chat list.
+            SidePanelHost(go: { r in if let r { open(r) } else { path = [] } }, edgeSwipe: path.isEmpty && !nextUpOpen) {
+                NextUpPanelHost(available: nextUpAvailable(path.last), open: $nextUpOpen) {
+                    NavigationStack(path: $path) {
+                        ChatsView(path: $path)
+                            .navigationDestination(for: Route.self) { destination($0) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func nextUpAvailable(_ route: Route?) -> Bool {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return false }
+        switch route {
+        case nil, .chat, .syncedChat: return true
+        default: return false
         }
     }
 
     private func destination(_ route: Route) -> some View {
         RouteView(route: route, path: $path, openChat: { id in open(.chat(id)) })
+
     }
 
     /// Show a route: in a pane on a regular-width screen, pushed on iPhone.
@@ -213,7 +314,25 @@ struct RootView: View {
                 panes.push(r)
             }
         } else {
-            path = [r]
+            app.inPlace(r) { path = [r] }
+        }
+    }
+}
+
+/// Library on its own, over the welcome, for a share link opened before anything is paired (#4729).
+private struct LibraryCover: View {
+    @State private var path: [Route] = []
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            LibraryView(path: $path)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Done") { dismiss() }.accessibilityIdentifier("library.cover.done")
+                    }
+                }
+                .navigationDestination(for: Route.self) { RouteView(route: $0, path: $path, openChat: { _ in }) }
         }
     }
 }
@@ -231,25 +350,35 @@ struct RouteView: View {
         case .newChat: NewChatView(path: $path, opened: openChat)
         case .computers: ComputersView()
         case .computer(let id): ComputerDetailView(computerId: id)
+        case .fleetSetup: FleetSetupView()
         case .settings: SettingsView()
         case .pair: PairView { path.removeAll() }
         case .connection: ConnectionView()
         case .automations: AutomationsView()
+        case .automationQuestion(let id): AutomationQuestionView(runId: id)
         case .usage: UsageView()
         case .files: FoldersView()
         case .logs: LogsView()
         case .cloud: CloudView()
-        case .syncedChat(let id): SyncedChatView(chatId: id)
+        case .syncedChat(let id):
+            SyncedChatView(chatId: id)
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { NextUpButton() } }
         // Back from the chat returns to Monitors.
         case .monitors: MonitorsView(open: { id in path.append(.chat(id)) })
         case .security: SecuritySettingsView()
         case .liveActivities: LiveActivitySettingsView()
+        case .accessibility: AccessibilitySettingsView()
         case .customize: CustomizeView()
         case .simpleMode: SimpleModeSettingsView()
         case .phoneModels: PhoneModelsView()
         case .phoneProvider(let id): PhoneProviderDetailView(providerId: id)
         case .connectors: ConnectorsView()
+        case .voiceWords: VoiceWordsView()
+        case .voiceCommands: VoiceCommandsView()
         case .pullRequests: PullRequestsView(path: $path)
+        case .account: AccountView()
+        case .library: LibraryView(path: $path)
+        case .nextUp: NextUpView()
         }
     }
 }
@@ -259,7 +388,10 @@ struct ChatScreen: View {
     let sessionId: String
 
     var body: some View {
-        if PhoneProviders.isPhoneChat(sessionId) { PhoneChatView(chatId: sessionId) } else { ChatView(sessionId: sessionId) }
+        Group {
+            if PhoneProviders.isPhoneChat(sessionId) { PhoneChatView(chatId: sessionId) } else { ChatView(sessionId: sessionId) }
+        }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { NextUpButton() } }
     }
 }
 

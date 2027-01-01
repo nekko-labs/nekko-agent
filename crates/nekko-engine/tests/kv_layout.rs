@@ -118,7 +118,15 @@ fn gemma_4_12b() -> Vec<u8> {
 fn gemma_4_counts_its_sliding_layers_at_their_window() {
     let meta = read("gemma", gemma_4_12b());
     let l = meta.kv_layout.expect("a layout");
-    assert_eq!(l, KvLayout { full_per_token: 8.0 * 1024.0, sliding_per_token: 40.0 * 4096.0, sliding_window: 1024.0 });
+    assert_eq!(
+        l,
+        KvLayout {
+            full_per_token: 8.0 * 1024.0,
+            sliding_per_token: 40.0 * 4096.0,
+            sliding_window: 1024.0,
+            ..KvLayout::default()
+        }
+    );
     // The uniform geometry is still reported, for anything that reads it.
     assert_eq!((meta.layers, meta.head_dim), (Some(48.0), Some(512.0)));
     assert_eq!(kv(l, 32768.0, 1.0), (512.0 + 480.0) * MIB, "one sequence, one window");
@@ -158,13 +166,58 @@ fn a_hybrid_model_keeps_no_cache_on_its_recurrent_layers() {
         ),
     );
     let l = meta.kv_layout.unwrap();
-    assert_eq!(l, KvLayout { full_per_token: 8.0 * 2048.0, sliding_per_token: 0.0, sliding_window: 0.0 });
+    assert_eq!(
+        l,
+        KvLayout { full_per_token: 8.0 * 2048.0, sliding_per_token: 0.0, sliding_window: 0.0, ..KvLayout::default() }
+    );
     assert_eq!(kv(l, 32768.0, 1.0), 1024.0 * MIB);
     // The uniform formula counted all 32 layers: four times llama.cpp's figure.
     let uniform =
         ModelFacts { layers: meta.layers, kv_heads: meta.kv_heads, head_dim: meta.head_dim, ..ModelFacts::default() };
     let req = FitRequest { context_tokens: 32768.0, ..FitRequest::default() };
     assert_eq!(kv_cache_bytes(&uniform, &req), Some(4096.0 * MIB));
+}
+
+#[test]
+fn a_sparse_attention_indexer_caches_a_key_per_cell_beside_the_kv() {
+    // Qwen4-35B-A3B in small: recurrent layers, then an attention layer and
+    // the MTP layer, each with QSA's indexer pooling 4 cells (`compress_ratios`).
+    let mut tensors: Vec<(String, [u64; 2])> =
+        (0..3).map(|i| (format!("blk.{i}.ssm_out.weight"), [4096u64, 2048u64])).collect();
+    for i in 3..5 {
+        tensors.extend(attn(i, 512, Some(512)));
+        tensors.push((format!("blk.{i}.indexer.k_proj.weight"), [2048, 128]));
+    }
+    let header = |ratios: Vec<u32>| {
+        gguf(
+            &[
+                ("general.architecture", V::Str("qwen4exp")),
+                ("qwen4exp.block_count", V::U32(5)),
+                ("qwen4exp.attention.head_count", V::U32(16)),
+                ("qwen4exp.attention.head_count_kv", V::U32(2)),
+                ("qwen4exp.attention.key_length", V::U32(256)),
+                ("qwen4exp.attention.indexer.key_length", V::U32(128)),
+                ("qwen4exp.attention.compress_ratios", V::U32s(ratios)),
+            ],
+            &tensors,
+        )
+    };
+    let l = read("qwen4", header(vec![0, 0, 0, 4, 4])).kv_layout.unwrap();
+    assert_eq!(
+        l,
+        KvLayout {
+            full_per_token: 2.0 * 1024.0,
+            indexer_per_token: 2.0 * 256.0,
+            indexer_pool: 4.0,
+            ..KvLayout::default()
+        }
+    );
+    // The raw key and the pooled one, in the cache's type, for every cell.
+    assert_eq!(kv(l, 262144.0, 1.0), (2.0 * 1024.0 + 2.0 * 256.0) * 262144.0 * 2.0);
+    assert_eq!(l.to_value()["indexerPerToken"], 512.0);
+    // No pooling: one key per cell.
+    let l = read("dsa", header(vec![0; 5])).kv_layout.unwrap();
+    assert_eq!((l.indexer_per_token, l.indexer_pool), (2.0 * 128.0, 0.0));
 }
 
 #[test]
@@ -184,7 +237,12 @@ fn a_window_with_no_pattern_slides_every_other_layer_on_gpt_oss() {
     );
     assert_eq!(
         meta.kv_layout,
-        Some(KvLayout { full_per_token: 2048.0, sliding_per_token: 2048.0, sliding_window: 128.0 })
+        Some(KvLayout {
+            full_per_token: 2048.0,
+            sliding_per_token: 2048.0,
+            sliding_window: 128.0,
+            ..KvLayout::default()
+        })
     );
     // An architecture with a window but no known pattern is counted as all full: never less than it holds.
     let meta = read(
@@ -198,7 +256,10 @@ fn a_window_with_no_pattern_slides_every_other_layer_on_gpt_oss() {
             &tensors,
         ),
     );
-    assert_eq!(meta.kv_layout, Some(KvLayout { full_per_token: 4096.0, sliding_per_token: 0.0, sliding_window: 0.0 }));
+    assert_eq!(
+        meta.kv_layout,
+        Some(KvLayout { full_per_token: 4096.0, sliding_per_token: 0.0, sliding_window: 0.0, ..KvLayout::default() })
+    );
 }
 
 #[test]

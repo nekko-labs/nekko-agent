@@ -67,7 +67,7 @@ Terminal. Stop the VM and copy the three files as above.
 ## What Nekko's own build does
 
 The same `provision.sh`, in a VM Nekko makes from Apple's restore image (decision
-[0038](decisions/0038-image-builder-reaches-a-build-vm-over-ssh.md)). It builds in
+[0038](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0038-image-builder-reaches-a-build-vm-over-ssh.md)). It builds in
 `runners/images/default.new` and swaps the result in only after a test boot passes, so a build
 never harms the image you have.
 
@@ -135,7 +135,11 @@ it is flagged once too, and **Install them** finds them already there and record
    no service.
 6. Installs the boot script at `/usr/local/libexec/nekko-runner-boot.sh` and its LaunchDaemon
    `dev.nekkolabs.runner-boot`. At each boot of a clone it reads the seed, starts one job as
-   `runner`, and powers the VM off when the job ends, fails, or the seed is wrong.
+   `runner`, and powers the VM off when the job ends, fails, or the seed is wrong. Given a wait
+   disk instead of a seed, it warms the VM up, says on the console that it is ready to be saved,
+   and waits; the job's seed then arrives on that same disk once a copy of the saved VM starts
+   ([the saved VM](ci-runners.md#how-this-mac-helps)). An image whose boot script is older keeps
+   working: Nekko writes its own script into the clone it is about to save.
 7. Gives `runner` ownership of `/opt/homebrew`, so jobs can `brew install` without sudo.
 8. Turns off sleep, Spotlight indexing and automatic update downloads and installs (macOS,
    critical and configuration data updates). macOS 15 restores the automatic update check at
@@ -182,7 +186,7 @@ never patched: `provision.sh` refuses to run twice on the same image.
 
 Nothing on the host can reach into a job's VM: no SSH, no Screen Sharing, no Tart guest agent.
 A job that broke out of its user would find no way back to your Mac beyond the private network
-every job already has. See [decision 0022](decisions/0022-ci-runners-vm-and-network.md). Nekko's
+every job already has. See [decision 0022](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0022-ci-runners-vm-and-network.md). Nekko's
 own build uses SSH on a loopback port, only until the lockdown turns it off, and never in a VM
 that runs a job.
 

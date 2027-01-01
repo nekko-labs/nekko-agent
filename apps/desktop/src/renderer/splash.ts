@@ -10,12 +10,13 @@
  * Everything is drawn in one full-window SVG on a 120 BPM beat (B = 500ms),
  * animating only transform and opacity.
  *
- * The app no longer plays it: both a launch and a reload get a quiet cover in
- * the app's own background colour (`playReloadCover`), so neither lights up a
- * dark screen or leaves a theme-coloured frame over the app.
+ * A launch plays it over the app. A reload is not a launch: it gets a quiet cover
+ * in the app's own background colour instead (`playReloadCover`), so it never
+ * lights up a dark screen or leaves a theme-coloured frame over the app.
  */
 import { BRAND_HEAD } from './components/BrandMark.js';
 import { CHUNKY_CELLS, CHUNKY_SIZE, FINE_PATH, MID_PATH } from './splashCells.js';
+import { reducedMotionQuery } from './motion.js';
 
 const KEY = 'nekko.splash';
 // Old caches contain the retired lilac or a small-text accent, not a main fill.
@@ -111,6 +112,10 @@ const idle = (timeout: number) => new Promise<void>((r) => (window.requestIdleCa
 /** `ready` and a quiet moment after it, or 6 seconds, whichever comes first. */
 const settled = (ready: Promise<unknown>, quiet: number) => Promise.race([ready.then(() => idle(quiet)), new Promise((r) => setTimeout(r, 6000))]);
 
+/** Whether this page load came from a reload rather than a launch. */
+export const pageWasReloaded = () =>
+  (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload';
+
 /** A solid cover in the app's own background, with a faint logo so a slow load doesn't read as a hang. */
 function reloadCover(): HTMLDivElement {
   const { paper } = storedColours();
@@ -153,7 +158,7 @@ export function playSplash(ready: Promise<unknown>): void {
   const remove = () => host.remove();
 
   const svg = el('svg', { width: '100%', height: '100%', viewBox: `0 0 ${W} ${H}` }, host);
-  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const reduce = reducedMotionQuery().matches;
   if (reduce) {
     svg.appendChild(el('rect', { width: W, height: H, fill: bg }));
     void ready.then(() => host.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' }).finished).finally(remove);

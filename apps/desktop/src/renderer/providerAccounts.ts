@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ClaudeCodeStatus, ProviderAccount, ProviderConfig } from '@nekko-agent/shared';
-import { isLocalProvider } from '@nekko-agent/shared';
+import { agentAppPlan, isLocalProvider, sameClaudeLogin } from '@nekko-agent/shared';
 import { providerMarkKind } from './components/providers/ProviderMark.js';
 import { useAccountEmails } from './accountEmails.js';
 
@@ -27,7 +27,10 @@ export const AGENT_APPS_FAMILY = 'agent-apps';
 
 /** Which family a cloud provider belongs to. Local servers are machines, each its own. */
 export function familyOf(provider: ProviderConfig): { id: string; name: string } {
-  if (provider.kind === 'acp-agent') return { id: AGENT_APPS_FAMILY, name: 'Agent apps' };
+  if (provider.kind === 'acp-agent') {
+    const plan = agentAppPlan(provider);
+    return plan ? { id: `plan:${provider.acpAgent!.appId}`, name: plan } : { id: AGENT_APPS_FAMILY, name: 'Agent apps' };
+  }
   if (!isLocalProvider(provider.kind)) {
     if (CLAUDE_KINDS.has(provider.kind)) return { id: 'claude', name: 'Claude' };
     if (OPENAI_KINDS.has(provider.kind)) return { id: 'openai', name: 'OpenAI' };
@@ -123,7 +126,7 @@ export function accountIdentity(
   const hint = KIND_HINT[provider.kind];
   const own = ownName(label, family);
   const name = !own || (hint && own.toLowerCase() === hint.toLowerCase()) ? (KIND_NAME[provider.kind] ?? (label || provider.id)) : own;
-  return { name, hint: name === hint ? undefined : hint, email: known.email };
+  return { name, hint: name === hint ? undefined : hint, email: known.email ?? provider.account?.email };
 }
 
 /**
@@ -166,8 +169,7 @@ export type LoginEntry =
  * One login, one connection: Claude subscription accounts that sign in as
  * the same email (a personal plan and an organization seat) group under that
  * email, in the order each login first appears. Every other account stands
- * alone. A login with a single account is still a login, so it can offer to
- * add the other account on it.
+ * alone. A login with a single account is still a login.
  */
 export function loginEntries(providers: ProviderConfig[], identities: Record<string, AccountIdentity>): LoginEntry[] {
   const out: LoginEntry[] = [];
@@ -179,6 +181,17 @@ export function loginEntries(providers: ProviderConfig[], identities: Record<str
     else out.push({ kind: 'login', email, providers: [p] });
   }
   return out;
+}
+
+/**
+ * Whether an earlier Claude subscription account is the same login as `p`: a
+ * sign-in changed inside Claude Code after both were added. Saving a second
+ * copy is refused, so this is the only way to end up with two.
+ */
+export function connectedTwice(providers: ProviderConfig[], p: ProviderConfig): boolean {
+  const who = (x: ProviderConfig) => ({ email: x.account?.signedIn ? x.account.email : undefined, orgId: x.account?.orgId, subscriptionType: x.account?.plan });
+  const claude = providers.filter((x) => x.kind === 'claude-code');
+  return claude.slice(0, Math.max(0, claude.findIndex((x) => x.id === p.id))).some((x) => sameClaudeLogin(who(x), who(p)));
 }
 
 /** Two accounts that would read the same are told apart by their email. */
@@ -231,7 +244,9 @@ export function useClaudePlan(provider: ProviderConfig | undefined | null): stri
     setPlan(undefined);
     if (!key || !provider) return;
     let live = true;
-    void claudeStatusOf(provider).then((s) => {
+    void claudeStatusOf(provider).then((read) => {
+      // Another computer's login is read there and comes with the provider.
+      const s = read ?? statusFromAccount(provider.account);
       if (live && s?.installed && s.loggedIn && s.auth === 'subscription') setPlan(s.subscriptionType?.trim().toLowerCase() || undefined);
     });
     return () => { live = false; };

@@ -20,7 +20,7 @@ const catalog: Record<string, ModelInfo[]> = {
   production: [{ id: 'claude-opus-4-7', providerId: 'production', name: 'Claude Opus 4.7' }, { id: 'claude-sonnet-4-6', providerId: 'production', name: 'Claude Sonnet 4.6' }],
   gpt: [{ id: 'gpt-5.5', providerId: 'gpt', name: 'GPT-5.5' }, { id: 'gpt-5.5-mini', providerId: 'gpt', name: 'GPT-5.5 mini' }],
 };
-// A third organization on the same email, for "Add another account on this login".
+// A third organization on the same email, for an account signed in elsewhere.
 const globex = { installed: true, version: '2.1.319', loggedIn: true, authMethod: 'claude.ai', auth: 'subscription', email: 'alex@example.test', orgName: 'Globex', orgId: 'org-globex', subscriptionType: 'enterprise' };
 const status = (id?: string, account?: string) => account?.startsWith('account-') ? globex : id === 'acme'
   ? { installed: true, version: '2.1.319', loggedIn: true, authMethod: 'claude.ai', auth: 'subscription', email: 'alex@example.test', orgName: 'Acme Inc', orgId: 'org-acme', subscriptionType: 'team' }

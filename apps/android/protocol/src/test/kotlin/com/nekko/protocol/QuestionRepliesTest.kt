@@ -35,4 +35,22 @@ class QuestionRepliesTest {
         val saved = Transcript.fromMessages(listOf(ChatMessage("a", "assistant", "", toolCalls = listOf(call)), ChatMessage("r", "tool", "", toolResult = ToolResult("ask", long, false))))
         assertTrue(QuestionReplies.project(saved).filterIsInstance<Block.User>().single().text.contains("x".repeat(5000)))
     }
+
+    @Test fun `shows Claude Code answers and skipped questions with each question`() {
+        val q = { text: String -> kotlinx.serialization.json.JsonObject(mapOf("question" to kotlinx.serialization.json.JsonPrimitive(text))) }
+        val input = kotlinx.serialization.json.JsonObject(mapOf("questions" to kotlinx.serialization.json.JsonArray(listOf(q("Which fix?"), q("Where, \"really\"?")))))
+        // Both wordings Claude Code has used, as saved in real chats.
+        for (output in listOf(
+            "Your questions have been answered: \"Which fix?\"=\"Remove it, \"now\"\", \"Where, \"really\"?\"=\"Phone\". You can now continue with these answers in mind.",
+            "The user answered: \"Which fix?\"=\"Remove it, \"now\"\", \"Where, \"really\"?\"=\"Phone\". Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say.",
+        )) assertEquals("Q: Which fix?\nA: Remove it, \"now\"\n\nQ: Where, \"really\"?\nA: Phone", QuestionReplies.reply("AskUserQuestion", output, input))
+        assertEquals("Q: Which fix?\nA: (skipped / not answered)\n\nQ: Where, \"really\"?\nA: (skipped / not answered)",
+            QuestionReplies.reply("AskUserQuestion", "The user did not answer the questions.", input))
+        val skipped = "The user did not answer. Do not ask again: pick the most reasonable option, say which one you picked and why, and carry on."
+        val one = kotlinx.serialization.json.JsonObject(mapOf("questions" to kotlinx.serialization.json.JsonArray(listOf(q("Scope?")))))
+        assertEquals("Q: Scope?\nA: (skipped / not answered)", QuestionReplies.reply("ask_user", skipped, one))
+        // An unknown wording, or a refusal, shows no bubble rather than a wrong one.
+        assertNull(QuestionReplies.reply("AskUserQuestion", "The user doesn't want to proceed with this tool use.", input))
+        assertNull(QuestionReplies.reply("bash", skipped, input))
+    }
 }

@@ -1,0 +1,155 @@
+/* Settings > Look and layout (decision 0210): the theme's cat, the drawing of
+   the app, and the choices drawn as what they are. */
+.look-home { display: flex; flex-direction: column; gap: 20px; }
+
+/* Banners: a deep card with a cat in it. */
+.banner-cat { fill: var(--cat); }
+.banner-cat-lit { fill: var(--cat-lit); }
+.banner-cat-face { fill: var(--face); }
+.banner-cat-eyes { transform-box: fill-box; transform-origin: center; animation: cat-blink 320ms steps(3, end); }
+@keyframes cat-blink { from { transform: scaleY(0.1); } }
+
+.theme-card { --member-bg: var(--look-card); --cat: var(--look-cat); --cat-lit: var(--look-cat-lit); --face: var(--look-card); --member-soft: color-mix(in srgb, var(--member-ink) 78%, transparent); container-type: inline-size; }
+.theme-card .member-line { max-width: 52%; text-wrap: pretty; }
+.theme-card .look-mode { border-color: transparent; border-radius: 999px; background: color-mix(in srgb, var(--member-ink) 12%, transparent); }
+.theme-card .look-mode :is(button, .slide-toggle-thumb) { border-radius: 999px; }
+.theme-card .look-mode .slide-toggle-thumb { background: color-mix(in srgb, var(--member-ink) 24%, transparent); }
+.theme-card .look-mode button { height: 28px; padding: 0 14px; color: var(--member-soft); }
+.theme-card .look-mode button:is(:hover, [aria-checked='true']) { color: var(--member-ink); }
+
+/* The theme change, as two pictures of the page (lookChange.ts). */
+html[data-look-change]::view-transition-group(root) { animation-duration: 240ms; }
+html[data-look-change='reveal']::view-transition-old(root) { animation: none; }
+html[data-look-change='reveal']::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+
+.theme-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); gap: 8px 0; }
+.theme-strip .theme-swatch-button { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 8px 2px; border-radius: 12px; font-size: var(--text-xs); color: var(--ink-soft); cursor: pointer; }
+.theme-strip .theme-swatch-button[aria-checked='true'] { font-weight: 600; color: var(--accent); }
+.theme-strip-art { display: grid; place-items: center; width: 48px; height: 40px; }
+.theme-strip-art .theme-icon { width: 32px; height: 32px; transition: transform var(--dur-med) var(--ease-out); }
+.theme-strip .theme-swatch-button:active .theme-icon { transform: scale(0.94); }
+.theme-strip-art .theme-preview { width: 44px; }
+@media (hover: hover) { .theme-strip .theme-swatch-button:hover { color: var(--ink); } }
+
+.text-sizes { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 4px; margin-top: 12px; }
+.text-sizes button { display: grid; justify-items: center; gap: 4px; padding: 8px 0; border-radius: 12px; cursor: pointer; transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.text-sizes span { display: grid; place-items: center; height: 36px; font-weight: 500; }
+.text-sizes small { font-size: var(--text-xs); color: var(--ink-faint); }
+.text-sizes [aria-checked='true'] { background: var(--surface); color: var(--accent); }
+.text-sizes [aria-checked='true'] small { color: inherit; }
+@media (hover: hover) { .text-sizes button:hover { background: var(--q-wash); } }
+:is(.theme-strip, .text-sizes, .font-choices, .cat-choices, .account-tiles) button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+/* Fonts: the ring moves onto the one you pick. */
+.font-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin-top: 12px; }
+.font-choice { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; min-width: 0; padding: 16px 20px; border-radius: 12px; text-align: start; cursor: pointer; box-shadow: inset 0 0 0 1px var(--line); transition: box-shadow var(--dur-med) var(--ease-out); }
+.font-choice b { display: block; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-2xl); font-weight: 600; line-height: 1.25; }
+.font-choice i { display: block; margin-top: 4px; font-size: var(--text-sm); font-style: normal; color: var(--ink-soft); }
+.font-choice[data-code] b { font-size: var(--text-sm); font-weight: 500; line-height: 1.6; white-space: pre; }
+.font-choice small { font-size: var(--text-xs); color: var(--ink-faint); transition: color var(--dur-fast) var(--ease-out); }
+.font-choice[aria-checked='true'] { box-shadow: inset 0 0 0 2px var(--accent); }
+.font-choice[aria-checked='true'] small { color: var(--accent); }
+@media (hover: hover) { .font-choice:not([aria-checked='true']):hover { box-shadow: inset 0 0 0 1px var(--ink-faint); } }
+
+/* The drawing of the app. `em` of the stage is 1/75 of its width, times the text size. */
+.lp { container-type: inline-size; overflow: hidden; border-radius: 14px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); user-select: none; }
+.lp-stage { display: flex; height: 52cqw; font-size: calc(100cqw / 75 * var(--lp-scale)); transition: font-size var(--dur-slow) var(--ease-out); }
+.lp svg { flex: none; width: 1em; height: 1em; }
+.lp-rail { display: flex; flex-direction: column; align-items: center; gap: 0.5em; flex: none; width: 3.4em; padding-top: 3em; }
+.lp-rail > span { display: grid; place-items: center; width: 2.4em; height: 2.4em; border-radius: 0.7em; }
+.lp-rail > span[data-on] { background: var(--surface-2); }
+.lp-rail > span > *, .lp-rail svg { width: 1.45em !important; height: 1.45em !important; }
+.lp-list { flex: none; width: 17em; padding: 2.2em 0.8em 0; overflow: hidden; }
+.lp-group { display: flex; align-items: center; gap: 0.35em; padding-bottom: 0.5em; font-size: 0.8em; color: var(--accent); }
+.lp-chat { padding: 0.35em 0.6em; border-radius: 0.7em; transition: padding var(--dur-slow) var(--ease-out), border-radius var(--dur-slow) var(--ease-out); }
+.lp-chat[data-on] { background: var(--accent-soft); }
+.lp-chat > div:first-child { display: flex; align-items: center; gap: 0.4em; font-size: 0.85em; font-weight: 500; }
+.lp-chat > div:first-child > svg { width: 0.95em; height: 0.95em; color: var(--ink-faint); }
+.lp-chat > div:first-child > svg:first-child { color: var(--success); }
+.lp-chat span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lp-chat time { font-size: 0.8em; font-weight: 400; color: var(--ink-faint); }
+/* Density: each model line folds away and the chats below close the gap. */
+.lp-model { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--dur-slow) var(--ease-out), opacity var(--dur-fast) var(--ease-out); }
+.lp-model > div { min-height: 0; overflow: hidden; padding-left: 2.6em; font-size: 0.72em; color: var(--ink-faint); }
+.lp[data-density='compact'] .lp-model { grid-template-rows: 0fr; opacity: 0; }
+.lp[data-density='compact'] .lp-chat { padding-block: 0.22em; border-radius: 0.45em; }
+
+/* Board and tabs: the main window grows to fill the page while the others fold up into the row of tabs. */
+.lp-wall { display: flex; flex: 1; flex-direction: column; min-width: 0; padding: 0.9em 0.9em 0.9em 0; }
+.lp-tabs { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows var(--dur-slow) var(--ease-out), opacity var(--dur-med) var(--ease-out); }
+.lp-tabs > div { display: flex; gap: 0.3em; min-height: 0; overflow: hidden; }
+.lp-tabs span { max-width: 13em; margin-bottom: 0.4em; padding: 0.35em 0.9em; overflow: hidden; border-radius: 0.5em; font-size: 0.78em; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-faint); }
+.lp-tabs span[data-on] { background: var(--surface-2); color: var(--ink); }
+.lp[data-view='tabs'] .lp-tabs { grid-template-rows: 1fr; opacity: 1; }
+.lp-windows { display: grid; flex: 1; grid-template-columns: 1.25fr 1fr; min-height: 0; transition: grid-template-columns var(--dur-slow) var(--ease-out); }
+.lp[data-view='tabs'] .lp-windows { grid-template-columns: 1fr 0fr; }
+.lp-side { min-width: 0; overflow: hidden; transition: opacity var(--dur-med) var(--ease-out), transform var(--dur-slow) var(--ease-out); transform-origin: top; }
+.lp-side > div { display: grid; grid-template-rows: 1fr 1fr; gap: 0.7em; width: 23em; height: 100%; padding-left: 0.7em; }
+.lp[data-view='tabs'] .lp-side { opacity: 0; transform: translateY(-0.6em); }
+.lp-window { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-radius: 0.8em; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.lp-window[data-main] { box-shadow: inset 0 0 0 1px var(--accent); }
+.lp-head { display: flex; align-items: center; gap: 0.5em; padding: 0.6em 0.8em; font-size: 0.85em; }
+.lp-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.lp-head > svg:last-child { width: 0.8em; height: 0.8em; color: var(--ink-faint); }
+.lp-talk { flex: 1; min-height: 0; overflow: hidden; padding: 0.4em 1em; font-size: 0.9em; line-height: 1.5; }
+.lp-talk p + p { margin-top: 0.7em; }
+.lp-ask { width: fit-content; max-width: 85%; margin-left: auto; padding: 0.5em 0.9em; border-radius: 0.8em; background: var(--surface-2); }
+.lp-steps { font-size: 0.9em; color: var(--ink-faint); }
+/* The message box: as a panel it settles onto the bottom edge, its corners square off and its title opens. */
+.lp-box { position: relative; margin: 0 0.8em 0.8em; border-radius: 1em; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); font-size: 0.85em; transition: margin var(--dur-slow) var(--ease-out), border-radius var(--dur-slow) var(--ease-out); }
+.lp-cat { position: absolute; left: 1em; bottom: 100%; height: 2em; overflow: hidden; }
+.lp .lp-cat svg { width: 2.6em; height: 2.6em; }
+.lp-box-head { height: 0; padding-inline: 1em; overflow: hidden; font-size: 0.85em; font-weight: 600; color: var(--ink-soft); opacity: 0; transition: height var(--dur-slow) var(--ease-out), opacity var(--dur-med) var(--ease-out); }
+.lp-box-words { padding: 0.8em 1em 0.3em; color: var(--ink-faint); }
+.lp-box-foot { display: flex; align-items: center; gap: 0.6em; padding: 0.4em 1em 0.7em; color: var(--ink-soft); }
+.lp-box-model { flex: 1; font-size: 0.85em; }
+.lp[data-box='panel'] .lp-box { margin: 0; border-radius: 0; }
+.lp[data-box='panel'] .lp-box-head { height: 2em; padding-top: 0.6em; opacity: 1; }
+
+/* Motion and fun: each effect runs beside its switch. */
+.motion-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 20px; margin-top: 20px; }
+.motion-tiles > :last-child { grid-column: 1 / -1; }
+.motion-stage { position: relative; isolation: isolate; height: 176px; overflow: hidden; border-radius: 14px; background: var(--surface); }
+.motion-stage > * { transition: opacity var(--dur-med) var(--ease-out); }
+[data-off] > .motion-stage > * { opacity: 0.35; }
+[data-off] > .motion-stage .pixel-nekko * { animation-play-state: paused; }
+.motion-cat { position: absolute; bottom: 48px; left: 28px; line-height: 0; }
+.motion-box { position: absolute; inset: auto 20px -20px; height: 76px; padding: 16px 20px; border-radius: 16px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--accent); font-size: var(--text-sm); color: var(--ink-faint); }
+.motion-group { display: flex; flex-direction: column; justify-content: center; gap: 8px; padding-inline: 24px; font-size: var(--text-sm); }
+.motion-group b { display: flex; align-items: center; gap: 8px; font-weight: 500; color: var(--accent); }
+.motion-group > span { padding: 6px 12px; border-radius: 8px; }
+.motion-group > span:first-of-type { background: var(--accent-soft); }
+
+/* Notifications: what would show, over the app. They come from the screen's edge one after the other, and go the same way. */
+.notice-desk { position: relative; overflow: hidden; border-radius: 20px; }
+.notice-desk > .lp { border-radius: 20px; opacity: 0.4; }
+.notice-list { position: absolute; inset: 16px 16px auto auto; display: grid; gap: 8px; width: min(344px, calc(100% - 32px)); }
+.notice { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 8px 16px 8px 12px; border-radius: 16px; background: var(--surface-2); box-shadow: var(--shadow-float); font-size: var(--text-xs); color: var(--ink-soft); transition: opacity var(--dur-med) var(--ease-out), transform var(--dur-slow) var(--ease-out); transition-delay: calc(var(--i) * 50ms); animation: notice-in var(--dur-slow) var(--ease-out) calc(var(--i) * 50ms) backwards; }
+.notice > span { flex: 1; min-width: 0; }
+.notice :is(b, span > span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notice b { font-size: var(--text-sm); font-weight: 600; color: var(--ink); }
+.notice time { align-self: flex-start; color: var(--ink-faint); }
+.notice[data-on='false'] { opacity: 0; transform: translateX(24px); transition-duration: 150ms; transition-delay: 0ms; }
+@keyframes notice-in { from { opacity: 0; transform: translateX(24px); } }
+.notice-none { position: absolute; inset: 0; width: fit-content; height: fit-content; max-width: calc(100% - 32px); margin: auto; padding: 12px 20px; border-radius: 16px; background: var(--surface-2); font-size: var(--text-sm); color: var(--ink); text-align: center; transition: opacity var(--dur-med) var(--ease-out) 150ms; }
+.notice-none[data-on='false'] { opacity: 0; transition-delay: 0ms; }
+
+/* Sidebar and places: the sidebar beside its switches. A page you hide closes up; one you show opens where it will sit. */
+.places-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 40px; align-items: start; }
+.places-rail { padding: 12px; border-radius: 0 20px 20px 0; background: var(--surface); font-size: var(--text-sm); }
+.places-item { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--dur-med) var(--ease-out), opacity var(--dur-med) var(--ease-out); }
+.places-item[data-on='false'] { grid-template-rows: 0fr; opacity: 0; }
+.places-item > span { display: flex; align-items: center; gap: 12px; min-height: 0; overflow: hidden; }
+.places-item > span > span { padding-block: 10px; }
+.places-item[data-child] > span { padding-left: 20px; color: var(--ink-soft); }
+
+@container (max-width: 520px) { .theme-card .member-line { max-width: none; } }
+@media (max-width: 720px) {
+  .notice-level { flex-wrap: wrap; }
+  .places-layout { grid-template-columns: 1fr; gap: 20px; }
+  .places-rail { display: none; }
+  .notice-desk > .lp .lp-stage { height: 76cqw; }
+}
+/* Only fades are left when less motion is asked for. */
+@media (prefers-reduced-motion: reduce) { .banner-cat-eyes { animation: none; } .notice[data-on='false'] { transform: none; } }
+:root[data-reduce-motion='always'] .banner-cat-eyes { animation: none; }

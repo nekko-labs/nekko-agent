@@ -30,6 +30,8 @@ const OFFLINE_POLL: Duration = Duration::from_secs(15);
 /// A private address on another network doesn't refuse, it hangs.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
 const PING: Duration = Duration::from_secs(30);
+/// A socket that lasted this long was working: its loss is news, not a pattern.
+const STEADY: Duration = Duration::from_secs(60);
 
 /// How a link reaches one computer. Holds the room secret and the private key,
 /// so it is kept in memory and in the OS key store only.
@@ -50,6 +52,10 @@ pub struct Config {
     /// A computer of the same account found through an org's fleet: every
     /// HELLO carries the proof this makes (decision 0102). Never with a code.
     pub fleet: Option<crate::fleet::FleetSigner>,
+    /// A paired link's own account proof: makes this computer an owner of the
+    /// other one when both are signed in to the same account. `None`, or a
+    /// signer with nothing to say, connects as any paired computer does.
+    pub owner: Option<crate::fleet::FleetSigner>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,11 +81,13 @@ pub struct Status {
     pub device: Value,
     /// The computer's protocol version, from its welcome.
     pub protocol: u64,
+    /// What it says it can do beyond its protocol (`hello::FEATURES`), from its welcome.
+    pub features: Vec<String>,
 }
 
 impl Status {
     fn new(state: State) -> Self {
-        Self { state, route: None, device: Value::Null, protocol: 0 }
+        Self { state, route: None, device: Value::Null, protocol: 0, features: Vec::new() }
     }
 }
 
@@ -124,6 +132,18 @@ struct Shared {
     stopped: AtomicBool,
     events: mpsc::UnboundedSender<(String, Value)>,
     e2e: Mutex<Option<Key>>,
+}
+
+/// A request someone waits for, forgotten when they stop.
+struct Waiter<'a> {
+    shared: &'a Shared,
+    id: u64,
+}
+
+impl Drop for Waiter<'_> {
+    fn drop(&mut self) {
+        lock(&self.shared.pending).remove(&self.id);
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -189,13 +209,12 @@ impl Client {
         }
         let (tx, rx) = oneshot::channel();
         lock(&self.shared.pending).insert(id, tx);
+        // Forgotten however this ends, a caller that stopped waiting included.
+        let _waiter = Waiter { shared: &self.shared, id };
         if !self.shared.send_request(frame) {
-            lock(&self.shared.pending).remove(&id);
             return Err(lost("Could not reach that computer."));
         }
-        let out = tokio::time::timeout(limit, rx).await;
-        lock(&self.shared.pending).remove(&id);
-        match out {
+        match tokio::time::timeout(limit, rx).await {
             Ok(Ok(result)) => result,
             Ok(Err(_)) => Err(lost("Connection lost.")),
             Err(_) => Err(lost(&format!("{channel}: timed out"))),
@@ -301,14 +320,17 @@ impl Shared {
         if let (Some(code), Some(o)) = (lock(&self.pair).clone(), hello.as_object_mut()) {
             o.insert("pair".into(), json!(code));
         }
+        let binding = crate::fleet::Binding {
+            room: cfg.room.clone(),
+            challenge: nonce.to_string(),
+            host_eph: host_eph.to_string(),
+            client_eph: ours.public.clone(),
+            hello_key: crate::proof::public_key(&cfg.key),
+        };
+        if let (Some(proof), Some(o)) = (cfg.owner.as_ref().and_then(|s| s(&binding)), hello.as_object_mut()) {
+            o.insert("account".into(), proof);
+        }
         if let Some(signer) = &cfg.fleet {
-            let binding = crate::fleet::Binding {
-                room: cfg.room.clone(),
-                challenge: nonce.to_string(),
-                host_eph: host_eph.to_string(),
-                client_eph: ours.public.clone(),
-                hello_key: crate::proof::public_key(&cfg.key),
-            };
             // Signed out or locked here: say nothing, and the handshake runs out.
             let Some(proof) = signer(&binding) else { return };
             if let Some(o) = hello.as_object_mut() {
@@ -334,12 +356,15 @@ impl Shared {
                 *lock(&self.pair) = None;
                 let device = frame.get("device").cloned().unwrap_or(Value::Null);
                 let protocol = frame.get("protocol").and_then(Value::as_u64).unwrap_or(0);
+                let features = frame.get("features").and_then(Value::as_array).into_iter().flatten();
+                let features = features.filter_map(|f| f.as_str().map(str::to_string)).collect();
                 let register = device.get("changeKey").is_none();
                 self.status.send_modify(|s| {
                     s.state = State::Online;
                     s.route = Some(route.to_string());
                     s.device = device;
                     s.protocol = protocol;
+                    s.features = features;
                 });
                 if register {
                     self.register_key();
@@ -415,6 +440,7 @@ async fn run(shared: Arc<Shared>, stopped: watch::Receiver<bool>) {
     let (mut at, mut retry) = (0usize, 0u32);
     while !routes.is_empty() {
         let route = &routes[at % routes.len()];
+        let began = tokio::time::Instant::now();
         let end = session(&shared, route, routes.len() > 1, stopped.clone()).await;
         *lock(&shared.conn) = Conn::default();
         let wait = match end {
@@ -437,8 +463,10 @@ async fn run(shared: Arc<Shared>, stopped: watch::Receiver<bool>) {
             End::Lost => {
                 shared.fail_pending("Connection lost.");
                 shared.set_state(State::Connecting, None);
-                (at, retry) = (0, 0);
-                RETRY_BASE
+                at = 0;
+                let wait;
+                (retry, wait) = after_loss(began.elapsed(), retry);
+                wait
             }
             End::Failed => {
                 shared.fail_pending("Could not reach that computer.");
@@ -462,6 +490,18 @@ async fn run(shared: Arc<Shared>, stopped: watch::Receiver<bool>) {
     shared.set_state(State::Stopped, None);
 }
 
+/// How many losses in a row, and how long to wait before dialling again. One
+/// after a steady link is retried at once. A link that keeps dropping soon
+/// after its welcome backs off: each welcome reads the computer's lists again,
+/// so retrying every second would repeat that work for as long as it goes on.
+fn after_loss(lived: Duration, retry: u32) -> (u32, Duration) {
+    if lived >= STEADY {
+        return (0, RETRY_BASE);
+    }
+    let retry = (retry + 1).min(8);
+    (retry, RETRY_MAX.min(RETRY_BASE * 2u32.pow(retry)))
+}
+
 async fn until_stopped(stopped: &mut watch::Receiver<bool>) {
     let _ = stopped.wait_for(|s| *s).await;
 }
@@ -479,13 +519,16 @@ async fn session(shared: &Arc<Shared>, route: &str, more: bool, mut stopped: wat
     } else {
         HANDSHAKE
     };
-    let dial = tokio::time::timeout(open, tokio_tungstenite::connect_async(url.as_str()));
+    let connect = tokio_tungstenite::connect_async_with_config(url.as_str(), Some(crate::dial::frames()), false);
+    let dial = tokio::time::timeout(open, connect);
     let ws = tokio::select! {
         r = dial => r,
         _ = until_stopped(&mut stopped) => return End::Stopped,
     };
     let Ok(Ok((ws, _))) = ws else { return End::Failed };
     nekko_net::record(ID, nekko_net::Event::new("connect").host(&host));
+    // Why a socket ended, so a link that keeps dropping can be explained.
+    let closed = |why: String| nekko_net::record(ID, nekko_net::Event::new("close").host(&host).error(why));
     let (mut sink, mut stream) = ws.split();
     let (out, mut outgoing) = mpsc::unbounded_channel();
     lock(&shared.conn).out = Some(out);
@@ -517,6 +560,7 @@ async fn session(shared: &Arc<Shared>, route: &str, more: bool, mut stopped: wat
                     return End::Offline;
                 }
                 if seen.elapsed() > PING * 2 + PING / 2 {
+                    closed("no answer".into());
                     return if welcomed { End::Lost } else { End::Failed };
                 }
                 if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
@@ -544,10 +588,18 @@ async fn session(shared: &Arc<Shared>, route: &str, more: bool, mut stopped: wat
                     },
                     Some(Ok(Message::Close(frame))) => {
                         let (code, reason) = frame.map_or((1006, String::new()), |f| (f.code.into(), f.reason.to_string()));
+                        closed(if reason.is_empty() { format!("code {code}") } else { reason.clone() });
                         return on_close(code, &reason, welcomed, secured);
                     }
                     Some(Ok(_)) => {}
-                    Some(Err(_)) | None => return if welcomed { End::Lost } else { End::Failed },
+                    Some(Err(e)) => {
+                        closed(e.to_string());
+                        return if welcomed { End::Lost } else { End::Failed };
+                    }
+                    None => {
+                        closed("connection ended".into());
+                        return if welcomed { End::Lost } else { End::Failed };
+                    }
                 }
             }
         }
@@ -623,6 +675,20 @@ mod tests {
     fn a_stranger_on_a_lan_address_cannot_hold_the_link_on_that_route() {
         assert!(matches!(on_close(1008, "agent offline", false, false), End::Failed));
         assert!(matches!(on_close(1008, "agent offline", true, false), End::Offline));
+    }
+
+    #[test]
+    fn a_link_that_keeps_dropping_backs_off_and_a_steady_one_does_not() {
+        let short = Duration::from_secs(3);
+        let mut retry = 0;
+        let mut waits = Vec::new();
+        for _ in 0..6 {
+            let wait;
+            (retry, wait) = after_loss(short, retry);
+            waits.push(wait.as_secs());
+        }
+        assert_eq!(waits, [2, 4, 8, 16, 30, 30]);
+        assert_eq!(after_loss(STEADY, retry), (0, RETRY_BASE));
     }
 
     #[test]

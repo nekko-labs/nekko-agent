@@ -1,0 +1,9 @@
+# Both nightly publication and stable promotion use GitHub-generated notes.
+changelog:
+  categories:
+    - title: Performance upgrades
+      labels:
+        - 'release:performance'
+    - title: Other changes
+      labels:
+        - '*'

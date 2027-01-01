@@ -102,9 +102,10 @@ final class ImageChatLifecycleTests: XCTestCase {
         let golden = try JSONValue.parse(data)
         // This is Rust's redacted phone projection, not the desktop engine's raw modality rows.
         let models = ImageChatModel.list(golden["models"]?["output"])
-        XCTAssertEqual(models.map(\.id), ["image/sd", "image/error"])
-        XCTAssertEqual(models.map(\.state), ["loaded", "error"])
-        XCTAssertEqual(models.map(\.format), ["gguf", "gguf"])
+        XCTAssertEqual(models.map(\.id), ["image/sd", "image/error", "image/wan", "image/flux"])
+        XCTAssertEqual(models.map(\.state), ["loaded", "error", "available", "available"])
+        XCTAssertEqual(models.map(\.format), ["gguf", "gguf", "gguf", "gguf"])
+        XCTAssertEqual(models.filter(\.video).map(\.id), ["image/wan"], "only a clip model is marked video")
         let requests = try XCTUnwrap(golden["requests"]?.array).filter { $0["problem"] == .null }
         XCTAssertFalse(requests.isEmpty)
         var shapes = Set<String>()

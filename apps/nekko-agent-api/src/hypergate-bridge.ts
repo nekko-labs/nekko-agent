@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import rateLimit from "@fastify/rate-limit";
-import websocket, { type WebSocket } from "@fastify/websocket";
+import type { WebSocket } from "@fastify/websocket";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { SignInConfig } from "./account.js";
 import { accountAllowed, authenticate, authenticateToken } from "./auth.js";
+import { clientIp } from "./client-ip.js";
 import type { Db } from "./db.js";
 import type { Features } from "./features.js";
 import { BridgeHub, CallTimeoutError, OfflineError } from "./hypergate-bridge-hub.js";
@@ -35,7 +36,7 @@ const AUTH_MS = 5_000;
 const PING_MS = 25_000;
 const PING_FRAME = JSON.stringify({ t: "ping" });
 const DEADLINE_MS = 55_000;
-const MAX_FRAME_BYTES = 5 * 1024 * 1024;
+export const MAX_FRAME_BYTES = 5 * 1024 * 1024;
 /** Each socket that has not signed in yet can buffer a whole frame, and the memory gate doesn't see sockets. */
 const MAX_UNAUTHED = 8;
 /** /mcp: per IP before auth (random bearers share it), then per token. */
@@ -66,7 +67,6 @@ export async function registerHypergateBridge(app: FastifyInstance, db: Db, feat
   // The Mac asked: no need to tell it back.
   hub.onRevoke = (userId, appKey) => revokeApp(db, userId, appKey);
   const constraints = { host: opts.host };
-  await app.register(websocket, { options: { maxPayload: MAX_FRAME_BYTES } });
   await app.register(async (oauth) => registerHypergateOAuth(oauth, db, features, opts, hub, signIn));
 
   app.get("/", { constraints }, async (_req, reply) => reply.type("text/html; charset=utf-8").header("cache-control", "no-store").send(HOME));
@@ -87,7 +87,7 @@ export async function registerHypergateBridge(app: FastifyInstance, db: Db, feat
   // Its own scope: /mcp reads JSON as text, to forward it byte for byte.
   await app.register(async (mcp) => {
     mcp.addContentTypeParser("application/json", { parseAs: "string" }, (_req, body, done) => done(null, body));
-    await mcp.register(rateLimit, { global: false });
+    await mcp.register(rateLimit, { global: false, keyGenerator: clientIp });
     mcp.route({ method: ["GET", "DELETE"], url: "/mcp", constraints, handler: async (_req, reply) => reply.code(405).header("allow", "POST").send({ error: "method-not-allowed" }) });
     // A high ceiling per IP: Claude's and OpenAI's egress IPs are shared by everyone, so the real limit is per token, after auth.
     mcp.post("/mcp", { constraints, bodyLimit: MCP_BODY_BYTES, config: { rateLimit: { max: MCP_PER_IP, timeWindow: MINUTE } } }, async (req, reply) => {
@@ -171,7 +171,7 @@ export async function registerHypergateBridge(app: FastifyInstance, db: Db, feat
   let unauthed = 0;
   // Its own scope for the per-IP upgrade limit.
   await app.register(async (bridge) => {
-    await bridge.register(rateLimit, { global: false });
+    await bridge.register(rateLimit, { global: false, keyGenerator: clientIp });
     bridge.get("/v1/hypergate/bridge", { websocket: true, constraints, config: { rateLimit: { max: 30, timeWindow: MINUTE } } }, (socket, req) => {
       if (unauthed >= MAX_UNAUTHED) return socket.close(1013, "busy");
       unauthed++;

@@ -1,5 +1,8 @@
 package com.nekko.android.ui.chat
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -14,6 +17,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -35,11 +41,12 @@ import kotlinx.coroutines.delay
 /**
  * Nekko beside a chat's title, the iPhone's `ChatMascot` (#1779, #2117): the desktop's pixel cat.
  * A tap says hello (it smiles for a moment); it never sends anything or changes a setting. While
- * the chat [working] it bobs; with animations off it holds still. TalkBack also offers [onRefresh]
- * as a Refresh action, as the iPhone's VoiceOver does.
+ * the chat [working] it bobs; with animations off it holds still. While he is under the page
+ * ([pull]) he is not here, and he smiles once he is back. TalkBack also offers a Refresh action,
+ * as the iPhone's VoiceOver does.
  */
 @Composable
-fun ChatMascot(working: Boolean, refreshing: Boolean, onRefresh: () -> Unit, modifier: Modifier = Modifier) {
+fun ChatMascot(working: Boolean, pull: PullUpRefreshState, modifier: Modifier = Modifier) {
     val still = rememberReduceMotion()
     var greeting by remember { mutableStateOf(false) }
     var greetings by remember { mutableIntStateOf(0) }
@@ -48,6 +55,15 @@ fun ChatMascot(working: Boolean, refreshing: Boolean, onRefresh: () -> Unit, mod
         delay(GREETING_MS)
         greeting = false
     }
+    var pleased by remember { mutableStateOf(false) }
+    val smiles = remember(pull) { pull.smiles }
+    LaunchedEffect(pull.smiles) {
+        if (pull.smiles == smiles) return@LaunchedEffect
+        pleased = true
+        delay(GREETING_MS)
+        pleased = false
+    }
+    val gone by animateFloatAsState(if (pull.away) 1f else 0f, if (still) snap() else tween(160), label = "mascot-away")
     // The iPhone's 5 frames a second: up for two, down for two, while it works.
     var frame by remember { mutableIntStateOf(0) }
     LaunchedEffect(working, still) {
@@ -61,7 +77,7 @@ fun ChatMascot(working: Boolean, refreshing: Boolean, onRefresh: () -> Unit, mod
     val hello = stringResource(R.string.mascot_say_hello)
     val state = stringResource(
         when {
-            refreshing -> R.string.mascot_refreshing
+            pull.refreshing || pull.away -> R.string.mascot_refreshing
             greeting -> R.string.mascot_hello
             working -> R.string.chats_working
             else -> R.string.chats_idle
@@ -76,15 +92,18 @@ fun ChatMascot(working: Boolean, refreshing: Boolean, onRefresh: () -> Unit, mod
                 contentDescription = hello
                 stateDescription = state
                 role = Role.Button
-                customActions = listOf(CustomAccessibilityAction(refresh) { onRefresh(); true })
+                customActions = listOf(CustomAccessibilityAction(refresh) { pull.refresh(); true })
             }
             .testTag("chat.mascot"),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(30.dp).offset(y = if (working && frame < 2) (-2).dp else 0.dp)) {
-            PixelCat(Modifier.size(30.dp), happy = greeting || refreshing)
+        // Down out of the title and back up into it; the hat may stand over the top.
+        Box(Modifier.drawWithContent { if (gone < 1f) clipRect(-size.width, -size.height, size.width * 2, size.height) { this@drawWithContent.drawContent() } }) {
+        Box(Modifier.size(30.dp).graphicsLayer { translationY = gone * size.height }.offset(y = if (working && frame < 2) (-2).dp else 0.dp)) {
+            PixelCat(Modifier.size(30.dp), happy = greeting || pleased)
             val decoration = LocalSeasonalDecoration.current
             if (decoration != SeasonalDecoration.NONE) MascotHat(decoration, Modifier.size(30.dp))
+        }
         }
     }
 }

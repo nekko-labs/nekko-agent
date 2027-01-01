@@ -8,7 +8,7 @@ struct TurnStrategyView: View {
     let strategy: TurnStrategy
     @State private var open = false
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
 
     private var tools: String {
         switch strategy.tools {

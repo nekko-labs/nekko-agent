@@ -1,27 +1,29 @@
-import React, { useState } from 'react';
+import React, { useState, type ReactNode } from 'react';
 import type { AppSettings } from '@nekko-agent/shared';
-import { findThemePreset } from '@nekko-agent/shared';
+import { findThemePreset, pluginThemePresets } from '@nekko-agent/shared';
+import { useStore } from '../store.js';
 import { useT } from '../i18n.js';
 import { ChevronDownIcon, MoonIcon, SunIcon } from '../icons.js';
 import { resolveThemeAppearance, themeModePatch, themePaletteDefaults, themePalettePatch } from '../themeMode.js';
 import { THEME_ICON, ThemeIcon } from '../theme-icons.js';
 import { ColorWheel } from './ColorWheel.js';
+import { radioKeys } from './primitives/radioKeys.js';
 import './ThemePresetPicker.css';
 
-const THEMES = [
+export const THEMES = [
   { id: 'x-plum-white', label: 'Nekko' }, { id: 'nebula', label: 'Nebula' },
   { id: 'terminal', label: 'Terminal' }, { id: 'nord', label: 'Nord' },
   { id: 'ember', label: 'Ember' }, { id: 'x-forest-white', label: 'Forest' },
   { id: 'x-blueberry-white', label: 'Blueberry' },
 ];
-const SEASONAL = [{ id: 'autumn', label: 'Spooky' }, { id: 'winter', label: 'Winter' }];
+export const SEASONAL = [{ id: 'autumn', label: 'Spooky' }, { id: 'winter', label: 'Winter' }];
 
 /** Hard stops show the actual palette colors without blended intermediate shades. */
 export function slicedSwatch(colors: readonly string[]): string {
   return `conic-gradient(from 0deg, ${colors.map((color, i) => `${color} ${i * 100 / colors.length}% ${(i + 1) * 100 / colors.length}%`).join(', ')})`;
 }
 
-const WHEEL_SWATCH = slicedSwatch(['#f87171', '#fbbf24', '#4ade80', '#22d3ee', '#818cf8', '#e879f9']);
+export const WHEEL_SWATCH = slicedSwatch(['#f87171', '#fbbf24', '#4ade80', '#22d3ee', '#818cf8', '#e879f9']);
 
 /**
  * One icon per palette (a cat for Nekko, a blueberry for Blueberry, a wizard hat
@@ -38,54 +40,41 @@ export function ThemePresetPicker({
   update,
   showLabel = true,
   large = false,
+  beside,
 }: {
   settings: AppSettings;
   update: (patch: Partial<AppSettings>) => void;
   /** The "Theme" label the Settings row shows; the wizard supplies its own heading. */
   showLabel?: boolean;
-  /** Roomier swatches for the onboarding step. */
+  /** Roomier swatches for the onboarding step, whose Custom colors is a quiet "Custom colors" disclosure rather than a tile. */
   large?: boolean;
+  /** Shown next to the quiet Custom colors disclosure (`large`). */
+  beside?: ReactNode;
 }) {
   const tr = useT();
   const prefersDark = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-  const { mode, presetId: activeId, preset: activePreset, accent, accent2 } = resolveThemeAppearance(settings, prefersDark);
-  const defaults = activePreset ? themePaletteDefaults(activePreset, mode) : undefined;
-  const customized = !!defaults && (accent !== defaults.accent || accent2 !== defaults.accent2);
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<'accent' | 'accent2'>('accent');
-
-  const setColor = (hex: string) => void update(editing === 'accent' ? { accent: hex } : { accent2: hex });
-
-  const resetColors = () => {
-    if (!defaults) return;
-    void update({ accent: defaults.accent, accent2: defaults.accent2 });
-  };
+  const { mode, presetId: activeId } = resolveThemeAppearance(settings, prefersDark);
+  // Re-read when the engine's plugin themes change (#4327).
+  useStore((s) => s.pluginThemes);
+  const fromPlugins = pluginThemePresets().map((p) => ({ id: p.id, label: p.label, swatch: p.swatch, plugin: p.plugin?.name }));
 
   return (
     <div className={`theme-picker${showLabel ? ' mt-(--q-inline)' : ''}`}>
       <div className="theme-picker-heading">
         {showLabel && <span className="text-sm font-medium">{tr('settings.theme')}</span>}
-        <button
-          type="button"
-          role="switch"
-          aria-label={tr('settings.themeDark')}
-          aria-checked={mode === 'dark'}
-          title={`${tr('settings.themeLight')} / ${tr('settings.themeDark')}`}
-          className="theme-mode-toggle"
-          onClick={() => update(themeModePatch(settings, mode === 'dark' ? 'light' : 'dark', prefersDark))}
-        >
-          <span className="theme-mode-thumb" aria-hidden="true" />
-          <SunIcon className="h-4 w-4" aria-hidden="true" />
-          <MoonIcon className="h-4 w-4" aria-hidden="true" />
-        </button>
+        <ThemeModeSwitch dark={mode === 'dark'} onChange={(dark) => update(themeModePatch(settings, dark ? 'dark' : 'light', prefersDark))} />
       </div>
 
       <div className="mt-(--q-group) space-y-(--q-group)">
-        {/* Setup shows every palette in one row; Settings keeps the seasonal group apart. */}
+        {/* Setup and Customize show every palette together; Settings keeps the groups apart. */}
         {(large
-          ? [{ key: 'themes', title: 'Themes', entries: [...THEMES, ...SEASONAL] }]
-          : [{ key: 'themes', title: 'Themes', entries: THEMES }, { key: 'seasonal', title: 'Seasonal', entries: SEASONAL }]
-        ).map((section) => (
+          ? [{ key: 'themes', title: 'Themes', entries: [...THEMES, ...SEASONAL, ...fromPlugins] }]
+          : [
+              { key: 'themes', title: 'Themes', entries: THEMES },
+              { key: 'seasonal', title: 'Seasonal', entries: SEASONAL },
+              ...(fromPlugins.length ? [{ key: 'plugins', title: 'From plugins', entries: fromPlugins }] : []),
+            ]
+        ).map((section: { key: string; title: string; entries: Array<{ id: string; label: string; swatch?: string[]; plugin?: string }> }) => (
           <div key={section.key}>
             {!large && <span className="quiet-group-label">{section.title}</span>}
             <div className={`theme-swatch-list${large ? ' theme-swatch-row' : ''}`} role="radiogroup" aria-label={section.title}>
@@ -97,24 +86,16 @@ export function ThemePresetPicker({
                     type="button"
                     key={entry.id}
                     onClick={() => update(themePalettePatch(settings, entry.id, prefersDark))}
-                    onKeyDown={(event) => {
-                      const direction = ['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 0;
-                      if (!direction && event.key !== 'Home' && event.key !== 'End') return;
-                      event.preventDefault();
-                      const buttons = Array.from(event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
-                      const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (buttons.indexOf(event.currentTarget) + direction + buttons.length) % buttons.length;
-                      buttons[next].focus();
-                      buttons[next].click();
-                    }}
-                    title={entry.label}
+                    onKeyDown={radioKeys}
+                    title={entry.plugin ? `${entry.label}, from ${entry.plugin}` : entry.label}
                     role="radio"
                     aria-checked={active}
                     tabIndex={active || (entry === section.entries[0] && !section.entries.some((item) => themePaletteDefaults(findThemePreset(item.id)!, mode).id === activeId)) ? 0 : -1}
                     className={`theme-swatch-button${large ? ' theme-swatch-large' : ''}`}
                   >
-                    <span className="theme-swatch" style={{ color: palette.accent }}>
-                      <ThemeIcon name={THEME_ICON[entry.id]} />
-                    </span>
+                    {entry.swatch
+                      ? <span className="theme-swatch" data-plugin-theme={entry.id} style={{ background: slicedSwatch(entry.swatch) }} />
+                      : <span className="theme-swatch" style={{ color: palette.accent }}><ThemeIcon name={THEME_ICON[entry.id]} /></span>}
                     <span className="text-2xs font-medium">{entry.label}</span>
                   </button>
                 );
@@ -124,8 +105,65 @@ export function ThemePresetPicker({
         ))}
       </div>
 
-      {/* Custom colors: the wheel rides on top of the selected preset. */}
+      <CustomColors settings={settings} update={update} large={large} beside={beside} />
+    </div>
+  );
+}
+
+/** The light and dark switch, a sun and a moon. */
+export function ThemeModeSwitch({ dark, onChange }: { dark: boolean; onChange: (dark: boolean) => void }) {
+  const tr = useT();
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-label={tr('settings.themeDark')}
+      aria-checked={dark}
+      title={`${tr('settings.themeLight')} / ${tr('settings.themeDark')}`}
+      className="theme-mode-toggle"
+      onClick={() => onChange(!dark)}
+    >
+      <span className="theme-mode-thumb" aria-hidden="true" />
+      <SunIcon className="h-4 w-4" aria-hidden="true" />
+      <MoonIcon className="h-4 w-4" aria-hidden="true" />
+    </button>
+  );
+}
+
+/** The person's own accents, on top of whichever theme is on. `large` is the setup's quiet disclosure. */
+export function CustomColors({ settings, update, large = false, inline = false, beside }: { beside?: ReactNode; settings: AppSettings; update: (patch: Partial<AppSettings>) => void; large?: boolean; inline?: boolean }) {
+  const tr = useT();
+  const prefersDark = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+  const { mode, preset: activePreset, accent, accent2 } = resolveThemeAppearance(settings, prefersDark);
+  const defaults = activePreset ? themePaletteDefaults(activePreset, mode) : undefined;
+  const customized = !!defaults && (accent !== defaults.accent || accent2 !== defaults.accent2);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<'accent' | 'accent2'>('accent');
+  const setColor = (hex: string) => void update(editing === 'accent' ? { accent: hex } : { accent2: hex });
+  const resetColors = () => {
+    if (!defaults) return;
+    void update({ accent: defaults.accent, accent2: defaults.accent2 });
+  };
+  return (
+    <>
+      {/* Custom colors: the wheel rides on top of the selected preset. The gallery supplies its own trigger. */}
       <div className="theme-custom-colors mt-(--q-group)">
+        {inline ? null : large ? (
+          <div className="flex flex-wrap items-center gap-x-6">
+          <button
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            type="button"
+            className="inline-flex items-center gap-2 rounded-lg py-(--q-tight) text-sm text-ink-soft transition-colors hover:text-ink"
+          >
+            {/* The same colour wheel Settings' tile shows, so it reads as colours at a glance. */}
+            <span aria-hidden className="h-5 w-5 shrink-0 rounded-full border border-line" style={{ background: WHEEL_SWATCH }} data-custom-colors-wheel />
+            {tr('settings.customColors')}
+            <ChevronDownIcon aria-hidden className={`h-4 w-4 shrink-0 transition-transform duration-(--dur-med) ${open ? 'rotate-180' : ''}`} />
+          </button>
+          {beside}
+          </div>
+        ) : (
         <button
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
@@ -149,8 +187,9 @@ export function ThemePresetPicker({
           />
           <ChevronDownIcon aria-hidden className={`h-4 w-4 shrink-0 text-ink-soft transition-transform duration-(--dur-med) ${open ? 'rotate-180' : ''}`} />
         </button>
+        )}
 
-        {open && (
+        {(inline || open) && (
           <div className="flex flex-wrap items-start gap-4 py-(--q-inline)">
             <ColorWheel
               value={editing === 'accent' ? accent : accent2}
@@ -212,6 +251,6 @@ export function ThemePresetPicker({
           </div>
         )}
       </div>
-    </div>
+    </>
   );
 }

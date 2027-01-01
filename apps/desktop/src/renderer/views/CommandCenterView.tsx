@@ -1,13 +1,19 @@
-import { CreateMenu } from '../components/CreateMenu.js';
-import { AgentWindowDropdown, defaultFolderIds, type AgentWindowSelection } from '../components/AgentWindowPicker.js';
+import { budgetAlerts } from '../budgetAlerts.js';
+import { thresholdToast } from '../spendingText.js';
+import { calmly } from '../typingNow.js';
+import { useCalmSessions } from '../useCalmSessions.js';
+import { CreateMenu, type PluginCreateRow } from '../components/CreateMenu.js';
+import { AgentWindowDropdown, type AgentWindowSelection } from '../components/AgentWindowPicker.js';
 import { AgentSidebar } from './WorkspacesView.js';
 import { ChatPane } from '../components/ChatPane.js';
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { AgentEvent, AutomationTask, PendingInput, SessionSummary, UsageSummary } from '@nekko-agent/shared';
-import { AUTO_MODEL_ID } from '@nekko-agent/shared';
+import { AUTO_MODEL_ID, SKILLS, defaultStartPatch } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { addCreatedSession, useStore } from '../store.js';
+import { startWithSetup } from '../lastSetup.js';
+import { createChatIn, newChatFolders, terminalFolder } from '../newChatFolders.js';
 import { putCachedSession } from '../sessionCache.js';
 import { newAgentSetup } from '../newAgentSetup.js';
 import { retryUntilAnswered } from '../retryUntilAnswered.js';
@@ -16,14 +22,20 @@ import { AgentPanelControls } from '../components/AgentPanelControls.js';
 import { CommandWall, workspaceCompanions } from '../components/CommandWall.js';
 import { ContextMenu, ContextAction } from '../components/ContextMenu.js';
 import { MonitorsDock } from '../components/MonitorsDock.js';
+import { NextUpPanel } from '../components/NextUpPanel.js';
+import { PanelToggles } from '../components/PanelToggles.js';
+import { DEFAULT_NEXT_UP, nextUpCount } from '../nextUp.js';
 import { usePanelPresence } from '../usePanelPresence.js';
 import { hasAppChrome } from '../chrome.js';
 import { claimAgent, displaysBridge, isScreenWindow, openerMode, useDisplays, wallStorageKey, windowKey } from '../displays.js';
 import { WallViewMenu } from '../components/WallViewMenu.js';
+import { ChatTabs } from '../components/ChatTabs.js';
+import { setAgentsView, useAgentsView } from '../agentsView.js';
+import { activeTabId, chatTabs, closeChatTab, moveChatTab, openChatTab, tabShortcut } from '../chatTabs.js';
 export { LAYOUT_LABEL } from '../components/WallViewMenu.js';
-import { needsProviderSetup } from '../components/providers/providerSetup.js';
 import { newScreenLayout, reusableEmptyChat, shouldStartFromEmptyWall } from '../emptyWallStart.js';
 import { followOpenings, immersed, immersiveOpenings, settleImmersed, type Immersion } from '../immersiveView.js';
+import { WALL_PUSH_MS } from '../wallMotion.js';
 
 import { allPanes, type PaneKind } from '../layout.js';
 import {
@@ -31,6 +43,7 @@ import {
   applySnap,
   DEFAULT_ASPECT,
   openWallPane,
+  replaceWallChat,
   agentZoneTints,
   loadWallState,
   nextAgent,
@@ -42,6 +55,7 @@ import {
   toWallSetting,
   type CommandWallState,
 } from '../commandWall.js';
+import { tx, useTexts } from '../texts.js';
 
 // Remotion is only needed for the one-time intro, so it loads with it.
 const ZonesIntro = lazy(() => import('../components/ZonesIntro.js'));
@@ -74,6 +88,11 @@ export function wallLayoutShortcut(e: Pick<KeyboardEvent, 'code' | 'key' | 'ctrl
   return digit === '1' ? 'focus' : digit === '2' ? 'grid' : null;
 }
 
+/** `prev` when `next` says the same thing. */
+function keepSame<T>(prev: T, next: T): T {
+  return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+}
+
 /**
  * The Agent board: every agent and terminal as a live window on one wall,
  * arranged in the same split tree the Agent tab uses, with the automations
@@ -82,13 +101,13 @@ export function wallLayoutShortcut(e: Pick<KeyboardEvent, 'code' | 'key' | 'ctrl
  * just watched; waiting windows draw attention with their own glowing ring.
  */
 export function CommandCenterView() {
-  const { sessions, terminals, providers, settings, activeProjectId, setView, openChatPane, openTerminalPane, refreshSessions, refreshTerminals } = useStore(
+  useTexts();
+  const sessions = useCalmSessions();
+  const { terminals, providers, settings, setView, openChatPane, openTerminalPane, refreshSessions, refreshTerminals } = useStore(
     useShallow((s) => ({
-      sessions: s.sessions,
       terminals: s.terminals,
       providers: s.providers,
       settings: s.settings,
-      activeProjectId: s.activeProjectId,
       setView: s.setView,
       openChatPane: s.openChatPane,
       openTerminalPane: s.openTerminalPane,
@@ -98,8 +117,21 @@ export function CommandCenterView() {
   );
   const viewRef = useRef<HTMLDivElement>(null);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
+  const announce = useMemo(() => budgetAlerts(() => window.localStorage), []);
   useEffect(() => {
-    const refresh = () => { void window.nekko.getUsageSummary().then(setUsage).catch(() => {}); };
+    const m = usage?.spending;
+    if (!m) return;
+    for (const row of [{ provider: 'All providers', alertPercent: m.alertPercent }, ...(m.providers ?? [])]) {
+      const profile = useStore.getState().settings?.activeProfileId ?? 'p_personal';
+      if (!announce(profile, m.month, row.provider, row.alertPercent)) continue;
+      useStore.getState().pushToast('info', thresholdToast(row.provider === 'All providers' ? null : row.provider, row.alertPercent as number));
+    }
+  }, [usage, announce]);
+  // Read after every tool result and turn of every agent, and usually unchanged:
+  // an equal answer keeps its identity, so the board and the panel don't re-render.
+  const showUsage = useCallback((next: UsageSummary) => calmly(() => setUsage((prev) => keepSame(prev, next))), []);
+  useEffect(() => {
+    const refresh = () => { void window.nekko.getUsageSummary().then(showUsage).catch(() => {}); };
     window.addEventListener('nekko:usage-refresh', refresh);
     return () => window.removeEventListener('nekko:usage-refresh', refresh);
   }, []);
@@ -112,6 +144,7 @@ export function CommandCenterView() {
   // What each chat is waiting on a person for, read from the host so a question
   // asked while this screen was closed shows on its window when it opens.
   const [pending, setPending] = useState<Record<string, PendingInput>>({});
+  const showPending = useCallback((next: Record<string, PendingInput>) => calmly(() => setPending((prev) => keepSame(prev, next))), []);
   const [, setTick] = useState(0);
   const now = Date.now();
 
@@ -137,7 +170,13 @@ export function CommandCenterView() {
   const saved = board.wall;
   useEffect(() => { immersion.im = board.im; }, [board.im]);
   // What the screen shows. Everything below reads this; only saving reads `saved`.
-  const wall = useMemo(() => immersed(board.wall, board.im), [board.wall, board.im]);
+  // Tabs (#4957) show the wall's Single agent view with a strip of its chats on top.
+  // Only what is drawn changes: the saved wall keeps the board's own layout for when it comes back.
+  const tabsView = useAgentsView() === 'tabs';
+  const wall = useMemo(() => {
+    const shown = immersed(board.wall, board.im);
+    return tabsView && shown.layout.mode !== 'focus' ? { ...shown, layout: { ...shown.layout, mode: 'focus' as const } } : shown;
+  }, [board.wall, board.im, tabsView]);
   /** Bookkeeping on the saved wall (reconciling with the chat list): no immersion involved. */
   const setWallState = useCallback((update: (s: CommandWallState) => CommandWallState) => setBoard((b) => {
     const next = update(b.wall);
@@ -231,14 +270,6 @@ export function CommandCenterView() {
   }), []);
   // Tell main how full this wall is, for "prioritize empty windows".
   const paneCount = useMemo(() => allPanes(wall.root).length, [wall.root]);
-  // The Files view lists the files open in the agent windows: on the wall, and
-  // beside an agent. Compared shallowly so an unrelated workspace change keeps the same list.
-  const besideFiles = useStore(useShallow((s) => s.workspaces.flatMap((w) => allPanes(w.root).filter((p) => p.kind === 'file').map((p) => p.refId))));
-  const openFiles = useMemo(() => [...new Set([
-    ...allPanes(wall.root).filter((p) => p.kind === 'file').map((p) => p.refId),
-    ...besideFiles,
-  ])], [wall.root, besideFiles]);
-  const activeFile = useMemo(() => allPanes(wall.root).find((p) => p.id === wall.activeZone && p.kind === 'file')?.refId ?? null, [wall.root, wall.activeZone]);
   // An untouched new chat does not count, so a fresh screen still reads as empty for placement.
   const usedPaneCount = useMemo(() => allPanes(wall.root).filter((p) => p.kind !== 'chat' || sessions.some((s) => s.id === p.refId && s.messageCount > 0)).length, [wall.root, sessions]);
   useEffect(() => { displaysBridge?.report(usedPaneCount); }, [usedPaneCount]);
@@ -262,14 +293,28 @@ export function CommandCenterView() {
     });
   }
   useEffect(() => { immersion.followed = followed; }, [followed]);
+  // A side window taking the screen or giving it back (#4928): for one push,
+  // the panels move on transforms only and the wall takes its new size in one
+  // frame (commandWallLayouts.css, [data-takeover]). Their width transitions
+  // laid the agent's window out again on every frame of the slide. Set while
+  // rendering, so the change and the takeover style land in the same frame.
+  const heldKey = board.im ? `${board.im.mode}/${board.im.agents}/${board.im.monitors}` : '';
+  const [takeover, setTakeover] = useState({ key: heldKey, on: false });
+  if (takeover.key !== heldKey) setTakeover({ key: heldKey, on: true });
+  useEffect(() => {
+    if (!takeover.on) return;
+    // Past a closing panel's own stay (usePanelPresence), so it has gone before the takeover style does.
+    const t = setTimeout(() => setTakeover((s) => (s.on ? { ...s, on: false } : s)), WALL_PUSH_MS + 80);
+    return () => clearTimeout(t);
+  }, [takeover]);
 
   useEffect(() => {
-    window.nekko.getUsageSummary().then(setUsage);
+    window.nekko.getUsageSummary().then(showUsage);
     // Only lists that really loaded count: reconciling the wall against the empty
     // ones a failed load leaves would close every window on it.
     const stopLists = retryUntilAnswered(() => Promise.all([refreshSessions(), refreshTerminals()]).then(() => setListsReady(true)));
     window.nekko.listTasks().then(setTasks).catch(() => setTasks([]));
-    window.nekko.pendingInput().then(setPending).catch(() => {});
+    window.nekko.pendingInput().then(showPending).catch(() => {});
     window.nekko.runningSessions().then((ids) => setRunning((r) => (ids.every((id) => r.has(id)) ? r : new Set([...r, ...ids])))).catch(() => {});
     const off = window.nekko.onTasksUpdated(setTasks);
     let disposed = false;
@@ -283,7 +328,7 @@ export function CommandCenterView() {
     return () => { disposed = true; clearTimeout(timer); stopLists(); off(); };
   }, [refreshSessions, refreshTerminals]);
 
-  const refreshPending = () => { window.nekko.pendingInput().then(setPending).catch(() => {}); };
+  const refreshPending = () => { window.nekko.pendingInput().then(showPending).catch(() => {}); };
 
   const eventVersions = useRef(new Map<string, number>());
 
@@ -302,17 +347,17 @@ export function CommandCenterView() {
         // "Done" group lists it on the left (additive), as of 2026-11-03.
         void window.nekko.pendingInput().then((inputs) => {
           if (!live || eventVersions.current.get(e.sessionId) !== version) return;
-          setPending(inputs);
+          showPending(inputs);
         }).catch(() => {}); // An unavailable input state must not hide a window.
       }
       if (e.type === 'question' || e.type === 'tool_approval_required' || e.type === 'question_resolved' || e.type === 'approval_resolved' || e.type === 'secret_request' || e.type === 'secret_resolved' || e.type === 'tool_result') refreshPending();
       if (e.type === 'done' || e.type === 'error') {
-        setRunning((r) => { const n = new Set(r); n.delete(e.sessionId); return n; });
-        window.nekko.getUsageSummary().then(setUsage);
+        calmly(() => setRunning((r) => { const n = new Set(r); n.delete(e.sessionId); return n; }));
+        window.nekko.getUsageSummary().then(showUsage);
         refreshPending();
-        refreshSessions();
+        // The chat list itself follows from sessionSummaryRefresh, once for the whole app.
       } else {
-        setRunning((r) => (r.has(e.sessionId) ? r : new Set(r).add(e.sessionId)));
+        calmly(() => setRunning((r) => (r.has(e.sessionId) ? r : new Set(r).add(e.sessionId))));
       }
       if (!known.has(e.sessionId)) { known.add(e.sessionId); refreshSessions(); }
     });
@@ -339,20 +384,25 @@ export function CommandCenterView() {
   // Retain an unconfigured session when host cleanup fails, so retrying does
   // not create a second orphan. Clear it only after configuration or deletion.
   const unfinishedChat = useRef<Awaited<ReturnType<typeof window.nekko.createSession>> | null>(null);
-  const newChat = async (selection?: AgentWindowSelection, projectId = activeProjectId ?? undefined): Promise<string> => {
-    // A chat started with no picker (the toolbar, a window's split) gets the
-    // saved default folders, when there are any.
-    if (!selection) {
-      const saved = useStore.getState().settings;
-      const defaults = defaultFolderIds(saved?.defaultWorkspaceIds, saved?.workspaces ?? []);
-      if (defaults.length) selection = { kind: 'chat', chatType: 'multimodal', workspaceIds: defaults };
+  const newChat = async (selection?: AgentWindowSelection, projectId?: string): Promise<string> => {
+    if (!unfinishedChat.current && !projectId && (!selection || (selection.chatType === 'multimodal' && !selection.workspaceIds && !selection.computerId && !selection.providerId && !selection.modelId))) {
+      const chat = await startWithSetup(useStore.getState());
+      putCachedSession(chat);
+      addCreatedSession(chat);
+      return chat.id;
+    }
+    // A chat started with no folder choice (the toolbar, the agent list, a
+    // window's split, an image chat) gets the starred folders and repositories.
+    if (!selection?.workspaceIds && !selection?.computerId) {
+      const workspaceIds = newChatFolders(useStore.getState(), projectId);
+      if (workspaceIds.length) selection = { kind: 'chat', chatType: 'multimodal', ...selection, workspaceIds };
     }
     // Folders picked in Add window override the project default: the first is
     // the chat's working folder, any others are supporting folders.
     const [primaryFolder, ...supportingFolders] = selection?.workspaceIds ?? [];
     let s = unfinishedChat.current ?? (selection?.computerId
       ? await window.nekko.createSessionOn(selection.computerId, primaryFolder)
-      : await window.nekko.createSession(selection?.workspaceIds ? primaryFolder : projectId));
+      : await createChatIn(useStore.getState(), primaryFolder ? [primaryFolder] : []));
     if (unfinishedChat.current && !selection) selection = { kind: 'chat', chatType: 'multimodal' };
     if (selection) {
       try {
@@ -366,7 +416,7 @@ export function CommandCenterView() {
         const needs = newAgentSetup(s, selection);
         const chatType = selection.chatType ?? 'multimodal';
         if (needs.options) {
-          const updated = await window.nekko.setSessionOptions(s.id, { chatType, ...(selection.providerId ? { providerId: selection.providerId } : {}), ...(selection.modelId ? { modelId: selection.modelId, autoModel: selection.modelId === AUTO_MODEL_ID } : {}) });
+          const updated = await window.nekko.setSessionOptions(s.id, { chatType, ...defaultStartPatch(useStore.getState().settings, chatType, s), ...(selection.providerId ? { providerId: selection.providerId } : {}), ...(selection.modelId ? { modelId: selection.modelId, autoModel: selection.modelId === AUTO_MODEL_ID } : {}) });
           if (!updated) throw new Error('Could not configure the new agent window.');
           s = updated;
         }
@@ -393,8 +443,8 @@ export function CommandCenterView() {
     addCreatedSession(s);
     return s.id;
   };
-  const newTerminal = async (workspaceId = activeProjectId ?? undefined, shell?: string): Promise<string> => {
-    const t = await window.nekko.createTerminal({ workspaceId, shell });
+  const newTerminal = async (projectId?: string, shell?: string): Promise<string> => {
+    const t = await window.nekko.createTerminal({ workspaceId: terminalFolder(useStore.getState(), projectId), shell });
     useStore.setState((state) => ({ terminals: [t, ...state.terminals.filter((existing) => existing.id !== t.id)] }));
     return t.id;
   };
@@ -410,12 +460,17 @@ export function CommandCenterView() {
     return owner === windowKey;
   };
   /** A window from the toolbar, with no side pointed at: beside the biggest window. */
+  // Plugins' panels that may sit on the wall (#4333), from the surface registry.
+  const pluginSurfaces = useStore((s) => s.pluginSurfaces);
+  const pluginPanels = useMemo(() => (pluginSurfaces ?? [])
+    .filter((p) => p.kind === 'panel' && p.slots.includes('board.pane') && p.from)
+    .map((p) => ({ id: p.id, label: p.label, plugin: p.from!.name })), [pluginSurfaces]);
   const addFromToolbar = async (kind: PaneKind, refId?: string, created = false) => {
     const fresh = kind === 'chat' && (created || !refId);
     const ref = refId ?? (kind === 'chat' ? await newChat() : kind === 'terminal' ? await newTerminal() : kind);
     // Placed on another screen: that window opens it; nothing to add here.
     if (fresh && !(await keepNewChat(ref))) return;
-    setWall((w) => openWallPane(w, kind, ref));
+    setWall((w) => (tabsView && kind === 'chat' ? openChatTab(w, ref) : openWallPane(w, kind, ref)));
     if (kind === 'chat' || kind === 'terminal') setSelected(ref);
   };
   /** A one-click add that failed says so, instead of silently opening nothing. */
@@ -461,18 +516,59 @@ export function CommandCenterView() {
   useEffect(() => {
     if (!focusRequest || !listsReady) return;
     useStore.setState({ focusRequest: null });
-    const { sessionId, keepLayout } = focusRequest;
+    const { sessionId, keepLayout, replaces } = focusRequest;
     const chat = sessions.find((s) => s.id === sessionId);
     if (!chat) { useStore.getState().pushToast('error', 'That chat no longer exists.'); return; }
     if (chat.archivedAt) { setArchivedId(chat.id); return; }
     setArchivedId(null);
-    setWall((w) => {
-      const opened = openWallPane(w, 'chat', chat.id);
+    setWall((was) => {
+      const w = replaces ? replaceWallChat(was, replaces, chat.id) : was;
+      const opened = tabsView ? openChatTab(w, chat.id) : openWallPane(w, 'chat', chat.id);
       return keepLayout || opened.layout.mode === 'focus' ? opened : { ...opened, layout: { ...opened.layout, mode: 'focus' } };
     });
     setSelected(chat.id);
-  }, [focusRequest, listsReady, sessions, setWall]);
+  }, [focusRequest, listsReady, sessions, setWall, tabsView]);
   const agentsOnWall = useMemo(() => wallAgents(wall.root), [wall.root]);
+  const nextUp = wall.nextUp ?? DEFAULT_NEXT_UP;
+  // A reminder's notification asked for To-dos: show Next up there, once.
+  const nextUpRequest = useStore((s) => s.nextUpRequest);
+  useEffect(() => {
+    if (!nextUpRequest) return;
+    useStore.setState({ nextUpRequest: null });
+    setWall((w) => ({ ...w, nextUp: { ...(w.nextUp ?? DEFAULT_NEXT_UP), show: true, tab: nextUpRequest.tab } }));
+  }, [nextUpRequest, setWall]);
+  const waitingOnYou = useMemo(() => nextUpCount(pending, sessions), [pending, sessions]);
+  /** A ticket handed to an agent: a new chat on the wall with the ticket in its message box, nothing sent until Send. */
+  const handToAgent = (prompt: string) => {
+    void newChat({ kind: 'chat', chatType: 'multimodal' }).then(async (id) => {
+      await addFromToolbar('chat', id, true);
+      selectAgent(id);
+      useStore.getState().seedComposer(id, prompt, []);
+    }).catch(reportAddFailure);
+  };
+  /** A new agent with `/unfinished` attached; the list of chats joins it when it is sent. */
+  const reviewUnfinished = () => {
+    const skill = SKILLS.find((s) => s.name === 'unfinished');
+    if (!skill) return;
+    void newChat({ kind: 'chat', chatType: 'multimodal' }).then(async (id) => {
+      await addFromToolbar('chat', id, true);
+      selectAgent(id);
+      useStore.getState().setActiveSkills(id, [skill]);
+    }).catch(reportAddFailure);
+  };
+  // The tabs are the wall's chat windows (see chatTabs.ts): same status the windows show.
+  const tabs = useMemo(() => {
+    if (!tabsView) return [];
+    const isRunning = (s: SessionSummary): boolean => running.has(s.id) || (childrenOf.get(s.id) ?? []).some(isRunning);
+    return chatTabs(wall, sessions, isRunning, pending);
+  }, [tabsView, wall, sessions, running, childrenOf, pending]);
+  const activeTab = tabsView ? activeTabId(wall) : null;
+  const selectTab = useCallback((id: string) => selectAgent(id), [selectAgent]);
+  const closeTab = useCallback((id: string) => setWall((w) => closeChatTab(w, id)), [setWall]);
+  const moveTab = useCallback((from: string, to: string) => setWall((w) => {
+    const root = moveChatTab(w.root, from, to);
+    return root === w.root ? w : { ...w, root };
+  }), [setWall]);
   // Zones are drawn everywhere but Focus, so only there do the cards carry no zone colour.
   const agentTints = useMemo(() => (wall.layout.mode === 'focus' ? undefined : agentZoneTints(wall.root)), [wall.root, wall.layout.mode]);
   const panel = readAgentPanel(wall.agentPanel);
@@ -492,10 +588,8 @@ export function CommandCenterView() {
   const emptyStartFailed = useRef(false);
   if (paneCount > 0) emptyStartFailed.current = false;
   useEffect(() => {
-    const { activeModelId, models } = useStore.getState();
-    const providerReady = !needsProviderSetup(providers, activeModelId ?? models[0]?.id);
     if (startingEmpty.current || emptyStartFailed.current) return;
-    if (!shouldStartFromEmptyWall({ listsReady, hasWindows: paneCount > 0, readingArchived: !!archivedId, providerReady })) return;
+    if (!shouldStartFromEmptyWall({ listsReady, hasWindows: paneCount > 0, readingArchived: !!archivedId })) return;
     startingEmpty.current = true;
     void (async () => {
       // A screen window cannot see which blank chat another window shows, so it makes its own.
@@ -512,7 +606,7 @@ export function CommandCenterView() {
       setSelected(id);
     })().catch((e) => { emptyStartFailed.current = true; reportAddFailure(e); }).finally(() => { startingEmpty.current = false; });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listsReady, paneCount, archivedId, providers, sessions]);
+  }, [listsReady, paneCount, archivedId, sessions]);
   // A window picked from the keyboard is ready to type into: its composer opens and takes the caret.
   const typeInto = useCallback((id: string | null) => {
     selectAgent(id);
@@ -522,7 +616,15 @@ export function CommandCenterView() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (useStore.getState().view !== 'command' || document.visibilityState === 'hidden' || !viewRef.current?.getClientRects().length || e.defaultPrevented || e.repeat || e.isComposing) return;
-      const mode = wallLayoutShortcut(e);
+      const tab = tabsView ? tabShortcut(e) : null;
+      if (tab !== null) {
+        const pick = wallAgents(wall.root)[tab];
+        if (!pick) return;
+        e.preventDefault();
+        typeInto(pick.refId);
+        return;
+      }
+      const mode = tabsView ? null : wallLayoutShortcut(e);
       if (mode) {
         e.preventDefault();
         setWall((w) => ({ ...w, layout: { ...w.layout, mode } }));
@@ -544,7 +646,7 @@ export function CommandCenterView() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [wall.root, selected, typeInto, setWall]);
+  }, [wall.root, selected, typeInto, setWall, tabsView]);
   const chatFinderOpen = useStore((s) => s.chatFinderOpen);
   const onAgentsView = useStore((s) => s.view) === 'command';
   // Waits for first-run setup to close: it would otherwise open on top of the wizard.
@@ -584,7 +686,7 @@ export function CommandCenterView() {
   return (
     <div ref={viewRef} className="flex h-full min-h-0 flex-col -mt-px gap-2 pb-0 pl-1 pr-px pt-0">
       {showZonesIntro && <Suspense fallback={null}><ZonesIntro onClose={() => setWall((w) => ({ ...w, zonesIntro: true }))} /></Suspense>}
-      <WallToolbar wall={wall} setWall={setWall} addOpen={addOpen} setAddOpen={setAddOpen} onPickMultiAgent={() => setMultiAgentPicked(true)}
+      <WallToolbar tabs={tabsView} wall={wall} setWall={setWall} waiting={waitingOnYou} addOpen={addOpen} setAddOpen={setAddOpen} onPickMultiAgent={() => setMultiAgentPicked(true)} pluginPanels={pluginPanels}
         onAdd={(kind) => {
           setArchivedId(null);
           const add = (kind === 'image' || kind === 'video') ? newChat({ kind: 'chat', chatType: kind }).then((id) => addFromToolbar('chat', id, true)) : addFromToolbar(kind);
@@ -598,7 +700,16 @@ export function CommandCenterView() {
           setArchivedId(null);
           setAddOpen(false);
         }} />
-      <div className="wall-workspace" data-dock-side={wall.dock.side}>
+      <div className="next-up-host" data-next-up-side={nextUp.side}>
+      <NextUpPanel prefs={nextUp} setPrefs={(update) => setWall((w) => ({ ...w, nextUp: update(w.nextUp ?? DEFAULT_NEXT_UP) }))} pending={pending} sessions={sessions} running={running}
+        onRefresh={async () => {
+          const [inputs, ids] = await Promise.all([window.nekko.pendingInput(), window.nekko.runningSessions(), refreshSessions()]);
+          // Do not overwrite a more recent live event during the read.
+          setPending((current) => current === pending ? inputs : current);
+          setRunning((current) => current === running ? new Set(ids) : current);
+        }}
+        onOpenChat={openWallChat} onHandToAgent={handToAgent} onReviewUnfinished={reviewUnfinished} />
+      <div className="wall-workspace" data-dock-side={wall.dock.side} data-takeover={takeover.on || undefined}>
         <MonitorsDock state={wall} setState={setWall} tasks={tasks} running={running} now={now} sessions={sessions} providers={providers} usage={usage} onOpenChat={openWallChat} onOpenModels={() => setView('models')} />
         <div ref={agentWorkspaceRef} className="wall-agent-workspace" data-tabs="left">
       {agentsControlPresent && <div className="agent-panel-collapsed" data-panel-open={!panel.show} inert={panel.show} aria-hidden={panel.show || undefined}>
@@ -610,16 +721,12 @@ export function CommandCenterView() {
         await addFromToolbar(kind === 'terminal' ? 'terminal' : 'chat', id, true);
         setArchivedId(null);
       }} selectedId={archivedId ?? selected} onOpenChat={openWallChat} onOpenTerminal={(id) => { setArchivedId(null); void addFromToolbar('terminal', id); }}
-        onOpenFile={(path) => {
-          setArchivedId(null);
-          void addFromToolbar('file', path).catch(reportAddFailure);
-        }}
-        openFiles={openFiles}
-        activeFile={activeFile}
         zoneTints={agentTints}
         onClosePanel={() => setWall((w) => ({ ...w, agentPanel: { ...readAgentPanel(w.agentPanel), show: false } }))} /></div>}
       <div className="wall-column">
-      {archivedId ? <div className="panel panel-ring flex min-h-0 flex-1 flex-col overflow-hidden"><button className="btn btn-ghost self-start" onClick={() => setArchivedId(null)}>Back to active agents</button><ChatPane key={archivedId} sessionId={archivedId} readOnly /></div> : <CommandWall
+      {tabsView && <ChatTabs tabs={tabs} activeId={archivedId ? null : activeTab} onSelect={selectTab} onClose={closeTab} onMove={moveTab}
+        onNew={() => { setArchivedId(null); void addFromToolbar('chat').catch(reportAddFailure); }} />}
+      {archivedId ? <div className="panel panel-ring flex min-h-0 flex-1 flex-col overflow-hidden"><button className="btn btn-ghost self-start" onClick={() => setArchivedId(null)}>{tx('Back to active agents')}</button><ChatPane key={archivedId} sessionId={archivedId} readOnly /></div> : <CommandWall
         loading={!listsReady}
         state={wall}
         setState={setWall}
@@ -638,8 +745,10 @@ export function CommandCenterView() {
         onNewChat={newChat}
         onNewTerminal={newTerminal}
         onAddWindow={() => setAddOpen((open) => !open)}
+        takeover={takeover.on}
       />}
         </div>
+      </div>
       </div>
       </div>
     </div>
@@ -654,15 +763,24 @@ export function WallToolbar({
   addOpen,
   setAddOpen,
   onAdd,
+  pluginPanels = [],
   onPick,
   onPickMultiAgent,
+  tabs,
+  waiting = 0,
 }: {
   wall: CommandWallState;
+  /** How many agents are waiting on you: the Next up toggle's badge while that panel is closed. */
+  waiting?: number;
+  /** The Agents page shows chats as tabs (#4957). */
+  tabs?: boolean;
   setWall: (update: (s: CommandWallState) => CommandWallState) => void;
   addOpen: boolean;
   setAddOpen: React.Dispatch<React.SetStateAction<boolean>>;
   /** A new agent, image session or terminal window on the wall. */
   onAdd: (kind: 'chat' | 'image' | 'video' | 'terminal') => void;
+  /** Plugins' panels that may sit on the wall, for the + menu (#4333). */
+  pluginPanels?: PluginCreateRow[];
   onPick?: (selection: AgentWindowSelection) => Promise<void>;
   /** Multi-agent picked in the View menu: opens the zones tour the first time. */
   onPickMultiAgent?: () => void;
@@ -696,20 +814,21 @@ export function WallToolbar({
 
   const controls = (
     <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${slot ? 'wall-toolbar-titlebar' : ''}`} data-wall-toolbar>
-      {!hasAppChrome && <h1 className="view-title">Agents</h1>}
+      {!hasAppChrome && <h1 className="view-title">{tx('Agents')}</h1>}
       <div className={`ml-auto flex flex-wrap items-center ${slot ? 'gap-2' : 'gap-3'}`}>
 
         {/* Adding to the wall, first in the row: an agent, an image session or a
             terminal of its own. An agent's Changes, Files and Browser live in that agent's own
             header beside Logs. The empty wall can still open the full picker. */}
-        <div className="wall-add-bar" role="group" aria-label="Add to the wall">
+        <div className="wall-add-bar" role="group" aria-label={tx('Add to the wall')}>
           <CreateMenu anchorRef={addButtonRef} onCreate={onAdd} onAddZone={() => setWall((w) => {
             const { root, id } = addZone(w.root, { edge: 'right' });
             return id ? { ...w, root, activeZone: id } : w;
-          })} />
+          })} plugins={pluginPanels} onAddPlugin={(id) => setWall((w) => openWallPane(w, id as PaneKind, id))} />
         </div>
         {addOpen && onPick && <AgentWindowDropdown anchorRef={addButtonRef} onClose={() => setAddOpen(false)} onAdd={onPick} />}
-        <WallViewMenu wall={wall} setWall={setWall} onPickMultiAgent={onPickMultiAgent} />
+        <PanelToggles wall={wall} setWall={setWall} waiting={waiting} />
+        <WallViewMenu wall={wall} setWall={setWall} onPickMultiAgent={onPickMultiAgent} tabs={tabs} />
       </div>
     </div>
   );

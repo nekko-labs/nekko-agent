@@ -21,7 +21,30 @@ export function WelcomeStep() {
       <p className="setup-rise mt-3 max-w-md text-base leading-relaxed text-ink-soft">
         {t('welcomeBody')}
       </p>
-      <p className="setup-rise mt-4 text-xs text-ink-faint">{t('welcomeTime')}</p>
     </div>
+  );
+}
+
+const openExternally = (url: string) => (e: React.MouseEvent) => {
+  e.preventDefault();
+  void window.nekko.openPath(url).catch(() => {});
+};
+
+/**
+ * The line directly above Hello's "Let's go": clicking it agrees to the Terms of
+ * service and the Privacy policy, each opened in the browser. Setup stores the
+ * agreed version and time (`onboarding.terms`) when Let's go is pressed.
+ */
+export function TermsLine() {
+  const t = useOnboardingT();
+  const link = 'underline hover:text-ink';
+  return (
+    <>
+      {t('termsLead')}
+      <a className={link} href="https://nekkoagent.com/terms" target="_blank" rel="noreferrer" onClick={openExternally('https://nekkoagent.com/terms')}>{t('termsOfService')}</a>
+      {t('termsAnd')}
+      <a className={link} href="https://nekkoagent.com/privacy" target="_blank" rel="noreferrer" onClick={openExternally('https://nekkoagent.com/privacy')}>{t('privacy')}</a>
+      {t('termsEnd')}
+    </>
   );
 }

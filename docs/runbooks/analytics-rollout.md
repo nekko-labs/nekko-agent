@@ -1,5 +1,20 @@
 # Analytics rollout
 
+## npm distribution
+
+In PostHog Trends choose `npm_downloads_daily`, **sum** the `downloads` property by day and break down by `package_name`. Do not count events or people. The daily workflow replays seven UTC days ending two days ago with stable UUIDs. For a retry-safe cross-check, group by UTC date and package and take the maximum `downloads` per group before summing. Run `node scripts/npm-downloads.mjs` to compare with npm without sending anything. A missing Web UI series before publication is expected. The public counts include bots and CI, not just new installs. No client telemetry is involved.
+
+Two more events say whether a spike was people:
+
+- `npm_version_published` (`package_name`, `version`) marks each publish. Mirrors and security scanners fetch every new version, so expect a spike that day and a fast fall after it. Read adoption from the days between publishes.
+- `npm_engine_downloads_daily` (`platform`, `downloads`) counts the engine packages. An npm install normally fetches one engine, for that computer, so real installs lean towards some platforms. Near-equal counts on all four are automation. Never add these to `npm_downloads_daily`: that counts one install twice.
+
+npm publishes no referrer, country or user, so downloads cannot be joined to an install or a person. The command line has no setup step to turn usage reports on, so a CLI-only install sends none and does not show in the engine charts.
+
+To backfill, run the workflow by hand with `days` (up to 365).
+
+## Consented analytics
+
 How to read the consented analytics rollout in PostHog project
 [686111](https://us.posthog.com/project/686111) without inventing history or
 mixing incompatible populations. The live engagement dashboard is
@@ -34,12 +49,20 @@ The engine contract is in `crates/nekkod/src/telemetry.rs` and
   UTC event timestamp or infer a time zone.
 - Website rollout events are in scope only when both
   `analytics_schema_version = 2` and `analytics_consent = 'accepted'` are on
-  the event. Apply both markers to `$pageview`, `cta_click`, and `$web_vitals`.
+  the event. Apply both markers to `$pageview`,
+  `$pageleave` (from 2026-12-28), `cta_click`, and `$web_vitals`.
 - Project 686111 uses UTC. SQL timestamp literals therefore parse as UTC, but
   relative ranges are still preferred.
-- Keep **Filter out internal and test users** on. This uses the project's test
-  account filter and excludes marked team traffic. It does not replace any
-  event filters in this runbook.
+- **Filter out internal and test users** is the optional switch for team
+  traffic. The project's test account filter excludes the internal cohort and
+  events with `internal = true` (a staff account or a nekkolabs.com email,
+  marked by the engine while signed in). The cohort alone never matched app
+  events, which make no person profiles; the `internal` event filter was added
+  on 2026-12-07. It does not replace any event filters in this runbook.
+- Builds from source are real users too, so never filter them out by default.
+  Break down by `build` (`release` or `source`, on events from 2026-12-07) and,
+  for older events, treat a `-dev` version as source:
+  `if(properties.build = 'source' OR match(toString(properties.version), '-dev'), 'source', 'release')`.
 
 ## Establish the rollout boundaries
 
@@ -87,6 +110,30 @@ After rollout, verify the property values rather than assuming them:
 
 Every query below starts at `<ENGINE_ROLLOUT_UTC>`. Replace that placeholder
 with the boundary found above. Keep the upper clock-skew guard.
+
+### Prompt sources
+
+For the reply split, count `feature_used` with `feature = prompt_reply`, broken down by `action`. Divide each count by all three actions in that scope. `suggested` is unchanged use; add `mixed` for any suggestion use. Break each action down by `detail` for the range of custom text. Keep first messages (`prompt_first`) and question cards (`prompt_question`) separate. For example, 6 custom, 3 suggested and 1 mixed reply means 30% unchanged and 40% with any suggestion, even if there were 10 first messages.
+
+```sql
+SELECT properties.feature AS scope,
+       properties.action AS source,
+       properties.detail AS custom_characters,
+       count() AS submissions
+FROM events
+WHERE event = 'feature_used'
+  AND properties.feature IN ('prompt_first', 'prompt_reply', 'prompt_question')
+  AND properties.action IN ('custom', 'suggested', 'mixed')
+  AND timestamp >= toDateTime('<ENGINE_ROLLOUT_UTC>')
+  AND timestamp <= now() + INTERVAL 1 DAY
+  AND coalesce(properties.internal, false) = false
+GROUP BY scope, source, custom_characters
+ORDER BY scope, source, custom_characters
+```
+
+- Use a window starting with the first build containing #6307. Count accepted desktop and Local Web UI chat submissions, including successful queue additions (not their later execution), not people, turns, clicks or impressions. Not every reply had suggestions available. Do not infer historical counts or a suggestion click-through rate.
+- A starter or inline suggestion must be explicitly accepted. Editing one can yield `mixed` with `chars_0` for a deletion. The composer estimates retained Unicode characters from each edit's unchanged prefix and suffix, not keystrokes. Clearing or fully replacing the text resets attribution. Repeated text can be ambiguous. Restored drafts have no saved attribution. Pasted, dictated or reused text without a tracked suggestion counts as custom.
+- A follow-up button counts as suggested even when delegated. Reply checklists and question cards count the user's notes, not generated labels or action results. One question submission may cover several answers. Excludes incognito, skips, attachment-only sends, secret fields, image and narration modes, automated sends, native phone and CLI. Do not sum bucket labels as exact lengths.
 
 ### Daily active chats and average per active install
 
@@ -335,7 +382,7 @@ SELECT
 FROM events
 WHERE timestamp >= toDateTime('<WEBSITE_ROLLOUT_UTC>')
   AND timestamp <= now() + INTERVAL 1 DAY
-  AND event IN ('$pageview', 'cta_click', '$web_vitals')
+  AND event IN ('$pageview', '$pageleave', 'cta_click', '$web_vitals')
 GROUP BY event
 ORDER BY event
 LIMIT 10
@@ -534,6 +581,29 @@ For dashboard
 - Keep internal/test-account filtering enabled on every saved insight.
 - Until the first rollout events arrive, an actor-filtered tile is correctly
   empty. Do not weaken the filter to make it display historical data.
+
+- Count opted-in installs, not events, on every "who uses what" tile (controls
+  clicked, app versions, models, screens). An event count lets one busy install
+  fill a bar: someone who opens Models 50 times is 50. Use **Unique users**
+  (with person profiles off, each `distinct_id` is its own person, so this is
+  unique installs) or `uniq(distinct_id)` in SQL, and keep an event-count tile
+  only when the title says **clicks** or **turns**.
+- Never leave the **Other (i.e. all remaining values)** bucket on a breakdown.
+  It sums every value past the tile's breakdown limit, so on clicks it was the
+  biggest bar (3,152 in early December 2026) and hid what people click. Raise
+  the limit, or use a table, or a SQL tile with `LIMIT`.
+- Group app versions by release: `replaceRegexpOne(toString(properties.version),
+  '[-+].*$', '')`. Desktop development builds before #4104 sent
+  `0.10.1011-dev.15+g9a5305bb.dirty` and the like, which is 0.10.1011 plus local
+  commits. Source runs of the Local Web UI and the CLI reported the manifests'
+  stale `0.10.1004` until the engine learned to read its checkout's newest
+  release tag (2026-12-07), so `0.10.1004` before then overcounts that release.
+- Turn `model` is always set on events from 2026-12-07 on (a list id, an
+  `unlisted <architecture> <parameters> <quantization>` description, `<provider>
+  default`, or `<provider> local file`). Older events can have no `model`;
+  label those **model not recorded (before 2026-12-07)**, not unknown model.
+- Turn on **Show values on series** on bar tiles, so the numbers are on the
+  bars rather than only on hover.
 
 After editing a tile, reread its saved query and run it. Check the name,
 description, complete filter definition, date boundary, and empty-versus-zero

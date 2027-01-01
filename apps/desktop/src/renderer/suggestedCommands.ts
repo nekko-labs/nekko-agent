@@ -131,3 +131,43 @@ export function sharedOutputMessage(text: string): string {
   const fence = text.includes('```') ? '````' : '```';
   return `Output from my terminal:\n\n${fence}text\n${text}\n${fence}`;
 }
+
+/**
+ * CLI sign-ins Hypergate can hold instead (#5299), by the Hypergate catalog
+ * service that stores the credential. A reply that tells the user to sign a
+ * CLI in leaves a login on disk the agent can't use through Hypergate.
+ * GitHub and npm are sign-ins Hypergate runs itself (`run`): it opens its
+ * window with the sign-in and gives the agent the session. npm's is a short
+ * interactive maintainer session, never a stored publish token (docs/signing.md).
+ */
+const LOGINS: [RegExp, string, string][] = [
+  [/^gh\s+auth\s+login\b/, 'github', 'GitHub'],
+  [/^npm\s+(?:login|adduser)\b/, 'npm', 'npm'],
+  [/^(?:fly|flyctl)\s+auth\s+login\b/, 'fly', 'Fly.io'],
+  [/^(?:npx\s+)?vercel\s+login\b/, 'vercel', 'Vercel'],
+  [/^(?:npx\s+)?netlify\s+login\b/, 'netlify', 'Netlify'],
+  [/^(?:npx\s+)?supabase\s+login\b/, 'supabase', 'Supabase'],
+  [/^(?:npx\s+)?wrangler\s+login\b/, 'cloudflare', 'Cloudflare'],
+  [/^railway\s+login\b/, 'railway', 'Railway'],
+  [/^docker\s+login\b/, 'docker', 'Docker'],
+  [/^(?:huggingface-cli\s+login|hf\s+auth\s+login)\b/, 'huggingface', 'Hugging Face'],
+  [/^stripe\s+login\b/, 'stripe', 'Stripe'],
+  [/^(?:npx\s+)?(?:expo|eas)\s+login\b/, 'expo', 'Expo'],
+  [/^doctl\s+auth\s+init\b/, 'digitalocean', 'DigitalOcean'],
+];
+
+/** Sign-ins Hypergate runs itself rather than storing a pasted key. */
+const RUN_BY_HYPERGATE = new Set(['github', 'npm']);
+
+/**
+ * The sign-in a command to run performs, if Hypergate could hold it: its
+ * catalog service, its name, and whether Hypergate runs the sign-in itself.
+ */
+export function loginService(command: string): { service: string; label: string; run: boolean } | null {
+  for (const line of command.split(/\r|\n/)) {
+    const words = line.trim();
+    for (const [re, service, label] of LOGINS)
+      if (re.test(words)) return { service, label, run: RUN_BY_HYPERGATE.has(service) };
+  }
+  return null;
+}

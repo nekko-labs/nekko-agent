@@ -3,10 +3,15 @@
 //!
 //! macOS uses one shared Keychain item per data profile, loaded once per
 //! daemon lifetime. Windows uses one Credential Manager item per secret.
-//! Profiles never share keys. Elsewhere a 0600 JSON file in the data directory.
+//! Data profiles never share keys. Elsewhere a 0600 JSON file in the data
+//! directory. Inside one data folder, each profile of the Profiles feature
+//! keeps its items in a namespace of its own ([`ProfileVault`]).
 
 #[cfg(any(target_os = "macos", test))]
 mod consolidated;
+mod profile;
+
+pub use profile::{ProfileVault, delete_profile_namespace, is_profile_id};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -18,6 +23,23 @@ pub trait Vault: Send + Sync {
     fn delete(&self, name: &str);
     /// Shown in Settings so the user knows where the keys are.
     fn kind(&self) -> &'static str;
+
+    /// The names of the items stored here that start with `prefix`, each of
+    /// a long value's pieces (`name#1`, `name#2`) as its own name. For
+    /// removing a whole namespace ([`delete_profile_namespace`]). A vault
+    /// that cannot list its items says so instead of returning a short list.
+    fn names(&self, prefix: &str) -> Result<Vec<String>, String> {
+        let _ = prefix;
+        Err(format!("{} cannot list its items", self.kind()))
+    }
+
+    /// Remove every item in `names`. A keystore where each change can be a
+    /// system dialog of its own (macOS) makes it one change.
+    fn delete_all(&self, names: &[String]) {
+        for name in names {
+            self.delete(name);
+        }
+    }
 }
 
 /// The vault for this platform: Nekko Cloud's keys.
@@ -203,6 +225,64 @@ impl Vault for KeychainVault {
     fn kind(&self) -> &'static str {
         if cfg!(windows) { "Windows Credential Manager" } else { "macOS Keychain" }
     }
+
+    #[cfg(windows)]
+    fn names(&self, prefix: &str) -> Result<Vec<String>, String> {
+        let _call = waits::begin();
+        credential_names(&self.service, prefix)
+    }
+}
+
+/// The names of `service`'s Credential Manager items that start with
+/// `prefix`. keyring names an item's target `<name>.<service>` and its user
+/// `<name>`, so the target filter (a prefix, the only kind Windows takes)
+/// is the name prefix; the exact target then picks `service`'s own items.
+#[cfg(windows)]
+fn credential_names(service: &str, prefix: &str) -> Result<Vec<String>, String> {
+    use windows_sys::Win32::Foundation::{ERROR_NOT_FOUND, GetLastError};
+    use windows_sys::Win32::Security::Credentials::{CRED_TYPE_GENERIC, CREDENTIALW, CredEnumerateW, CredFree};
+
+    unsafe fn text(p: *const u16) -> String {
+        if p.is_null() {
+            return String::new();
+        }
+        let mut len = 0;
+        while unsafe { *p.add(len) } != 0 {
+            len += 1;
+        }
+        String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, len) })
+    }
+
+    // An empty filter would read every item of every app on this account.
+    if prefix.is_empty() {
+        return Err("the Credential Manager lists a vault's items by a name prefix only".into());
+    }
+    let filter: Vec<u16> = format!("{prefix}*").encode_utf16().chain(Some(0)).collect();
+    let mut count = 0u32;
+    let mut list: *mut *mut CREDENTIALW = std::ptr::null_mut();
+    if unsafe { CredEnumerateW(filter.as_ptr(), 0, &mut count, &mut list) } == 0 {
+        let error = unsafe { GetLastError() };
+        return if error == ERROR_NOT_FOUND {
+            Ok(Vec::new())
+        } else {
+            Err(format!("could not list the Credential Manager's items (error {error})"))
+        };
+    }
+    let suffix = format!(".{service}");
+    let mut names = Vec::new();
+    for i in 0..count as usize {
+        let c = unsafe { &**list.add(i) };
+        if c.Type != CRED_TYPE_GENERIC {
+            continue;
+        }
+        let user = unsafe { text(c.UserName) };
+        let target = unsafe { text(c.TargetName) };
+        if target.strip_suffix(&suffix) == Some(user.as_str()) && user.starts_with(prefix) {
+            names.push(user);
+        }
+    }
+    unsafe { CredFree(list as *const _) };
+    Ok(names)
 }
 
 pub struct FileVault {
@@ -250,6 +330,23 @@ impl Vault for FileVault {
 
     fn kind(&self) -> &'static str {
         "a file only your user can read"
+    }
+
+    fn names(&self, prefix: &str) -> Result<Vec<String>, String> {
+        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(self.read().into_keys().filter(|n| n.starts_with(prefix)).collect())
+    }
+
+    fn delete_all(&self, names: &[String]) {
+        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = self.read();
+        let before = map.len();
+        for name in names {
+            map.remove(name);
+        }
+        if map.len() != before {
+            let _ = self.write(&map);
+        }
     }
 }
 

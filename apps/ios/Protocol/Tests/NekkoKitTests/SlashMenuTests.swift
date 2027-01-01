@@ -1,4 +1,5 @@
 import XCTest
+import NekkoProtocol
 @testable import NekkoKit
 
 final class SlashMenuTests: XCTestCase {
@@ -39,11 +40,11 @@ final class SlashMenuTests: XCTestCase {
         XCTAssertEqual(SlashMenu.textAfterSkill("no menu here"), "no menu here")
     }
 
-    func testPickingAPromptReplacesOnlyTheQuery() {
-        XCTAssertEqual(SlashMenu.textAfterPrompt("/fi", promptText: "Fix the tests."), "", "at the start it becomes the chip")
-        XCTAssertEqual(SlashMenu.textAfterPrompt("Help me with this /fi", promptText: "Fix the tests."),
-                       "Help me with this Fix the tests.")
-        XCTAssertEqual(SlashMenu.textAfterPrompt("Context\n/", promptText: "Review it."), "Context\nReview it.")
-        XCTAssertEqual(SlashMenu.textAfterPrompt("a/b", promptText: "x"), "a/b")
+    func testPickingAPromptLeavesEditableText() {
+        let prompt = SavedPrompt(id: "fix", name: "fix", body: "  Fix the tests.  ")
+        XCTAssertEqual(SlashMenu.inserting(prompt, into: "/fi", replacingSlash: true), "Fix the tests.")
+        XCTAssertEqual(SlashMenu.inserting(prompt, into: "Context\n/fi", replacingSlash: true), "Context\nFix the tests.")
+        XCTAssertEqual(SlashMenu.inserting(prompt, into: "a/b", replacingSlash: true), "a/b")
+        XCTAssertEqual(SlashMenu.inserting(prompt, into: "Keep this note", replacingSlash: false), "Fix the tests.\n\nKeep this note")
     }
 }

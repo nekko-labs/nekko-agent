@@ -1,4 +1,5 @@
 import type { Session, SessionSummary } from '@nekko-agent/shared';
+import { isRemoteChat, readNewest } from './chatPages.js';
 
 /**
  * Transcripts of the chats opened most recently, kept in memory so opening one
@@ -47,6 +48,11 @@ export function getCachedSession(id: string): Session | undefined {
   return hit.session;
 }
 
+/** A cached transcript, without marking it as used: for a pass over many chats. */
+export function peekCachedSession(id: string): Session | undefined {
+  return cache.get(id)?.session;
+}
+
 /** Remember a transcript (the newest copy wins). */
 export function putCachedSession(session: Session): void {
   const prev = cache.get(session.id);
@@ -71,9 +77,9 @@ export function dropCachedSession(id: string): void {
   totalBytes -= prev.bytes;
 }
 
-/** Fetch a transcript from the host and cache it. */
+/** Fetch a transcript from the host and cache it. One on another computer: its newest page, joined to the older ones held. */
 export async function loadSession(id: string): Promise<Session | null> {
-  const s = await window.nekko.getSession(id);
+  const s = isRemoteChat(id) ? await readNewest(id, cache.get(id)?.session ?? null) : await window.nekko.getSession(id);
   if (s) putCachedSession(s);
   else dropCachedSession(id);
   return s;
@@ -82,7 +88,7 @@ export async function loadSession(id: string): Promise<Session | null> {
 /** What a summary carries beyond a session's own fields (session-summary.ts). */
 const SUMMARY_ONLY = new Set<string>([
   'activeWatchCount', 'backgroundWatchCount', 'messageCount', 'exchangeCount', 'firstUserText', 'lastReplyText',
-  'lastReplyAt', 'transcriptTokens', 'stalled', 'recentTurns', 'prUrls', 'imageCount', 'phase',
+  'lastReplyAt', 'transcriptTokens', 'stalled', 'latestReply', 'prUrls', 'imageCount', 'phase',
 ]);
 
 const sameValue = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -92,11 +98,11 @@ const sameValue = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === J
  * a cleared notice), with its own transcript kept: the summary is every field
  * of the chat except `messages`, so a change to the record alone needs no
  * transcript fetch. Null when the summary counts a different number of messages
- * than this copy holds, since then the transcript changed too and has to be
+ * than this copy holds and its computer left out (`omittedMessages`), since then the transcript changed too and has to be
  * read. The same object comes back when nothing differs.
  */
 export function withSummaryFields(session: Session, summary: SessionSummary): Session | null {
-  if (summary.messageCount !== session.messages.length) return null;
+  if (summary.messageCount !== session.messages.length + (session.omittedMessages ?? 0)) return null;
   const next: Record<string, unknown> = { ...session };
   let changed = false;
   for (const [key, value] of Object.entries(summary)) {
@@ -104,7 +110,7 @@ export function withSummaryFields(session: Session, summary: SessionSummary): Se
     if (!sameValue(next[key], value)) { next[key] = value; changed = true; }
   }
   for (const key of Object.keys(session)) {
-    if (key === 'messages' || SUMMARY_ONLY.has(key) || key in summary) continue;
+    if (key === 'messages' || key === 'omittedMessages' || key === 'earlierPages' || SUMMARY_ONLY.has(key) || key in summary) continue;
     delete next[key];
     changed = true;
   }
@@ -124,4 +130,12 @@ export function cachedBytes(): number {
 export function __resetSessionCache(): void {
   cache.clear();
   totalBytes = 0;
+}
+
+/** A reply may link back to a file supplied as input. Do not treat that file as generated output. */
+export function isAttachedFile(path: string, sessionId?: string): boolean {
+  const normalize = (p: string) => p.replaceAll('\\', '/').toLowerCase();
+  const target = normalize(path);
+  const matches = (id: string) => cache.get(id)?.session.attachedPaths?.some(p => normalize(p) === target) === true;
+  return sessionId ? matches(sessionId) : cachedSessionIds().some(matches);
 }

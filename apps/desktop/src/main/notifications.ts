@@ -1,5 +1,5 @@
-import { IpcChannels, IpcEvents, safetyExitNotice, type AgentEvent, type AppSettings, type RemoteSafetyExit, type WorkflowsSnapshot } from '@nekko-agent/shared';
-import { decideNotification, decideRunNotice, type Notice } from '../notificationPolicy.js';
+import { IpcChannels, IpcEvents, safetyExitNotice, type AgentEvent, type AppSettings, type RemoteAutomationsChange, type RemoteSafetyExit, type WorkflowsSnapshot } from '@nekko-agent/shared';
+import { decideNotification, noticeWanted, FLEET_SETUP_LINK, decideReminderNotice, decideRunNotice, runNoticeKey, fleetSetupNotice, phoneAutomationsNotice, type Notice } from '../notificationPolicy.js';
 import type { EngineEndpoint } from './engine-process.js';
 
 export { createNativeNotificationPoster } from './nativeNotifications.js';
@@ -15,6 +15,7 @@ export function startMainNotifications(
   post: (notice: Notice) => void,
   makeSocket: (url: string) => WebSocket = url => new WebSocket(url),
   context: () => { windowHidden: boolean; visibleSessionId: string | null; visibleView?: string | null } = () => ({ windowHidden: true, visibleSessionId: null }),
+  openLink: (url: string) => void = () => {},
 ): () => void {
   let disposed = false;
   let socket: WebSocket | null = null;
@@ -40,7 +41,7 @@ export function startMainNotifications(
       if (disposed) return;
       // Focus alone is insufficient: another chat or a non-chat view may be showing.
       const notice = decideNotification(event, { enabled: true, ...context(), titleOf: () => title });
-      if (!notice) return;
+      if (!notice || !noticeWanted(notice.kind, settings)) return;
       const now = Date.now();
       for (const [key, time] of recent) if (time <= now - 5000) recent.delete(key);
       const key = `${notice.sessionId}:${notice.kind}`;
@@ -54,9 +55,9 @@ export function startMainNotifications(
   const notifyRuns = async (snapshot: WorkflowsSnapshot) => {
     const runs = Array.isArray(snapshot?.runs) ? snapshot.runs : [];
     const workflows = Array.isArray(snapshot?.workflows) ? snapshot.workflows : [];
-    const fresh = runs.filter((r) => (r.status === 'success' || r.status === 'failure') && (r.endedAt ?? 0) >= since && !toldRuns.has(r.id));
+    const fresh = runs.filter((r) => { const key = runNoticeKey(r, since); return key && !toldRuns.has(key); });
     if (!fresh.length) return;
-    for (const r of fresh) toldRuns.add(r.id);
+    for (const r of fresh) toldRuns.add(runNoticeKey(r, since)!);
     try {
       const settings = await engine.call<AppSettings>(IpcChannels.settingsGet);
       if (disposed || settings?.desktopNotifications === false) return;
@@ -65,12 +66,12 @@ export function startMainNotifications(
         const wf = workflows.find((w) => w.id === run.workflowId);
         if (!wf) continue;
         const notice = decideRunNotice(run, wf, { enabled: true, workflowsVisible: !windowHidden && visibleView === 'workflows' });
-        if (notice) post(notice);
+        if (notice && noticeWanted(notice.kind, settings)) post(notice);
       }
     } catch { /* Settings unavailable: do not bypass an opt-out. */ }
     // Keep the memory to runs still in the history.
     const kept = new Set(runs.map((r) => r.id));
-    for (const id of toldRuns) if (!kept.has(id)) toldRuns.delete(id);
+    for (const id of toldRuns) if (!kept.has(id.split(':')[0]!)) toldRuns.delete(id);
   };
 
   /**
@@ -99,6 +100,46 @@ export function startMainNotifications(
       if (disposed || settings?.desktopNotifications === false) return;
       post({ sessionId: key, kind: 'runner-alert', title: alert.title, body: alert.body, link: 'nekko-agent://settings' });
     } catch { /* Settings unavailable: do not bypass an opt-out. */ }
+  };
+
+  /** A to-do's reminder came due (todos.rs); a click opens Next up's To-dos. */
+  const notifyReminder = async (reminder: { id?: unknown; remindAt?: unknown; title?: unknown; body?: unknown }) => {
+    if (typeof reminder?.id !== 'string') return;
+    const key = `todo:${reminder.id}:${String(reminder.remindAt ?? '')}`;
+    if (recent.has(key)) return;
+    recent.set(key, Date.now());
+    try {
+      const settings = await engine.call<AppSettings>(IpcChannels.settingsGet);
+      if (disposed) return;
+      const notice = decideReminderNotice(reminder, settings?.desktopNotifications !== false);
+      if (notice) post(notice);
+    } catch { /* Settings unavailable: do not bypass an opt-out. */ }
+  };
+
+  /** A phone asked to change automations (#5832): only the question, never the answers that follow it. */
+  const notifyAutomationsAsk = async (change: RemoteAutomationsChange) => {
+    if (change?.state !== 'asked' || typeof change.id !== 'string') return;
+    try {
+      const settings = await engine.call<AppSettings>(IpcChannels.settingsGet);
+      if (disposed || settings?.desktopNotifications === false || !context().windowHidden) return;
+      post(phoneAutomationsNotice(change));
+    } catch { /* Settings unavailable: do not bypass an opt-out. */ }
+  };
+
+  /** A phone asked for Fleet setup here (#5794): open it when nobody is at the computer, else ask with a notification. */
+  const showFleetSetup = async (asked: { id?: unknown; open?: unknown }) => {
+    if (typeof asked?.id !== 'number') return;
+    let shown = 'window';
+    try {
+      if (asked.open === true) openLink(FLEET_SETUP_LINK);
+      else {
+        const settings = await engine.call<AppSettings>(IpcChannels.settingsGet);
+        if (disposed) return;
+        shown = settings?.desktopNotifications === false ? 'muted' : 'notice';
+        if (shown === 'notice') post(fleetSetupNotice());
+      }
+      await engine.call(IpcChannels.fleetSetupShown, asked.id, shown);
+    } catch { /* No answer: the phone says it could not be shown. */ }
   };
 
   const schedule = () => {
@@ -141,8 +182,14 @@ export function startMainNotifications(
             void notifyRuns(frame.payload as WorkflowsSnapshot);
           } else if (frame.channel === IpcEvents.remoteSafetyExit && frame.payload) {
             notifySafetyExit(frame.payload as RemoteSafetyExit);
+          } else if (frame.channel === IpcEvents.remoteAutomationsChanged && frame.payload) {
+            void notifyAutomationsAsk(frame.payload as RemoteAutomationsChange);
           } else if (frame.channel === IpcEvents.runnersFleetAlert && frame.payload) {
             void notifyFleetAlert(frame.payload);
+          } else if (frame.channel === IpcEvents.fleetSetupAsked && frame.payload) {
+            void showFleetSetup(frame.payload);
+          } else if (frame.channel === IpcEvents.todosReminder && frame.payload) {
+            void notifyReminder(frame.payload);
           }
         } catch { /* Ignore malformed or unrelated frames. */ }
       };

@@ -40,7 +40,7 @@ export async function loadWall() {
 
 /** A chat as the session list carries it. */
 export function summary(id: string, patch: Partial<SessionSummary> = {}): SessionSummary {
-  return { id, title: `Chat ${id}`, createdAt: 0, updatedAt: 0, messageCount: 0, exchangeCount: 0, transcriptTokens: 0, recentTurns: [], prUrls: [], imageCount: 0, stalled: false, ...patch } as SessionSummary;
+  return { id, title: `Chat ${id}`, createdAt: 0, updatedAt: 0, messageCount: 0, exchangeCount: 0, transcriptTokens: 0, prUrls: [], imageCount: 0, stalled: false, ...patch } as SessionSummary;
 }
 
 /** The opening tag of the wall window for pane `id`. */

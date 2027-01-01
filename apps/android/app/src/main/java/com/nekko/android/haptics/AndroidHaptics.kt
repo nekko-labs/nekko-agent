@@ -32,8 +32,17 @@ class AndroidHaptics(private val context: Context, private val rules: EventHapti
     fun onEvent(e: AgentEvent) {
         val event = PhoneEvent.of(e) ?: return
         val subAgent = repo.state.value.summaries.firstOrNull { it.id == e.sessionId }?.parentSessionId != null
+        val completion = (e as? AgentEvent.Done)?.messageId?.let { EventHaptics.Completion(repo.state.value.activeId, e.sessionId, it) }
+        signal(event, subAgent, completion)
+    }
+
+    /** The on-phone provider stream completed, not a transcript read or a stopped request. */
+    fun onPhoneCompletion(chat: String, message: String) =
+        signal(PhoneEvent.FINISHED, false, EventHaptics.Completion(null, chat, message))
+
+    private fun signal(event: PhoneEvent, subAgent: Boolean, completion: EventHaptics.Completion?) {
         val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-        rules.decide(event, foreground, quiet(), subAgent)?.let(::play)
+        rules.decide(event, foreground, quiet(), subAgent, completion)?.let(::play)
     }
 
     /** Settings: let the user feel the pattern they just switched on. */

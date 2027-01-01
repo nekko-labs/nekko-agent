@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@nekko-agent/shared';
-import { archivedDate, archivedInGroup } from './archivedChats.js';
+import { archivedByGroup, archivedDate, archivedInGroup } from './archivedChats.js';
 
 const chat = (id: string, extra: Partial<SessionSummary> = {}) => ({
   id, title: id, createdAt: 1, updatedAt: 1, ...extra,
@@ -26,5 +26,23 @@ describe('archivedInGroup', () => {
       chat('kid', { archivedAt: 40, workspaceId: 'p', parentSessionId: 'b' }),
     ];
     expect(archivedInGroup(sessions, 'p', (s) => s.workspaceId ?? '__none').map((s) => s.id)).toEqual(['b', 'a']);
+  });
+});
+
+describe('archivedByGroup', () => {
+  it('files every group in one pass, each as archivedInGroup lists it', () => {
+    const sessions = [
+      chat('a', { archivedAt: 10, workspaceId: 'p' }),
+      chat('b', { archivedAt: 30, workspaceId: 'p' }),
+      chat('c', { workspaceId: 'p' }),
+      chat('d', { archivedAt: 20, workspaceId: 'q' }),
+      chat('e', { archivedAt: 5 }),
+      chat('kid', { archivedAt: 40, workspaceId: 'p', parentSessionId: 'b' }),
+    ];
+    const groupOf = (s: SessionSummary) => s.workspaceId ?? '__none';
+    const groups = archivedByGroup(sessions, groupOf);
+    expect([...groups.keys()].sort()).toEqual(['__none', 'p', 'q']);
+    for (const key of groups.keys()) expect(groups.get(key)).toEqual(archivedInGroup(sessions, key, groupOf));
+    expect(groups.get('p')!.map((s) => s.id)).toEqual(['b', 'a']);
   });
 });

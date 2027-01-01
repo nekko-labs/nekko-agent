@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Account passkeys on the phone (#4649, decision 0176). -->
+<resources>
+    <string name="passkey_offer_title">Add a passkey</string>
+    <string name="passkey_offer_body">We strongly recommend using a passkey to protect your data against quickly evolving hackers. It\'s as easy as one button to add, and you can use your fingerprint or face.</string>
+    <string name="passkey_create">Create a passkey</string>
+    <string name="passkey_not_now">Not now</string>
+    <string name="passkey_waiting">Waiting for your device</string>
+    <string name="passkey_try_again">Try again</string>
+    <string name="passkey_saved_title">Passkey saved</string>
+    <string name="passkey_saved_body">Next time, sign in with your fingerprint or face.</string>
+    <string name="passkey_cancelled">No passkey was created. You can add one any time in your account.</string>
+    <string name="passkey_sign_in">Sign in with a passkey</string>
+    <string name="passkey_sign_in_cancelled">No passkey was used. Your email is right here.</string>
+    <string name="passkey_default_name">Passkey on Android phone</string>
+    <string name="passkey_section">Sign-in</string>
+    <string name="passkey_loading">Loading passkeys…</string>
+    <string name="passkey_unavailable">Passkeys are not available right now.</string>
+    <string name="passkey_list_empty">No passkeys yet. Add one to skip the email code.</string>
+    <string name="passkey_add">Add a passkey</string>
+    <string name="passkey_later">Later</string>
+    <string name="passkey_added_on">Added %1$s</string>
+    <string name="passkey_used_on">used %1$s</string>
+    <string name="passkey_synced">synced</string>
+    <string name="passkey_remove">Remove</string>
+    <string name="passkey_remove_title">Remove %1$s?</string>
+    <string name="passkey_remove_body">You can still sign in with an email code.</string>
+    <string name="passkey_footer">The email code always works, so you can\'t get locked out.</string>
+    <string name="passkey_err_none">No passkey for Nekko Cloud is saved on this phone. Use your email code instead.</string>
+    <string name="passkey_err_unsupported">This phone can\'t make passkeys right now. Check that Google Play services is up to date and a screen lock is set.</string>
+    <string name="passkey_err_not_associated">Passkeys aren\'t set up for this version of the app yet. Use your email code instead.</string>
+    <string name="passkey_err_unreadable">That passkey couldn\'t be read. Try again.</string>
+    <string name="passkey_err_other">The passkey didn\'t work. Try again, or use your email code.</string>
+</resources>

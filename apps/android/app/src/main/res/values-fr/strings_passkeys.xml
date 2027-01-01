@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Account passkeys on the phone (#4649, decision 0176). -->
+<resources>
+    <string name="passkey_offer_title">Ajouter une clé d\'accès</string>
+    <string name="passkey_offer_body">Nous vous recommandons vivement d\'utiliser une clé d\'accès pour protéger vos données contre des pirates toujours plus rapides. Il suffit d\'un bouton pour l\'ajouter, et vous pouvez utiliser votre empreinte ou votre visage.</string>
+    <string name="passkey_create">Créer une clé d\'accès</string>
+    <string name="passkey_not_now">Pas maintenant</string>
+    <string name="passkey_waiting">En attente de votre appareil</string>
+    <string name="passkey_try_again">Réessayer</string>
+    <string name="passkey_saved_title">Clé d\'accès enregistrée</string>
+    <string name="passkey_saved_body">La prochaine fois, connectez-vous avec votre empreinte ou votre visage.</string>
+    <string name="passkey_cancelled">Aucune clé d\'accès n\'a été créée. Vous pouvez en ajouter une à tout moment dans votre compte.</string>
+    <string name="passkey_sign_in">Se connecter avec une clé d\'accès</string>
+    <string name="passkey_sign_in_cancelled">Aucune clé d\'accès n\'a été utilisée. Votre e-mail est juste ici.</string>
+    <string name="passkey_default_name">Clé d\'accès sur téléphone Android</string>
+    <string name="passkey_section">Connexion</string>
+    <string name="passkey_loading">Chargement des clés d\'accès…</string>
+    <string name="passkey_unavailable">Les clés d\'accès ne sont pas disponibles pour le moment.</string>
+    <string name="passkey_list_empty">Aucune clé d\'accès pour l\'instant. Ajoutez-en une pour éviter le code par e-mail.</string>
+    <string name="passkey_add">Ajouter une clé d\'accès</string>
+    <string name="passkey_later">Plus tard</string>
+    <string name="passkey_added_on">Ajoutée le %1$s</string>
+    <string name="passkey_used_on">utilisée le %1$s</string>
+    <string name="passkey_synced">synchronisée</string>
+    <string name="passkey_remove">Retirer</string>
+    <string name="passkey_remove_title">Retirer %1$s ?</string>
+    <string name="passkey_remove_body">Vous pouvez toujours vous connecter avec un code par e-mail.</string>
+    <string name="passkey_footer">Le code par e-mail fonctionne toujours : vous ne pouvez pas être bloqué.</string>
+    <string name="passkey_err_none">Aucune clé d\'accès Nekko Cloud n\'est enregistrée sur ce téléphone. Utilisez votre code par e-mail.</string>
+    <string name="passkey_err_unsupported">Ce téléphone ne peut pas créer de clé d\'accès pour le moment. Vérifiez que les services Google Play sont à jour et qu\'un verrouillage d\'écran est défini.</string>
+    <string name="passkey_err_not_associated">Les clés d\'accès ne sont pas encore configurées pour cette version de l\'app. Utilisez votre code par e-mail.</string>
+    <string name="passkey_err_unreadable">Cette clé d\'accès n\'a pas pu être lue. Réessayez.</string>
+    <string name="passkey_err_other">La clé d\'accès n\'a pas fonctionné. Réessayez ou utilisez votre code par e-mail.</string>
+</resources>

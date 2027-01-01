@@ -2,8 +2,8 @@
 
 import type { ProviderConfig } from './models.js';
 import type { GuardrailRule, SandboxMode } from './guardrails.js';
-import type { WorkspaceFolder } from './workspace.js';
-import type { ConnectorConfig } from './connectors.js';
+import type { DependencyProject, WorkspaceFolder } from './workspace.js';
+import type { ConnectorChatDefault, ConnectorConfig } from './connectors.js';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
@@ -38,8 +38,8 @@ export type EffortLevel = 'low' | 'medium' | 'normal' | 'high' | 'xhigh' | 'max'
 
 /**
  * Opt-in experimental surfaces. Each flag reveals a nav destination that stays
- * hidden until the user turns it on under Settings → Experimental. Undefined
- * means off: a flag that was never touched keeps its surface hidden.
+ * hidden until the user turns it on under Settings → Developer → Experimental.
+ * Undefined means off: a flag that was never touched keeps its surface hidden.
  */
 export interface ExperimentalFlags {
   /** The Training tab (data-scientist agent runs). */
@@ -48,11 +48,15 @@ export interface ExperimentalFlags {
   design?: boolean;
   /** The Memory tab (global + per-project memory). */
   memory?: boolean;
+  /** The Fleet page under Extras: every connected machine and what it runs (a placeholder until the design lands). */
+  fleet?: boolean;
   /** Listen on 127.0.0.1 for inbound workflow webhooks. */
   workflowLoopbackListener?: boolean;
   resourceQueue?: boolean;
   /** Profiles (spec/platform/profiles.md): the rail switcher and chats tagged by profile. */
   profiles?: boolean;
+  /** Voice as a chat mode (spec/chat/chat-modes-and-configurations.md): its Configurations panel, before a voice engine exists. */
+  voice?: boolean;
 }
 
 /** A built-in profile icon: one of the bundled cat faces, by id. */
@@ -73,6 +77,46 @@ export interface Profile {
 }
 
 /**
+ * The profile list as the daemon holds it (`profiles:list`, and the answer of
+ * every `profiles:*` change). `isolated`: each profile has its own folder
+ * (the data folder moved into `profiles/<id>/`). `legacyProfileId`: the
+ * profile that holds what is still this computer's (its Nekko Cloud sign-in
+ * and connected computers), which cannot be deleted yet; null before the move.
+ */
+export interface ProfilesState {
+  profiles: Profile[];
+  activeProfileId: string;
+  isolated: boolean;
+  legacyProfileId: string | null;
+}
+
+/** What a new profile may copy from the active one, once (`profiles:create`). */
+export type ProfileCopy = 'look' | 'permissions' | 'skills';
+
+/** `profiles:delete`'s answer: in folders, what went; before the move, how many chats moved to the first profile. */
+export interface ProfileDeleted extends ProfilesState {
+  removed?: { chats: number; keys: number };
+  moved?: number;
+  /** Something that could not be removed now (it goes at the next start). */
+  problem?: string;
+}
+
+/** `sessions:move`: each chat moved, the profile it left, and what it dropped (an Undo's `restore`). */
+export interface SessionsMoved {
+  profileId: string;
+  moved: Array<{ id: string; from: string; dropped: Record<string, unknown> }>;
+}
+
+/** A folder chats of more than one profile used before the move (`profiles:sharedFolders`). */
+export interface SharedFolder {
+  workspaceId: string;
+  name: string;
+  path: string;
+  /** The profiles whose chats used it; the first keeps it until asked. */
+  profiles: string[];
+}
+
+/**
  * First-run setup wizard state. `completedAt` is the "don't auto-show again"
  * flag: it is written whether the user finished or skipped setup, and cleared
  * by Settings → Replay setup. `version` lets a future step list re-prompt, and
@@ -83,6 +127,37 @@ export interface OnboardingState {
   version: number;
   completedAt?: number;
   steps?: Record<string, 'done' | 'skipped'>;
+  /** The step setup is on (or was last on), so quitting part way resumes there. Cleared when setup finishes. */
+  step?: string;
+  /** The Terms of service and Privacy policy agreed to on the first page: which version, and when. */
+  terms?: { version: string; at: number };
+  /** Signing in during this setup brought the account's answers back, so its questions are skipped (#4621). */
+  restored?: boolean;
+  /**
+   * The Nekko Cloud updates pop-up shown on the main screen once setup is done (it used to be a setup page):
+   * `pending` is set when setup finishes, `shown` once it was closed or answered, so it appears once.
+   */
+  cloudOffer?: 'pending' | 'shown';
+}
+
+/** The version of the Terms of service and Privacy policy shown on setup's first page. Bump it when either changes so the agreement is asked again. */
+export const ONBOARDING_TERMS_VERSION = '2026-12-28';
+
+/** What someone says they will use Nekko for (setup's "What will we do together?"). Several can be picked; the first picked also sets `workProfile`. */
+export const WORK_USES = ['code', 'design', 'writing', 'research', 'work', 'learn', 'fun', 'explore'] as const;
+export type WorkUse = (typeof WORK_USES)[number];
+
+/** The older single answer (`workProfile`) closest to a use, so anything that still reads it keeps working. */
+export function workProfileForUse(use: WorkUse): WorkProfile {
+  switch (use) {
+    case 'code': return 'developer';
+    case 'design': return 'designer';
+    case 'writing':
+    case 'research': return 'writer';
+    case 'work': return 'business';
+    case 'learn': return 'student';
+    default: return 'exploring';
+  }
 }
 
 /** Setup's "What do you mostly do?" answer. */
@@ -92,11 +167,12 @@ export type WorkProfile = 'developer' | 'designer' | 'writer' | 'business' | 'st
 export const ONBOARDING_VERSION = 1;
 
 export type WallLayoutMode = 'grid' | 'focus';
-/** `fixedGrid`: Dynamic draws even rows and columns (`rows` x `cols`) instead of the free-form split tree. */
-export interface WallLayout { mode: WallLayoutMode; cols: number; rows: number; fixedGrid?: boolean }
+/** `fixedGrid`: Dynamic draws even rows and columns, sized to the open windows, instead of the free-form split tree. */
+export interface WallLayout { mode: WallLayoutMode; fixedGrid?: boolean }
 export type MonitorsSide = 'right' | 'left' | 'top' | 'bottom';
-/** The dock's monitors. unning replaced localModels and utomations on 2026-12-03 (#4008); sanitizeMonitorsDock migrates saved docks. */
-export type MonitorKey = 'running' | 'utilization' | 'budget' | 'hardware';
+/** The dock's monitors. 
+unning replaced localModels and utomations on 2026-12-03 (#4008); sanitizeMonitorsDock migrates saved docks. */
+export type MonitorKey = 'running' | 'utilization' | 'budget' | 'hardware' | 'git';
 export interface MonitorsDock {
   side: MonitorsSide;
   /** Whether the panel is open in Detailed. */
@@ -114,7 +190,7 @@ export interface MonitorsDock {
   /** Independent minimization state for each monitor. */
   minimized: Record<MonitorKey, boolean>;
 }
-export const DEFAULT_WALL_LAYOUT: WallLayout = { mode: 'focus', cols: 3, rows: 2, fixedGrid: false };
+export const DEFAULT_WALL_LAYOUT: WallLayout = { mode: 'focus', fixedGrid: false };
 export const DEFAULT_MONITORS_DOCK: MonitorsDock = {
   side: 'right', show: true, simpleShow: false,
   // Running leads: what Nekko runs (agents' programs, local models,
@@ -122,9 +198,10 @@ export const DEFAULT_MONITORS_DOCK: MonitorsDock = {
   // report. A Vitals panel was here until 2026-10-13, an Insights panel until
   // 2026-11-09, and Local models and Automations until 2026-12-03, when
   // Running took both in (sanitizeMonitorsDock migrates saved docks).
-  monitorOrder: ['running', 'hardware', 'utilization', 'budget'],
-  minimized: { running: false, hardware: false, utilization: false, budget: false },
-  monitors: { running: true, hardware: true, utilization: true, budget: true },
+  // Git (2026-12-06, #4240) comes last: your open pull requests and the cleanup check.
+  monitorOrder: ['running', 'hardware', 'utilization', 'budget', 'git'],
+  minimized: { running: false, hardware: false, utilization: false, budget: false, git: false },
+  monitors: { running: true, hardware: true, utilization: true, budget: true, git: true },
 };
 
 /** The saved Agent board wall; `root` is the renderer's split tree (`layout.ts`), checked on load. */
@@ -154,13 +231,20 @@ export interface CommandWallSetting {
   activeZone?: string | null;
   /** The zones intro has been seen. */
   zonesIntro?: boolean;
+  /**
+   * Which profiles' windows the wall shows (profiles, slice 2): `all` mixed, `grouped`
+   * sectioned by profile, or one profile's id. A view only: the saved tree is never re-tiled.
+   */
+  profileView?: string;
+  /** The Agents tab's Next up panel: open or closed, the side it sits on, its tab, and task tools left out of it. */
+  nextUp?: { show: boolean; side: MonitorsSide; tab: 'brief' | 'next' | 'did' | 'todos' | 'notes'; hiddenSources?: string[]; modelBrief?: boolean; writeBack?: string[] };
 }
 
 /**
  * The background refresh checks under Settings → Updates, one toggle each.
- * These are metadata refreshes only: a check may swap a provider's model list
- * or the skills shelf, never downloads or installs anything (app updates keep
- * their own download/install flow). `whatsNew` is not a check: it is whether
+ * These are metadata refreshes only: a check may swap a provider's model list,
+ * and never downloads or installs anything (app updates keep their own
+ * download/install flow). `whatsNew` is not a check: it is whether
  * the What's new sheet opens by itself after an update.
  */
 export interface UpdateCheckSettings {
@@ -168,24 +252,31 @@ export interface UpdateCheckSettings {
   app?: boolean;
   /** Re-fetch each configured provider's model list (e.g. new ChatGPT models). */
   modelLists?: boolean;
-  /** Refresh the skills marketplace catalog. */
-  skills?: boolean;
   /** Open the What's new sheet once on the first launch on a newer line ("Show after updates"). */
   whatsNew?: boolean;
+  /**
+   * Which desktop releases to update to (decision 0178): `stable`, the weekly
+   * release (the default), or `nightly`, every night's signed prerelease.
+   * Read by the daemon's updater (crates/nekkod/src/native.rs).
+   */
+  channel?: UpdateChannel;
 }
+
+/** Desktop release channel: weekly stable by default, or every nightly. */
+export type UpdateChannel = 'stable' | 'nightly';
 
 /**
  * Resolve the effective per-check flags. `app` falls back to the legacy
  * `autoUpdate` field so existing installs keep their choice; `modelLists`
  * defaults on since it only queries providers the user already configured;
- * `skills` defaults off (opt-in network refresh); `whatsNew` defaults on.
+ * `whatsNew` defaults on.
  */
 export function updateChecks(s: AppSettings): Required<UpdateCheckSettings> {
   return {
     app: s.updates?.app ?? s.autoUpdate ?? false,
     modelLists: s.updates?.modelLists ?? true,
-    skills: s.updates?.skills ?? false,
     whatsNew: s.updates?.whatsNew ?? true,
+    channel: s.updates?.channel === 'nightly' ? 'nightly' : 'stable',
   };
 }
 
@@ -242,16 +333,17 @@ export interface AppSettings {
   agentPictureModel?: string;
   /**
    * Default off. The user has Anthropic's own permission to use the
-   * approval-gated features (scheduled runs, Nekko tools, the context note,
-   * plan usage) on a Claude plan through Claude Code; nekkod then enables those
+   * approval-gated features (scheduled runs, Nekko tools) on a Claude plan through Claude Code; nekkod then enables those
    * `subscription` rows (crates/nekkod/src/claude_policy.rs). Only `true` turns it on.
    */
   claudePlanFeaturesApproved?: boolean;
   /** Default off: continuing a model request after internet restoration can incur charges. */
   autoResumeOnInternetRestore?: boolean;
-  /** Default on: request provider prompt/KV reuse, never store prompts on disk. */
-  promptCaching?: boolean;
+  automaticRecovery?: boolean;
+  recoveryChatIds?: string[];
   voice?: import('./voice.js').VoiceSettings;
+  /** Install the optional model an attached file needs without asking (Models > System models). Default off: it asks. */
+  installForFiles?: boolean;
   /** User-authored additions to the built-in system instructions. */
   systemInstructions?: string;
   /** System prompt sizing (decision 0095). Keys: `<providerId>::<modelId>` and `<providerId>`; a missing key or `auto` is automatic. */
@@ -268,11 +360,15 @@ export interface AppSettings {
   aboutUser?: string;
   /** New chats isolate Git checkouts by default; existing chats are unchanged. */
   defaultExecutionMode?: import('./chat.js').ExecutionMode;
+  /** How much the Configurations panel shows (Run on and Approvals only, or every setting); absent reads as Detailed. */
+  configPanelView?: 'simple' | 'detailed';
   /**
    * `removeMerged` (on unless false): a chat worktree whose branch's PR has
    * merged is removed in the background when it is clean and its chat is idle.
+   * `removeMergedOutside` (off unless true, and only with `removeMerged`): so is
+   * one made outside Nekko, a day after it was last used; its branch is kept.
    */
-  gitManagement?: { mode?: 'worktree' | 'shared'; baseline?: 'head' | 'local-changes'; removeMerged?: boolean };
+  gitManagement?: { mode?: 'worktree' | 'shared'; baseline?: 'head' | 'local-changes'; removeMerged?: boolean; removeMergedOutside?: boolean };
   /**
    * Work tracking (Settings > Project management). `createIssue` is on unless
    * false. The include choices are unset until the user answers; unset means the
@@ -288,8 +384,15 @@ export interface AppSettings {
   pullRequests?: { linkIssue?: boolean; includePrompt?: boolean; includeScreenshots?: boolean; watchUntilMergeReady?: boolean };
   theme: ThemeMode;
   navOrder?: string[];
-  /** Optional sidebar shortcuts. Both remain available from Settings. */
-  sidebarViews?: { skills?: boolean; connectors?: boolean };
+  /** Which default placements `navOrder` already has (the renderer's NAV_ORDER_VERSION); absent reads as 1. */
+  navOrderVersion?: number;
+  /**
+   * Rail items the person hid (right-click > Hide, or Settings > Look and layout >
+   * Sidebar), by destination or group id (`skills`, `code`, `more`). Only `false`
+   * hides; anything else shows. Before 2026-12-09 Skills and Connectors were
+   * hidden unless `true`; they now sit under Extras and show by default.
+   */
+  sidebarViews?: Record<string, boolean | undefined>;
   accent: string;
   /** Secondary accent used for the brand gradient and border beam. */
   accent2?: string;
@@ -307,6 +410,8 @@ export interface AppSettings {
   providers: ProviderConfig[];
   guardrails: GuardrailRule[];
   workspaces: WorkspaceFolder[];
+  /** Only the daemon project service can write these records. */
+  readonly dependencyProjects?: DependencyProject[];
   /** Folders a new agent starts with, in order: the first is its primary. Ids no longer in `workspaces` are ignored. */
   defaultWorkspaceIds?: string[];
   /** Where repositories added to a chat's environment are cloned. Unset: `~/nekko-repos`. */
@@ -314,6 +419,8 @@ export interface AppSettings {
   /** The one-time offer to use the folder holding the user's repositories as `repoCloneDir` was made (answered either way). */
   repoCloneDirOffered?: boolean;
   connectors: ConnectorConfig[];
+  /** Opt-in text snapshots for new chats, not credentials or live connector queries. */
+  connectorChatDefaults?: ConnectorChatDefault[];
   defaultProviderId?: string;
   defaultModelId?: string;
   /** Show the mascot. */
@@ -322,11 +429,17 @@ export interface AppSettings {
   backgroundAnimation?: boolean;
   /** Move Nekko beside the Agent panel's live groups. On unless set to false; this setting decides, not the system's reduced-motion preference. */
   agentActivityAnimation?: boolean;
+  /**
+   * Settings > Accessibility > Reduce motion. `system` (the default, also when
+   * unset) follows the OS; `always` reduces motion even when the OS does not.
+   * There is no "never": the app does not override an OS request for less motion.
+   */
+  reduceMotion?: 'system' | 'always';
+  /** How close together lists and chats sit. Unset follows the theme, which is comfortable unless a plugin theme says compact. */
+  density?: 'comfortable' | 'compact';
   /** Desktop close button defaults to keeping work alive in the tray. */
   desktopCloseBehavior?: 'tray' | 'shutdown';
   trayCloseHintSeen?: boolean;
-  /** A two-second tray mascot farewell, enabled by default. */
-  trayFarewellEnabled?: boolean;
   /** When memory runs low (desktop tray): ask (unset), shut down Nekko's local models, or do nothing. */
   lowMemoryAction?: 'ask' | 'release' | 'ignore';
   /** Apps the person chose to always close when memory runs low and they hold the most. */
@@ -336,7 +449,12 @@ export interface AppSettings {
   /** Cloud comparison for unpriced local models; unset uses the default, empty opts out. */
   localCostBenchmark?: string;
   /** Advisory monthly USD budget; invalid or negative means no budget. */
-  monthlyBudgetUsd?: number;
+  monthlyBudgetUsd?: number | null;
+  syncSpendingLimits?: boolean;
+  shareMonthlySpend?: boolean;
+  providerBudgetsUsd?: Record<string, number>;
+  budgetAction?: 'pauseBackground' | 'stopPaid' | 'notify';
+  electricityUsdPerKwh?: number | null;
   /** Check for app updates automatically (desktop). Superseded by `updates.app`. */
   autoUpdate?: boolean;
   /** Whether we've shown the first-run "enable auto-update?" prompt. */
@@ -345,18 +463,24 @@ export interface AppSettings {
   updates?: UpdateCheckSettings;
   /** GitHub repositories the Skills Marketplace shows as shelves. Unset = `DEFAULT_SKILL_SOURCES`. */
   skillSources?: import('./skill-sources.js').SkillSourceRepo[];
+  /** Download the Marketplace's Trending ranking when it opens (at most every 6 hours). Off = no network call. */
+  skillRanking?: boolean;
   /** UI language (BCP-47-ish code, e.g. "en", "es"). Undefined = follow system. */
   language?: string;
   /** Default tool-execution policy for new chats. */
   defaultChatMode?: import('./chat.js').ChatMode;
   /** Named bundles of chat settings for the Mode panel. Unset = `STARTER_MODES`. */
   savedModes?: import('./saved-modes.js').SavedMode[];
+  /** Named bundles of a Voice, Photo or Video chat's Configurations panel settings, per mode. */
+  mediaConfigurations?: import('./media-configurations.js').MediaConfiguration[];
+  /** The saved configuration new Voice, Photo and Video chats start with, by mode (a star in the saved list). */
+  defaultMediaConfigurations?: Partial<Record<import('./media-configurations.js').MediaConfigMode, string>>;
   /** The saved mode new chats start in. Unset = new chats keep the last-used defaults. */
   defaultSavedModeId?: string;
   /** Last changed Mode choices, merged by field by the daemon, snapshotted for new chats. Null clears a choice. */
   defaultSessionOptions?: Partial<Pick<import('./chat.js').Session,
     'executionMode' | 'gitIsolation' | 'mode' | 'offline' | 'cloudOnly' | 'incognito' |
-    'disabledTools' | 'workMode' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' |
+    'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' |
     'memory' | 'guidance' | 'toolApproach' | 'autoModel' | 'autoProviderSwitch'>>;
 
   /** Contextual UI tips are enabled by default. */
@@ -399,6 +523,15 @@ export interface AppSettings {
   machineName?: string;
   phoneChanges?: boolean;
   /**
+   * Web tasks' standing download choices (spec/agents/web-tasks.md): save safe
+   * files (documents, images, spreadsheets) without asking, from any site of a
+   * task (`safeFiles`) or from the sites listed. Programs, installers, scripts
+   * and archives ask whatever is set here.
+   */
+  webTaskDownloads?: { safeFiles?: boolean; sites?: string[] };
+  /** Sites a web task may never use (Settings > Browser). Hosts; a site covers its subdomains. */
+  webTaskBlockedSites?: string[];
+  /**
    * Chat pane's top-right action. Undefined or 'complete' means Archive, not Delete.
    * The stored value keeps its old name so older builds and the phones still read it.
    */
@@ -411,8 +544,6 @@ export interface AppSettings {
   autoCompleteAfterDays?: number;
   /** Path to the shell new terminals launch by default (undefined = auto-detect). */
   defaultShellPath?: string;
-  /** How terminals draw. Undefined means the default (`xterm`). */
-  terminal?: { renderer?: TerminalRenderer };
   /** Reusable prompts invokable as `/name` in the composer. */
   prompts?: PromptTemplate[];
   /** Favorited models as `${providerId}::${modelId}`; sorted to the top. */
@@ -420,15 +551,10 @@ export interface AppSettings {
   /** Configured MCP servers (stdio). */
   mcpServers?: import('./mcp.js').McpServerConfig[];
   /** Default spec-driven methodology id for new chats (see SPEC_METHODOLOGIES). */
+  agentWorkflow?: { mode?: string; retry?: boolean; fit?: boolean; shortHistory?: boolean };
   specMethodology?: string;
   /** Sub-agent orchestration strategy + bounds. */
   orchestration?: import('./orchestration.js').OrchestrationSettings;
-  /**
-   * Tokens one response from a local model server may generate before it is cut
-   * off. Cloud providers are not capped.
-   * Undefined or 0 = no limit (the default). See MAX_OUTPUT_TOKENS_RANGE.
-   */
-  maxOutputTokens?: number;
   /**
    * Minutes an `ask_user` question waits for a person before the agent is
    * told to decide for itself (0 or unset: wait indefinitely). For chats left
@@ -446,6 +572,16 @@ export interface AppSettings {
    * stops for an answer or an approval (default on; `false` switches off).
    */
   desktopNotifications?: boolean;
+  /** Only what needs the person: no notification for a reply or a run that finished. Needs `desktopNotifications`. */
+  notifyWhenNeeded?: boolean;
+  /**
+   * OS notifications for urgent billing notices (a payment that failed, retries
+   * that ran out, a trial ending tomorrow with no payment method). Default on;
+   * `false` switches off. Needs `desktopNotifications`. Emails are always sent.
+   */
+  billingNotifications?: boolean;
+  /** Ids of the billing notices already notified on this computer (at most 99), so each notifies once. */
+  billingNoticesTold?: string[];
   /**
    * "Pause all automations": schedules, events and connector polls start no
    * workflow run and no scheduled task fires. Run buttons and the CLI still work.
@@ -464,6 +600,18 @@ export interface AppSettings {
    * A simulator no agent used (one you booted) is never shut down.
    */
   simulatorAutoShutdownMinutes?: number | null;
+  /**
+   * How many simulators and emulators may be booted before an agent's command
+   * that boots another is refused. Unset follows the computer's processor and
+   * memory; 0 is no limit. Never shuts one down.
+   */
+  simulatorLimit?: number | null;
+  /**
+   * Stop a build daemon agents started (a Gradle or Kotlin daemon, an MSBuild
+   * node) once it has been idle this many minutes (#4243). Unset is 15; 0 is
+   * never. Never while a build runs, and never the adb server.
+   */
+  buildAutoStopMinutes?: number | null;
   /** Open the chat's Simulator panel when its agent starts using a simulator (default on). */
   simulatorPanelAutoOpen?: boolean;
   /**
@@ -487,6 +635,8 @@ export interface AppSettings {
    * Absent = never switched on, which reads as DEFAULT_API_SERVER_SETTINGS.
    */
   apiServer?: import('./api-server.js').ApiServerSettings;
+  /** The API server's tokens minted for one profile each (machine level, with `apiServer`). */
+  apiTokens?: import('./api-server.js').ApiProfileToken[];
   /**
    * Hugging Face access token, used only to reach repos the user already has
    * access to. Never required: the catalog and every public model work without
@@ -499,7 +649,7 @@ export interface AppSettings {
   decisionModelDirs?: string[];
   /** A `llama-server` binary the user pointed at instead of a managed install. */
   engineBinPath?: string;
-  /** Experimental feature toggles (Settings → Experimental). Off = surface hidden. */
+  /** Experimental feature toggles (Settings → Developer → Experimental). Off = surface hidden. */
   experimental?: ExperimentalFlags;
   /**
    * The profiles, in the switcher's order. Empty or unset: one implicit profile.
@@ -529,6 +679,10 @@ export interface AppSettings {
   userEmailPending?: string | null;
   /** The closest of setup's "What do you mostly do?" cards; it only seeded the detail level. */
   workProfile?: WorkProfile;
+  /** What setup's "What will we do together?" picked, in the order picked: code, design, writing, research, work, learn, fun, explore. `workProfile` follows the first. The first-chat starters read this. */
+  uses?: WorkUse[];
+  /** Setup's "Familiar with AI?", stored as its opposite: true when the answer is "No" (first time, keep it simple), false for "Yes" (has used AI), unset when not answered. */
+  firstTimeAI?: boolean;
   /**
    * The Agent board wall: the split tree of windows and the toolbar
    * switches, as the renderer saves them, so the desktop, web and phone
@@ -536,6 +690,8 @@ export interface AppSettings {
    * tree field by field on load, hence the loose type here.
    */
   commandWall?: CommandWallSetting;
+  /** Fleet's Allocation (fleet-allocation.ts). Written only by `fleet:setAllocation`; absent until it is first set. */
+  fleetAllocation?: import('./fleet-allocation.js').FleetAllocation;
   /**
    * Inbound messaging channels (Telegram bot, …). Each adapter stays off until
    * enabled with an explicit allowlist of chat ids. See messaging.ts.
@@ -552,34 +708,75 @@ export interface AppSettings {
 }
 
 /**
- * Tokens one model response may generate, 0 meaning no limit (the default).
- * A fixed default cut thinking models off mid-plan: their thinking counts
- * against the cap, so a long plan used it all and the turn ended with no
- * answer. A model that collapses into a loop is still stopped by the
- * repetition guard. When the user sets a cap it is sent to local providers as
- * their native output cap; cloud providers run to their own limits.
+ * The settings that belong to this computer, not to a profile
+ * (spec/platform/profiles.md, "On disk"): the engine and Model Server, the
+ * hardware, the network switch and API server, updates, this computer as
+ * other devices see it, the desktop's window, tray and shared wall, setup,
+ * developer switches and the profile registry. They stay in
+ * `<data>/settings.json`; every other key, known or not, lives in
+ * `profiles/<id>/settings.json`. `MACHINE_KEYS` in crates/nekko-settings is
+ * the same list, and a test there checks the two match.
  */
-export const MAX_OUTPUT_TOKENS_DEFAULT = 0;
+export const MACHINE_SETTINGS_KEYS = [
+  'engine',
+  'engineBinPath',
+  'hfToken',
+  'decisionModelDirs',
+  'monitors',
+  'lowMemoryAction',
+  'lowMemoryCloseApps',
+  'voice',
+  'installForFiles',
+  'simulatorAutoShutdownMinutes',
+  'simulatorLimit',
+  'buildAutoStopMinutes',
+  'defaultShellPath',
+  'connections',
+  'apiServer',
+  'apiTokens',
+  'telemetry',
+  'machineName',
+  'machineIcon',
+  'phoneChanges',
+  'quitFromPhone',
+  'manageServiceFromPhone',
+  'keepAwakeWhileAgentsRun',
+  'automationIdleMinutes',
+  'updates',
+  'autoUpdate',
+  'autoUpdatePrompted',
+  'desktopCloseBehavior',
+  'trayCloseHintSeen',
+  'commandWall',
+  'onboarding',
+  'userEmail',
+  'userEmailPending',
+  'experimental',
+  'developer',
+  'profiles',
+  'activeProfileId',
+] as const satisfies ReadonlyArray<keyof AppSettings>;
 
-/** Bounds for the per-response output cap (Settings → Agent loop). */
-export const MAX_OUTPUT_TOKENS_RANGE = { min: 256, max: 200_000 } as const;
-
-/** Clamp a user-entered output cap; unset, 0, blank or invalid means no limit (0). */
-export function clampMaxOutputTokens(n: number | undefined): number {
-  if (n == null || !Number.isFinite(n) || n <= 0) return MAX_OUTPUT_TOKENS_DEFAULT;
-  return Math.min(MAX_OUTPUT_TOKENS_RANGE.max, Math.max(MAX_OUTPUT_TOKENS_RANGE.min, Math.round(n)));
+/** Whether a top-level settings key lives in the machine's file rather than the profile's. */
+export function isMachineSettingsKey(key: string): boolean {
+  return (MACHINE_SETTINGS_KEYS as readonly string[]).includes(key);
 }
 
-/** Older settings omit the switch and keep reuse enabled. */
-export function promptCachingEnabled(settings: Pick<AppSettings, 'promptCaching'>): boolean {
-  return settings.promptCaching !== false;
+/**
+ * Whose settings a `settings:get`, `settings:update` or `settings:reset` acts
+ * on: `profileId`'s, else the active profile's. The machine keys are every
+ * profile's whichever is named. The last argument of `get` and `reset`, the
+ * third of `update` (after the expected prompts, `null` when there are none).
+ */
+export interface SettingsScope {
+  profileId?: string;
 }
 
 /**
  * Where the settings hold secrets, as [list, id field, secret field] (`SECRETS`
  * in crates/nekko-settings): a list's entries are told apart by their id (a
  * connector by its kind); an empty list is the top level, an empty id field an
- * object. The daemon keeps these in the OS keystore, and a backup leaves them out.
+ * object (`a.b` is the object `b` inside `a`). The daemon keeps these in the OS keystore, and a backup leaves them out.
  */
 export const SECRET_FIELDS: ReadonlyArray<readonly [string, string, string]> = [
   ['providers', 'id', 'apiKey'],
@@ -589,6 +786,8 @@ export const SECRET_FIELDS: ReadonlyArray<readonly [string, string, string]> = [
   ['', '', 'typesafeApiKey'],
   ['engine', '', 'apiKey'],
   ['apiServer', '', 'token'],
+  ['apiTokens', 'id', 'token'],
+  ['messaging.telegram', '', 'botToken'],
 ];
 
 type Holder = Record<string, unknown>;
@@ -598,7 +797,7 @@ const isHolder = (v: unknown): v is Holder => typeof v === 'object' && v !== nul
 function secretPlaces(s: Holder): Array<[string, Holder, string]> {
   const out: Array<[string, Holder, string]> = [];
   for (const [list, id, field] of SECRET_FIELDS) {
-    const at = list ? s[list] : s;
+    const at = list ? list.split('.').reduce<unknown>((o, k) => (isHolder(o) ? o[k] : undefined), s) : s;
     if (!list || !id) {
       if (isHolder(at)) out.push([list ? `${list}.${field}` : field, at, field]);
       continue;
@@ -668,6 +867,23 @@ export interface UsageSlice { input: number; cacheRead: number; cacheWrite: numb
 export interface UsageAttribution { user: UsageSlice; background: UsageSlice; parent: UsageSlice; subagent: UsageSlice }
 
 export interface UsageSummary {
+  /** Current UTC month. Net comparisons are estimates, not billing credits. */
+  spending?: {
+    month: string;
+    limitUsd?: number | null;
+    alertPercent?: number | null;
+    providers?: Array<{provider: string; spentUsd: number; limitUsd?: number | null; alertPercent?: number | null}>;
+    peerUsd?: number;
+    credentials?: Array<{ providerId: string; spentUsd: number }>;
+    reportedUsd: number;
+    estimatedUsd: number;
+    cacheNetUsd: number;
+    codeModeNetUsd: number;
+    codeModeNetTokens: number;
+    unpricedRecords: number;
+    gpuKwh?: number;
+    gpuElectricityUsd?: number | null;
+  };
   avoidedCosts?: AvoidedCosts;
   bySessionAvoidedCosts?: Record<string, AvoidedCosts>;
   /** Reply endings (loop detector observation). Absent with no log. */
@@ -718,12 +934,3 @@ export function formatUSD(n: number): string {
   if (n < 0.01) return `$${n.toFixed(4)}`;
   return `$${n.toFixed(2)}`;
 }
-
-/**
- * The terminal renderer: `xterm` is xterm.js on WebGL (the default); `ghostty`
- * is Ghostty's terminal core in WebAssembly drawing to a canvas, experimental
- * because under a heavy flood it holds the UI thread for 20-30 ms a frame
- * where xterm stays inside one frame. A ghostty terminal falls back to xterm
- * on its own when the WebAssembly module cannot load.
- */
-export type TerminalRenderer = 'ghostty' | 'xterm';

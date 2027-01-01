@@ -6,15 +6,13 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through chat-search-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Launch through chat-search-integration.cjs');
 const base = !!process.env.NEKKO_TEST_REVISION;
 const dir = path.join(out, base ? 'before' : 'after');
 fs.rmSync(dir, { recursive: true, force: true });
 fs.mkdirSync(dir, { recursive: true });
-app.setPath('userData', path.join(dir, 'profile'));
-app.setPath('sessionData', path.join(dir, 'profile'));
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+useProfile(app, dir, { sessionData: true });
 const UNSAFE_JS_CHAR_MAP = {
   '<': '\\u003C',
   '>': '\\u003E',
@@ -32,8 +30,7 @@ const UNSAFE_JS_CHAR_MAP = {
 const escapeUnsafeJsChars = str => str.replace(/[<>/\\\b\f\n\r\t\0\u2028\u2029]/g, ch => UNSAFE_JS_CHAR_MAP[ch] || ch);
 
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((request, done) => done({ cancel: !/^(file:|data:|blob:)/.test(request.url) }));
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, done) => done(false));
+  isolate(session);
   const left = Math.min(...screen.getAllDisplays().map(d => d.bounds.x));
   const win = new BrowserWindow({
     width: 1100, height: 760, useContentSize: true, show: false, focusable: false, skipTaskbar: true,

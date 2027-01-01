@@ -5,14 +5,12 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through layout-evidence-integration.cjs');
-app.setPath('userData', path.join(out, 'profile'));
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir();
+useProfile(app, out);
 const report = { captures: [], metrics: {}, errors: [], checks: [] };
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session, { devtools: true });
   const minX = Math.min(...screen.getAllDisplays().map(d => d.bounds.x)), minY = Math.min(...screen.getAllDisplays().map(d => d.bounds.y));
   const win = new BrowserWindow({ width: 1440, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: minX - 1700, y: minY - 1100, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.on('focus', () => { report.errors.push('took focus'); });
@@ -55,7 +53,7 @@ app.whenReady().then(async () => {
       win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' }); await sleep(400);
       await check('keyboard focus opens rail', "document.querySelector('.rail').matches(':has(:focus-visible)') && Math.round(document.querySelector('.rail').getBoundingClientRect().width)===198");
       await run("document.activeElement.blur()"); move(900, 450); await sleep(400);
-      await check('feedback remains pointer reachable', "getComputedStyle(document.querySelector('.rail-feedback')).pointerEvents==='auto'");
+      await check('the foot remains pointer reachable', "getComputedStyle(document.querySelector('.rail-foot')).pointerEvents==='auto'");
       const tail = JSON.parse(await run("JSON.stringify((() => { const r=document.querySelector('.rail-backdrop').getBoundingClientRect(); return {x:Math.ceil(r.x+1), y:Math.round(r.bottom-16)}; })())"));
       move(tail.x, tail.y); await sleep(400);
       await check('painted lower wing keeps hover open', "document.querySelector('.rail').matches(':hover') && Math.round(document.querySelector('.rail').getBoundingClientRect().width)===198");

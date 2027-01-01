@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Workflow, WorkflowRun } from '@nekko-agent/shared';
-import { decideNotification, decideRunNotice, parseWorkflowRunLink, workflowRunLink } from './notificationPolicy.js';
+import { AUTOMATIONS_LINK, decideNotification, decideReminderNotice, decideRunNotice, noticeWanted, runNoticeKey, parseWorkflowRunLink, TODOS_LINK, workflowRunLink } from './notificationPolicy.js';
 
 const wf: Pick<Workflow, 'id' | 'name' | 'notify' | 'steps'> = {
   id: 'w1',
@@ -20,11 +20,41 @@ describe('workflow run notices', () => {
     expect(decideRunNotice(failed, wf, ctx)).toEqual({
       sessionId: 'run:r1',
       kind: 'run-failed',
-      title: 'Nightly dependency check failed',
-      body: 'At "Check for outdated packages": Command failed: npm outdated',
+      title: 'Nightly dependency check stopped',
+      body: 'It stopped at "Check for outdated packages".',
       link: 'nekko-agent://workflow/run?workflow=w1&run=r1',
     });
-    expect(decideRunNotice(run({ status: 'failure', message: 'Interrupted: Nekko Agent stopped.' }), wf, ctx)?.body).toBe('Interrupted: Nekko Agent stopped.');
+    expect(decideRunNotice(run({ status: 'failure', message: 'Run failed: fatal: no ref' }), wf, ctx)?.body).toBe('It stopped before it was done.');
+  });
+
+  it('tells the first of several failures, then once that it paused, whatever it tells about its runs', () => {
+    const nth = (failStreak: number, more = {}) => ({ ...failed, failStreak, ...more });
+    expect(decideRunNotice(nth(1), wf, ctx)).toMatchObject({ title: 'Nightly dependency check stopped' });
+    expect(decideRunNotice(nth(2), wf, ctx)).toBeNull();
+    expect(decideRunNotice(nth(2), { ...wf, notify: 'always' }, ctx)).not.toBeNull();
+    for (const notify of ['off', 'failure', 'always'] as const) {
+      expect(decideRunNotice(nth(3, { pausedIt: true }), { ...wf, notify }, ctx)).toMatchObject({ title: 'Nightly dependency check paused itself', body: 'It failed 3 times in a row.' });
+    }
+  });
+
+  it('says a known reason in plain words, without the raw text', () => {
+    const reason = { kind: 'signIn' as const, need: { kind: 'hypergate' as const, id: 'gmail', label: 'Gmail', stepIds: ['a'] } };
+    const notice = decideRunNotice({ ...failed, reason, message: '"Check" is signed out of Gmail. Sign in again to carry on.' }, wf, ctx);
+    expect(notice).toMatchObject({ title: 'Nightly dependency check needs you', body: '"Check" is signed out of Gmail. Sign in again to carry on.' });
+  });
+
+  it('asks what a waiting run asks even when told to stay quiet, and once per question', () => {
+    const approval = { stepId: 'b', text: 'Hi', files: [], hash: 'h1', askedAt: 5, expiresAt: 9 };
+    const asks = run({ status: 'waiting', endedAt: undefined, approval });
+    expect(decideRunNotice(asks, { ...wf, notify: 'off' }, ctx)).toMatchObject({ kind: 'run-waiting', title: 'Nightly dependency check needs your yes', body: 'Write it up' });
+    expect(runNoticeKey(asks, 5)).toBe('r1:h1');
+    expect(runNoticeKey(asks, 6)).toBeNull();
+    expect(runNoticeKey({ ...asks, status: 'running' }, 0)).toBeNull();
+  });
+
+  it('leaves a failure to the chat it was made in, unless asked to tell', () => {
+    expect(decideRunNotice(failed, { ...wf, chat: { sessionId: 's' } }, ctx)).toBeNull();
+    expect(decideRunNotice(failed, { ...wf, chat: { sessionId: 's' }, notify: 'failure' }, ctx)?.kind).toBe('run-failed');
   });
 
   it('tells a pass only when the workflow asks for every run', () => {
@@ -47,6 +77,15 @@ describe('workflow run notices', () => {
   });
 });
 
+describe('a chat another program started (#6333)', () => {
+  const ctx = { enabled: true, windowHidden: true, visibleSessionId: null, titleOf: () => 'Bot' };
+  const asked = { type: 'tool_approval_required', sessionId: 's', call: { id: 'c', name: 'bash', input: {} }, reason: 'Pushes', severity: 'low' } as const;
+  it('opens the Automations page, and any other chat opens itself', () => {
+    expect(decideNotification({ ...asked, apiCreated: true } as never, ctx)?.link).toBe(AUTOMATIONS_LINK);
+    expect(decideNotification(asked, ctx)?.link).toBeUndefined();
+  });
+});
+
 describe('usage limit reset reminder', () => {
   const chatCtx = { enabled: true, windowHidden: true, visibleSessionId: null, titleOf: () => 'Fix the build' };
 
@@ -58,5 +97,27 @@ describe('usage limit reset reminder', () => {
 
   it('stays quiet for the chat already on screen', () => {
     expect(decideNotification({ type: 'limit_reset', sessionId: 's1', continuing: true }, { ...chatCtx, windowHidden: false, visibleSessionId: 's1' })).toBeNull();
+  });
+});
+
+describe('to-do reminders', () => {
+  it('shows the to-do as its title and opens To-dos, unless notifications are off or it is malformed', () => {
+    expect(decideReminderNotice({ id: 'a', title: 'Water the plants', body: 'Every day' }, true))
+      .toEqual({ sessionId: 'todo:a', kind: 'reminder', title: 'Water the plants', body: 'Every day', link: TODOS_LINK });
+    expect(decideReminderNotice({ id: 'a', title: 'x', body: '' }, true)?.body).toBe('Reminder from your to-dos');
+    expect(decideReminderNotice({ id: 'a', title: 'x'.repeat(300) }, true)?.title).toHaveLength(120);
+    expect(decideReminderNotice({ id: 'a', title: 'Water' }, false)).toBeNull();
+    expect(decideReminderNotice({ id: 'a', title: '  ' }, true)).toBeNull();
+    expect(decideReminderNotice({ title: 'no id' }, true)).toBeNull();
+  });
+});
+
+describe('the notification level', () => {
+  it('lets everything through by default, only what needs the person at When I’m needed, and nothing when off', () => {
+    const kinds = ['finished', 'run-finished', 'failed', 'question', 'approval', 'run-failed', 'run-waiting', 'reminder', 'billing-notice'] as const;
+    expect(kinds.filter((k) => noticeWanted(k, {}))).toEqual(kinds);
+    expect(kinds.filter((k) => noticeWanted(k, null))).toEqual(kinds);
+    expect(kinds.filter((k) => noticeWanted(k, { notifyWhenNeeded: true }))).toEqual(kinds.slice(2));
+    expect(kinds.filter((k) => noticeWanted(k, { desktopNotifications: false, notifyWhenNeeded: true }))).toEqual([]);
   });
 });

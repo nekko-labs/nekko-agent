@@ -33,6 +33,15 @@ describe('startup settings and theme recovery', () => {
     await useStore.getState().refreshSettings();
     expect(useStore.getState().settingsError).toContain('no settings');
   });
+  it('opens setup from a saved step only on the first load', async () => {
+    window.nekko = { getSettings: vi.fn().mockResolvedValue({ theme: 'system', providers: [], workspaces: [], onboarding: { version: 1, step: 'you' } }) } as any;
+    useStore.setState({ onboardingOpen: false });
+    await useStore.getState().refreshSettings();
+    expect(useStore.getState().onboardingOpen).toBe(true);
+    useStore.setState({ onboardingOpen: false });
+    await useStore.getState().refreshSettings();
+    expect(useStore.getState().onboardingOpen).toBe(false);
+  });
   it('does not reopen dismissed setup when Settings refreshes', async () => {
     window.nekko = { getSettings: vi.fn().mockResolvedValue({ theme: 'system', providers: [], workspaces: [] }) } as any;
     useStore.setState({ onboardingOpen: false });

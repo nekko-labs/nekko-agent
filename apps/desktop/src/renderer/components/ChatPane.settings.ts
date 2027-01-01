@@ -16,11 +16,16 @@ export function chatPaneSettings(settings: AppSettings | null | undefined) {
     backgroundAnimation: settings.backgroundAnimation,
     localCostBenchmark: settings.localCostBenchmark,
     favoriteModels: settings.favoriteModels,
+    automaticRecovery: settings.automaticRecovery,
+    recoveryChatIds: settings.recoveryChatIds,
     fusion: settings.fusion,
+    orchestration: settings.orchestration,
     prompts: settings.prompts,
     workspaces: settings.workspaces,
+    dependencyProjects: settings.dependencyProjects,
     defaultChatMode: settings.defaultChatMode,
     mascotEnabled: settings.mascotEnabled,
+    agentWorkflow: settings.agentWorkflow,
   };
 }
 
@@ -47,7 +52,7 @@ function fallbackProviderId(state: BrainState): string | null {
 export function initialChatBrain(session: Session | null | undefined, state: BrainState): { providerId: string | null; modelId: string | null } {
   const own = !!session?.providerId;
   const saved = !own && !!state.settings?.defaultProviderId;
-  const providerId = session?.providerId ?? state.settings?.defaultProviderId ?? fallbackProviderId(state);
+  const providerId = session?.providerId || state.settings?.defaultProviderId || fallbackProviderId(state);
 
   // The active model belongs to the active provider, and goes no further.
   const fallbackModelId = providerId === state.activeProviderId ? state.activeModelId : null;
@@ -56,4 +61,11 @@ export function initialChatBrain(session: Session | null | undefined, state: Bra
     providerId,
     modelId: session?.autoModel ? AUTO_MODEL_ID : session?.modelId ?? (own ? null : saved ? state.settings?.defaultModelId ?? null : fallbackModelId),
   };
+}
+
+/** A pick changes the primary, not the routing permission already granted to this chat. */
+export function chatModelChoice(session: Session | null | undefined, providerId: string, modelId: string): Partial<Session> {
+  if (modelId === AUTO_MODEL_ID) return { providerId, autoModel: true, autoProviderSwitch: false, fusionPrimary: null };
+  if (session?.autoModel === true) return { providerId, modelId, fusionPrimary: { providerId, modelId } };
+  return { providerId, modelId, autoModel: false, autoProviderSwitch: false, fusionPrimary: null };
 }

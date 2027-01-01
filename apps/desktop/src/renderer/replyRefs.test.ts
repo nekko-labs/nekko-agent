@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage } from '@nekko-agent/shared';
-import { issueRefUrl, onlyRepo, parseFileRef, resolveFileRef, touchedFiles } from './replyRefs.js';
+import { issueRefUrl, onlyRepo, parseFileRef, projectRepo, resolveFileRef, touchedFiles } from './replyRefs.js';
 
 const refs = { repo: { owner: 'nekko-labs', repo: 'nekko-agent' }, files: ['/repo/apps/ios/App/Views/RootView.swift', '/elsewhere/RootView.swift', '/repo/apps/ios/App/Theme.swift'] };
 
@@ -43,5 +43,16 @@ describe('reply references', () => {
     expect(onlyRepo([{ owner: 'a', repo: 'b' }, { owner: 'A', repo: 'B' }])).toEqual({ owner: 'a', repo: 'b' });
     expect(onlyRepo([{ owner: 'a', repo: 'b' }, { owner: 'a', repo: 'c' }])).toBeUndefined();
     expect(onlyRepo([])).toBeUndefined();
+  });
+
+
+  it('falls back to the GitHub repo of the project the chat is filed under', () => {
+    expect(projectRepo({ projectKey: 'repo:github:nekko-labs/nekko-agent' })).toEqual({ owner: 'nekko-labs', repo: 'nekko-agent' });
+    expect(issueRefUrl('4223', undefined, false, { repo: projectRepo({ projectKey: 'repo:github:o/r' }), files: [] })).toBe('https://github.com/o/r/pull/4223');
+    // A project guessed from the title, a folder-only project, or none names no repo.
+    expect(projectRepo({ projectKey: 'repo:github:o/r', fromTitle: true })).toBeUndefined();
+    expect(projectRepo({ projectKey: 'path:C:/code/thing' })).toBeUndefined();
+    expect(projectRepo({ projectKey: 'repo:github:o/r/../x' })).toBeUndefined();
+    expect(projectRepo(undefined)).toBeUndefined();
   });
 });

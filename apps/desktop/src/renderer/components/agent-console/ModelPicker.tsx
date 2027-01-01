@@ -1,12 +1,12 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FusionStrategyControl } from '../FusionSettings.js';
 import { pickerPlacement } from './pickerPlacement.js';
-import { MODEL_LIST_TIMEOUT_MS, filteredModelGroups, isModelPickerEscape, modelRowLabel, nextFavoriteModels, shouldDismissModelPickerPointer, withTimeout } from './modelPickerInteractions.js';
-import type { AutoQuality, FusionStrategy, ModelInfo, ProviderConfig } from '@nekko-agent/shared';
+import { MODEL_LIST_TIMEOUT_MS, filteredModelGroups, isModelPickerEscape, modelRowLabel, nextFavoriteModels, pickerListsProvider, pickerModels, servesLocalModels, shouldDismissModelPickerPointer, withTimeout } from './modelPickerInteractions.js';
+import type { ModelInfo, ProviderConfig } from '@nekko-agent/shared';
+import { agentAppPlan, computerIdOf, type LocalModel } from '@nekko-agent/shared';
 import {
-  AUTO_MODEL_ID, AUTO_QUALITIES, AUTO_QUALITY_META, blockLabel, claudePlanNote, claudeSpentRunsOnCredits, claudePlanUsageNotice, formatModelPriceLabel,
-  isLocalProvider, limitsKeyFor, modelPricing, resolveClaudeAlias, resolveModelAvailability, shortModelName,
+  AUTO_MODEL_ID, blockLabel, curateProviderModels, claudePlanNote, claudeSpentRunsOnCredits, claudePlanUsageNotice, formatModelPriceLabel,
+  limitsKeyFor, modelPricing, resolveClaudeAlias, resolveModelAvailability, shortModelName,
 } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store.js';
@@ -15,7 +15,17 @@ import { accountFamilies, identityLine, useAccountIdentities, type AccountFamily
 import { ProviderUsageMeters } from './ProviderUsageMeters.js';
 import { ContextMenu, ContextAction } from '../ContextMenu.js';
 import { Group, QuietTabs } from '../primitives/Quiet.js';
-import { CheckIcon, CloudIcon, GridIcon, LaptopIcon, RouteIcon, StarIcon } from '../../icons.js';
+import { CheckIcon, CloudIcon, GridIcon, LaptopIcon, StarIcon } from '../../icons.js';
+import { LocalModelDetails } from './LocalModelDetails.js';
+import { FusionIcon } from '../../gentleface-icons.js';
+import type { FusionCatalog } from './FusionColumn.js';
+import { managesModels, qualifyChoices, saveComputerChoices, unqualify, useComputerChoices, type ModelChoices } from '../../computerChoices.js';
+import { ENGINE_PROVIDER_ID } from '../engine/localModelShortcuts.js';
+import { useModelRowActions } from '../engine/ModelRowActions.js';
+import { tx, useTexts, msg } from '../../texts.js';
+
+// Search, Effort, padding, a column heading, and room to reach a model row.
+const MIN_ANCHORED_PICKER_HEIGHT = 144;
 
 /**
  * Provider + model as one legible control: a chip naming the current model
@@ -47,7 +57,9 @@ export function ModelPicker({
   footer,
   leading,
   fusionActive = false,
-  onFusion,
+  fusionOnly,
+  fusionNext,
+  fusion,
 }: {
   providers: ProviderConfig[];
   providerId: string | null;
@@ -67,7 +79,10 @@ export function ModelPicker({
   recent?: string[];
   /** Allow model selection without changing favorites or default settings. */
   readOnly?: boolean;
-  /** Offer ✨ Auto (a chat picks per turn; a workflow step cannot). */
+  /**
+   * Whether this picker may route (a chat can, a workflow step cannot). The
+   * Auto row is gone (#4478); this now only decides whether `fusion` shows.
+   */
   allowAuto?: boolean;
   /** Only list providers this accepts (a local-only workflow lists local servers). */
   filterProviders?: (p: ProviderConfig) => boolean;
@@ -82,25 +97,66 @@ export function ModelPicker({
   resolvedModelId?: string;
   /** Under the list, for what belongs with the model (such as Auto quality). */
   footer?: React.ReactNode;
-  /** Drawn at the chip's start, before the name (the composer's effort gauge). */
+  /** Drawn inside the chip before the name (the composer's effort bar, which sits under it). */
   leading?: React.ReactNode;
+  /** This chat is in Fusion: the chip says Auto and any explicit primary. */
   fusionActive?: boolean;
-  onFusion?: () => void;
+  /** A Fusion chat that stays on its own provider: the chip reads "Auto · Claude only". */
+  fusionOnly?: string;
+  /** The model Fusion will send the next message to, when it chooses: the chip names it and its row says so. */
+  fusionNext?: { providerId: string; modelId: string; name: string; reason: string };
+  /**
+   * The Fusion column (#4527), drawn beside Cloud and Local (first in the stack
+   * on a narrow window), given every model the picker has listed.
+   */
+  fusion?: (catalog: FusionCatalog, pending: boolean) => React.ReactNode;
 }) {
+  useTexts();
   // A provider switched off on the Models page is neither listed nor contacted. Agent apps
   // (OpenCode, Hermes, ...) are not models, so the picker never lists them; a chat already
-  // running on one still names it in the chip.
-  const providers = useMemo(() => allProviders.filter((p) => p.kind !== 'acp-agent' && p.enabled !== false && (!filterProviders || filterProviders(p))), [allProviders, filterProviders]);
+  // running on one still names it in the chip. The exception is an app that is how a
+  // subscription runs (Antigravity CLI for a Google AI plan), listed as Claude Code is.
+  // A connected computer's Model Server is another machine's: when this machine
+  // runs its own Model Server, the picker lists the local one and hides the
+  // other machine's models (the daemon records which id is this machine's).
+  // Keep the catalog effect stable when its own responses update the picker.
+  const providers = useMemo(() => {
+    const listed = allProviders.filter((p) => (p.kind !== 'acp-agent' || !!agentAppPlan(p)) && p.enabled !== false && (!filterProviders || filterProviders(p)));
+    const hasLocal = listed.some((p) => p.computerId === undefined && servesLocalModels(p));
+    return listed.filter((p) => pickerListsProvider(p, hasLocal));
+  }, [allProviders, filterProviders]);
   const [menu, setMenu] = useState<{x: number; y: number; pid: string; mid: string} | null>(null);
   // Only what the picker shows: the whole settings object is replaced on every save.
-  const settings = useStore(useShallow((s) => s.settings && { favoriteModels: s.settings.favoriteModels, defaultProviderId: s.settings.defaultProviderId, defaultModelId: s.settings.defaultModelId }));
+  const localSettings = useStore(useShallow((s) => s.settings && { favoriteModels: s.settings.favoriteModels, defaultProviderId: s.settings.defaultProviderId, defaultModelId: s.settings.defaultModelId }));
   const refreshSettings = useStore((s) => s.refreshSettings);
+  // A chat on another computer lists only that computer's providers. On this same account, the
+  // stars and the default are that computer's own, not this one's.
+  const awayId = computerIdOf(providers[0]?.id);
+  const away = useStore((s) => s.computers.find((c) => c.id === (awayId ?? providers.find((p) => p.id === menu?.pid)?.computerId)));
+  const own = awayId && managesModels(away) ? away : undefined;
+  const theirs = useComputerChoices(own?.id ?? null, open || expanded);
+  const settings: ModelChoices | null = own && theirs ? qualifyChoices(own.id, theirs) : localSettings;
+  const saveChoices = async (patch: ModelChoices) => {
+    if (own && theirs) {
+      await saveComputerChoices(own.id, {
+        ...patch,
+        ...(patch.favoriteModels && { favoriteModels: patch.favoriteModels.map((key) => unqualify(own.id, key)) }),
+        ...(patch.defaultProviderId && { defaultProviderId: unqualify(own.id, patch.defaultProviderId) }),
+      });
+      return;
+    }
+    await window.nekko.updateSettings(patch);
+    refreshSettings();
+  };
+  const refused = (e: unknown) => useStore.getState().pushToast('error', e instanceof Error ? e.message : String(e));
   const setOpen = (next: boolean) => onOpenChange(next);
   const [query, setQuery] = useState('');
-  const [scope, setScope] = useState<'all' | 'fusion' | 'cloud' | 'local'>('all');
+  const [scope, setScope] = useState<'all' | 'cloud' | 'local'>('all');
   // Which account each family is showing, when the user picked one to look at.
   const [viewing, setViewing] = useState<Record<string, string>>({});
+  const [showMore, setShowMore] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => { if (!open) setViewing({}); }, [open]);
+  useEffect(() => { if (!open && !expanded) setShowMore(new Set()); }, [open, expanded]);
   // Models per provider, fetched when the menu opens so the list covers every
   // provider (the `models` prop only holds the active provider's).
   const [byProvider, setByProvider] = useState<Record<string, ModelInfo[] | null>>({});
@@ -125,36 +181,47 @@ export function ModelPicker({
     const email = idOf(p).email;
     return email ? `${accountLabel(p)} · ${email}` : accountLabel(p);
   };
-  // Under 600px (a phone, a folded screen) Cloud and Local stack in one scroll instead of squeezing side by side.
-  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && typeof window.innerWidth === 'number' && window.innerWidth < 600);
+  // Under 600px (a phone, a folded screen) everything stacks in one scroll; under 1060px Cloud and
+  // Local share a column so Fusion keeps its own (#4527).
+  const widthNow = () => (typeof window !== 'undefined' && typeof window.innerWidth === 'number' ? window.innerWidth : 1200);
+  const [viewport, setViewport] = useState(widthNow);
   useEffect(() => {
     if (!open && !expanded) return;
-    const measure = () => setNarrow(window.innerWidth < 600);
+    const measure = () => setViewport(widthNow());
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
   }, [open, expanded]);
-  const bothKinds = scope === 'all' && providers.some((p) => isLocalProvider(p.kind)) && providers.some((p) => !isLocalProvider(p.kind));
+  const narrow = viewport < 600;
+  // The source filter only exists while searching: clearing the search puts it back on All.
+  useEffect(() => { if (!query.trim()) setScope('all'); }, [query]);
+  const bothKinds = scope === 'all' && providers.some((p) => servesLocalModels(p)) && providers.some((p) => !servesLocalModels(p));
+  const fusionShown = allowAuto && !!fusion && !query.trim();
   const twoColumns = bothKinds && !narrow;
+  const popoverWidth = narrow ? 480 : fusionShown ? (viewport >= 1060 && bothKinds ? 1000 : 760) : twoColumns ? 760 : 480;
   const ref = useRef<HTMLDivElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<React.CSSProperties>({});
   useLayoutEffect(() => {
     if (!open || expanded) return;
     const position = () => {
-      if (ref.current) setPlacement(pickerPlacement(ref.current.getBoundingClientRect(), window.innerWidth, window.innerHeight, twoColumns ? 640 : 416));
+      if (ref.current) setPlacement(pickerPlacement(ref.current.getBoundingClientRect(), window.innerWidth, window.innerHeight, popoverWidth, MIN_ANCHORED_PICKER_HEIGHT));
     };
     position();
     window.addEventListener('resize', position);
-    document.addEventListener('scroll', position, true);
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Node && popupRef.current?.contains(event.target)) return;
+      position();
+    };
+    document.addEventListener('scroll', onScroll, true);
     const observer = new ResizeObserver(position);
     if (ref.current) observer.observe(ref.current);
     return () => {
       window.removeEventListener('resize', position);
-      document.removeEventListener('scroll', position, true);
+      document.removeEventListener('scroll', onScroll, true);
       observer.disconnect();
     };
-  }, [open, expanded, twoColumns]);
+  }, [open, expanded, popoverWidth]);
 
   useEffect(() => {
     if (!open || expanded) return;
@@ -180,46 +247,60 @@ export function ModelPicker({
     }
     return () => { live = false; };
   }, [open, expanded, providers]);
+  const refreshEngine = async () => {
+    const list = await window.nekko.listModels(ENGINE_PROVIDER_ID).catch(() => null);
+    if (list) setByProvider((prev) => ({ ...prev, [ENGINE_PROVIDER_ID]: list }));
+  };
+  const awayActions = useModelRowActions(ENGINE_PROVIDER_ID, async () => {
+    const pid = `@${own?.id}:${ENGINE_PROVIDER_ID}`;
+    const list = await window.nekko.listModels(pid).catch(() => null);
+    setByProvider((prev) => ({ ...prev, [pid]: list }));
+  }, own);
+  const deleteAway = async (modelId: string) => {
+    if (!own) return;
+    const list = await window.nekko.computerModels(own.id, 'engine:models') as LocalModel[] | null;
+    const model = list?.find((m) => m.id === modelId);
+    if (model) await awayActions.remove(model);
+    else refused(tx('{computer} no longer has this model.', { computer: own.name }));
+  };
   const pending = providers.some((p) => byProvider[p.id] === undefined && p.id !== providerId);
 
   const favSet = new Set(settings?.favoriteModels ?? []);
   const toggleFavorite = async (key: string) => {
     const next = nextFavoriteModels(settings?.favoriteModels, key);
-    await window.nekko.updateSettings({ favoriteModels: next });
-    refreshSettings();
+    await saveChoices({ favoriteModels: next }).catch(refused);
   };
 
-  const modelsOf = (pid: string): ModelInfo[] =>
-    byProvider[pid] ?? (pid === providerId ? models : []);
+  const modelsOf = (pid: string): ModelInfo[] => {
+    const listed = byProvider[pid] ?? (pid === providerId ? models : []);
+    const provider = providers.find((p) => p.id === pid);
+    return provider ? pickerModels(listed, { local: servesLocalModels(provider) }) : listed;
+  };
   const q = query.trim().toLowerCase();
-  const visibleProviders = providers.filter((p) => scope === 'all' || (scope !== 'fusion' && isLocalProvider(p.kind) === (scope === 'local')));
-  const groups = filteredModelGroups(visibleProviders, modelsOf, query);
-  const starred = groups.flatMap((g) =>
-    g.models
-      .filter((m) => favSet.has(`${g.provider.id}::${m.id}`) && !recent.includes(`${g.provider.id}::${m.id}`))
-      .map((m) => ({ provider: g.provider, model: m })),
-  );
+  const visibleProviders = providers.filter((p) => scope === 'all' || servesLocalModels(p) === (scope === 'local'));
+  const groups = open || expanded ? filteredModelGroups(visibleProviders, modelsOf, query) : [];
   const recentModels = recent.map((key) => {
     const group = groups.find((g) => key.startsWith(`${g.provider.id}::`));
     const model = group?.models.find((m) => key === `${group.provider.id}::${m.id}`);
     return group && model ? { provider: group.provider, model } : null;
   }).filter((entry): entry is { provider: ProviderConfig; model: ModelInfo } => !!entry).slice(0, 5);
+  const starred = groups.flatMap((g) =>
+    g.models
+      .filter((m) => favSet.has(`${g.provider.id}::${m.id}`) && !recentModels.some(({ provider, model }) => provider.id === g.provider.id && model.id === m.id))
+      .map((m) => ({ provider: g.provider, model: m })),
+  );
   const total = providers.reduce((n, p) => n + modelsOf(p.id).length, 0);
   const defaultProvider = visibleProviders.find(p => p.id === settings?.defaultProviderId);
   const defaultModel = defaultProvider ? modelsOf(defaultProvider.id).find(m => m.id === settings?.defaultModelId) : undefined;
   const defaultKey = settings?.defaultProviderId && settings?.defaultModelId ? settings.defaultProviderId + '::' + settings.defaultModelId : null;
   // Absence is only authoritative after this provider's catalog has loaded.
-  const defaultStatus = !defaultProvider ? 'unavailable'
-    : byProvider[defaultProvider.id] === null ? 'catalog could not load'
-    : byProvider[defaultProvider.id] === undefined && defaultProvider.id !== providerId ? 'loading…'
-    : 'unavailable';
-  const pinnedKeys = new Set([...recentModels, ...starred].map((s) => `${s.provider.id}::${s.model.id}`));
-
-  // The default belongs in its real provider group, even when recent or starred.
-  if (defaultKey) pinnedKeys.delete(defaultKey);
+  const defaultStatus = !defaultProvider ? tx('Default · unavailable')
+    : byProvider[defaultProvider.id] === null ? tx('Default · catalog could not load')
+    : byProvider[defaultProvider.id] === undefined && defaultProvider.id !== providerId ? tx('Default · loading…')
+    : tx('Default · unavailable');
   // Named from every provider: a filtered-out selection still says what it is.
   const currentProvider = allProviders.find((p) => p.id === providerId);
-  const providerLabel = currentProvider ? nameOf(currentProvider) : 'No provider';
+  const providerLabel = currentProvider ? nameOf(currentProvider) : tx('No provider');
   // `models` is the previous provider's until the new list lands; the picker may already hold it.
   const listed = providerId ? byProvider[providerId] : undefined;
   const currentModel = models.find((m) => m.id === modelId) ?? listed?.find((m) => m.id === modelId)
@@ -233,16 +314,19 @@ export function ModelPicker({
   const claudeCodeResolved = currentProvider?.kind === 'claude-code' && resolvedModelId
     ? shortModelName(resolvedModelId)
     : null;
+  // Only while Fusion chooses: a picked model is already named.
+  const next = modelId === AUTO_MODEL_ID ? fusionNext : undefined;
   const currentName =
-    modelId === AUTO_MODEL_ID ? (fusionActive ? 'Fusion' : 'Auto · this provider')
+    modelId === AUTO_MODEL_ID ? `${fusionOnly ? tx('Auto · {provider} only', { provider: fusionOnly }) : 'Auto'}${next ? ` → ${shortModelName(next.modelId, next.name)}` : ''}`
       : claudeCodeResolved
         ? claudeCodeResolved
-        : currentModel ? modelRowLabel(currentModel, !!currentProvider && isLocalProvider(currentProvider.kind)).name
+        : currentModel ? modelRowLabel(currentModel, !!currentProvider && servesLocalModels(currentProvider)).name
         // An agent app's one model is the app: its list may not have landed yet.
         : currentProvider?.kind === 'acp-agent' && modelId ? currentProvider.label
-        : modelId ?? 'No model';
+        : modelId ?? tx('No model');
   // The chip shows the model and version only ("Opus 5.5"): the person knows whose model it is. The tooltip keeps the full name.
-  const chipName = currentModel && modelId !== AUTO_MODEL_ID && !claudeCodeResolved && currentProvider?.kind !== 'acp-agent' ? shortModelName(currentModel.id, currentName) : currentName;
+  const modelName = currentModel && modelId !== AUTO_MODEL_ID && !claudeCodeResolved && currentProvider?.kind !== 'acp-agent' ? shortModelName(currentModel.id, currentName) : currentName;
+  const chipName = modelId && modelId !== AUTO_MODEL_ID && fusionActive ? `Auto · ${modelName}` : modelName;
   // The account rides along in the chip only when it is ambiguous.
   const chipAccount = currentProvider && modelId !== AUTO_MODEL_ID && multiAccount(currentProvider) ? idOf(currentProvider).name : null;
 
@@ -268,12 +352,12 @@ export function ModelPicker({
   const accountTabTitle = (f: AccountFamily, p: ProviderConfig) => {
     const id = idOf(p);
     const who = [identityLine(id), id.email !== id.name ? id.email : ''].filter(Boolean).join(' · ');
-    if (p.id === providerId) return `${who} (this chat)`;
+    if (p.id === providerId) return tx('{who} (this chat)', { who });
     const ownFamily = !!currentProvider && f.providers.includes(currentProvider);
     const list = byProvider[p.id];
-    if (ownFamily && modelId && modelId !== AUTO_MODEL_ID && list?.some((m) => m.id === modelId)) return `${who}: move this chat to ${currentName} here`;
-    if (ownFamily && modelId && modelId !== AUTO_MODEL_ID && list) return `${who}: does not offer ${currentName}, pick one of its models`;
-    return `${who}: show its models`;
+    if (ownFamily && modelId && modelId !== AUTO_MODEL_ID && list?.some((m) => m.id === modelId)) return tx('{who}: move this chat to {model} here', { who, model: currentName });
+    if (ownFamily && modelId && modelId !== AUTO_MODEL_ID && list) return tx('{who}: does not offer {model}, pick one of its models', { who, model: currentName });
+    return tx('{who}: show its models', { who });
   };
 
   /**
@@ -289,7 +373,8 @@ export function ModelPicker({
     const key = `${p.id}::${m.id}`;
     const fav = favSet.has(key);
     const selected = p.id === providerId && modelId === m.id;
-    const local = isLocalProvider(p.kind);
+    const answersNext = next?.providerId === p.id && next.modelId === m.id;
+    const local = servesLocalModels(p);
     const price = formatModelPriceLabel({ modelId: m.id, auth: p.auth, isLocal: local, pricing: modelPricing(m) });
     // A blocked model stays in the list and says why. Hiding it makes a model
     // that exists look like one the app never heard of.
@@ -304,17 +389,38 @@ export function ModelPicker({
     const onCredits = availability.reason === 'rate-limited' && claudeSpentRunsOnCredits({ modelId: m.id, subscriptionType: plan, limits: limitsOf(p), now });
     const blocked = availability.status === 'blocked' && !onCredits;
     const why = availability.detail ?? blockLabel(availability);
-    // A local model's detail is where it lives (a path-like id splits into a
-    // short name and its folder); a cloud model's is its price.
+    // Paths and load settings belong in the details, not beside the model name.
     const label = modelRowLabel(m, local);
     const claudeVersion = p.kind === 'claude-code' && selected && resolvedModelId ? shortModelName(resolvedModelId) : null;
-    const detail = blocked ? why : label.sub;
+    const detail = blocked ? why : local && m.config?.draftModelId ? draftLine(m, label.name) : local ? undefined : label.sub;
     const planNote = plan ? claudePlanNote(m.id, plan, now) : null;
     const planLabel = onCredits ? 'Uses usage credits' : planNote?.label ?? null;
     const meta = showAccount === 'family' ? accountLabel(p) : showAccount === 'account' ? idOf(p).name : key === defaultKey ? null : (p.kind === 'claude-code' ? planLabel : (m.availability?.detail ?? price));
     const tip = p.kind === 'claude-code'
-      ? [claudeVersion ? `Currently ${claudeVersion} · Claude Code chooses the version` : 'Claude Code chooses the version when the chat starts', onCredits ? planUsage?.text : planNote?.detail].filter(Boolean).join('\n')
+      ? [claudeVersion ? tx('Currently {version} · Claude Code chooses the version', { version: claudeVersion }) : tx('Claude Code chooses the version when the chat starts'), onCredits ? planUsage?.text : planNote?.detail].filter(Boolean).join('\n')
       : [label.name, detail ?? meta].filter(Boolean).join(' · ');
+    const option = (
+      <button
+        type="button"
+        role="option"
+        aria-selected={selected}
+        aria-disabled={blocked}
+        disabled={blocked}
+        className="quiet-row min-w-0 flex-1"
+        onClick={() => pick(p.id, m.id)}
+        title={local ? undefined : tip}
+      >
+        {m.loaded && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: 'var(--success)' }} title={tx('Loaded in memory')} />}
+        <span className={`flex min-w-0 flex-1 ${detail && local ? 'flex-col' : 'items-baseline gap-2'}`}>
+          <span className={`min-w-0 truncate text-xs font-medium leading-tight ${blocked ? 'text-ink-faint' : selected || answersNext ? 'text-accent' : 'text-ink'}`} data-model-name>{claudeVersion ? `${label.name} (${claudeVersion})` : label.name}</span>
+          {detail && <span className={`min-w-0 truncate text-2xs ${blocked ? '' : 'text-ink-faint'}`} style={blocked ? { color: 'var(--danger)' } : undefined} title={detail}>{blocked ? `${blockLabel(availability)} · ${why}` : detail}</span>}
+        </span>
+        {answersNext && <span className="shrink-0 text-2xs text-accent" title={next.reason} data-fusion-next>{tx('Next reply')}</span>}
+        {key === defaultKey && <span className="shrink-0 text-2xs text-accent">{tx('Default')}</span>}
+        {meta && <span className="max-w-[45%] shrink truncate text-2xs text-ink-faint" title={showAccount ? nameOf(p) : meta}>{meta}</span>}
+        {selected && <CheckIcon className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />}
+      </button>
+    );
     return (
       <div
         key={key}
@@ -322,30 +428,12 @@ export function ModelPicker({
         className="group/row flex w-full min-w-0 items-center rounded-lg"
         data-model-row
       >
-        <button
-          type="button"
-          role="option"
-          aria-selected={selected}
-          aria-disabled={blocked}
-          disabled={blocked}
-          className="quiet-row min-w-0 flex-1"
-          onClick={() => pick(p.id, m.id)}
-          title={tip}
-        >
-          {m.loaded && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: 'var(--success)' }} title="Loaded in memory" />}
-          <span className={`flex min-w-0 flex-1 ${detail && local ? 'flex-col' : 'items-baseline gap-2'}`}>
-            <span className={`min-w-0 truncate text-xs font-medium leading-tight ${blocked ? 'text-ink-faint' : selected ? 'text-accent' : 'text-ink'}`} data-model-name>{claudeVersion ? `${label.name} (${claudeVersion})` : label.name}</span>
-            {detail && <span className={`min-w-0 truncate text-2xs ${blocked ? '' : 'text-ink-faint'} ${label.sub && !blocked ? 'font-mono' : ''}`} style={blocked ? { color: 'var(--danger)' } : undefined} title={detail}>{blocked ? `${blockLabel(availability)} · ${why}` : detail}</span>}
-          </span>
-          {key === defaultKey && <span className="shrink-0 text-2xs text-accent">Default</span>}
-          {meta && <span className="max-w-[45%] shrink truncate text-2xs text-ink-faint" title={showAccount ? nameOf(p) : meta}>{meta}</span>}
-          {selected && <CheckIcon className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />}
-        </button>
+        {local ? <LocalModelDetails model={m} name={label.name} onChanged={!readOnly && p.id === ENGINE_PROVIDER_ID && !p.computerId ? refreshEngine : undefined}>{option}</LocalModelDetails> : option}
         {!readOnly && <button
           type="button"
           className={`shrink-0 rounded-md p-2 ${fav ? 'text-accent' : 'text-ink-faint opacity-0 hover:text-ink focus-visible:opacity-100 group-hover/row:opacity-100 touch:opacity-100'}`}
-          title={fav ? 'Unstar' : 'Star (pin to the top of this list)'}
-          aria-label={fav ? `Unstar ${m.name}` : `Star ${m.name}`}
+          title={fav ? tx('Unstar') : tx('Star (pin to the top of this list)')}
+          aria-label={fav ? tx('Unstar {name}', { name: m.name }) : tx('Star {name}', { name: m.name })}
           aria-pressed={fav}
           onClick={() => toggleFavorite(key)}
         >
@@ -355,25 +443,65 @@ export function ModelPicker({
     );
   };
 
+  /**
+   * The draft a base runs with, as its row's second line: the pairing a chat
+   * picks the base by. The draft itself is not a row (pickerModels hides it).
+   */
+  const draftLine = (m: ModelInfo, fallback: string): string => {
+    const id = m.config?.draftModelId ?? '';
+    // The server's own list, not the picker's: the draft is hidden from the
+    // list but its name still labels the base's pairing.
+    const draft = (byProvider[m.providerId] ?? (m.providerId === providerId ? models : [])).find((d) => d.id === id);
+    const name = draft ? modelRowLabel(draft, true).name : modelRowLabel({ id, name: id }, true).name || fallback;
+    return tx('Draft: {name}', { name });
+  };
+
   /** One provider's rows (a local server's split by folder), with its default even when missing. */
   const providerRows = (p: ProviderConfig, showAccount: false | 'account' = false) => {
-    const g = groups.find((group) => group.provider.id === p.id) ?? { provider: p, models: [] };
-    const remaining = q ? g.models : g.models.filter((m) => (favSet.has(`${p.id}::${m.id}`) || !pinnedKeys.has(`${p.id}::${m.id}`)));
+    const matches = groups.find((group) => group.provider.id === p.id)?.models ?? [];
+    const keepIds = new Set<string>();
+    if (providerId === p.id && modelId) keepIds.add(modelId);
+    if (next?.providerId === p.id) keepIds.add(next.modelId);
+    if (defaultProvider?.id === p.id && defaultModel) keepIds.add(defaultModel.id);
+    // Quick-access copies never replace the original under its provider.
+    for (const m of matches) if (favSet.has(`${p.id}::${m.id}`)) keepIds.add(m.id);
+    for (const entry of recentModels) if (entry.provider.id === p.id) keepIds.add(entry.model.id);
+    const { featured, more } = q ? { featured: matches, more: [] }
+      : curateProviderModels(matches, { local: servesLocalModels(p), keepIds });
+    const openMore = showMore.has(p.id);
     const missingDefault = defaultProvider?.id === p.id && !defaultModel && !q;
-    const locs = [...new Set(remaining.map((m) => m.details?.location ?? ''))];
-    const byLoc = locs.length > 1
-      ? locs.map((loc) => ({ loc, models: remaining.filter((m) => (m.details?.location ?? '') === loc) }))
-      : [{ loc: '', models: remaining }];
+    const renderRows = (list: ModelInfo[]) => {
+      const locations = new Map<string, ModelInfo[]>();
+      for (const m of list) {
+        const loc = m.details?.location ?? '';
+        const group = locations.get(loc);
+        if (group) group.push(m);
+        else locations.set(loc, [m]);
+      }
+      return [...locations].map(([loc, ms]) => (
+        <React.Fragment key={loc}>
+          {locations.size > 1 && loc && !/[\\/]/.test(loc) && <p className="truncate px-3 pb-1 pt-2 text-2xs text-ink-faint" title={loc}>{loc}</p>}
+          {ms.map((m) => row(p, m, showAccount))}
+        </React.Fragment>
+      ));
+    };
     return {
-      count: remaining.length + (missingDefault ? 1 : 0),
+      count: featured.length + more.length + (missingDefault ? 1 : 0),
       node: <>
-        {missingDefault && <button type="button" role="option" disabled aria-disabled="true" className="quiet-row text-xs text-ink-faint">{settings?.defaultModelId} <span className="text-2xs">Default · {defaultStatus}</span></button>}
-        {byLoc.map(({ loc, models: ms }) => (
-          <React.Fragment key={loc || '_'}>
-            {loc && <p className="truncate px-3 pb-1 pt-2 text-2xs text-ink-faint" title={loc}>{loc}</p>}
-            {ms.map((m) => row(p, m, showAccount))}
-          </React.Fragment>
-        ))}
+        {missingDefault && <button type="button" role="option" disabled aria-disabled="true" className="quiet-row text-xs text-ink-faint">{settings?.defaultModelId} <span className="text-2xs">{defaultStatus}</span></button>}
+        {renderRows(featured)}
+        {more.length > 0 && (
+          <button type="button" className="quiet-row text-xs" aria-expanded={openMore} data-model-show-more
+            onClick={() => setShowMore((prev) => {
+              const next = new Set(prev);
+              if (next.has(p.id)) next.delete(p.id);
+              else next.add(p.id);
+              return next;
+            })}>
+            <span className="font-medium text-ink-soft">{openMore ? tx('Show less') : tx('Show more ({n})', { n: more.length })}</span>
+          </button>
+        )}
+        {openMore && more.length > 0 && <div className="motion-safe:animate-[fade_var(--dur-med)_var(--ease-out)]" data-model-more>{renderRows(more)}</div>}
       </>,
     };
   };
@@ -391,8 +519,11 @@ export function ModelPicker({
     const rows = listed.map((p) => ({ p, ...providerRows(p, several && q ? 'account' : false) }));
     const meterProvider = shown ?? (members.length === 1 ? members[0] : null);
     const hasMeter = !q && !!meterProvider && !!limitsKeyFor(meterProvider) && modelsOf(meterProvider.id).length > 0;
-    // While searching, a family with no match drops out entirely.
-    if (!rows.some((r) => r.count) && (q || (!hasMeter && !several))) return null;
+    // While searching, a family with no match drops out entirely. Otherwise a
+    // family whose server has not answered yet stays: dropping it would hide a
+    // Model Server (a connected computer's, say) until its list lands.
+    const unanswered = members.some((p) => byProvider[p.id] === undefined);
+    if (!rows.some((r) => r.count) && (q || (!hasMeter && !several)) && !unanswered) return null;
     // With tabs, the account on show says its own email and which account it is
     // under them ("me@x · Organization · Team"); the heading stays the family.
     const email = several ? undefined : idOf(members[0]).email;
@@ -408,7 +539,7 @@ export function ModelPicker({
         {several && !q && (
           <div className="px-1 pb-1" data-account-switcher>
             <QuietTabs
-              label={`${f.name} account`}
+              label={tx('{name} account', { name: f.name })}
               role="radiogroup"
               value={shown!.id}
               onChange={(id) => { const p = members.find((x) => x.id === id); if (p) chooseAccount(f, p); }}
@@ -417,17 +548,17 @@ export function ModelPicker({
                 label: idOf(p).name,
                 hint: idOf(p).hint,
                 title: accountTabTitle(f, p),
-                icon: p.id === providerId ? <span className="h-1.5 w-1.5 shrink-0 self-center rounded-full bg-accent" aria-label="This chat" /> : undefined,
+                icon: p.id === providerId ? <span className="h-1.5 w-1.5 shrink-0 self-center rounded-full bg-accent" aria-label={tx('This chat')} /> : undefined,
               }))}
             />
             {whoLine && <p className="truncate px-2 pt-1 text-2xs text-ink-soft" data-account-who title={whoLine}>{whoLine}</p>}
-            {claudeSwitch && <p className="px-2 pt-1 text-2xs text-ink-faint">Switching starts a new Claude Code conversation; history stays here.</p>}
+            {claudeSwitch && <p className="px-2 pt-1 text-2xs text-ink-faint">{tx('Switching starts a new Claude Code conversation; history stays here.')}</p>}
           </div>
         )}
         {hasMeter && <ProviderUsageMeters compact limits={limitsOf(meterProvider!)} answered={answered.has(limitsKeyFor(meterProvider!)!)} />}
         {rows.map((r) => <React.Fragment key={r.p.id}>{r.node}</React.Fragment>)}
         {several && !q && shown && rows[0]?.count === 0 && (
-          <p className="px-3 py-1 text-2xs text-ink-faint">{byProvider[shown.id] === undefined ? 'Loading models…' : byProvider[shown.id] === null ? 'Could not load this account\'s models.' : 'No models on this account.'}</p>
+          <p className="px-3 py-1 text-2xs text-ink-faint">{byProvider[shown.id] === undefined ? tx('Loading models…') : byProvider[shown.id] === null ? tx("Could not load this account's models.") : tx('No models on this account.')}</p>
         )}
       </Group>
     );
@@ -439,195 +570,127 @@ export function ModelPicker({
     return <Group as="div" dense title={<span className="text-xs font-medium text-ink-soft">{label}</span>}>{list.map((s) => row(s.provider, s.model, 'family'))}</Group>;
   };
 
-  const columns = [
-    { id: 'cloud', label: 'Cloud', Icon: CloudIcon, providers: visibleProviders.filter((p) => !isLocalProvider(p.kind)) },
-    { id: 'local', label: 'Local', Icon: LaptopIcon, providers: visibleProviders.filter((p) => isLocalProvider(p.kind)) },
-  ].filter((column) => column.providers.length > 0);
+  // Built only while it shows: every chat has a picker, and a closed one drew its whole list on each render (#1998).
+  const popup = () => {
+    const columns = [
+      { id: 'cloud', label: tx('Cloud'), models: tx('Cloud models'), Icon: CloudIcon, providers: visibleProviders.filter((p) => !servesLocalModels(p)) },
+      { id: 'local', label: tx('Local'), models: tx('Local models'), Icon: LaptopIcon, providers: visibleProviders.filter((p) => servesLocalModels(p)) },
+    ].filter((column) => column.providers.length > 0);
 
-  const stacked = columns.length === 2 && narrow;
-
-  const popup = (
-        <div ref={popupRef} style={expanded ? undefined : placement} className={expanded ? 'flex h-full min-h-0 w-full flex-col text-left' : 'quiet-popover fixed z-50 flex flex-col p-2'} data-model-picker>
-          <div className="mb-2 flex shrink-0 flex-wrap items-center gap-2 px-1">
-            {(expanded || total > 8) && (
-              <input
-                className="quiet-field min-w-40 flex-1 text-xs"
-                placeholder="Search models"
-                value={query}
-                autoFocus={!expanded}
-                aria-label="Filter models"
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            )}
-            <div role="group" aria-label="Model source" className="flex shrink-0 items-center gap-1">
-              {([
-                ['all', 'All', GridIcon], ['fusion', 'Fusion', RouteIcon],
-                ['cloud', 'Cloud', CloudIcon], ['local', 'Local', LaptopIcon],
-              ] as const).map(([value, label, Icon]) => (
-                <button key={value} type="button" aria-pressed={scope === value}
-                  disabled={value === 'fusion' && (!allowAuto || !onFusion)}
-                  title={value === 'fusion' ? (allowAuto ? 'Auto routing between models' : 'Auto routing is not available here') : `${label} models`}
-                  onClick={() => setScope(value)}
-                  className="quiet-tab items-center">
-                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="flex min-h-0 flex-1 flex-col" role="listbox" aria-label="Model">
-            {providers.length === 0 && <p className="px-3 py-1 text-2xs text-ink-faint">No provider configured.</p>}
-            {providers.length > 0 && groups.length === 0 && scope !== 'fusion' && (
-              <p className="px-3 py-1 text-2xs text-ink-faint">{q ? 'No models match.' : pending ? 'Loading models…' : 'No models available.'}</p>
-            )}
-            {allowAuto && total > 1 && !q && (scope === 'all' || scope === 'fusion') && (
-              <button
-                type="button"
-                role="option"
-                aria-selected={modelId === AUTO_MODEL_ID && !fusionActive}
-                className="quiet-row mb-2 shrink-0 text-xs"
-                onClick={() => { onModel(providerId ?? '', AUTO_MODEL_ID); setOpen(false); }}
-                title="Nekko Agent picks the best model for each message"
-              >
-                <span className={`font-medium ${modelId === AUTO_MODEL_ID && !fusionActive ? 'text-accent' : 'text-ink'}`}>Auto · this provider</span>
-                <span className="text-2xs text-ink-faint">Picks models without changing provider</span>
-                {modelId === AUTO_MODEL_ID && !fusionActive && <CheckIcon className="ml-auto h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />}
-              </button>
-            )}
-            {allowAuto && onFusion && !q && (scope === 'all' || scope === 'fusion') && <button type="button" role="option" aria-selected={fusionActive} className="quiet-row mb-2 shrink-0 text-xs" onClick={() => { onFusion(); setOpen(false); }}>
-              <RouteIcon className="h-3.5 w-3.5" aria-hidden="true" /><span className="font-medium">Fusion</span><span className="text-2xs text-ink-faint">Allow routing across providers</span>
-              {fusionActive && <CheckIcon className="ml-auto h-3.5 w-3.5 text-accent" aria-hidden="true" />}
-            </button>}
-            <div className={stacked ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain' : `grid min-h-0 flex-1 ${columns.length === 2 ? 'grid-cols-2' : 'grid-cols-1'}`} data-model-columns={columns.length}>
-              {columns.map((column, index) => (
-                <section key={column.id} aria-label={`${column.label} models`} className={stacked ? 'min-w-0' : 'flex min-h-0 min-w-0 flex-col'} style={index > 0 ? (stacked ? { boxShadow: 'inset 0 1px 0 var(--line)', marginTop: 'var(--q-group)', paddingTop: 16 } : { boxShadow: 'inset 1px 0 0 var(--line)' }) : undefined} data-model-column={column.id}>
-                  {/* The same glyphs as the Cloud and Local source filters, beside each column's header (#2482). */}
-                  {columns.length === 2 && <h3 className="quiet-group-label flex shrink-0 items-center gap-1.5 px-4 pb-2"><column.Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{column.label}</h3>}
-                  <div className={stacked ? 'px-1' : 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-1'} data-model-scroll={column.id}>
-                    {pinnedGroup('Recent', recentModels, column.providers)}
-                    {pinnedGroup('★ Starred', starred, column.providers)}
-                    {families.map((f) => familyGroup(f, column.providers))}
-                    {q && !groups.some((g) => column.providers.includes(g.provider)) && <p className="px-3 py-1 text-2xs text-ink-faint">No matches.</p>}
-                  </div>
-                </section>
-              ))}
-            </div>
-          </div>
-          {footer}
+    // Fusion is a column of its own (#4527): beside Cloud and Local on a wide window, beside the two of
+    // them sharing a column at medium width, and first in one scroll on a narrow one. It steps aside
+    // while searching for a model.
+    const fusionNode = fusionShown ? fusion!(providers.map((p) => ({ provider: p, models: modelsOf(p.id) })), pending) : null;
+    const layout: 'stack' | 'three' | 'two' | 'models' = narrow
+      ? 'stack'
+      : fusionNode ? (columns.length === 2 && viewport >= 1060 ? 'three' : 'two') : 'models';
+    // Partial dividers: the line stops short of the menu's edges instead of running border to border.
+    const hairline = (stack: boolean) => (stack ? { background: 'linear-gradient(var(--line), var(--line)) no-repeat top center / calc(100% - 24px) 1px', marginTop: 'var(--q-group)', paddingTop: 16 } : { background: 'linear-gradient(var(--line), var(--line)) no-repeat left center / 1px calc(100% - 24px)' });
+    /** One source's models. `own`: it scrolls by itself, side by side with the others. */
+    const modelSection = (column: (typeof columns)[number], index: number, own: boolean) => (
+      <section key={column.id} aria-label={column.models} className={own ? 'flex min-h-0 min-w-0 flex-col' : 'min-w-0'} style={index > 0 ? hairline(!own) : undefined} data-model-column={column.id}>
+        {/* The same glyphs as the Cloud and Local source filters, beside each column's header (#2482). */}
+        {(columns.length === 2 || fusionNode) && <h3 className="quiet-group-label-dense flex shrink-0 items-center gap-1.5 px-4 pb-2"><column.Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{column.label}</h3>}
+        <div className={own ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-1' : 'px-1'} data-model-scroll={column.id}>
+          {pinnedGroup(tx('Recent'), recentModels, column.providers)}
+          {pinnedGroup(tx('★ Starred'), starred, column.providers)}
+          {families.map((f) => familyGroup(f, column.providers))}
+          {q && !groups.some((g) => column.providers.includes(g.provider)) && <p className="px-3 py-1 text-2xs text-ink-faint">{tx('No matches.')}</p>}
         </div>
-  );
+      </section>
+    );
+    const fusionColumn = (scrolls: boolean) => fusionNode && (
+      <div className={scrolls ? 'flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain' : 'min-w-0'} style={scrolls ? hairline(false) : undefined} data-model-fusion={scrolls ? 'column' : 'stack'}>{fusionNode}</div>
+    );
+    const searching = !!query.trim();
+
+    return (
+          <div ref={popupRef} style={expanded ? undefined : placement} className={expanded ? 'flex h-full min-h-0 w-full flex-col text-left' : 'quiet-popover fixed z-50 flex flex-col overflow-y-auto overscroll-contain p-2'} data-model-picker data-model-layout={layout}>
+            {(expanded || searching || total > 1) && (
+              // One long field; the All / Cloud / Local filter only appears inside it once there is a search term.
+              <div className="relative mb-2 flex shrink-0 items-center px-1">
+                <input
+                  className="quiet-field min-w-0 flex-1 text-xs"
+                  style={searching ? { paddingRight: 220 } : undefined}
+                  placeholder={tx('Search models')}
+                  value={query}
+                  autoFocus={!expanded}
+                  aria-label={tx('Filter models')}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                {searching && <div role="group" aria-label={tx('Model source')} className="absolute right-2 flex items-center gap-1" data-model-source>
+                  {([
+                    ['all', msg('All'), msg('All models'), GridIcon], ['cloud', msg('Cloud'), msg('Cloud models'), CloudIcon], ['local', msg('Local'), msg('Local models'), LaptopIcon],
+                  ] as const).map(([value, label, title, Icon]) => (
+                    <button key={value} type="button" aria-pressed={scope === value}
+                      title={tx(title)}
+                      onClick={() => setScope(value)}
+                      className="quiet-tab items-center">
+                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{tx(label)}
+                    </button>
+                  ))}
+                </div>}
+              </div>
+            )}
+            <div className={`flex flex-1 flex-col ${expanded ? 'min-h-0' : narrow ? 'min-h-8' : 'min-h-14'}`} role="listbox" aria-label={tx('Model')}>
+              {providers.length === 0 && <p className="px-3 py-1 text-2xs text-ink-faint">{tx('No provider configured.')}</p>}
+              {providers.length > 0 && groups.length === 0 && (
+                <p className="px-3 py-1 text-2xs text-ink-faint">{q ? tx('No models match.') : pending ? tx('Loading models…') : tx('No models available.')}</p>
+              )}
+              {layout === 'stack' ? (
+                // Narrow: one scroll, Fusion first so the easy option is what a small screen shows.
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-model-columns={columns.length}>
+                  {fusionColumn(false)}
+                  {columns.map((column, index) => modelSection(column, fusionNode ? index + 1 : index, false))}
+                </div>
+              ) : layout === 'three' ? (
+                <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)]" data-model-columns={3}>
+                  {columns.map((column, index) => modelSection(column, index, true))}
+                  {fusionColumn(true)}
+                </div>
+              ) : layout === 'two' ? (
+                <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]" data-model-columns={2}>
+                  <div className="min-h-0 min-w-0 overflow-y-auto overscroll-contain">{columns.map((column, index) => modelSection(column, index, false))}</div>
+                  {fusionColumn(true)}
+                </div>
+              ) : (
+                <div className={`grid min-h-0 flex-1 ${columns.length === 2 ? 'grid-cols-2' : 'grid-cols-1'}`} data-model-columns={columns.length}>
+                  {columns.map((column, index) => modelSection(column, index, true))}
+                </div>
+              )}
+            </div>
+            {footer}
+          </div>
+    );
+  };
 
   return (
     // min-w-20: squeezed by a phone-width strip, the chip used to wrap its name one letter per line.
     <div ref={ref} className={expanded ? 'h-full min-h-0 w-full min-w-0' : 'relative min-w-20 max-w-[260px]'}>
-      {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}><ContextAction onClick={() => { void window.nekko.updateSettings({defaultProviderId:menu.pid,defaultModelId:menu.mid}).then(() => refreshSettings()).catch(e => useStore.getState().pushToast('error', String(e))); setMenu(null); }}>Set as default</ContextAction></ContextMenu>}
+      {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}><ContextAction onClick={() => { void saveChoices({ defaultProviderId: menu.pid, defaultModelId: menu.mid }).catch(refused); setMenu(null); }}>{tx('Set as default')}</ContextAction>
+        {own && menu.pid === `@${own.id}:${ENGINE_PROVIDER_ID}` && <ContextAction onClick={() => { void deleteAway(menu.mid).catch(refused); setMenu(null); }}>{tx('Delete from {computer}…', { computer: own.name })}</ContextAction>}
+        {managesModels(away) && <ContextAction onClick={() => { useStore.getState().openComputerModels(away.id); setMenu(null); setOpen(false); }}>{tx('Manage models on {computer}', { computer: away.name })}</ContextAction>}
+      </ContextMenu>}
       {!expanded && <button
-        className="ctl-menu max-w-full"
+        className="ctl-menu lifted-chip max-w-full"
+        data-model-trigger
         style={unavailableModel ? { borderColor: 'var(--warning)', color: 'var(--warning)' } : needsChoice ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined}
         data-model-unavailable={unavailableModel ? true : undefined}
         onClick={() => setOpen(!open)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        title={unavailableModel ? `${unavailableModel} is not available right now. Pick a model again.` : needsChoice ? 'This chat has no model yet - pick one' : `Model: ${currentName} · ${providerLabel}`}
+        title={unavailableModel ? tx('{model} is not available right now. Pick a model again.', { model: unavailableModel }) : needsChoice ? tx('This chat has no model yet - pick one') : next ? tx('Nekko will run your next message on {name}. {reason}', { name: next.name, reason: next.reason }) : tx('Model: {model} · {provider}', { model: fusionActive && modelId !== AUTO_MODEL_ID ? `Auto · ${currentName}` : currentName, provider: providerLabel })}
       >
-        {leading}
-        <span className="min-w-0 truncate text-left" data-model-chip-name>{unavailableModel ? <><s className="opacity-80">{unavailableModel}</s> · unavailable</> : needsChoice ? 'Choose a model' : placeholder && !modelId ? placeholder : chipName}</span>
+        {/* A chip asking for a model has no effort to show. */}
+        {!needsChoice && !unavailableModel && leading}
+        {(fusionActive || modelId === AUTO_MODEL_ID) && !needsChoice && !unavailableModel && <FusionIcon className="h-3.5 w-3.5 shrink-0 text-accent" />}
+        <span className="min-w-0 truncate text-left" data-model-chip-name>{unavailableModel ? <><s className="opacity-80">{unavailableModel}</s> {tx('· unavailable')}</> : needsChoice ? tx('Choose a model') : placeholder && !modelId ? placeholder : chipName}</span>
         {chipAccount && !unavailableModel && !needsChoice && <span className="min-w-0 max-w-[96px] shrink truncate text-ink-faint" data-model-chip-account>{chipAccount}</span>}
         <span className="ctl-caret shrink-0">▾</span>
       </button>}
       {/* Portalled out of the pane's overflow clipping and clamped to the viewport. */}
       {(open || expanded) && (
-        expanded ? popup : createPortal(popup, document.body)
-      )}
-    </div>
-  );
-}
-
-/**
- * How hard ✨ Auto leans on capability for this chat. Sits beside the model chip
- * and only while Auto is selected, so the strip doesn't carry a control that
- * does nothing.
- */
-export function AutoQualityMenu({
-  quality,
-  onPick,
-  followCapacity,
-  onFollowCapacity,
-  strategy,
-  onStrategy,
-}: {
-  quality: AutoQuality;
-  onPick: (q: AutoQuality) => void;
-  /** Whether Auto may move a turn to an equivalent model elsewhere. */
-  followCapacity?: boolean;
-  onFollowCapacity?: (v: boolean) => void;
-  strategy?: FusionStrategy;
-  onStrategy?: (value: FusionStrategy) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', onDoc);
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
-  }, [open]);
-
-  return (
-    <div ref={ref} className="relative shrink-0">
-      <button
-        className="ctl-menu whitespace-nowrap"
-        onClick={() => setOpen((o) => !o)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title={`Auto profile: ${AUTO_QUALITY_META[quality].label} - ${AUTO_QUALITY_META[quality].description}`}
-      >
-        <span className="ctl-menu-label">{followCapacity ? 'Fusion' : 'Auto'}</span>
-        {AUTO_QUALITY_META[quality].label}
-        <span className="ctl-caret">▾</span>
-      </button>
-      {open && (
-        <div className="quiet-popover absolute bottom-8 left-0 z-40 w-60 p-2" role="menu">
-          {AUTO_QUALITIES.map((q) => (
-            <button
-              key={q}
-              role="menuitemradio"
-              aria-checked={quality === q}
-              className={`quiet-row flex-col items-start gap-0 ${quality === q ? 'text-accent' : ''}`}
-              onClick={() => { onPick(q); setOpen(false); }}
-            >
-              <span className="text-sm font-medium">{AUTO_QUALITY_META[q].label}</span>
-              <span className="text-2xs text-ink-faint">{AUTO_QUALITY_META[q].description}</span>
-            </button>
-          ))}
-          {onFollowCapacity && (
-            <button
-              role="menuitemcheckbox"
-              aria-checked={!!followCapacity}
-              className="quiet-row items-start"
-              onClick={() => onFollowCapacity(!followCapacity)}
-            >
-              <span
-                className={`mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border text-2xs ${followCapacity ? 'border-accent bg-accent text-on-accent' : 'border-line'}`}
-                aria-hidden
-              >
-                {followCapacity ? '✓' : ''}
-              </span>
-              <span>
-                <span className="block text-sm font-medium">Fusion · allow provider switching</span>
-                <span className="block text-2xs leading-snug text-ink-faint">
-                  Replies and subagents may use other eligible providers. Off means automatic picks stay on this provider.
-                </span>
-              </span>
-            </button>
-          )}
-          {followCapacity && onStrategy && <div className="px-3 py-2"><FusionStrategyControl value={strategy ?? 'balanced'} onChange={onStrategy} /><p className="mt-1 text-2xs text-ink-faint">Strategy is shared by Fusion chats.</p></div>}
-          <p className="px-3 pb-1 pt-2 text-2xs text-ink-faint">Provider permission applies to this chat only.</p>
-        </div>
+        expanded ? popup() : createPortal(popup(), document.body)
       )}
     </div>
   );

@@ -514,6 +514,15 @@ impl Mapper {
         out
     }
 
+    /// The user's new message ended the turn: a stop, not a failure.
+    pub fn interrupted_by_message(&mut self) -> Vec<Mapped> {
+        if self.error_sent {
+            return Vec::new();
+        }
+        self.error_sent = true;
+        vec![self.event("error", json!({ "message": USER_STOPPED, "interruptedByMessage": true }))]
+    }
+
     /// An error that ends the turn from outside the protocol (an exit, a kill).
     pub fn fail(&mut self, message: &str) -> Vec<Mapped> {
         if self.error_sent {

@@ -56,6 +56,25 @@ export function bottomRange(offsets: Float64Array, height: number, overscan: num
   return rangeFor(offsets, Math.max(0, total - height), total, overscan);
 }
 
+/**
+ * Whether the rendered rows reach `margin` pixels past both edges of the
+ * viewport [top, bottom), or the list's own ends where those come first.
+ */
+export function covers(offsets: Float64Array, range: RowRange, top: number, bottom: number, margin: number): boolean {
+  const count = offsets.length - 1;
+  if (count <= 0) return range.start === 0 && range.end === 0;
+  if (range.start < 0 || range.end > count || range.start >= range.end) return false;
+  const total = offsets[count];
+  return offsets[range.start] <= Math.max(0, top - margin) && offsets[range.end] >= Math.min(total, bottom + margin);
+}
+
+/** Whether any rendered row is inside the viewport [top, bottom). */
+export function overlaps(offsets: Float64Array, range: RowRange, top: number, bottom: number): boolean {
+  const count = offsets.length - 1;
+  if (count <= 0 || range.start >= range.end || range.end > count) return false;
+  return offsets[range.start] < bottom && offsets[range.end] > top;
+}
+
 export function sameRange(a: RowRange, b: RowRange): boolean {
   return a.start === b.start && a.end === b.end;
 }

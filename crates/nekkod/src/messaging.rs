@@ -18,7 +18,7 @@ use nekko_messaging::bridge::{Bridge, Effect, Host};
 use nekko_messaging::{TgCall, state, telegram};
 use nekko_settings::SettingsStore;
 use nekko_store::SessionStore;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -119,11 +119,15 @@ impl Messaging {
         // and whatever writes the file before then must still be seen).
         let me = self.clone();
         tokio::spawn(async move {
-            let path = me.host.settings.path().to_path_buf();
-            let read = tokio::task::spawn_blocking(move || std::fs::read(path).ok()).await;
-            if let Ok(Some(bytes)) = read {
-                let now = Value::Object(nekko_settings::from_text(&String::from_utf8_lossy(&bytes)));
-                me.configure(&now);
+            let store = me.host.settings.clone();
+            // Both files of a split store; nothing when there is no file yet.
+            let read = tokio::task::spawn_blocking(move || {
+                let any = store.path().exists() || store.profile_path().is_some_and(|p| p.exists());
+                any.then(|| with_bot_token(store.read_files(), || store.kept_secret("messaging.telegram.botToken")))
+            })
+            .await;
+            if let Ok(Some(now)) = read {
+                me.configure(&Value::Object(now));
             }
             drop(me);
             loop {
@@ -168,6 +172,12 @@ impl Messaging {
 
     pub fn stop(self: &Arc<Self>) {
         self.with(|b| b.stop());
+    }
+
+    /// Delete everything: the bot stops, and which chats and people it knew are forgotten.
+    pub fn forget(self: &Arc<Self>) {
+        self.with(|b| b.stop());
+        self.lock().bridge.forget();
     }
 
     pub fn status(&self) -> Value {
@@ -351,6 +361,19 @@ async fn post(http: &reqwest::Client, call: &TgCall, timeout: Duration) -> Resul
     let status = res.status().as_u16();
     let body = res.bytes().await.map_err(|_| "terminated".to_string())?;
     telegram::reply(&call.method, status, &body)
+}
+
+/// The settings files as read at startup, with the bot token the keystore
+/// holds for an enabled Telegram channel put back. The keystore is asked only then.
+fn with_bot_token(mut files: Map<String, Value>, kept: impl FnOnce() -> Option<String>) -> Map<String, Value> {
+    if let Some(tg) = files.get_mut("messaging").and_then(|m| m.get_mut("telegram")).and_then(Value::as_object_mut)
+        && nekko_js::truthy(tg.get("enabled"))
+        && !tg.contains_key("botToken")
+        && let Some(token) = kept()
+    {
+        tg.insert("botToken".into(), Value::String(token));
+    }
+    files
 }
 
 /// The payload of an `agent:event` frame the UI is shown (not a `relayOnly` copy).

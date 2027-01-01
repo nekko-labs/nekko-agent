@@ -325,6 +325,35 @@ pub async fn start_clip(
     ))
 }
 
+/// A Video chat's own choices for a clip the call left open: the model and
+/// shape its Configurations panel saved in `imageParams` (spec/chat/chat-modes-and-configurations.md).
+/// What the call names always wins; the chat's model counts only while it is
+/// a ready video model (`models`), and its shape only when both sides are
+/// valid. A chat that is not a Video chat adds nothing, so a Photo chat's
+/// picture model never turns into a clip model.
+pub fn chat_clip_input(session: &Value, models: &[Value], input: &Value) -> Value {
+    let mut input = input.clone();
+    if session.get("chatType").and_then(Value::as_str) != Some("video") {
+        return input;
+    }
+    let named = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty());
+    if !named(&input, "model")
+        && let Some(own) = session.pointer("/imageParams/modelId").and_then(Value::as_str)
+        && models.iter().any(|m| m["id"] == own)
+    {
+        input["model"] = json!(own);
+    }
+    if !named(&input, "size") {
+        let side = |k: &str| {
+            session.pointer(&format!("/imageParams/{k}")).and_then(Value::as_u64).filter(|n| (64..=4096).contains(n))
+        };
+        if let (Some(w), Some(h)) = (side("width"), side("height")) {
+            input["size"] = json!(format!("{w}x{h}"));
+        }
+    }
+    input
+}
+
 /// What a paid cloud clip is made with: the user's choice from [`clip_questions`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClipChoice {
@@ -1257,6 +1286,27 @@ mod tests {
         // A default that cannot do the task, or is not ready, is passed over.
         assert_eq!(choose(&models(), &none, &none, Some("z"), "edit").unwrap()["id"], "k");
         assert_eq!(choose(&models(), &none, &none, Some("gone"), "create").unwrap()["id"], "z");
+    }
+
+    #[test]
+    fn a_video_chats_model_and_shape_drive_the_clip_unless_the_call_names_them() {
+        let models = vec![json!({ "id": "wan" }), json!({ "id": "ltx" })];
+        let chat = json!({ "chatType": "video", "imageParams": { "modelId": "ltx", "width": 1024, "height": 576 } });
+        let made = chat_clip_input(&chat, &models, &json!({ "prompt": "a fox" }));
+        assert_eq!((made["model"].as_str(), made["size"].as_str()), (Some("ltx"), Some("1024x576")));
+        let named = chat_clip_input(&chat, &models, &json!({ "model": "wan", "size": "832x480" }));
+        assert_eq!((named["model"].as_str(), named["size"].as_str()), (Some("wan"), Some("832x480")));
+        // A model that is not a ready video model is not forced on the clip; the shape still is.
+        let gone = chat_clip_input(
+            &json!({ "chatType": "video", "imageParams": { "modelId": "old", "width": 576, "height": 1024 } }),
+            &models,
+            &json!({}),
+        );
+        assert_eq!((gone.get("model"), gone["size"].as_str()), (None, Some("576x1024")));
+        // A Photo chat's picture model and size are not a clip's.
+        let photo = json!({ "chatType": "image", "imageParams": { "modelId": "ltx", "width": 1024, "height": 576 } });
+        assert_eq!(chat_clip_input(&photo, &models, &json!({ "prompt": "x" })), json!({ "prompt": "x" }));
+        assert_eq!(chat_clip_input(&json!({ "chatType": "video" }), &models, &json!({})), json!({}));
     }
 
     #[test]

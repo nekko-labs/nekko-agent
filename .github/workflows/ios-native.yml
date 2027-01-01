@@ -1,7 +1,9 @@
 name: Native iOS
 # macOS-only: the Team plan's 5 macOS runners are shared by every workflow (see
-# ci.yml). Runs nightly on main, after each merge to main that touches iOS, and for
-# every iOS PR (label or not, #3094) in batches: one
+# ci.yml). Two suites (scripts/ios-suite-shards.mjs): the must-pass tests run for every
+# iOS PR and every four hours on main when iOS changed there; everything runs nightly on main and
+# on a branch dispatch. A red run on main opens or updates one `ios-nightly` issue.
+# PRs (label or not, #3094) go in batches: one
 # run on `ci/ios-batch` covers every open iOS PR that merges cleanly onto main
 # (scripts/ios-batch.mjs, ios-batch.yml) and reports to each PR's head as the
 # `Native iOS (batch)` status. On a PR itself it runs only when `deploy:ios` or
@@ -24,23 +26,20 @@ on:
       - 'packages/shared/src/phone-access.ts'
       - 'packages/shared/src/pairing-link.ts'
       - '.github/workflows/ios-native.yml'
-  # Every merge that touches iOS, so a red suite names the change that broke it (#3094).
-  push:
-    branches: [main]
-    paths:
-      - 'apps/ios/**'
-      - 'vendor/mermaid/**'
-      - 'apps/relay-server/src/**'
-      - 'crates/nekko-remote/**'
-      - 'crates/nekkod/src/remote.rs'
-      - 'packages/shared/src/phone-access.ts'
-      - 'packages/shared/src/pairing-link.ts'
-      - '.github/workflows/ios-native.yml'
   schedule:
-    # 03:37 JST.
+    # Everything, 03:37 JST. The jobs below know the nightly run by this exact line.
     - cron: '37 18 * * *'
+    # The must-pass tests, when iOS changed on main since the last scheduled run. Every PR already
+    # passed them in a batch, so a run per merge only kept the next batch waiting for a Mac.
+    - cron: '37 2,6,10,14,22 * * *'
   workflow_dispatch:
     inputs:
+      suite:
+        description: 'full (every test), or must-pass (what a PR runs)'
+        required: false
+        default: full
+        type: choice
+        options: [full, must-pass]
       turn_details_diagnostic:
         description: 'Owner-Mac diagnostic only: {"app":"<full SHA>","harness":"<full SHA>"}; no batch status'
         required: false
@@ -89,9 +88,10 @@ permissions:
 # run of pushes costs one more batch, not one per push. ios-batch.mjs cancels a
 # running batch itself when a new one holds the same heads on a newer main.
 concurrency:
-  group: ios-native-${{ inputs.turn_details_diagnostic && format('turn-details-{0}', github.run_id) || inputs.batch && 'batch' || github.event_name == 'push' && 'main' || github.event.pull_request.number || github.run_id }}
-  # A main run is never cancelled: it finishes, and the newest waiting merge runs next.
-  cancel-in-progress: ${{ !inputs.batch && github.event_name != 'push' }}
+  group: ios-native-${{ inputs.turn_details_diagnostic && format('turn-details-{0}', github.run_id) || inputs.batch && 'batch' || github.event.schedule == '37 18 * * *' && 'nightly' || github.event_name == 'schedule' && 'main' || github.event.pull_request.number || github.run_id }}
+  # A main run is never cancelled: it finishes, and the newest waiting one runs next. The nightly has a
+  # group of its own, so a daytime run never takes its place in the queue.
+  cancel-in-progress: ${{ !inputs.batch && github.event_name != 'schedule' }}
 jobs:
   relay-regression:
     if: github.event_name == 'workflow_dispatch' && !inputs.turn_details_diagnostic && inputs.relay_baseline_ref != ''
@@ -233,25 +233,45 @@ jobs:
           name: native-ios-turn-details-diagnostic
           path: diagnostic-evidence/**
           if-no-files-found: error
+  due:
+    # A daytime run on main has nothing to test when no iOS change landed since the last scheduled run.
+    # If this cannot tell, the tests run.
+    if: github.event_name == 'schedule'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      skip: ${{ steps.due.outputs.skip }}
+      base: ${{ steps.due.outputs.base }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: due
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NIGHTLY: ${{ github.event.schedule == '37 18 * * *' }}
+        run: node scripts/ios-suite-shards.mjs due >> "$GITHUB_OUTPUT"
   protocol-and-build:
-    needs: pick
-    # !cancelled(): a skipped or failed picker must not skip this job.
-    if: ${{ !inputs.turn_details_diagnostic && !inputs.streaming_baseline_ref && !inputs.relay_baseline_ref && !inputs.photos_baseline_ref && !inputs.baseline_ref && !inputs.groups_baseline_ref && !cancelled() && (github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'deploy:ios') && contains(fromJSON('["deploy:ios","ci:theme"]'), github.event.label.name))) }}
+    needs: [pick, due]
+    # !cancelled(): a skipped or failed `pick` or `due` must not skip this job.
+    if: ${{ !inputs.turn_details_diagnostic && !inputs.streaming_baseline_ref && !inputs.relay_baseline_ref && !inputs.photos_baseline_ref && !inputs.baseline_ref && !inputs.groups_baseline_ref && !cancelled() && needs.due.outputs.skip != 'true' && (github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'deploy:ios') && contains(fromJSON('["deploy:ios","ci:theme"]'), github.event.label.name))) }}
     runs-on: ${{ fromJSON(needs.pick.outputs.runs-on || '"xcode-27"') }}
-    # Isolate the fixture suites (two legs, #1165) from the themed pairing retries and
+    # Isolate the fixture suites (five legs, #1165) from the themed pairing retries and
     # the remaining live journeys (#2035). Keep every leg's existing time budget.
+    # A PR, a batch and a daytime run on main run the must-pass tests and the pairing journey.
     strategy:
       fail-fast: false
       matrix:
-        shard: [fixtures, fixtures-heavy, pairing, journeys]
+        shard: ${{ fromJSON((github.event.schedule == '37 18 * * *' || (github.event_name == 'workflow_dispatch' && !inputs.batch && inputs.suite != 'must-pass')) && '["fixtures","fixtures-flows","fixtures-heavy","fixtures-chat","fixtures-pages","pairing","journeys"]' || '["must-pass","pairing"]') }}
     env:
       SHARD: ${{ matrix.shard }}
     timeout-minutes: 85
     steps:
       - uses: actions/checkout@v7
         with:
-          # A PR checks out its merge commit, a batch is one commit on main and a
-          # merge to main is one squash commit: HEAD^1 is the base, for the appearance scope.
+          # A PR checks out its merge commit, and a batch and main end in one commit: HEAD^1 is the base, for the appearance scope.
           fetch-depth: 2
       - name: Validate suite shard
         run: node scripts/ios-suite-shards.mjs shard "$SHARD"
@@ -265,11 +285,16 @@ jobs:
       # it changes colours (scripts/ios-theme-scope.mjs) or carries `ci:theme`.
       - name: Appearances to verify
         env:
-          FORCE: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.batch) || contains(github.event.pull_request.labels.*.name, 'ci:theme') }}
+          FORCE: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.batch && inputs.suite != 'must-pass') || contains(github.event.pull_request.labels.*.name, 'ci:theme') }}
         run: |
           if [ "$FORCE" = true ]; then THEMES='light dark'; else THEMES=$(git diff HEAD^1 HEAD -- apps/ios | node scripts/ios-theme-scope.mjs); fi
           echo "THEMES=$THEMES" | tee -a "$GITHUB_ENV"
+      # Each leg sets up only what it uses, about 7 minutes less for a fixture leg: the unit tests and the relay
+      # test run once, and only the live legs build the relay and nekkod.
       - name: Protocol and app-state tests (NekkoProtocol, NekkoKit)
+        if: contains(fromJSON('["must-pass","journeys"]'), matrix.shard)
+        # Takes 2 to 5 minutes. It once hung in SafetyExitTests and held a Mac for the whole 85 (job 159215291859).
+        timeout-minutes: 15
         working-directory: apps/ios/Protocol
         run: swift test
       - uses: actions/setup-node@v7
@@ -277,6 +302,7 @@ jobs:
           node-version: 22
           cache: npm
       - name: Build the relay and a headless agent
+        if: contains(fromJSON('["pairing","journeys"]'), matrix.shard)
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: |
@@ -289,11 +315,15 @@ jobs:
           npm run build -w @nekko-agent/relay-server
       # Relay-agent mode runs on nekkod (found in target/ beside the checkout).
       - uses: dtolnay/rust-toolchain@stable
+        if: contains(fromJSON('["pairing","journeys"]'), matrix.shard)
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        if: contains(fromJSON('["pairing","journeys"]'), matrix.shard)
         with:
           shared-key: phone-itest
       - run: cargo build -p nekkod --locked
+        if: contains(fromJSON('["pairing","journeys"]'), matrix.shard)
       - name: Phone ↔ relay ↔ computer over URLSessionTransport
+        if: matrix.shard == 'pairing'
         run: apps/ios/scripts/itest.sh
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -303,18 +333,22 @@ jobs:
       - name: Validate plists
         run: |
           plutil -lint apps/ios/Info.plist apps/ios/Widgets/Info.plist apps/ios/App/NekkoNative.entitlements apps/ios/Widgets/NekkoWidgets.entitlements apps/ios/Share/Info.plist apps/ios/Share/NekkoShare.entitlements apps/ios/App/PrivacyInfo.xcprivacy apps/ios/Watch/PrivacyInfo.xcprivacy apps/ios/Watch/NekkoWatch.entitlements apps/ios/WatchWidgets/Info.plist apps/ios/WatchWidgets/NekkoWatchWidgets.entitlements apps/ios/WatchWidgets/PrivacyInfo.xcprivacy
-      # Created, not booted: the build below needs its id. Booting it in the
+      # Chosen, not booted: the build below needs its id. Booting it in the
       # background slowed whatever ran beside it (`swift test` 4.7x, the cargo build
       # 2.7x, the Xcode build 2.5x; nekkod failed to start beside the relay itest)
       # and saved about 17 s overall (runs 40132995453, 40136579251, 40138086476).
-      - name: Create the simulator
+      - name: Choose the simulator
         run: |
           # The newest iPhone Pro on the newest iOS runtime that has one: the xcode-27 image's
           # iOS 27.1 runtime only carries the iPhone Duo, a foldable the UI tests aren't laid out for.
           read -r RUNTIME TYPE < <(xcrun simctl list runtimes -j | ruby -rjson -e 'JSON.parse(STDIN.read)["runtimes"].select { |r| r["isAvailable"] && r["identifier"].include?("iOS") }.reverse_each { |r| pro = r.fetch("supportedDeviceTypes").map { |d| d["identifier"] }.grep(/iPhone-\d+-Pro$/).max_by { |i| i[/\d+/].to_i }; next unless pro; puts "#{r.fetch("identifier")} #{pro}"; break }')
           echo "Simulator: $TYPE on $RUNTIME"
+          # The image's own iPhone when it has one: our runners start it before a VM is saved, so it
+          # skips the minutes of data migration in a new simulator's first boot.
+          DEVICE=$(xcrun simctl list devices available -j | TYPE="$TYPE" RUNTIME="$RUNTIME" ruby -rjson -e 'puts JSON.parse(STDIN.read)["devices"].fetch(ENV["RUNTIME"], []).find { |d| d["deviceTypeIdentifier"] == ENV["TYPE"] }&.fetch("udid")')
           # An assignment, not an echo, so a failed create fails this step.
-          DEVICE=$(xcrun simctl create Nekko-CI "$TYPE" "$RUNTIME")
+          [ -n "$DEVICE" ] || DEVICE=$(xcrun simctl create Nekko-CI "$TYPE" "$RUNTIME")
+          echo "Device: $DEVICE"
           echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
       # One build for the bundle checks and every test run below: for the test
       # device's architecture only, ad-hoc signed as the UI tests need.
@@ -367,24 +401,18 @@ jobs:
           # A failed live run prints its stack's own logs (fake model, relay, agent): the phone's
           # screenshots alone can't say why the computer stopped answering.
           stack_logs() { for f in "$NEKKO_ITEST_LOGDIR"/*.log; do echo "::group::$1 $(basename "$f")"; tail -n 120 "$f"; echo "::endgroup::"; done; }
-          # On a hosted 3-vCPU Mac the fixture suites run serially, and together they took 71 of this leg's
-          # 85 minutes with no retries (nightly 43484823985). The slowest classes in that run (about 31
-          # minutes) are a leg of their own (#1165). New suites still land in `fixtures`.
-          HEAVY=(MarkdownTests FirstRunTests AuditTrailTests ThemeLanguageTests PermissionChecklistUITests TurnDetailsTests IconThemeEvidenceTests)
-          if [ "$SHARD" = fixtures ]; then
-            SELECT=(-skip-testing:NekkoNativeUITests/LiveRelayTests)
-            for c in "${HEAVY[@]}"; do SELECT+=("-skip-testing:NekkoNativeUITests/$c"); done
-          fi
-          if [ "$SHARD" = fixtures-heavy ]; then
-            SELECT=()
-            for c in "${HEAVY[@]}"; do SELECT+=("-only-testing:NekkoNativeUITests/$c"); done
+          # On a hosted 3-vCPU Mac the fixture suites run serially, so they are split into legs by measured
+          # time. The classes of each leg, and how to rebalance them, are in scripts/ios-suite-shards.mjs.
+          if [[ "$SHARD" = fixtures* || "$SHARD" = must-pass ]]; then
+            SELECTORS=$(node ../../scripts/ios-suite-shards.mjs select "$SHARD")
+            read -r -a SELECT <<<"$SELECTORS"
           fi
           # Known-intermittent tests (UITests/quarantine.txt, each with its open issue) don't
           # block a PR, batch or merge; the nightly run still runs them, for their issues (#3094).
-          if [ "${GITHUB_EVENT_NAME}" != schedule ] && { [ "$SHARD" = fixtures ] || [ "$SHARD" = fixtures-heavy ]; }; then
+          if [ "${GITHUB_EVENT_NAME}" != schedule ] && [[ "$SHARD" = fixtures* ]]; then
             while read -r t _; do SELECT+=("-skip-testing:NekkoNativeUITests/$t"); done < <(grep -Ev '^\s*(#|$)' UITests/quarantine.txt)
           fi
-          if [ "$SHARD" = fixtures ] || [ "$SHARD" = fixtures-heavy ]; then
+          if [[ "$SHARD" = fixtures* || "$SHARD" = must-pass ]]; then
             # The first-run suite is the only one split across simulator clones: its tests set all state by
             # launch argument, open no host ports and leave evidence only in the one xcresult. One worker per
             # 2 vCPUs and 6 GB of the VM, at most 4; a hosted 3-vCPU Mac gets 1, so it stays serial. At 4 GB a
@@ -547,23 +575,25 @@ jobs:
           URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/ios-suite-shards.mjs report
 
-  report-main:
-    # A merge's own run on main failed: tell the PR that merged, so the fix comes from the
-    # change that broke it, also after an admin merge skipped `gate` (#3094).
-    needs: protocol-and-build
-    if: always() && github.event_name == 'push' && needs.protocol-and-build.result == 'failure'
+  report-nightly:
+    # Most tests run only at night, so a red run on main says so in one issue: opened once, then commented on.
+    needs: [due, protocol-and-build]
+    if: always() && github.event_name == 'schedule' && !contains(fromJSON('["success","skipped"]'), needs.protocol-and-build.result)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
-      pull-requests: write
+      issues: write
     steps:
-      - name: Comment on the merged PR
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Open or update the nightly issue
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.sha }}
+          RESULT: ${{ needs.protocol-and-build.result }}
+          BASE: ${{ needs.due.outputs.base }}
           URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '.[0].number // empty')
-          if [ -z "$pr" ]; then echo "No PR for $SHA; nothing to tell."; exit 0; fi
-          gh pr comment "$pr" -R "$GITHUB_REPOSITORY" --body "Native iOS failed on main after this merged: $URL. If this change caused it, fix it forward in a new PR (docs/runbooks/failing-checks.md). If an earlier merge did, the previous main run will be red too."
+        run: node scripts/ios-suite-shards.mjs nightly

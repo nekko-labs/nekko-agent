@@ -80,6 +80,10 @@ fn enroll_key(dir: &tempfile::TempDir, id: &str) {
     std::fs::write(dir.path().join("remote-hello-keys.json"), Value::Object(keys).to_string()).unwrap();
 }
 
+fn hello_keys(dir: &tempfile::TempDir) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(dir.path().join("remote-hello-keys.json")).unwrap()).unwrap()
+}
+
 fn saved(dir: &tempfile::TempDir) -> Value {
     serde_json::from_str(&std::fs::read_to_string(dir.path().join("remote.json")).unwrap()).unwrap()
 }
@@ -278,12 +282,23 @@ fn recorded() -> (tempfile::TempDir, Arc<RemoteService>, Arc<Mutex<Vec<String>>>
 #[test]
 fn signing_out_from_the_phone_revokes_and_kicks_it() {
     let (dir, svc, said) = recorded();
+    enroll_key(&dir, "phone-1");
     svc.sign_out("phone-1").unwrap();
+    assert_eq!(hello_keys(&dir), json!({}), "its key goes with it");
     let d = &saved(&dir)["devices"][0];
     assert_eq!(d["revoked"], json!(true));
     assert_eq!(d["signedOutAt"].as_f64(), Some(NOW));
     assert_eq!(*said.lock().unwrap(), ["connect", "kick phone-1"]);
     assert!(svc.device("phone-1").is_none(), "denied as revoked from now on");
+}
+
+#[test]
+fn a_revoked_devices_key_goes_and_the_others_stay() {
+    let (dir, svc, _) = recorded();
+    let keys = json!({ "phone-1": "one", "phone-9": "nine" });
+    std::fs::write(dir.path().join("remote-hello-keys.json"), keys.to_string()).unwrap();
+    svc.revoke(&json!("phone-1")).unwrap();
+    assert_eq!(hello_keys(&dir), json!({ "phone-9": "nine" }));
 }
 
 #[test]
@@ -322,4 +337,18 @@ fn a_pairing_from_before_derived_relay_credentials_is_replaced_at_start() {
     again.start_if_enabled();
     assert_eq!(saved(&dir)["secret"], cfg["secret"]);
     assert_eq!(saved(&dir)["room"], cfg["room"]);
+}
+
+/// With profiles a chat's attachments are in its profile's folder, not beside
+/// `remote.json` (the machine's): a phone's `session:setAttachments` is checked
+/// against the folder the daemon names for the chat.
+#[test]
+fn a_chat_s_attachments_are_where_the_daemon_says_its_files_are() {
+    let (dir, svc) = registry();
+    assert_eq!(svc.attachments_of("s_1"), Some(dir.path().join("attachments").join("s_1")));
+    let profile = dir.path().join("profiles").join("p_work");
+    let at = profile.clone();
+    svc.set_chat_dir(Arc::new(move |chat: &str| (chat == "s_1").then(|| at.clone())));
+    assert_eq!(svc.attachments_of("s_1"), Some(profile.join("attachments").join("s_1")));
+    assert_eq!(svc.attachments_of("s_unknown"), None, "a chat with no folder has no attachments to point at");
 }

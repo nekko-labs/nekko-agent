@@ -30,10 +30,10 @@ Each page also links its Markdown version at the top, next to the title.
 Nekko Agent can be a subagent for Claude Code, Codex, Cursor and other tools: they hand it work, and it runs that work on your local models. Register its MCP server once, for example in Claude Code:
 
 ```bash
-claude mcp add nekko-agent -- node /abs/path/nekko-agent/apps/cli/dist/index.js mcp
+claude mcp add nekko-agent -- npx -y nekko-agent mcp
 ```
 
-The tools, the other harnesses and the CLI commands are in [CLI and MCP](/docs/cli).
+This runs [`nekko-agent` from npm](/docs/npm), so Node.js is all you need first. The tools, the other harnesses and the CLI commands are in [CLI and MCP](/docs/cli).
 
 ## Working on the code
 
@@ -41,7 +41,7 @@ An agent changing Nekko Agent should read these files in the repo first:
 
 1. [`AGENTS.md`](https://github.com/nekko-labs/nekko-agent/blob/main/AGENTS.md): the rules for every change and a map of the runbooks (landing a PR, failing checks, visual evidence).
 2. [`spec/`](https://github.com/nekko-labs/nekko-agent/blob/main/spec/README.md): what the product does and why, one file per feature. `node scripts/spec-index.mjs` prints the index. Read it and the files your change touches, and update them whenever a feature changes.
-3. [`TASKS.md`](https://github.com/nekko-labs/nekko-agent/blob/main/TASKS.md): the technical plan. Tasks are GitHub issues; the task history up to 2026-11-04 is in [docs/history/tasks-archive.md](https://github.com/nekko-labs/nekko-agent/blob/main/docs/history/tasks-archive.md).
+3. [`TASKS.md`](https://github.com/nekko-labs/nekko-agent/blob/main/TASKS.md): the technical plan. Tasks are GitHub issues.
 4. [Contributing](/docs/contributing) and [Architecture](/docs/architecture) on this site.
 
 ## Editing these docs

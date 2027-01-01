@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_configurations">Konfigurationen</string>
+    <string name="media_task_create">Erstellen</string>
+    <string name="media_task_edit">Bearbeiten</string>
+    <string name="media_task_words">Aus Worten</string>
+    <string name="media_task_photo">Aus einem Foto</string>
+    <string name="media_task_auto">Automatisch gewählt, je nachdem ob ein Foto im Feld ist.</string>
+    <string name="media_persona_photo">Erstellt und bearbeitet Bilder · dieser Computer</string>
+    <string name="media_persona_video">Erstellt Clips aus Worten oder einem Foto · dieser Computer</string>
+    <string name="media_choose_model">Modell wählen</string>
+    <string name="media_shape">Format</string>
+    <string name="media_shape_square">Quadrat</string>
+    <string name="media_shape_wide">Breit</string>
+    <string name="media_shape_tall">Hoch</string>
+    <string name="media_shape_landscape">Querformat</string>
+    <string name="media_shape_portrait">Hochformat</string>
+    <string name="media_shape_custom">Eigene %1$s</string>
+    <string name="media_advanced">Erweitert</string>
+    <string name="media_no_model_photo">Noch kein Bildmodell</string>
+    <string name="media_no_model_photo_note">Ein Bildmodell erstellt und bearbeitet Bilder auf diesem Computer. Hole dir dort eines im Model Server.</string>
+    <string name="media_no_model_video">Noch kein Videomodell</string>
+    <string name="media_no_model_video_note">Ein Videomodell erstellt Clips aus Worten oder einem Foto auf diesem Computer. Hole dir dort eines im Model Server.</string>
+    <string name="media_chip">Konfigurationen: %1$s</string>
+    <string name="media_saved">Gespeichert · %1$d</string>
+    <string name="media_saved_default">Standard</string>
+    <string name="media_saved_failed">Diese Konfiguration konnte nicht verwendet werden. %1$s</string>
+    <string name="voicechat_redo">Wiederholen</string>
+    <string name="voicechat_read_again">Nochmal vorlesen</string>
+    <string name="voicechat_reading_again">Wird nochmal gelesen…</string>
+    <string name="voicechat_redo_words">Text</string>
+    <string name="voicechat_voice_keep">Gleiche Stimme</string>
+    <string name="voicechat_redo_all_parts">Alle Teile wiederholen</string>
+    <string name="voicechat_redo_all_lines">Alle Zeilen wiederholen</string>
+    <string name="voicechat_lines">Skript · %1$d Zeilen</string>
+    <string name="voicechat_version">v%1$d</string>
+    <string name="voicechat_redo_failed">Konnte nicht erneut vorgelesen werden. %1$s</string>
+    <string name="voicechat_cancel">Abbrechen</string>
+    <string name="voicechat_file_use">Datei: %1$s</string>
+    <string name="voicechat_file_read">Liest: %1$s</string>
+    <string name="voicechat_file_pick">Dateien in diesem Chat</string>
+    <string name="voicechat_file_newest">Neueste · %1$s</string>
+    <string name="voicechat_attach_files">Aufnahme, Video, Text- oder Markdown-Datei anhängen</string>
+</resources>

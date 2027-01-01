@@ -2,21 +2,19 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through layout-evidence-integration.cjs');
-app.setPath('userData', path.join(out, 'profile'));
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir();
+useProfile(app, out);
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const js = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 const strict = process.env.NEKKO_MODELS_ASSERT === '1';
 const checkDisclosure = process.env.NEKKO_MODELS_DISCLOSURE === '1';
 const report = { captures: [], metrics: [], errors: [], assertions: [] };
 const assert = (value, label, required = strict) => { report.assertions.push({ label, passed: !!value }); if (!value && required) throw Error(label); };
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session, { devtools: true });
   const win = new BrowserWindow({ width: 1920, height: 1000, useContentSize: true, frame: false, show: false, focusable: false, skipTaskbar: true, x: -12000, y: -12000, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.on('focus', () => report.errors.push('took focus'));
   win.webContents.on('console-message', e => { if (e.level === 'error') report.errors.push(e.message.slice(0, 400)); });

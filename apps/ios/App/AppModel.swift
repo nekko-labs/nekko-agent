@@ -17,10 +17,16 @@ final class AppModel {
     let keychain: KeychainStore
     let prefs: Prefs
     let store: ComputersStore
+    /// The user's words and voice commands, the computer's or this phone's own.
+    let voice: VoiceListsModel
     /// Files and loopback pages the agent linked, read for the preview window and cards (#1095).
     let previews: PreviewLoader
     /// Nekko Cloud sign-in and end-to-end encrypted sync (its own Keychain service).
     let cloud: CloudSync
+    /// Files opened from a Nekko Cloud share link, kept one per share and listed in Library (#4729).
+    let shared: SharedWithYou
+    /// Changing shared files, and others' edits to this iPhone's own (#5733).
+    let sharedEdits: SharedEdits
     /// This iPhone as a place chats run, on its own cloud providers (decision 0050).
     let phone: PhoneChats
     /// GitHub, Linear, Jira and the rest, connected on this iPhone itself (decision 0058).
@@ -36,6 +42,8 @@ final class AppModel {
     /// Drafts and the outbox, per computer.
     let offlineFiles: OfflineFileStore
     private let activities = RunActivities()
+    /// Listening and Talk per chat, kept while a rotation rebuilds the screen that shows them (#6077).
+    let voices = VoiceSessions()
     /// The card's mic: its own microphone use, apart from any composer's (they share one microphone).
     private let cardDictation = Dictation()
     /// Nekko in CarPlay (`CarPlaySceneDelegate`): what the driver's words do, and the Results list.
@@ -53,27 +61,52 @@ final class AppModel {
     /// The repeating Nekko Cloud sync that keeps the account's computers current.
     private var reachSync: Task<Void, Never>?
     private var foreground = true
+    /// Computers whose needs-you notification was not compared with what waits since the app was opened.
+    private var uncheckedWaits: Set<String> = []
+    var backgroundReturn = BackgroundReturn()
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     /// A pairing link opened from a QR / deep link, waiting for the user's confirmation.
     var pendingLink: PairingLink?
     /// A chat to open (notification tap, Live Activity tap, `nekko-agent://chat/<id>`).
-    var openChat: String?
+    var openChat: String? { didSet { if openChat != nil { backgroundReturn.cancel() } } }
     /// A computer's page to open (a CI runner alert's tap).
-    var openComputer: String?
+    var openComputer: String? { didSet { if openComputer != nil { backgroundReturn.cancel() } } }
+    /// A waiting run whose question to open (its notification's tap).
+    var openQuestion: String? { didSet { if openQuestion != nil { backgroundReturn.cancel() } } }
+    /// The latest notification tap still looking for what it is about.
+    private var tagLookup: Task<Void, Never>?
     /// `nekko-agent://chat/<id>?listen=1` (the card's mic on iOS 17): that chat's composer starts listening once.
     var listenIn: String?
+    /// New chat just made this chat to talk in: its message box starts Talk as it appears.
+    var talkIn: String?
     /// `nekko-agent://chat/<id>?alwaysAllow=<call id>` (the notification's or the
     /// Live Activity's "Always allow this tool"): that chat's approval card runs
     /// its own "Always allow" once, for that call only.
     var alwaysAllowIn: AlwaysAllowRequest?
     struct AlwaysAllowRequest: Equatable { var chatId: String; var callId: String }
-    /// The first message typed on New chat (and its photos), sent by that chat's screen once it opens.
-    var firstMessages: [String: UnsentPrompt] = [:]
+    /// The first message typed on New chat, scoped to the computer and chat that will send it.
+    struct FirstMessageKey: Hashable { var computerId: String; var sessionId: String }
+    var firstMessages: [FirstMessageKey: UnsentPrompt] = [:]
+    /// The chat New chat has just made, until its first message has settled at the top (`ChatStartStage`).
+    var chatStart: ChatStart?
     /// Text shared from another app (the share extension), waiting for New chat to take it.
     var sharedText: String?
+    /// The last crash, written up and waiting for an answer (`CrashOffer`). Kept on disk: iOS hands it
+    /// over once, and that can be a launch in the background that nobody sees.
+    var crashNote = UserDefaults.standard.string(forKey: "crashNote") { didSet { UserDefaults.standard.set(crashNote, forKey: "crashNote") } }
+    /// `nekko-agent://library/shared?id=&k=` (a share page's Open in Nekko Agent): show Library once, where the
+    /// shared file's card and then the file itself show.
+    var openLibrary = false
     /// `nekko-agent://new` (the Control Center control): open New chat once.
     var newChatRequested = false
+    /// The Side button could not start Talk; show New chat or pairing guidance once.
+    var sideButtonFallbackRequested = false
+    enum ComposerEntry { case text, photos }
+    /// One-shot intent on the existing new-chat route; never a second draft.
+    var composerEntry: ComposerEntry?
+    /// Files attached in New chat. Kept here, not in its screen, so turning the phone or minimizing keeps them.
+    var newChatFiles = FileTray()
     /// What the requested New chat starts as (a photo or video chat from a chat's + menu); nil is an agent.
     /// Taken by New chat when it opens, like `newChatRequested`.
     var newChatKind: NewChatKind?
@@ -131,7 +164,7 @@ final class AppModel {
         self.offlineFiles = offlineFiles
         let computers = ComputersStore(
             store: keychain,
-            makeConnection: { RelayClient(config: $0, transport: URLSessionTransport(), prober: HealthProber()) },
+            makeConnection: { RelayClient(config: $0, transport: URLSessionTransport(), prober: HealthProber(), presence: HTTPRoomPresence()) },
             deviceName: { deviceName },
             app: Bundle.main.bundleIdentifier,
             offlineFiles: offlineFiles,
@@ -142,7 +175,9 @@ final class AppModel {
         // Every relay HELLO is signed with this iPhone's device key (decision 0036), without asking.
         computers.helloSigner = SecureEnclaveHelloSigner(store: keychain)
         store = computers
+        voice = VoiceListsModel(store: computers, defaults: .standard)
         #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTestReset") { voice.forget() }
         previews = ProcessInfo.processInfo.arguments.contains("-uiTestPreviews")
             ? PreviewLoader(read: PreviewEvidenceFixture.read)
             : PreviewLoader(store: computers)
@@ -162,7 +197,20 @@ final class AppModel {
         let key = CloudDeviceKey(store: cloudKeychain)
         self.cloudKeychain = cloudKeychain
         cloudKey = key
-        cloud = CloudSync(api: Self.cloudURL, secrets: cloudKeychain, files: offlineFiles, deviceLabel: deviceName, key: { try key.get() })
+        let libraryFiles = LibraryFileStore()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTestReset") { libraryFiles.removeAll() }
+        #endif
+        cloud = CloudSync(api: Self.cloudURL, secrets: cloudKeychain, files: offlineFiles, deviceLabel: deviceName,
+                          libraryFiles: libraryFiles, key: { try key.get() })
+        // Not the account's: a copy opened from a link stays through sign-out, until Remove from Library.
+        let sharedFiles = LibraryFileStore(folder: "SharedWithYou")
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTestReset") { sharedFiles.removeAll() }
+        #endif
+        shared = SharedWithYou(files: sharedFiles, index: offlineFiles)
+        sharedEdits = SharedEdits(cloud: cloud, copies: shared)
+        sharedEdits.live = URLSessionTransport()
         // Its keys have a Keychain service of their own, apart from the pairing keys.
         let phoneKeychain = KeychainStore(service: "dev.nekkolabs.nekkoagent.phone-providers")
         #if DEBUG
@@ -202,7 +250,18 @@ final class AppModel {
         let phoneBeta = PhoneProviders.betaOn(stored: prefs.phoneCloudBeta, hasAnything: phone.hasAnything)
         if prefs.phoneCloudBeta == nil && phoneBeta { prefs.phoneCloudBeta = true }
         phone.available = phoneBeta
+        // A file the computer can't give right now opens from the copy Nekko Cloud synced here.
+        previews.synced = { [weak self] path in
+            guard let self, let computer = self.store.active,
+                  let entry = LibraryMatch.ownCopy(for: path, in: self.cloud.libraryEntries, computerId: computer.id, computerName: computer.name),
+                  let url = self.cloud.libraryURL(entry) else { return nil }
+            return try? Data(contentsOf: url)
+        }
         if NativeFixtureRoute.isolated { return }
+        store.outbox.canConfirm = { [weak self] in
+            guard let self else { return false }
+            return self.foreground && UIApplication.shared.applicationState != .background && !(self.prefs.appLock && self.lock.locked)
+        }
         // Here, not in `start()`: a tap on the card can launch the app in the
         // background, locked, and the card needs no connection to answer it.
         activities.level = { [weak self] in self?.prefs.liveActivityLevel ?? .none }
@@ -246,12 +305,18 @@ final class AppModel {
         guard !NativeFixtureRoute.isolated else { return }
         guard !started, force || !(prefs.appLock && lock.locked) else { return }
         started = true
+        Task { await sharedEdits.sendUnsent() }
         notifier.install()
         notifier.onApprove = { [weak self] sid, callId, allow in await self?.answerApproval(sid, callId, allow) }
         notifier.onOpen = { [weak self] sid in self?.openChat = sid }
         notifier.onAlwaysAllow = { [weak self] sid, callId in self?.handle(url: LiveCardView.alwaysAllowURL(sid, callId: callId)) }
         IntentRouter.approve = { [weak self] sid, callId, allow in await self?.answerApproval(sid, callId, allow) }
+        IntentRouter.review = { [weak self] sid, callId in await self?.reviewCall(sid, callId) }
         IntentRouter.stop = { [weak self] sid in await self?.stopChat(sid) }
+        phone.onAcceptedSend = { [weak self] in
+            if self?.foreground == true { Haptics.tap() }
+        }
+        phone.onReplyCompleted = { [weak self] in self?.replyCompleted() }
         store.onComputerEvent = { [weak self] id, e in self?.onEvent(e, computerId: id) }
         // Out of sight only, like a finished reply: the computer page shows the runners.
         store.onRunnerAlert = { [weak self] computerId, id, title, body in
@@ -263,9 +328,17 @@ final class AppModel {
             self.store.connect(id)
         }
         notifier.onOpenTag = { [weak self] tag in
-            guard let self, let chat = self.store.chats(on: nil).first(where: { E2E.activityTag($0.id) == tag }) else { return }
-            self.store.focus(chat: chat.id)
-            self.openChat = chat.id
+            guard let self else { return }
+            self.tagLookup?.cancel()
+            if !self.openChat(tag: tag) { self.tagLookup = Task { await self.openQuestion(tag: tag) } }
+        }
+        // Out of sight only: in the app, the Automations list shows it.
+        store.onAutomationWaiting = { [weak self] computerId in
+            guard let self, !self.foreground, self.prefs.wants(.needsYou) else { return }
+            Task {
+                let runs = await self.store.waitingAutomations(on: computerId)
+                self.notifier.postWaiting(runs, computerId: computerId, needsYouId: self.store.needsYouNotificationId(computerId))
+            }
         }
         notifier.onOpenComputer = { [weak self] id in
             guard let self else { return }
@@ -285,7 +358,8 @@ final class AppModel {
         // A mode raise the computer wants a security key or a code for (SK-6).
         store.stepUpPrompt = { [weak self] request in await self?.askStepUp(request) }
         store.pushKinds = [] // Permission is reconciled asynchronously before enrollment.
-        store.onDismiss = { tag in Task { await Notifier.dismissNeedsYou(tag: tag) } }
+        store.onAttentionRead = { [weak self] id in self?.checkWaits(on: id) }
+        store.onDismiss = { [weak self] tag in self?.notifier.answered(tag: tag) }
         WatchBridge.shared.start()
         watchWidget()
         let network = NetworkWatcher(
@@ -305,6 +379,40 @@ final class AppModel {
                 let asked = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus != .notDetermined
                 if asked { prefs.onboarded = true } else { showNotificationStep = true }
             }
+        }
+    }
+
+    /// Once per opening: take down a needs-you notification that was answered elsewhere.
+    private func checkWaits(on id: String) {
+        guard foreground, uncheckedWaits.remove(id) != nil else { return }
+        Task {
+            guard let tags = await store.waitingTags(on: id) else { return }
+            notifier.keepWaiting(id, id: store.needsYouNotificationId(id), tags: tags)
+        }
+    }
+
+    private func openChat(tag: String) -> Bool {
+        guard let id = store.chat(tag: tag) else { return false }
+        store.focus(chat: id)
+        openChat = id
+        return true
+    }
+
+    /// The tag names no known chat: a waiting automation's question, or a chat not listed yet. Looked for once
+    /// the app is unlocked and a computer answers, for a short while.
+    private func openQuestion(tag: String) async {
+        var tries = 0
+        while tries < 30, !Task.isCancelled {
+            if !(prefs.appLock && lock.locked) {
+                tries += 1
+                if openChat(tag: tag) { return }
+                if store.conn == .online, let found = await store.waitingAutomation(tag: tag), !Task.isCancelled {
+                    if found.computerId != store.activeId { store.connect(found.computerId) }
+                    openQuestion = found.runId
+                    return
+                }
+            }
+            try? await Task.sleep(for: .seconds(1))
         }
     }
 
@@ -332,12 +440,19 @@ final class AppModel {
 
     func didBecomeActive() {
         guard !NativeFixtureRoute.isolated else { return }
+        backgroundReturn.activate()
         foreground = true
+        notifier.clearFinished()
+        uncheckedWaits = Set(store.computers.map(\.id))
         endBackgroundTask()
         OutboxRefresh.cancel()
         if started {
             store.nudge()
+            // A chat waiting for Face ID could not ask for it in the background.
+            if !store.outbox.unconfirmed.isEmpty { store.flushOutbox() }
             Task { await cloud.syncQuietly() }
+            // Edits to shared files that an earlier run could not send: made offline, or cut short.
+            Task { await sharedEdits.sendUnsent() }
             publishVoiceReadiness()
             Task { await refreshNotificationPermission() }
         }
@@ -348,16 +463,21 @@ final class AppModel {
     /// is paired (it expires on its own); once read it is gone from the App Group.
     func takeShare() {
         guard store.ready, !store.computers.isEmpty, let text = shareInbox.take() else { return }
+        backgroundReturn.cancel()
         sharedText = text
     }
 
     func didEnterBackground() {
         guard !NativeFixtureRoute.isolated else { return }
+        backgroundReturn.depart()
         foreground = false
         // A `?listen=1` not taken by now is stale: listening never starts later by itself.
         listenIn = nil
+        talkIn = nil
         // Nor does an "Always allow" left untaken run later by itself.
         alwaysAllowIn = nil
+        // Whoever was in the app has seen what stopped: the card moves on, here and in the computer's pushes.
+        if !(prefs.appLock && lock.locked), activities.markSeen() { Task { await store.cardAction(seen: true) } }
         lock.didEnterBackground(enabled: prefs.appLock)
         // What is typed is on disk before iOS may end the app.
         store.drafts.flush()
@@ -390,7 +510,8 @@ final class AppModel {
         if store.conn != .online { store.reconnect() }
         let online = await waitOnline(seconds: 20)
         if online { await store.outbox.flush() }
-        let done = store.outbox.items.isEmpty
+        // One that waits for Face ID can only go once the app is open.
+        let done = store.outbox.items.allSatisfy { store.outbox.unconfirmed.contains($0.id) }
         Log.background.info("Background delivery: \(waiting, privacy: .public) waiting, online \(online, privacy: .public), \(self.store.outbox.items.count, privacy: .public) left")
         if !done { OutboxRefresh.schedule() }
         return done
@@ -457,6 +578,9 @@ final class AppModel {
             self.store.resume()
             // Away from the app iOS holds a permission prompt until it opens: refuse instead of waiting.
             self.cardDictation.promptsAllowed = UIApplication.shared.applicationState == .active
+            self.cardDictation.onCaptureState = { [weak self] open in
+                if open { self?.talker.captureOpened() } else { self?.talker.captureClosed() }
+            }
             self.cardDictation.onSpeech = { [weak self] in self?.talker.heardSpeech() }
             return try await self.cardDictation.captureOnce(store: self.store, computerId: id)
         }
@@ -518,7 +642,7 @@ final class AppModel {
                 return
             }
             // Do not mutate the scope of a capture already in flight.
-            if self.talker.busy {
+            if self.voiceComputerId != nil {
                 if self.voiceComputerId == computerId { self.talker.finishListening() }
                 return
             }
@@ -542,7 +666,8 @@ final class AppModel {
             // capture and delivery: the card's Finish speaking and Cancel are intents of their
             // own and must not wait behind this one. A start that never opens the mic gives up.
             let deadline = Date().addingTimeInterval(foreground ? 60 : 15)
-            while self.talker.busy, self.talker.isListening, !self.cardDictation.recording {
+            while self.voiceComputerId == computerId,
+                  !self.talker.busy || self.talker.isStarting {
                 if Date() >= deadline {
                     self.talker.cancel(message: "Not sent. The microphone didn’t start. Open app to try again.")
                     break
@@ -615,6 +740,12 @@ final class AppModel {
         return true
     }
 
+    func takeTalk(_ chatId: String) -> Bool {
+        guard talkIn == chatId, !(prefs.appLock && lock.locked) else { return false }
+        talkIn = nil
+        return true
+    }
+
     /// The approval card of `chatId` takes a waiting "Always allow" once, for the
     /// call it was asked for only, and never behind the app lock. The card then
     /// does what its own button does: the save asks for Face ID or the passcode,
@@ -657,8 +788,11 @@ final class AppModel {
 
     // MARK: Events → haptics, notifications, Live Activities
 
+    private func replyCompleted() {
+        if foreground, prefs.hapticDone { Haptics.done() }
+    }
+
     private func onEvent(_ e: AgentEvent, computerId: String) {
-        let chat = store.chats(on: computerId).first { $0.id == e.sessionId }
         let computer = store.computers.first { $0.id == computerId }
         // Every computer's runs: the card counts the whole chat list.
         activities.onEvent(e)
@@ -666,14 +800,16 @@ final class AppModel {
         case .approvalRequired, .question:
             if foreground, prefs.hapticNeedsYou { Haptics.needsYou() }
         case .done:
-            if foreground, prefs.hapticDone { Haptics.done() }
+            replyCompleted()
         default:
             break
         }
         // Only currently listed chats and enabled kinds. Attention also reaches an unrelated foreground chat.
-        guard let kind = PushKind.of(e), (!foreground || kind == .needsYou), prefs.wants(kind), let chat else { return }
+        guard let kind = PushKind.of(e), (!foreground || kind == .needsYou), prefs.wants(kind),
+              let chat = store.chatForNotification(e.sessionId, kind: kind, on: computerId) else { return }
         notifier.post(e, chatTitle: chat.title.isEmpty ? "Chat" : chat.title, computer: computer?.name ?? "Your computer",
-                      hideContent: prefs.appLock, computerId: computerId)
+                      hideContent: prefs.appLock, computerId: computerId, finishedId: store.finishedNotificationId(computerId),
+                      needsYouId: store.needsYouNotificationId(computerId))
     }
 
     /// From a notification action or a Live Activity button: wait for the
@@ -710,6 +846,39 @@ final class AppModel {
         Log.approval.info("Answer delivered")
         notifier.clear(sessionId: sessionId)
         await store.refreshAttention()
+        activities.answered(sessionId, callId)
+    }
+
+    /// **Review** on the card: read the waiting call from the computer and draw it on
+    /// the card, which then offers Allow for that call only. The card's own pushes
+    /// never carry it, since they pass the relay and Apple in the clear (decision 0065).
+    func reviewCall(_ sessionId: String, _ callId: String) async {
+        func failed(_ why: String) {
+            Log.approval.notice("Review not shown: \(why, privacy: .public)")
+            activities.review(nil, in: sessionId)
+            notifier.postUnsent(sessionId: sessionId, allow: true, why: why)
+        }
+        guard UIApplication.shared.isProtectedDataAvailable else { return failed("Reviewing a tool needs your iPhone unlocked.") }
+        let time = BackgroundTime("nekko.review")
+        defer { time.end() }
+        activities.review(CardReview(callId: callId, phase: .reading), in: sessionId)
+        start(force: true)
+        store.focus(chat: sessionId)
+        store.resume()
+        guard await waitOnline(seconds: 10), let r = try? store.remote(),
+              let pending = try? await r.call(Channels.chatPending, [], timeout: 10)
+        else { return failed("Couldn’t reach \(store.active?.name ?? "your computer").") }
+        await store.refreshAttention()
+        guard let approval = PendingInput.map(pending)[sessionId]?.approval else {
+            // Answered meanwhile, on the computer or another phone.
+            return activities.answered(sessionId, callId)
+        }
+        activities.waiting(sessionId, on: approval)
+        // The computer rates it: a high-risk call is answered in the app, whatever the card said.
+        let review: CardReview? = approval.severity == .high ? nil
+            : approval.call.id == callId ? CardReview.of(approval.call) : CardReview(callId: approval.call.id, phase: .changed)
+        activities.review(review, in: sessionId)
+        activities.refresh(urgent: true)
     }
 
     func stopChat(_ sessionId: String) async {
@@ -732,8 +901,10 @@ final class AppModel {
 
     /// `nekko-agent-pair:?relay=…` (QR / camera), `https://…/?relay=…` (web
     /// edition link), `nekko-agent://chat/<id>` (`?listen=1` starts listening, `?alwaysAllow=<call id>`
-    /// runs that call's "Always allow this tool"), `nekko-agent://new` or `nekko-agent://chats`.
+    /// runs that call's "Always allow this tool"), `nekko-agent://new`, `nekko-agent://chats`, or a share link
+    /// `nekko-agent://library/shared?id=<id>&k=<key>` (with the share page's `&ticket=` when it had one).
     func handle(url: URL) {
+        backgroundReturn.cancel()
         if url.scheme == "nekko-agent", url.host == "chat" {
             openChat = url.pathComponents.dropFirst().first
             let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -747,7 +918,20 @@ final class AppModel {
             newChatRequested = true
             return
         }
-        // The card's count line ("3 Working · 5 Done"): opening the app is the point.
+        // A share link (#4729): Library, its loader card, then the file. Anything but a well-formed link does nothing.
+        if url.scheme == "nekko-agent", url.host == "library" {
+            guard let link = SharedLink.parse(url) else { return }
+            openLibrary = true
+            Task {
+                await shared.open(link, here: sharedEdits.here(link)) { id in
+                    let file = try await cloud.fetchShare(id, ticket: link.ticket)
+                    sharedEdits.fetched(id)
+                    return file
+                }
+            }
+            return
+        }
+        // The card with no one chat to open: opening the app is the point.
         if url.scheme == "nekko-agent", url.host == "chats" { return }
         // The card's Allow microphone: ask at once.
         if url.scheme == "nekko-agent", url.host == "voice" {
@@ -823,7 +1007,9 @@ final class AppModel {
         let name = store.active?.name ?? "Your computer"
         do {
             let result = try await store.sendTestNotification()
-            if case .local = result { notifier.postTest(computer: name) }
+            if case .local = result, !(await notifier.postTest(computer: name)) {
+                return ("\(name) answered, but iOS didn’t show the notification. Try again.", false)
+            }
             return (result.message(computer: name, relayHost: store.active?.relayHost ?? "the relay"), true)
         } catch {
             return ("Couldn’t reach \(name): \(error.localizedDescription)", false)
@@ -854,7 +1040,7 @@ final class AppModel {
     func receivedRemoteNotification(_ info: NativeNotificationInfo) {
         // Invalidate synchronously before any queued local badge write resumes.
         store.withdrawAttentionAuthority()
-        if let tag = info.dismiss { Task { await Notifier.dismissNeedsYou(tag: tag) } }
+        if let tag = info.dismiss { notifier.answered(tag: tag) }
         if started { Task { await store.reconcileAttention() } }
     }
 
@@ -922,6 +1108,7 @@ final class AppModel {
         if prefs.defaultComputer == id { prefs.defaultComputer = store.activeId }
         if prefs.chatsFilter == id { prefs.chatsFilter = nil }
         prefs.lastModel[id] = nil
+        prefs.modelEfforts[id] = nil
         prefs.lastEffort[id] = nil
         prefs.lastTools[id] = nil
         prefs.lastFolder[id] = nil
@@ -965,9 +1152,11 @@ final class AppModel {
         OutboxRefresh.cancel()
         keychain.wipe()
         activities.endAll()
+        voice.forget()
         prefs.defaultComputer = nil
         prefs.chatsFilter = nil
         prefs.lastModel = [:]
+        prefs.modelEfforts = [:]
         prefs.lastEffort = [:]
         prefs.lastTools = [:]
         prefs.lastFolder = [:]

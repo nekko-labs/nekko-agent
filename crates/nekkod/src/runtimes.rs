@@ -74,7 +74,8 @@ pub fn new(
     server: Arc<crate::model_server::Server>,
 ) -> Arc<Runtimes> {
     let store = settings.store.clone();
-    let data_dir = store.path().parent().map(std::path::Path::to_path_buf);
+    // The calibration file is this computer's (profiles/), not the settings file's folder.
+    let data_dir = machine.data_dir().map(std::path::Path::to_path_buf);
     let providers = move || store.get().get("providers").cloned().unwrap_or(Value::Null);
     Arc::new(Runtimes::new(
         Arc::new(SystemIo(reqwest::Client::new())),

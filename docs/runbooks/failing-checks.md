@@ -5,17 +5,18 @@ What to do when a required check is red, on your PR or on `main`, and how long t
 ## When a check fails on `main` too
 
 The repo's required check is `gate`, which passes when every job its run needed
-passed. CI runs in two tiers (`scripts/ci-scope.mjs`); there is no merge queue
+passed. A run replaced by a newer push or label ends its `gate` as cancelled, not failed:
+nothing to diagnose there, and it still blocks the merge. CI runs in two tiers (`scripts/ci-scope.mjs`); there is no merge queue
 (decision 0056), so `gate` on the PR also waits for the speed contract and the
-itests (decision 0059):
+itests (decision 0059), and for the Linux daemon job (decision 0199):
 
 | Tier | When | Runs |
 | --- | --- | --- |
-| PR | every push to a PR | `build`; `perf` when the change touches what the speed contract measures (or with `ci:perf`); the itests whenever it needs `build`; `daemon` and `capture` only on the OSes a `deploy:linux` / `deploy:windows` / `deploy:macos` label names, when the change touches what they test |
+| PR | every push to a PR | `build`; `perf` when the change touches what the speed contract measures (or with `ci:perf`); the itests whenever it needs `build`; `daemon` on Linux when the change touches what it tests (`crates/`, the Cargo and Rust toolchain files, `packages/shared/`, and the other files the crates read: `DAEMON` in `scripts/ci-scope.mjs`); `daemon` on Windows and macOS, and `capture`, only with a `deploy:windows` / `deploy:macos` label, when the change touches what they test |
 | Full | nightly at 03:17 JST (skipped if `main` has not moved), or `gh workflow run ci.yml --ref <branch>` | every job on every OS, macOS included, plus `perf` and the itests |
 
 Every other platform build is nightly too, or on a PR with its label:
-`deploy:ios` (Native iOS; CodeQL's Swift scan is nightly only), `deploy:android` (Native Android),
+`deploy:ios` (Native iOS's must-pass suite; CodeQL's Swift scan is nightly only), `deploy:android` (Native Android),
 `deploy:macos` (dev identity, nekkod darwin, decision-model CoreML, the macOS
 installer), `deploy:windows` (the Windows installer). Add the label to a PR that
 changes that platform's code (`cfg(target_os = ...)`, ConPTY, the dev bundle,
@@ -149,6 +150,16 @@ issues keep getting evidence. List a test only when the same code both passes an
 fails it; a test that fails every time is a regression to fix, never to list. Take its
 line out in the PR that fixes it.
 
-An admin merge skips `gate`, so the Native iOS run that follows it on `main` is the check
-it skipped. When that run is red, it comments on the merged PR: fix forward from there
-in a new PR, before the next iOS PR inherits the failure.
+The nightly run is the only one with every test. When it is red it opens the `ios-nightly`
+issue, or comments on the open one, naming each group and test that failed on both tries. Fix
+forward from there, and close the issue once a nightly run is green.
+
+`main` is tested every four hours when something iPhone-related landed since its last run.
+A run that broke before its tests started does not count as one.
+An admin merge skips `gate`, so the next of those runs is the check it skipped. When one is
+red, it says so on the `ios-nightly` issue with a link to everything that landed since the
+run before: fix forward in a new PR, before the next iOS PR inherits the failure.
+
+## Native iOS advisory switch
+
+The repository variable `NATIVE_IOS_BLOCKING` set to `off` makes Native iOS advisory: it still runs and reports `Native iOS (batch)`, but `gate` neither waits for nor fails on it (`scripts/ci-label-gate.mjs`). It is off while the suite is repaired (#4740). Turn it back on (`gh variable set NATIVE_IOS_BLOCKING --body on`) once every leg is green on main twice in a row.

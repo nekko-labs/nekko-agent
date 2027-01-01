@@ -7,20 +7,69 @@ area: desktop
 
 User intent: find the QR code that links a phone without hunting through one long Settings page, and see Settings split into clear sections.
 
-- Settings has a section list on the left: **Profile**, **Help out the Nekko Team**, **Nekko Cloud**; then, under the label **Nekko Agent**, **General**, **Appearance**, **Agents**, **Tools**, **Storage**; then, under **Privacy and devices**, **Safety**, **Connections**, **Phone and computers**, **System**. Clicking one shows that group as its own page, from its top, and marks it in the rail ([one page per area](#one-page-per-area-under-a-labelled-rail-3102)). In a narrow window the list becomes a wrapping row above the page.
-- Each page is one group under its name at page-title size (see [Quiet Settings](#quiet-settings-and-where-each-setting-lives-2563) for the order inside each):
-  - Profile: About you (what Nekko calls you, the update email, what you mostly do, and the About you note sent with each chat).
-  - Help out the Nekko Team: Help improve Nekko Agent (usage reports), Support by starring the project on GitHub.
-  - Nekko Cloud: Account (sign in, plan, sign out). Once signed in: Sync, Fleet management (the organization, Share this computer, its computers and members), then the Danger zone (Delete everything synced, Delete account).
-  - General: Notifications, Chats, Desktop behavior, Language and help, Dictation, and a pointer to Chat history, which moved to Storage.
-  - Appearance: Theme, Fonts and text ([Style](style-fonts-and-text-size.md)), Animations, Agents wall, View settings, Simple mode visibility, Fun.
-  - Agents: Agent loop, Customization (system prompt and server prompt wrapper), System prompt size, Spec-driven development, Agent orchestration, Delegation routes, Hooks, Automations, Claude plan features.
-  - Safety: Chat modes, Sandbox, Guardrails, Security.
-  - Connections: every connection with its log, then All connections off at the bottom in danger red ([Connections](../platform/connections-switch-and-activity-log.md)).
-  - Tools: Git management, Project management, Pull requests, Terminal, MCP servers.
-  - Storage: where Nekko's disk goes on this computer and in Nekko Cloud, with safe cleanup and Chat history ([Storage](storage-settings.md)).
-  - Phone and computers: Remote access, then Connected computers and pairing (only Remote access, titled Phone pairing, in Simple until a computer is connected).
-  - System: Nekko Agent service, Updates, Developer, Experimental, Backup & restore, Data & privacy.
+## Pages with pages inside, and a live example (#6338)
+
+`[implemented 2027-01-01; desktop and engine unit tests, and every page rendered in the full App in a hidden renderer: dark, light, 1100 and 360 wide, with recordings of the motion. Not checked: the packaged app, the Local Web UI in a browser, a second computer receiving the synced density]`
+
+**User intent (Philip, 2026-12-31):** no folds inside folds, whitespace, pictures of the app instead of menus for visual choices, notifications as a page of their own, and motion chosen for each change. Design: [settings and navbar v5](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/settings-and-navbar-design-v5.html), decision [0210](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0210-some-settings-pages-open-pages-not-panels.md). Where it differs from the next section, this one is current.
+
+- **Eleven pages.** **Notifications** comes after General.
+- **[Account](account-page.md) and Look and layout** show an overview, then a list; each row or tile opens its page in place, with **← Account** or **← Look and layout** at the top. Going back returns to the row you pressed, where the list was. The other pages keep their panels.
+- **Look and layout**, from the top: the theme's banner with Light and Dark; every installed theme in one row; a drawing of the Agents page from the app's own colours, icons and fonts (`LookPreview`), which follows each choice; **Density**, **Open chats** and **Message box**; text size. Then the pages: Fonts, What shows in a chat (with the plan display), Working steps, Sidebar and places, Agents page (wall, where new agents open, layout), Motion and fun, Tone, Get more themes (Plugins), Your look.
+- **Density** (`density`: `comfortable` or `compact`; unset follows the theme's own). Compact tightens spacing by a quarter everywhere but the rail, and folds the line under each chat in the Agents panel that names its model. Pointing at a chat or focusing it shows the line, which takes no clicks; a chat with a pull request keeps it, and a device without hover keeps every line. A plugin theme that sets Compact gets this same tighter Compact (it was 3.5px steps with the line shown); picking Comfortable undoes it. It follows your profile to other computers.
+- **Notifications** shows the notices you would get over that drawing. **Desktop notifications** is Everything, When I’m needed (`notifyWhenNeeded`: approvals, questions and failures, not finished replies or runs) or Off. Billing notifications stays a switch of its own while they are on. **On your phone** opens Phone and computers.
+- Motion is in [the design system's table](../../docs/design-system.md#motion): a different one for each kind of change, fades only under reduced motion.
+- Going back from your profile, when it was opened from **Edit** on the card, returns the focus to Edit. In Compact a terminal keeps its pull request's number, as a chat does.
+- Every older anchor and palette entry opens the page that holds its setting. Search still shows everything on one page.
+
+Privacy and safety: two new preferences, nothing sent that was not. No default changes: with neither set, spacing and notifications are as before. Phones are unchanged.
+
+## Pages of panels (#5880)
+
+`[implemented 2026-12-25; desktop unit tests, and every page rendered in the full App in a hidden renderer: dark, light, German, 1180 and 400 wide. Not checked: the packaged app, the Local Web UI in a browser, live services behind the panels]`
+
+**User intent (Philip, 2026-12-25):** find the less useful settings, group the rest better, and give every Settings page the look the Account page got. Design: [settings panels](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/settings-panels-design.html), decision [0196](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0196-settings-pages-are-panels.md).
+
+Where a later section here says something else about where a setting lives, it is history.
+
+- The rail has ten pages: **Account**; then, under **Nekko Agent**, **General**, **Look and layout**, **Agents**, **Git**, **Connectors and tools**; then, under **Privacy and devices**, **Safety**, **Phone and computers**, **System**, **Developer**. Customize and Agent server are no longer rows above the search box.
+- A page is a column of panels that fold. A closed panel is one row: its icon, its name, its state in a word or two when there is one that is always true (Archive after 30 days, 2 on, All connections off), and a chevron. The first panel of a page starts open.
+- **One panel at a time** (Philip, 2026-12-25): opening a panel, by pressing it or through a link, closes the other one on its page. Pressing the open one closes it. Each page remembers its own until the app restarts.
+- **Your place is kept.** The row you press stays where it is on screen while the panel above it closes. Only at the very top of a page can it not stay, because there is nothing left to scroll: the panels then slide to their places in 200ms (at once under reduced motion). A closing panel keeps what you typed in it. A link inside a panel that closes moves the focus to the panel it opens.
+- [Account](account-page.md) is unchanged.
+
+| Page | Panels, in order |
+| --- | --- |
+| General | Notifications; Chats (top-right action, archive idle agents, confirm deletions, repositories folder); Window and memory; Language and help; Voice (dictation, voice downloads) |
+| Look and layout | Theme and text; Agents page (layout, agents wall, where new agents open); In a chat (message box, plan display, working steps, [What shows](show-or-hide-each-piece.md)); Sidebar and places; Motion and fun; Your look |
+| Agents | Your instructions (system prompt); How agents work (workflow, orchestration, spec-driven development); While you’re away (unattended questions, resume after internet returns, automations, Claude plan features); Pictures and delegation; Hooks; Advanced (server prompt wrapper, system prompt size) |
+| Git | Chat checkouts; Worktrees (the list loads only when opened); Issues and pull requests |
+| Connectors and tools | Accounts; MCP servers; Agent server; Terminal |
+| Safety | What agents may do (chat modes, sandbox); Guardrails; Security; Connections, with All connections off last in danger red ([Connections](../platform/connections-switch-and-activity-log.md)) |
+| Phone and computers | Remote access; Computers |
+| System | Updates; Nekko Agent service; Backup and import; Delete and reset |
+| Developer | Setup; Experimental; Open a state; Controls |
+
+Removed, because something else already does it:
+
+- **Service updates** under Nekko Agent service: a second updater beside Updates. Updates checks for, downloads and installs the same version.
+- **Advanced settings** in What shows, and the *Show advanced settings* fold it opened: nothing is hidden behind a mode any more, a closed panel is enough. A saved choice for it is ignored.
+- **Prompt caching** (2026-12-25): caching is always on, for everyone, including anyone who had turned it off.
+- **Output cap per response, local models** (2026-12-25): local replies run until they end. A saved cap is ignored.
+- **Tray farewell** (2026-12-25): the goodbye always plays; only its switch is gone.
+- **Grid rows** and **Grid columns** (2026-12-25): **Fixed grid** stays and [sizes itself](focused-mode-transitions-calmer-focus-ring-and-layout-controls.md).
+- **Terminal renderer** (2026-12-25): xterm.js is the only one; the experimental Ghostty renderer is removed.
+- **Text preview** under Fonts and text: the text size applies to the whole window as you pick it.
+- The **Chat history** pointer in General and the links between pages that only said a setting had moved.
+
+Links and search:
+
+- Every older place still answers: `server` and `tools` open Connectors and tools, `connections` opens Safety, `computers` opens Phone and computers, and each section keeps its own anchor. A link opens the panel that holds it, then scrolls there. A test lists the anchors and checks each is on the page once.
+- Search within Settings opens every panel while it is on.
+
+Privacy and safety: layout and copy only. No setting value, default, save path, permission or network behavior changes. "Set up" on the security prompt in Remote access now opens Safety > Security; it used to scroll to a page that was hidden.
+
+- Each page's name is at page-title size.
 - In Remote access, **Paired devices** and **+ Pair a device** come first once remote access is on, and the pairing QR opens directly under the button, above the device list. Relay details, the local relay, network visibility, phone changes and phone access follow. Before remote access is on, the card offers two ways to connect, Tailscale or Nekko Cloud (see [remote control](../phone/driving-your-home-model-from-your-phone-remote-control.md)).
 - The card keeps the name "Remote access", so every "Settings → Remote access" instruction in the apps and docs still points to it.
 - Search within Settings stays in the rail and searches every page; the section list is not searched.
@@ -30,7 +79,9 @@ Status: implemented. The animated jump `[2026-10-23]` was checked in the same hi
 
 ## Optional sidebar shortcuts (issue #1178)
 
-Implemented. Skills and Connectors are rows at the very top of the Settings rail, before the section navigation, and wrap in a narrow window. **Server** follows them (2026-11-20): unlike the two shortcuts it jumps to a section of the Settings page itself, the Agent server, which leads the page (see [Server, model browser and desktop tray](../models/server-model-browser-and-desktop-tray.md)).
+**Superseded 2026-12-09** by [Code and Extras in the rail](rail-code-and-more-groups.md): Skills and Connectors left Settings for the rail's Extras group (then called More), show by default, and Customize > View settings became Appearance > Sidebar. What follows is the earlier behavior.
+
+Was implemented. Skills and Connectors were rows at the very top of the Settings rail, before the section navigation, and wrap in a narrow window. **Server** follows them (2026-11-20): unlike the two shortcuts it jumps to a section of the Settings page itself, the Agent server, which leads the page (see [Server, model browser and desktop tray](../models/server-model-browser-and-desktop-tray.md)).
 
 **Wheel over the side menu (2026-11-20).** `[implemented, unit-tested and checked in a hidden Electron fixture]` On Settings, Models and Automations a mouse wheel turned over the side menu or the gutters scrolls the page's content, as it does over the content itself; a menu long enough to scroll still scrolls itself first and hands over at its end. Pinch zoom is left alone. Both sidebar shortcuts are hidden by default, including for existing settings with no saved preference. Customize > View settings independently opts each shortcut into the left rail. Hiding a shortcut does not disable its view or change access through Settings, the command palette or chat skill menus. Preferences persist through the existing settings API as `sidebarViews`; no credentials, permissions or remote calls are added.
 
@@ -46,7 +97,7 @@ Acceptance: both back buttons return to Settings; all section content remains av
 
 User intent: Settings, Skills, Connectors and Models should feel like the same app as Artifacts and Scheduled Tasks, which are the reference. This replaces the 80% width, the floating paper panel and the accent-underlined section links from issue #1220.
 
-All four run edge to edge on the app background, with content centred and capped at the width of the Scheduled Tasks list, in standard bordered cards. Settings has a 240px left rail that stays put while the content scrolls (inset and without its divider since 2026-11-11, see below). Its rows are shaped like the Scheduled Tasks category rows (rounded, the current one filled, with a visible keyboard focus outline) at 16px, larger than that page's on request. In a narrow window the rail becomes wrapping rows above the page. Models has no side menu ([decision 0057](../../docs/decisions/0057-models-is-one-page-without-a-side-menu.md)). The Skills tabs use the Scheduled Tasks filter buttons.
+All four run edge to edge on the app background, with content centred and capped at the width of the Scheduled Tasks list, in standard bordered cards. Settings has a 240px left rail that stays put while the content scrolls (inset and without its divider since 2026-11-11, see below). Its rows are shaped like the Scheduled Tasks category rows (rounded, the current one filled, with a visible keyboard focus outline) at 16px, larger than that page's on request. In a narrow window the rail becomes wrapping rows above the page. Models has no side menu ([decision 0057](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0057-models-is-one-page-without-a-side-menu.md)). The Skills tabs use the Scheduled Tasks filter buttons.
 
 Search within Settings covers the page, so it no longer matches the Skills and Connectors rows, which are in the rail. No setting, credential or permission changes.
 
@@ -76,7 +127,7 @@ Implemented first group and searchable navigation destination. The existing tele
 
 ## Quiet Settings and where each setting lives (#2563)
 
-User intent: Security settings moved to the quiet design system first; the rest of Settings should look and read the same way, and a setting should sit where people look for it.
+User intent: Security settings moved to the Agent theme first; the rest of Settings should look and read the same way, and a setting should sit where people look for it.
 
 Design, applied to every section (the design system's rules, nothing new):
 
@@ -133,3 +184,14 @@ User intent: approach A of the Settings redesign. Settings reads as a set of sho
 Privacy and safety: layout only. No setting value, default, save path, permission or network behavior changes.
 
 Status: implemented, not yet landed. Checked with the settings tests, desktop typecheck and a hidden Electron capture with a stub bridge (dark theme, 1280x900): 11 checks pass on the branch, 9 fail on main as expected (rail labels and order, Profile alone on open, Nekko Cloud alone from its top and marked, system prompt under Agents, Phone and computers holding both, Phone pairing in Simple, search showing every page and landing on the match's page). Not yet checked: light theme, a narrow window, the installed app and the Local Web UI.
+
+## Git settings (#5650)
+
+User intent: find Git settings directly without opening Tools or loading a worktree list that isn't needed.
+
+- On desktop and in the Local Web UI, **Settings > Git** is its own group, separate from Tools. Settings search finds Git and Worktrees under Git, not Tools, in wide and narrow layouts.
+- **Worktrees** starts collapsed. The inventory loads on expansion and refreshes only while open, including when using **Refresh**. [The per-project setup form is removed](../chat/chat-isolation-and-prompt-customization.md), but saved commands, `.worktreeinclude`, checkout defaults, and manual and automatic cleanup behavior are unchanged.
+
+Storage’s **Agent worktrees → See all** opens the list directly.
+
+Status: implemented and checked in the shared renderer with synthetic projects. No live worktrees were removed.

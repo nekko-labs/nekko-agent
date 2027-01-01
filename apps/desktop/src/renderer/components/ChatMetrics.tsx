@@ -5,6 +5,7 @@ import { chatEffort, effectiveEffort, modelEffortLevels } from '@nekko-agent/sha
 import { useStore } from '../store.js';
 import { sourceMeta } from '../contextSources.js';
 import { fillTone } from './contextTone.js';
+import { useFloatingMenu } from './floatingMenu.js';
 import { EffortDial, usePopover } from './ModeViews.js';
 
 const FREE_COLOR = 'var(--surface-2)';
@@ -24,7 +25,9 @@ const num = (n: number) => (numberFormat ??= new Intl.NumberFormat()).format(n);
  * Compact context-window gauge for the composer footer: usage bar + count with
  * a hover/focus breakdown of where the tokens go (mirrors the Context
  * Inspector's color vocabulary). The chat's cost is the usage chip beside it. Keyboard
- * users reach the breakdown by focusing the gauge.
+ * users reach the breakdown by focusing the gauge. It floats in a portal: a new
+ * chat's frosted drawer sits under the card and masks what rises above it, so
+ * a breakdown drawn in there is cut off.
  */
 export function ContextGauge({
   bundle,
@@ -34,8 +37,6 @@ export function ContextGauge({
   contextWindow,
   windowReported = false,
   reported,
-  ringOnly = false,
-  alignRight = ringOnly,
 }: {
   bundle: ContextBundle | null;
   /** The skill armed in the composer, folded into the token count when present. */
@@ -61,11 +62,13 @@ export function ContextGauge({
    * prompt and tools, and its compactions), and its window beats any guess.
    */
   reported?: { used: number; window?: number };
-  /** Simple: the ring alone, at the row's right end; the numbers wait in its tooltip. */
-  ringOnly?: boolean;
-  /** Keep the breakdown inside the pane when the gauge sits at the right edge. */
-  alignRight?: boolean;
 }) {
+  const anchor = React.useRef<HTMLDivElement>(null);
+  const tooltipId = React.useId();
+  const [hovered, setHovered] = React.useState(false);
+  const [focused, setFocused] = React.useState(false);
+  const open = hovered || focused;
+  const style = useFloatingMenu(open, anchor, 288, 520);
   const included = reported ? [] : (bundle?.items ?? []).filter((i: ContextItem) => i.included);
   const base = reported ? reported.used : included.reduce((s, i) => s + i.tokens, 0);
   const used = base + (skill?.tokens ?? 0) + draftTokens + liveTokens;
@@ -96,69 +99,83 @@ export function ContextGauge({
   const freePct = windowTokens ? (free / windowTokens) * 100 : 0;
 
   return (
-    <div className="group relative flex min-w-0 shrink-0 items-center text-2xs text-ink-faint">
-      {/* A ring that fills as the window does, and the count beside it, as on
-          the phone. `~` marks a window guessed from the model family rather
-          than reported. */}
+    <div
+      ref={anchor}
+      className="flex min-w-0 shrink-0 items-center text-2xs text-ink-faint"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+    >
+      {/* The count, with a thin bar under it that fills as the window does.
+          `~` marks a window guessed from the model family rather than
+          reported. */}
       <span
-        className="context-bar flex h-6 cursor-default items-center gap-2 rounded-md px-2 tabular-nums outline-hidden focus-visible:ring-2 focus-visible:ring-(--ring)"
+        className="context-bar flex h-6 cursor-default flex-col items-stretch justify-center gap-1 rounded-md px-2 tabular-nums outline-hidden focus-visible:ring-2 focus-visible:ring-(--ring)"
         tabIndex={0}
         aria-label={`Context window: ${num(used)}${windowTokens ? ` of ${num(windowTokens)}` : ''} tokens in use`}
+        aria-describedby={open ? tooltipId : undefined}
+        data-context-meter
       >
-        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0 -rotate-90">
-          <circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--surface-2)" strokeWidth="3" />
-          {windowTokens > 0 && <circle cx="8" cy="8" r="6.5" fill="none" stroke={fillTone(pct)} strokeWidth="3" strokeLinecap="round" pathLength={100} strokeDasharray={`${pct} 100`} className="transition-[stroke-dasharray] duration-300" />}
-        </svg>
-        {!ringOnly && <span className="text-ink-soft" style={pct >= 60 ? { color: fillTone(pct) } : undefined}>
+        <span className="leading-none text-ink-soft" style={pct >= 60 ? { color: fillTone(pct) } : undefined}>
           {formatContextTokens(used)}{windowTokens ? ` / ${!windowKnown ? '~' : ''}${formatContextTokens(windowTokens)}` : ''}
-        </span>}
+        </span>
+        <span aria-hidden="true" className="relative block h-0.5 w-full overflow-hidden rounded-full" style={{ background: FREE_COLOR }} data-context-meter-bar>
+          {/* Filled by scaling, so a streaming reply repaints the bar without re-laying out the row. */}
+          {windowTokens > 0 && <span className="absolute inset-0 origin-left rounded-full transition-transform duration-300" style={{ transform: `scaleX(${pct / 100})`, background: fillTone(pct) }} />}
+        </span>
       </span>
       {/* Expanded breakdown: segmented bar + per-source rows with %, plus free space. */}
-      <div
-        className={`pointer-events-none absolute bottom-7 ${alignRight ? 'right-0' : 'left-0'} z-40 hidden w-72 rounded-xl border border-line p-3 text-2xs shadow-(--shadow-float) group-hover:block group-focus-within:block`}
-        style={{ background: 'var(--surface)' }}
-        role="tooltip"
-      >
-        <div className="mb-2 flex items-baseline justify-between">
-          <span className="font-semibold text-ink">Context window</span>
-          <span className="text-ink-faint">
-            {windowTokens ? `${num(used)} / ${num(windowTokens)}` : num(used)}
-            {windowTokens ? <span className="ml-1 text-ink-soft">({Math.round(pct)}%)</span> : null}
-          </span>
-        </div>
-        <p className="mb-2 text-ink-faint">{reported
-          ? `Reported by Claude Code after its last model call.${reported.window ? '' : ' Window estimated from model family.'}`
-          : windowReported ? 'Window reported by the model catalog. Usage is estimated.' : 'Window estimated from model family; the provider has not reported its exact limit.'}</p>
-        {/* Segmented usage bar */}
-        {windowTokens > 0 && (
-          <div className="mb-2 flex h-2 w-full overflow-hidden rounded-full" style={{ background: FREE_COLOR }}>
-            {rows.map((r) => (
-              <span key={r.src} title={`${r.meta.label}: ${num(r.n)} tok`} style={{ width: `${r.pctWin}%`, background: r.meta.color }} />
-            ))}
+      {open && createPortal(
+        <div
+          id={tooltipId}
+          className="pointer-events-none fixed z-[100] overflow-hidden rounded-xl border border-line p-3 text-2xs shadow-(--shadow-float)"
+          style={{ ...style, background: 'var(--surface)' }}
+          role="tooltip"
+          data-context-breakdown
+        >
+          <div className="mb-2 flex items-baseline justify-between">
+            <span className="font-semibold text-ink">Context window</span>
+            <span className="text-ink-faint">
+              {windowTokens ? `${num(used)} / ${num(windowTokens)}` : num(used)}
+              {windowTokens ? <span className="ml-1 text-ink-soft">({Math.round(pct)}%)</span> : null}
+            </span>
           </div>
-        )}
-        {included.length === 0 && !reported?.used && !skill?.tokens && <div className="text-ink-faint">Nothing in context yet.</div>}
-        {rows.map((r) => (
-          <div key={r.src} className="flex items-center gap-2 py-0.5">
-            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: r.meta.color }} />
-            <span className="min-w-0 flex-1 truncate text-ink-soft">{r.meta.label}</span>
-            <span className="shrink-0 tabular-nums text-ink-faint">{num(r.n)} tok</span>
-            {windowTokens > 0 && <span className="w-9 shrink-0 text-right tabular-nums text-ink-faint">{r.pctWin < 0.1 ? '<0.1' : r.pctWin.toFixed(1)}%</span>}
+          <p className="mb-2 text-ink-faint">{reported
+            ? `Reported by Claude Code after its last model call.${reported.window ? '' : ' Window estimated from model family.'}`
+            : windowReported ? 'Window reported by the model catalog. Usage is estimated.' : 'Window estimated from model family; the provider has not reported its exact limit.'}</p>
+          {/* Segmented usage bar */}
+          {windowTokens > 0 && (
+            <div className="mb-2 flex h-2 w-full overflow-hidden rounded-full" style={{ background: FREE_COLOR }}>
+              {rows.map((r) => (
+                <span key={r.src} title={`${r.meta.label}: ${num(r.n)} tok`} style={{ width: `${r.pctWin}%`, background: r.meta.color }} />
+              ))}
+            </div>
+          )}
+          {included.length === 0 && !reported?.used && !skill?.tokens && <div className="text-ink-faint">Nothing in context yet.</div>}
+          {rows.map((r) => (
+            <div key={r.src} className="flex items-center gap-2 py-0.5">
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: r.meta.color }} />
+              <span className="min-w-0 flex-1 truncate text-ink-soft">{r.meta.label}</span>
+              <span className="shrink-0 tabular-nums text-ink-faint">{num(r.n)} tok</span>
+              {windowTokens > 0 && <span className="w-9 shrink-0 text-right tabular-nums text-ink-faint">{r.pctWin < 0.1 ? '<0.1' : r.pctWin.toFixed(1)}%</span>}
+            </div>
+          ))}
+          {windowTokens > 0 && (
+            <div className="flex items-center gap-2 py-0.5">
+              <span className="h-2 w-2 shrink-0 rounded-full border border-line" style={{ background: FREE_COLOR }} />
+              <span className="min-w-0 flex-1 truncate text-ink-soft">Free space</span>
+              <span className="shrink-0 tabular-nums text-ink-faint">{num(free)} tok</span>
+              <span className="w-9 shrink-0 text-right tabular-nums text-ink-faint">{freePct.toFixed(1)}%</span>
+            </div>
+          )}
+          <div className="mt-1 flex justify-between border-t border-line pt-1 font-medium text-ink">
+            <span>Total in use</span>
+            <span className="tabular-nums">{num(used)} tok</span>
           </div>
-        ))}
-        {windowTokens > 0 && (
-          <div className="flex items-center gap-2 py-0.5">
-            <span className="h-2 w-2 shrink-0 rounded-full border border-line" style={{ background: FREE_COLOR }} />
-            <span className="min-w-0 flex-1 truncate text-ink-soft">Free space</span>
-            <span className="shrink-0 tabular-nums text-ink-faint">{num(free)} tok</span>
-            <span className="w-9 shrink-0 text-right tabular-nums text-ink-faint">{freePct.toFixed(1)}%</span>
-          </div>
-        )}
-        <div className="mt-1 flex justify-between border-t border-line pt-1 font-medium text-ink">
-          <span>Total in use</span>
-          <span className="tabular-nums">{num(used)} tok</span>
-        </div>
-      </div>
+        </div>,
+        document.body,
+      )}
     </div>
   );
 }
@@ -190,37 +207,99 @@ type EffortProps = {
   onSessionChange?: (s: Session) => void;
 };
 
-/** The chat's effort (or the app-wide one without a chat), and setting it. */
+/**
+ * The chat's effort (or the app-wide one without a chat), and setting it.
+ *
+ * A drag across the slider picks a level per step. The slider shows the
+ * picked level at once (`draft`) and only the newest pick is written: one
+ * write runs at a time and a pick made meanwhile replaces the one waiting.
+ * Before, every step waited on the chat write and a settings refresh before
+ * the slider moved, and queued its own pair of round trips, so a drag lagged
+ * behind the pointer and replayed every step after it.
+ */
 function useEffort({ modelId, metadata, onChanged, session, onSessionChange }: EffortProps) {
   const appEffort = useStore((s) => s.settings?.effort);
   const saved = (session ? chatEffort(session, appEffort) : appEffort) ?? 'normal';
-  const pick = (level: EffortLevel) => {
-    if (level === saved) return;
-    onChanged?.();
-    if (session) {
-      void window.nekko.setSessionOptions(session.id, { effort: level })
-        .then(async (s) => {
-          if (!s) return;
-          onSessionChange?.(s);
+  const [draft, setDraft] = React.useState<EffortLevel | null>(null);
+  const writes = React.useRef<{ running: boolean; next: EffortLevel | null }>({ running: false, next: null });
+  const target = React.useRef({ session, onSessionChange });
+  target.current = { session, onSessionChange };
+  // The draft is done once what is saved catches up with it, or the chat changes.
+  React.useEffect(() => { if (draft && draft === saved) setDraft(null); }, [draft, saved]);
+  React.useEffect(() => { setDraft(null); writes.current.next = null; }, [session?.id]);
+
+  const flush = async () => {
+    const w = writes.current;
+    if (w.running) return;
+    w.running = true;
+    try {
+      while (w.next) {
+        const level = w.next;
+        w.next = null;
+        const { session: chat, onSessionChange: changed } = target.current;
+        if (chat) {
+          const s = await window.nekko.setSessionOptions(chat.id, { effort: level });
+          if (!s) { setDraft(null); continue; }
+          changed?.(s);
+        }
+        // The app-wide effort follows the last pick only.
+        if (!w.next) {
           await window.nekko.updateSettings({ effort: level });
           await useStore.getState().refreshSettings();
-        })
-        .catch((e) => useStore.getState().pushToast('error', String(e)));
-    } else {
-      void window.nekko.updateSettings({ effort: level }).then(() => useStore.getState().refreshSettings());
+        }
+      }
+    } catch (e) {
+      w.next = null;
+      setDraft(null);
+      useStore.getState().pushToast('error', String(e));
+    } finally {
+      w.running = false;
     }
   };
 
-  return { pick, ...effortRungs(saved, modelId, metadata) };
+  const current = draft ?? saved;
+  const pick = (level: EffortLevel) => {
+    if (level === current) return;
+    if (!draft) onChanged?.();
+    setDraft(level);
+    writes.current.next = level;
+    void flush();
+  };
+
+  return { pick, ...effortRungs(current, modelId, metadata) };
 }
 
-/** The model chip's leading gauge: effort at a glance, set in the model menu's Effort section (the phone's Model and effort button). */
-export function EffortChipGauge(props: EffortProps) {
+/** Effort runs cool to hot: sky, indigo, violet, pink, amber. */
+export const EFFORT_RAMP = ['#38bdf8', '#818cf8', '#a855f7', '#ec4899', '#f97316'] as const;
+/** The ramp colour for a level at `f` (0 lowest, 1 highest) of however many rungs the provider offers. */
+export function effortColor(f: number): string {
+  return EFFORT_RAMP[Math.round(Math.max(0, Math.min(1, f)) * (EFFORT_RAMP.length - 1))];
+}
+/** A stop's centre on the track: the 4px handle's half-width in from each end. */
+const stop = (f: number) => `calc(2px + (100% - 4px) * ${f})`;
+
+/** Lit rungs take the slider's ramp colour at their own place on it; the rest stay faint. Index -1 (no choice yet) lights none. */
+export function effortBarColors(index: number, count: number): (string | null)[] {
+  return Array.from({ length: count }, (_, i) => i <= index ? effortColor(count > 1 ? i / (count - 1) : 0) : null);
+}
+
+/**
+ * Effort at a glance as a thin bar under the model chip's name, one segment per
+ * level, lit in the Effort slider's colours (the phone's Model and effort
+ * button has the same bar). It takes no width; the level is set in the model
+ * menu's Effort section.
+ */
+export function EffortChipBar(props: EffortProps) {
   const { options, index, shown } = useEffort(props);
   return (
-    <span className="flex shrink-0 items-center" data-effort-gauge data-effort-index={index} title={`Reasoning effort: ${shown}`}>
-      <EffortDial index={Math.max(0, index)} count={options.length} size={16} />
+    // `contents`: the bar places itself against the chip, not this wrapper.
+    <span className="contents" data-effort-gauge data-effort-index={index} data-effort-count={options.length}>
       <span className="sr-only">Effort {shown},</span>
+      {options.length > 0 && (
+        <span aria-hidden="true" className="effort-chip-bar">
+          {effortBarColors(index, options.length).map((c, i) => <i key={i} style={c ? { background: c } : undefined} data-lit={c ? true : undefined} />)}
+        </span>
+      )}
     </span>
   );
 }
@@ -229,25 +308,37 @@ export function EffortChipGauge(props: EffortProps) {
 export function EffortSection(props: EffortProps) {
   const { pick, options, index, shown } = useEffort(props);
   const { metadata, session } = props;
+  const f = options.length > 1 ? Math.max(0, index) / (options.length - 1) : 0;
+  const color = effortColor(f);
   const detail = !options.length
     ? metadata ? 'This provider reports no selectable effort choices for this model.' : 'This provider has not reported effort choices for this model.'
     : session && session.effort == null ? `${shown}. Following this computer’s effort setting.` : shown;
   return (
-    <div className="flex min-h-(--q-row-dense) items-center gap-2 px-2" data-effort-section>
+    <div className="grid min-h-(--q-row-dense) grid-cols-[auto_1fr] items-center gap-x-2 px-2" data-effort-section>
       <span className="shrink-0 text-2xs font-semibold text-ink-faint">Effort</span>
       {options.length > 0 && (
-        <input
-          type="range" min={0} max={options.length - 1} step={1} value={Math.max(0, index)}
-          disabled={options.length === 1}
-          aria-label="Reasoning effort" aria-valuetext={shown}
-          className="h-(--q-row-dense) min-w-0 flex-1 accent-(--accent) pointer-coarse:h-11"
-          onChange={(e) => { const level = options[Number(e.currentTarget.value)]; if (level) pick(level); }}
-        />
+        <span className="effort-track pointer-coarse:h-11" style={{ '--effort-c': color } as React.CSSProperties} data-effort-color={color}>
+          <input
+            type="range" min={0} max={options.length - 1} step={1} value={Math.max(0, index)}
+            disabled={options.length === 1}
+            aria-label="Reasoning effort" aria-valuetext={shown}
+            onChange={(e) => { const level = options[Number(e.currentTarget.value)]; if (level) pick(level); }}
+          />
+          {/* Hotter levels glow under the fill. */}
+          {f >= 0.75 && options.length >= 4 && <span aria-hidden="true" className="effort-track__glow" style={{ width: stop(f), opacity: f === 1 ? 0.45 : 0.25 }} />}
+          <span aria-hidden="true" className="effort-track__seg effort-track__fill" style={{ width: `max(0px, calc((100% - 4px) * ${f} - 4px))`, background: `linear-gradient(90deg, ${EFFORT_RAMP[0]}, ${color})` }} />
+          <span aria-hidden="true" className="effort-track__seg effort-track__rest" style={{ width: `max(0px, calc((100% - 4px) * ${1 - f} - 4px))` }} />
+          {options.map((o, i) => i > Math.max(0, index) && i < options.length - 1 && <span key={o} aria-hidden="true" className="effort-track__dot" style={{ left: stop(i / (options.length - 1)) }} />)}
+          {index >= 0 && <span aria-hidden="true" className="effort-track__handle" style={{ left: stop(f) }} />}
+        </span>
       )}
-      <span title={detail} className={`ml-auto w-24 shrink-0 truncate text-right text-xs font-semibold ${index < 0 ? 'text-ink-soft' : 'text-ink'}`}>{shown}</span>
-      {options.length > 0 && index < 0 && (
-        <button type="button" className="btn btn-ghost shrink-0 text-xs text-accent" onClick={() => pick(options[0])}>Use {effortLabel(options[0])}</button>
-      )}
+      {/* The level reads right under the slider, in the track's column. */}
+      <div className="col-start-2 flex min-w-0 items-center gap-2 pb-1">
+        <span title={detail} data-effort-level className={`min-w-0 truncate text-xs font-semibold ${index < 0 ? 'text-ink-soft' : 'text-ink'}`} style={index >= 0 ? { color: `color-mix(in srgb, ${color} 75%, var(--ink))` } : undefined}>{shown}</span>
+        {options.length > 0 && index < 0 && (
+          <button type="button" className="btn btn-ghost shrink-0 text-xs text-accent" onClick={() => pick(options[0])}>Use {effortLabel(options[0])}</button>
+        )}
+      </div>
     </div>
   );
 }

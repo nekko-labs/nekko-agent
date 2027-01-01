@@ -27,6 +27,10 @@ async fn session_get_keeps_picture_references_for_a_client_that_asks_and_blob_se
     let (_, full) = post(d.port, "session:get", json!(["s_pic"]), Some(TOKEN)).await;
     assert_eq!(full["messages"][1]["images"], json!([inline, "data:image/png;base64,AAAA"]), "default stays inline");
     assert_eq!(full["messages"][0]["toolResult"]["images"], json!([inline]));
+    // A page reads its own photos, and leaves a tool's screenshots, which no reader of a page is sent.
+    let (_, page) = post(d.port, "session:page", json!(["s_pic"]), Some(TOKEN)).await;
+    assert_eq!(page["messages"][1]["images"], json!([inline, "data:image/png;base64,AAAA"]));
+    assert_eq!(page["messages"][0]["toolResult"]["images"], json!([reference]));
     let (_, refs) = post(d.port, "session:get", json!(["s_pic", { "pictures": "refs" }]), Some(TOKEN)).await;
     assert_eq!(refs, chat, "the references stay as the file holds them");
     assert!(refs.to_string().len() < 1000, "{}", refs.to_string().len());
@@ -85,6 +89,15 @@ async fn serves_session_reads_from_disk_when_it_knows_the_data_dir() {
         let (_, none) = post(d.port, "session:photo", args.clone(), Some(TOKEN)).await;
         assert_eq!(none, Value::Null, "{args}");
     }
+    // A page: the chat's fields and its newest messages with their photos, then the older ones by message id.
+    let (_, page) = post(d.port, "session:page", json!(["s_one", null, 1]), Some(TOKEN)).await;
+    assert_eq!((&page["title"], &page["omittedMessages"]), (&json!("One"), &json!(1)));
+    assert_eq!(page["messages"], json!([chat["messages"][1]]));
+    let (_, older) = post(d.port, "session:page", json!(["s_one", "a"]), Some(TOKEN)).await;
+    assert_eq!(older, json!({ "id": "s_one", "messages": [chat["messages"][0]], "omittedMessages": 0 }));
+    let (status, gone) = post(d.port, "session:page", json!(["s_one", "nope"]), Some(TOKEN)).await;
+    assert_eq!(status, 400);
+    assert!(gone.to_string().contains("message-gone"), "{gone}");
     // The UI's own writes are the daemon's too, chat creation included: a
     // folder that is not one of the user's is refused, as the host refused it.
     let (status, refused) = post(d.port, "session:create", json!(["w1"]), Some(TOKEN)).await;
@@ -168,6 +181,58 @@ async fn forks_chats_and_keeps_completed_history_indefinitely() {
     assert_eq!((status, purged), (200, json!(0)));
     assert!(sessions.join("s_old.json").exists());
     assert!(sessions.join("s_recent.json").exists() && sessions.join("s_live.json").exists());
+    drop(d);
+    std::fs::remove_dir_all(data).ok();
+}
+
+/// #5848: a chat synced from another computer carries on here with this computer's defaults. That computer's
+/// folders, model and configuration name nothing here; the transcript and what protects it stay.
+#[tokio::test(flavor = "multi_thread")]
+async fn continuing_another_computers_chat_starts_from_this_computers_defaults() {
+    let data = std::env::temp_dir().join(format!("nekkod-fork-here-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    let sessions = data.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let messages = json!([
+        { "id": "u1", "role": "user", "content": "one", "createdAt": 1 },
+        { "id": "a1", "role": "assistant", "content": "two", "createdAt": 2 },
+    ]);
+    let copy = json!({
+        "id": "s_there", "title": "Source", "workspaceId": "w_there", "supportingWorkspaceIds": ["w_there2"],
+        "providerId": "p_there", "modelId": "m_there", "autoModel": false, "mode": "yolo", "savedModeId": "mode_there",
+        "disabledMcpServers": ["mcp_there"], "attachedPaths": ["C:/there/a.txt"], "cloudOnly": true, "readOtherChats": false,
+        "home": { "deviceId": "dev-gomi", "device": "gomi" }, "updatedAt": 5, "messages": messages,
+    });
+    std::fs::write(sessions.join("s_there.json"), serde_json::to_vec(&copy).unwrap()).unwrap();
+    let d = start_with(&data);
+    let folder = |id: &str| json!({ "id": id, "name": id, "path": data.join(id).to_string_lossy() });
+    post(
+        d.port,
+        "settings:update",
+        json!([{ "workspaces": [folder("w1"), folder("w2"), folder("w3")], "defaultWorkspaceIds": ["w_gone", "w2", "w1"], "defaultChatMode": "ask" }]),
+        Some(TOKEN),
+    )
+    .await;
+
+    let (status, here) = post(d.port, "session:fork", json!(["s_there"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{here}");
+    assert_eq!((&here["workspaceId"], &here["supportingWorkspaceIds"]), (&json!("w2"), &json!(["w1"])), "{here}");
+    assert_eq!((&here["mode"], &here["autoModel"]), (&json!("ask"), &json!(true)), "{here}");
+    for gone in ["providerId", "modelId", "savedModeId", "disabledMcpServers", "attachedPaths", "home"] {
+        assert!(here.get(gone).is_none(), "{gone} is the other computer's: {here}");
+    }
+    assert_eq!(
+        (&here["messages"], &here["cloudOnly"], &here["readOtherChats"]),
+        (&messages, &json!(true), &json!(false))
+    );
+    let (_, saved) = post(d.port, "session:get", json!([here["id"]]), Some(TOKEN)).await;
+    assert_eq!(saved, here);
+
+    // With no default folder the chat still opens, with none.
+    post(d.port, "settings:update", json!([{ "defaultWorkspaceIds": [] }]), Some(TOKEN)).await;
+    let (status, bare) = post(d.port, "session:fork", json!(["s_there"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{bare}");
+    assert!(bare.get("workspaceId").is_none() && bare.get("supportingWorkspaceIds").is_none(), "{bare}");
     drop(d);
     std::fs::remove_dir_all(data).ok();
 }
@@ -312,12 +377,19 @@ async fn serves_files_memory_and_comments_itself() {
     let (_, status) = post(d.port, "workspace:indexStatus", json!(["w1"]), Some(TOKEN)).await;
     assert_eq!(status["state"], json!("ready"));
     // Skills (the nekko-agent target only: nothing is written outside the data dir).
+    // A skill from outside the bundled catalog: the install carries its own snapshot.
+    let skill_snapshot = json!({
+        "id": "test-council", "name": "test-council", "description": "Review the diff.",
+        "author": "Someone", "source": "github", "tier": "community", "category": "Code quality",
+        "template": "Review the diff.", "instructions": "Review the diff.",
+        "markdown": "---\nname: test-council\ndescription: Review the diff.\n---\n\nReview the diff.\n",
+    });
     let (_, installed) =
-        post(d.port, "skill:install", json!(["nekko-agent-review-council", "nekko-agent"]), Some(TOKEN)).await;
+        post(d.port, "skill:install", json!(["test-council", "nekko-agent", skill_snapshot]), Some(TOKEN)).await;
     assert_eq!(installed["ok"], json!(true));
     assert!(data.join("skills.json").exists());
     let (_, listed) = post(d.port, "skills:installed", json!([]), Some(TOKEN)).await;
-    assert_eq!(listed[0]["skillId"], json!("nekko-agent-review-council"));
+    assert_eq!(listed[0]["skillId"], json!("test-council"));
     // The install runs as a skill and as a workflow step, after the built-ins.
     let (_, defs) = post(d.port, "workflow:skillDefs", json!([]), Some(TOKEN)).await;
     assert_eq!(defs[0]["source"], json!("builtin"), "{defs}");
@@ -329,11 +401,8 @@ async fn serves_files_memory_and_comments_itself() {
     assert_eq!(runnable[0]["source"], json!("builtin"));
     let installed = runnable.iter().find(|r| r["name"] == name).expect("the install is runnable");
     assert_eq!(installed["source"], json!("marketplace"));
-    let (_, left) =
-        post(d.port, "skill:uninstall", json!(["nekko-agent-review-council", "nekko-agent"]), Some(TOKEN)).await;
+    let (_, left) = post(d.port, "skill:uninstall", json!(["test-council", "nekko-agent"]), Some(TOKEN)).await;
     assert_eq!(left, json!([]));
-    let (_, catalog) = post(d.port, "vaizer:catalog", json!([]), Some(TOKEN)).await;
-    assert_eq!(catalog["source"], json!("bundled"));
     drop(d);
     std::fs::remove_dir_all(data).ok();
 }
@@ -592,6 +661,8 @@ async fn wipes_the_data_it_owns_and_answers_the_small_services() {
         ("runners/runners.json", "[]".into()),
         // Not ours: the data folder can be one the user chose (NEKKO_DATA_DIR, a volume).
         ("notes.txt", "mine".into()),
+        ("plugins/state.json", json!({ "format": 1, "plugins": [] }).to_string()),
+        ("plugins/com.example.notes/data/chats/s_a.json", json!({ "note": "private" }).to_string()),
         ("my-project/a.txt", "mine".into()),
         (
             "agent-watches.json",
@@ -641,6 +712,7 @@ async fn wipes_the_data_it_owns_and_answers_the_small_services() {
         "agent-watches.json",
         "backups",
         "logs/app.log.1",
+        "plugins/com.example.notes",
     ] {
         assert!(!data.join(gone).exists(), "{gone} is deleted");
     }
@@ -1492,5 +1564,152 @@ async fn a_chats_file_cut_off_part_way_leaves_nothing_imported() {
     assert!(list.as_array().unwrap().is_empty(), "nothing from before the cut is kept: {list}");
     let (_, batches) = post(d.port, "sessions:importBatches", json!([]), Some(TOKEN)).await;
     assert_eq!(batches, json!([]));
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// Profiles, slice 4: a paired phone names the profile its list shows when it makes a chat,
+/// `session:create [workspaceId, { profileId }]`. One that is not a profile is the active one.
+#[tokio::test(flavor = "multi_thread")]
+async fn session_create_makes_the_chat_in_the_profile_it_names() {
+    let data = std::env::temp_dir().join(format!("nekkod-create-in-profile-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).unwrap();
+    let settings = json!({
+        "experimental": { "profiles": true },
+        "profiles": [
+            { "id": "p_personal", "name": "Personal", "color": 0, "icon": { "kind": "cat", "id": "tabby" }, "createdAt": 0 },
+            { "id": "p_work", "name": "Work", "color": "#3366ff", "icon": { "kind": "cat", "id": "tux" }, "createdAt": 1 },
+        ],
+        "activeProfileId": "p_personal",
+    });
+    std::fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+    let d = start_with(&data);
+
+    let (_, work) = post(d.port, "session:create", json!([null, { "profileId": "p_work" }]), Some(TOKEN)).await;
+    assert_eq!(work["profileId"], "p_work", "{work}");
+    let (_, active) = post(d.port, "session:create", json!([]), Some(TOKEN)).await;
+    assert_eq!(active["profileId"], "p_personal", "{active}");
+    let (_, gone) = post(d.port, "session:create", json!([null, { "profileId": "p_gone" }]), Some(TOKEN)).await;
+    assert_eq!(gone["profileId"], "p_personal", "a profile that is not one is the active one: {gone}");
+    let (_, stored) = post(d.port, "session:get", json!([work["id"]]), Some(TOKEN)).await;
+    assert_eq!(stored["profileId"], "p_work", "written with the chat");
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn composer_draft_http_auth_cas_and_sweep() {
+    let d = start();
+    let (_, created) = post(d.port, "session:create", json!([]), Some(TOKEN)).await;
+    let id = created["id"].as_str().unwrap();
+    let get = "session:getComposerDraft";
+    let set = "session:setComposerDraft";
+    assert_eq!(post(d.port, get, json!([id]), None).await.0, 401);
+    assert_eq!(post(d.port, set, json!([id, "", null]), None).await.0, 401);
+    assert_eq!(post(d.port, get, json!([id]), Some(TOKEN)).await, (200, json!({ "revision": "", "draft": null })));
+    assert_eq!(post(d.port, set, json!([id, ""]), Some(TOKEN)).await.0, 400);
+    let draft = json!({ "text": "unsent secret", "images": ["data:image/png;base64,AAAA"], "videos": [] });
+    let (status, ack) = post(d.port, set, json!([id, "", draft]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{ack}");
+    let revision = ack["revision"].as_str().unwrap();
+    assert!(!revision.is_empty());
+    assert_eq!(ack, json!({ "revision": revision }));
+    let response = reqwest::Client::new()
+        .post(format!("http://127.0.0.1:{}/api/{get}", d.port))
+        .bearer_auth(TOKEN)
+        .json(&json!({ "args": [id] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert_eq!(response.json::<Value>().await.unwrap(), json!({ "revision": revision, "draft": draft }));
+    let (status, stale) = post(d.port, set, json!([id, "", null]), Some(TOKEN)).await;
+    assert_eq!(status, 400);
+    assert!(stale["error"].as_str().unwrap().starts_with("composer-draft-conflict:"));
+    let (_, summaries) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    assert_eq!(summaries[0]["hasComposerDraft"], true);
+    assert!(!summaries.to_string().contains("unsent secret"));
+    let (_, session) = post(d.port, "session:get", json!([id]), Some(TOKEN)).await;
+    assert_eq!(session, created);
+    let sweep = json!([id, { "onlyIfNoComposerDraft": true }]);
+    let (status, protected) = post(d.port, "session:delete", sweep.clone(), Some(TOKEN)).await;
+    assert_eq!(status, 400);
+    assert!(protected["error"].as_str().unwrap().starts_with("composer-draft-present:"));
+    assert_eq!(post(d.port, set, json!([id, revision, null]), Some(TOKEN)).await.0, 200);
+    assert_eq!(post(d.port, "session:delete", sweep, Some(TOKEN)).await.0, 200);
+    assert_eq!(post(d.port, get, json!([id]), Some(TOKEN)).await.0, 400);
+}
+
+/// Delete everything means it (#5624): of what people made or did, nothing is
+/// left on disk, nothing comes back from memory, and what does stay is known.
+#[tokio::test(flavor = "multi_thread")]
+async fn delete_everything_leaves_nothing_personal_and_nothing_comes_back() {
+    const SECRET: &str = "the cat's vet is on Tuesday";
+    let data = std::env::temp_dir().join(format!("nekkod-wipe-all-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    for p in [
+        "customizations.json",
+        "agent-pictures/s_a/cat.png",
+        "audit/s_a.jsonl",
+        "linked-files/a/note.md",
+        "import-staging/x/chat.json",
+        "scratch/tmp/s_a/out.txt",
+        "scratch/notes.md",
+        "voice-library/v1/reference.wav",
+        "simulators.json",
+        "system-permissions.json",
+        "catalog/gguf-headers/a.json",
+        "remote-hello-keys.json",
+        "reply-review.json",
+        "skill-shelves.json",
+        "audit.jsonl",
+        "plugins/com.example.notes/data/chats/s_a.json",
+        "desktop/library-thumbs/a.webp",
+        "desktop/shared-with-you/x/plan.pdf",
+        "desktop/agent-browser/shot.png",
+    ] {
+        std::fs::create_dir_all(data.join(p).parent().unwrap()).unwrap();
+        std::fs::write(data.join(p), SECRET).unwrap();
+    }
+    let chat = json!({ "id": "s_a", "title": SECRET, "messages": [], "createdAt": 1, "updatedAt": 1 });
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    std::fs::write(data.join("sessions/s_a.json"), chat.to_string()).unwrap();
+    let todo = json!({ "id": "t1", "text": SECRET });
+    std::fs::write(data.join("todos.json"), json!({ "rev": 4, "todos": [todo], "imported": true }).to_string())
+        .unwrap();
+    let d = start_with_env(
+        &data,
+        json!({ "edition": "desktop" }),
+        &[("NEKKO_FILE_VAULT", Some("1")), ("NEKKO_CLOUD_URL", Some("http://127.0.0.1:9"))],
+    );
+    let (_, book) = post(d.port, "todos:get", json!([]), Some(TOKEN)).await;
+    assert_eq!(book["todos"][0]["text"], SECRET, "{book}");
+    post(d.port, "settings:update", json!([{ "systemInstructions": SECRET, "hfToken": SECRET }]), Some(TOKEN)).await;
+
+    let (status, out) = post(d.port, "data:wipe", json!([]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{out}");
+    let (_, now) = post(d.port, "todos:get", json!([]), Some(TOKEN)).await;
+    assert_eq!(now["todos"], json!([]), "not in memory either");
+    // A panel still showing the old list can't save it back.
+    let (_, stale) = post(d.port, "todos:save", json!([book]), Some(TOKEN)).await;
+    assert_eq!(stale["conflict"], true, "{stale}");
+    let mut fresh = now.clone();
+    fresh["todos"] = json!([{ "id": "t2", "text": "new" }]);
+    let (_, saved) = post(d.port, "todos:save", json!([fresh]), Some(TOKEN)).await;
+    assert_eq!(saved["book"]["todos"].as_array().unwrap().len(), 1, "{saved}");
+
+    // Every file still there, read: the words are in none of them.
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if e.path().is_dir() { walk(&e.path(), out) } else { out.push(e.path()) }
+        }
+    }
+    let mut left = Vec::new();
+    walk(&data, &mut left);
+    let holds: Vec<_> = left
+        .iter()
+        .filter(|p| std::fs::read(p).is_ok_and(|b| b.windows(SECRET.len()).any(|w| w == SECRET.as_bytes())))
+        .collect();
+    assert!(holds.is_empty(), "still there: {holds:?}");
+    drop(d);
     let _ = std::fs::remove_dir_all(&data);
 }

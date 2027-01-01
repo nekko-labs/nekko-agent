@@ -8,6 +8,9 @@ import { ArtifactPreview, isolatedDocument } from '../components/ArtifactPreview
 import { hasAppChrome } from '../chrome.js';
 import { DESIGN_GUIDE, PageGuideButton, PageIntro, usePageIntro } from '../components/PageIntro.js';
 import { HairlineSkeleton } from '../components/HairlineSkeleton.js';
+import { useDevLink } from '../servedPreviewHooks.js';
+import { livePreview } from '../chatArtifacts.js';
+import { tx } from '../texts.js';
 
 /**
  * Design board: create designs two ways, both first-class.
@@ -160,8 +163,8 @@ export function DesignBoardView() {
           </label>
           <button className="btn btn-ghost px-2 py-1 text-xs" title="Reload all previews" onClick={() => setReloadNonce((x) => x + 1)}>↻</button>
           <button className="btn btn-outline px-3 py-1 text-xs" onClick={() => setMode('live')}><PlusIcon className="h-3.5 w-3.5" /> Live page</button>
-          <button className="btn btn-outline px-3 py-1 text-xs" onClick={() => setMode('sketch')}>✏️ Sketch</button>
-          <button className="btn btn-primary px-3 py-1 text-xs" onClick={() => setMode('prompt')}>✨ Generate</button>
+          <button className="btn btn-outline px-3 py-1 text-xs" onClick={() => setMode('sketch')}>✏️ {tx('Sketch')}</button>
+          <button className="btn btn-primary px-3 py-1 text-xs" onClick={() => setMode('prompt')}>✨ {tx('Generate')}</button>
         </div>
       </header>
 
@@ -304,13 +307,19 @@ function PageCard({
   const LOGICAL = 1280; // render the page at desktop width, then scale to fit
   const scale = W / LOGICAL;
   const concept = page.kind === 'concept';
+  // A page on a dev server that has stopped says so instead of framing the browser's error page (#4740).
+  const { phase, recheck } = useDevLink(page.url, !concept && !!livePreview(page.url));
+  const stopped = !concept && phase === 'down';
   return (
     <div
       className={`card overflow-hidden p-0 transition-shadow ${active ? 'ring-2 ring-accent' : ''}`}
       style={{ width: W }}
     >
       <div className="relative cursor-pointer" style={{ height: H, background: '#fff' }} onClick={onOpen} title="Open notes & comments">
-        <iframe
+        {stopped ? <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-surface-2 px-4 text-center" role="status" data-board-stopped>
+          <span className="text-xs text-ink-soft">The preview server stopped</span>
+          <button type="button" className="btn btn-ghost text-xs" onClick={(e) => { e.stopPropagation(); recheck(); }}>Check again</button>
+        </div> : <iframe
           key={`${page.id}:${reloadNonce}`}
           {...(concept ? { srcDoc: isolatedDocument(page.html ?? '') } : { src: page.url })}
           title={page.label}
@@ -319,7 +328,7 @@ function PageCard({
             width: LOGICAL, height: Math.round(H / scale), border: 0,
             transform: `scale(${scale})`, transformOrigin: 'top left', pointerEvents: 'none',
           }}
-        />
+        />}
         {/* Click-catcher so the read-only preview opens the sheet instead of interacting. */}
         <div className="absolute inset-0" />
         {busy && (
@@ -639,7 +648,7 @@ function PageSheet({
       </div>
 
       {/* shrink-0 with an auto height: the preview's own minimum height is then the room it takes in the scrolling sheet, so Previous versions and Refine start below it. */}
-      {concept && <div className="shrink-0"><ArtifactPreview source={page.html ?? ''} title={page.label} /></div>}
+      {concept && <div className="shrink-0"><ArtifactPreview sourceOnly source={page.html ?? ''} title={page.label} /></div>}
       {concept && (page.revisions?.length ?? 0) > 0 && <details className="p-3 text-xs">
         <summary>Previous versions ({page.revisions?.length})</summary>
         {page.revisions?.map((revision) => <button key={revision.id} className="chip chip-action my-1 block" onClick={() => { if (window.confirm('Restore this version? The current design will be kept in history.')) void onRestore(revision.html); }}>

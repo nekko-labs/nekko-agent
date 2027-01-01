@@ -56,6 +56,11 @@ data class ChatPreviewLink(
     val detail: String,
     /** A file's kind; null for a loopback page (always HTML from a server). */
     val kind: ArtifactKind?,
+    /**
+     * The reply only named this file (a code span or a bare path), never linked it: talking about `icon.svg`
+     * is not making it, so its card shows only once the file is known to exist (desktop "named is not made").
+     */
+    val named: Boolean = false,
 ) {
     sealed interface Target {
         data class Artifact(val path: String) : Target
@@ -84,8 +89,11 @@ object ChatLinks {
     val PREVIEWABLE = setOf("html", "htm", "svg", "png", "jpg", "jpeg", "gif", "webp", "md", "markdown", "txt", "json", "csv", "pdf")
     private val LOOPBACK_HOSTS = setOf("localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0")
 
-    /** Where [href] from an assistant reply goes. */
-    fun classify(href: String): ChatLinkTarget {
+    /**
+     * Where [href] from an assistant reply goes. A relative path is resolved against [base], the chat's folder on the
+     * computer (absolute, as the computer reports it); with no folder it stays text, as on the desktop.
+     */
+    fun classify(href: String, base: String? = null): ChatLinkTarget {
         var s = href.trim()
         if (s.startsWith("<") && s.endsWith(">")) s = s.substring(1, s.length - 1)
         if (s.isEmpty()) return ChatLinkTarget.Unsupported
@@ -102,7 +110,22 @@ object ChatLinks {
         }
         if (lower.startsWith("mailto:")) return ChatLinkTarget.Web(s)
         if (isAbsolutePath(s)) return artifactPath(s)?.let(ChatLinkTarget::Artifact) ?: ChatLinkTarget.Unsupported
-        return ChatLinkTarget.Unsupported
+        return resolveRelative(s, base)?.let(ChatLinkTarget::Artifact) ?: ChatLinkTarget.Unsupported
+    }
+
+    private val SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
+
+    /**
+     * `reports/x.html` or `../x.png` inside the chat's folder [base], as an absolute normalized path; null with no
+     * folder, for anything with a scheme, `#anchor`, `//host` or `\\server`, and for files that aren't previewable.
+     */
+    internal fun resolveRelative(s: String, base: String?): String? {
+        val folder = base?.trim()?.takeIf { it.isNotEmpty() && isAbsolutePath(it) } ?: return null
+        if (s.isEmpty() || s[0] == '#' || s[0] == '/' || s[0] == '\\' || SCHEME.containsMatchIn(s)) return null
+        // Not percent-decoded: the computer reads a relative name as written (`phone-artifacts.json`).
+        val rel = cutQueryAndFragment(s)
+        if (rel.isEmpty()) return null
+        return artifactPath(folder.trimEnd('/', '\\') + "/" + rel, decoded = true)
     }
 
     /** `/…`, `C:/…` or `C:\…`; not `//host/…` (protocol-relative or UNC). */
@@ -265,8 +288,8 @@ object ChatLinks {
     }
 
     /** The card a tapped link stands for: the reply's own card when it has one (it knows the link's label), else one made from the link alone. */
-    fun preview(href: String, cards: List<ChatPreviewLink> = emptyList()): ChatPreviewLink? {
-        val made = link("", href) ?: return null
+    fun preview(href: String, cards: List<ChatPreviewLink> = emptyList(), base: String? = null): ChatPreviewLink? {
+        val made = link("", href, base) ?: return null
         return cards.firstOrNull { it.id == made.id } ?: made
     }
 
@@ -289,9 +312,9 @@ object ChatLinks {
     private val GENERIC = Regex("^(readme|index)(\\.[a-z]+)?$", RegexOption.IGNORE_CASE)
     private val INDEX = Regex("^(readme|index)\\.", RegexOption.IGNORE_CASE)
 
-    internal fun link(label: String, href: String): ChatPreviewLink? {
+    internal fun link(label: String, href: String, base: String? = null, named: Boolean = false): ChatPreviewLink? {
         val l = label.trim()
-        return when (val t = classify(href)) {
+        return when (val t = classify(href, base)) {
             is ChatLinkTarget.Artifact -> {
                 val parts = t.path.split('/').filter { it.isNotEmpty() }
                 val filename = parts.lastOrNull() ?: t.path
@@ -301,7 +324,7 @@ object ChatLinks {
                     val base = if (INDEX.containsMatchIn(filename)) (if (parts.size >= 2) parts[parts.size - 2] else "Document") else stem(filename)
                     title = humanize(base)
                 }
-                ChatPreviewLink(ChatPreviewLink.Target.Artifact(t.path), title.ifEmpty { filename }, filename, ArtifactKind.ofPath(t.path))
+                ChatPreviewLink(ChatPreviewLink.Target.Artifact(t.path), title.ifEmpty { filename }, filename, ArtifactKind.ofPath(t.path), named)
             }
             is ChatLinkTarget.Loopback -> {
                 val hp = hostPort(t.url)

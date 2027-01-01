@@ -73,11 +73,13 @@ impl TaskHost for Fake {
         Box::pin(async {})
     }
 
-    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<(), String>> {
+    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<Option<String>, String>> {
         self.turns.lock().unwrap().push(opts.clone());
         let next = self.replies.lock().unwrap().pop_front().unwrap_or(json!({ "reply": "" }));
         let result = if let Some(e) = next.get("error").and_then(Value::as_str) {
             Err(e.to_string())
+        } else if let Some(e) = next.get("turnError").and_then(Value::as_str) {
+            Ok(Some(e.to_string()))
         } else {
             let sid = opts["sessionId"].as_str().unwrap().to_string();
             if let Some(s) = self.sessions.lock().unwrap().get_mut(&sid) {
@@ -85,7 +87,7 @@ impl TaskHost for Fake {
                 m.push(json!({ "role": "user", "content": opts["text"] }));
                 m.push(json!({ "role": "assistant", "content": next.get("reply").cloned().unwrap_or(json!("")) }));
             }
-            Ok(())
+            Ok(None)
         };
         Box::pin(async move { result })
     }
@@ -222,7 +224,7 @@ impl TaskHost for SlowSettings {
     fn delete_session(&self, id: &str) -> BoxFut<'_, ()> {
         self.0.delete_session(id)
     }
-    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<(), String>> {
+    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<Option<String>, String>> {
         self.0.send_chat(opts)
     }
     fn notify(&self, list: &Value) {
@@ -302,7 +304,7 @@ impl TaskHost for Watched {
     fn delete_session(&self, id: &str) -> BoxFut<'_, ()> {
         self.0.delete_session(id)
     }
-    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<(), String>> {
+    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<Option<String>, String>> {
         self.0.send_chat(opts)
     }
     fn notify(&self, list: &Value) {
@@ -359,6 +361,45 @@ async fn a_local_task_waits_while_the_user_is_active_and_runs_once_they_are_away
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A turn the host refused after taking the call (a plan that may not run unattended, a
+/// provider that is down) must not read as an empty success, or as the last run's answer.
+#[tokio::test]
+async fn a_failed_turn_says_why_and_a_repeating_task_tries_again() {
+    let (dir, host, now, svc) = watched("turn-error");
+    nightly(&svc, "cloud").await;
+    host.0.replies.lock().unwrap().extend([
+        json!({ "reply": "All clear" }),
+        json!({ "turnError": "This plan cannot run unattended." }),
+        json!({ "reply": "Clear again" }),
+    ]);
+    svc.fire_if_due("t1", 1_000.0).await;
+    assert_eq!(svc.list()[0]["lastResult"], json!("All clear"));
+    let mut at = svc.list()[0]["nextRunAt"].as_f64().unwrap();
+    *now.lock().unwrap() = at;
+    svc.fire_if_due("t1", at).await;
+    let t = &svc.list()[0];
+    assert_eq!(t["lastResult"], json!("Run failed: This plan cannot run unattended."));
+    assert_eq!(t["status"], json!("active"));
+    at += 3_600_000.0;
+    assert_eq!(t["nextRunAt"].as_f64(), Some(at), "one failure does not end it");
+    *now.lock().unwrap() = at;
+    svc.fire_if_due("t1", at).await;
+    assert_eq!(svc.list()[0]["lastResult"], json!("Clear again"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_one_time_task_whose_turn_failed_ends_as_an_error() {
+    let (dir, host, _, svc) = watched("turn-error-once");
+    let input = json!({ "title": "Once", "kind": "scheduled", "prompt": "Go", "runAt": 1_000, "providerId": "cloud", "modelId": "m1" });
+    svc.create(&input).await.unwrap();
+    host.0.replies.lock().unwrap().push_back(json!({ "turnError": "Offline." }));
+    svc.fire_if_due("t1", 1_000.0).await;
+    let t = &svc.list()[0];
+    assert_eq!((&t["status"], &t["lastResult"]), (&json!("error"), &json!("Run failed: Offline.")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn a_task_kept_waiting_past_the_cap_runs_in_low_priority() {
     let (dir, host, now, svc) = watched("idle-cap");
@@ -391,5 +432,81 @@ async fn cloud_tasks_and_run_now_do_not_wait() {
     svc.fire_if_due("t1", 1_000.0).await;
     assert_eq!(host.0.turns.lock().unwrap().len(), 3);
     assert_eq!(svc.list()[0]["lastRunLowPriority"], json!(true));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A fake engine that also lists chat summaries, for a digest task.
+struct Digesting(Fake, Vec<Value>);
+
+impl TaskHost for Digesting {
+    fn settings(&self) -> BoxFut<'_, Value> {
+        self.0.settings()
+    }
+    fn create_session(
+        &self,
+        workspace_id: Option<Value>,
+        fields: Vec<(&'static str, Value)>,
+    ) -> BoxFut<'_, Result<String, String>> {
+        self.0.create_session(workspace_id, fields)
+    }
+    fn get_session(&self, id: &str) -> Option<Value> {
+        self.0.get_session(id)
+    }
+    fn delete_session(&self, id: &str) -> BoxFut<'_, ()> {
+        self.0.delete_session(id)
+    }
+    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<Option<String>, String>> {
+        self.0.send_chat(opts)
+    }
+    fn notify(&self, list: &Value) {
+        self.0.notify(list)
+    }
+    fn chat_summaries(&self) -> BoxFut<'_, Vec<Value>> {
+        let s = self.1.clone();
+        Box::pin(async move { s })
+    }
+}
+
+#[tokio::test]
+async fn a_digest_task_writes_each_summary_in_its_own_chat_from_the_periods_activity() {
+    const DAY: f64 = 86_400_000.0;
+    let dir = std::env::temp_dir().join(format!("nekko-automation-digest-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let summaries = vec![
+        json!({ "id": "a", "title": "Fix the login bug", "createdAt": 9.5 * DAY, "updatedAt": 9.9 * DAY }),
+        json!({ "id": "b", "title": "Last week", "updatedAt": 5.0 * DAY }),
+        json!({ "id": "c", "title": "Yesterday's summary", "taskId": "t1", "updatedAt": 9.2 * DAY }),
+    ];
+    let host = Arc::new(Digesting(Fake::default(), summaries));
+    *host.0.settings.lock().unwrap() = json!({});
+    let now = Arc::new(Mutex::new(10.0 * DAY));
+    let clock = now.clone();
+    let svc = Tasks::new(&dir, host.clone(), Arc::new(move || *clock.lock().unwrap()), Arc::new(|| "t1".to_string()));
+    let input = json!({ "title": "What I did today", "kind": "recurring", "prompt": "Summarize my day.", "intervalMs": 86_400_000,
+        "digestMs": 86_400_000, "system": "whatIDid", "providerId": "p1", "modelId": "m1", "bogus": 1 });
+    svc.create(&input).await.unwrap();
+    let t = &svc.list()[0];
+    assert_eq!((t["system"].clone(), t["digestMs"].clone()), (json!("whatIDid"), json!(86_400_000)));
+    assert!(t.get("bogus").is_none());
+
+    svc.fire("t1").await;
+    let first = host.0.turns.lock().unwrap()[0].clone();
+    let text = first["text"].as_str().unwrap();
+    assert!(text.starts_with("Summarize my day.\n\nActivity from"), "{text}");
+    assert!(text.contains("### Fix the login bug (new)"), "{text}");
+    assert!(!text.contains("Last week") && !text.contains("Yesterday's summary"), "{text}");
+    // The chat made with the task was empty, so the first run used it.
+    assert_eq!(first["sessionId"], json!("s_1"));
+
+    *now.lock().unwrap() = 11.0 * DAY;
+    svc.fire("t1").await;
+    let second = host.0.turns.lock().unwrap()[1].clone();
+    assert_eq!(second["sessionId"], json!("s_2"), "a fresh chat each run");
+    assert!(second["text"].as_str().unwrap().ends_with("(No activity in this period.)"));
+    assert_eq!(svc.list()[0]["lastSessionId"], json!("s_2"));
+    let titled =
+        host.0.log.lock().unwrap().iter().filter_map(|e| e["title"].as_str().map(String::from)).collect::<Vec<_>>();
+    assert!(titled.last().unwrap().starts_with("What I did today · "), "{titled:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }

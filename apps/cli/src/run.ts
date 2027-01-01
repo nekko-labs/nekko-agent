@@ -1,3 +1,4 @@
+import { searchConnectors } from './connector-directory.js';
 import { COMPUTER_USAGE, pairedDevices, serveComputer } from './computer.js';
 import { readFileSync } from 'node:fs';
 import { stdin } from 'node:process';
@@ -8,12 +9,16 @@ import {
   approvalPolicy,
   dataDir,
   resolveTarget,
+  terminalText,
+  remoteStatusIfShown,
   type ChatOutputEvent,
 } from './lib.js';
 import { runMcpServer } from './mcp.js';
 import { runBridgeServer } from './bridge.js';
 import { migrateCommand } from './migrate.js';
-import { resolveInstall } from './skills.js';
+import { runMonitor } from './monitor/main.mjs';
+import { connectorsCommand, nodeDevIo, pluginsCommand, pluginsDev, PLUGINS_USAGE } from './plugins.js';
+import { runSetup, setReports, terminalIo } from './setup.js';
 import { VERSION } from './version.js';
 import {
   downloadModel,
@@ -27,7 +32,7 @@ import {
   unloadModel,
   waitForDownload,
 } from './local-models.js';
-import { cliCommand, normalizeInstallTarget, triggerLabel } from '@nekko-agent/shared';
+import { cliCommand, isLocalModelProvider, normalizeInstallTarget, triggerLabel } from '@nekko-agent/shared';
 import type { AgentEvent, NewTask } from '@nekko-agent/shared';
 
 export const EXIT_CODES = {
@@ -46,7 +51,7 @@ export class CliError extends Error {
 export function exitCodeForError(message: string): number {
   if (/No provider|No model|not configured/i.test(message)) return EXIT_CODES.notConfigured;
   if (/timed out/i.test(message)) return EXIT_CODES.timeout;
-  if (/Cannot reach|HTTP 401|HTTP 403|HTTP 404|fetch failed/i.test(message)) return EXIT_CODES.unreachable;
+  if (/Cannot reach|Lost the connection|HTTP 401|HTTP 403|HTTP 404|fetch failed/i.test(message)) return EXIT_CODES.unreachable;
   return EXIT_CODES.providerFailure;
 }
 
@@ -66,16 +71,25 @@ export function parseFlags(argv: string[]): { _: string[]; flags: Record<string,
 
 const HELP = `Nekko Agent CLI (nekko-agent ${VERSION}), drive your local agent from the terminal.
 
+Start here:
+  nekko-agent setup              Choose a model for this computer and download it
+
 Usage:
   nekko-agent status|sessions|watch [--json]
   nekko-agent chat "<prompt>" [--approve guardrails|yolo|ask] [opts]
   nekko-agent workspace list|add|remove|index|search [opts]
   nekko-agent prompts|tasks|skills|tools|models [opts]
+  nekko-agent plugins list|inspect <file>|install <file> [--approve <fingerprint>]|install --git <https url> [--ref <ref>]|enable|disable|remove <id>|contributions [<id>]|surfaces [<slot>]|log|claude-code
+  nekko-agent plugin create <folder> [--template theme|prompt|skills|mcp|remote|panel|status|layout]|validate [--official] <folder|file>|dev [--official] <folder>
+  nekko-agent connectors list [--json]
+  nekko-agent connectors search [service or action] [--offset N] [--json]
   nekko-agent scheduled-task list|run <name>|trigger <command>|runs [--json]   (alias: workflow)
   nekko-agent computer serve --relay <wss://…>|list|revoke <device>
   nekko-agent train start|status|hint|stop [opts]
   nekko-agent local status|list|search|download|downloads|cancel|load|unload|start|stop
+  nekko-agent monitor [--feed <dir>]   Live view of the app: models, connections, logs
   nekko-agent mcp
+  nekko-agent reports [on|off]   Usage and crash reports: off unless you turn them on
   nekko-agent migrate [--dry-run] [--yes] [--keep-old]   Merge data from earlier installs
   nekko-agent --help | --version
 
@@ -83,13 +97,22 @@ Install: shipped with the Nekko Agent app, or npm install -g nekko-agent
 
 Target (first one that applies wins):
   --url <http://host:port>       Remote server, with --token <token>
+  --profile <name|id>            The profile to act in (or NEKKO_PROFILE). Default: the
+                                 active one; with a token, the profile the token opens
   NEKKO_URL / NEKKO_TOKEN        The same two, from the environment
   the app on this machine        Read from its cli-link.json while it is serving
   the local data directory       No server: this CLI runs the agent itself
 
+setup:
+  --model <owner/repo> [--quant Q4_K_M]   Use this model instead of choosing
+  --yes                          Take the recommended model without asking
+
 chat:
   --session <id> --new --workspace <id> --provider <id> --model <id>
+  New Model Server chats are temporary. Resuming a session keeps its history.
   --file <path>                  Read a multi-line prompt from a file
+  --in-place                     Work in the workspace folder itself. A new chat otherwise
+                                 gets a Git worktree of its own
   --approve <guardrails|yolo|ask> Approval policy (default: guardrails, or NEKKO_APPROVE)
   --json                         One JSON result object
   --stream ndjson                Typed event per line
@@ -209,19 +232,60 @@ export async function runCli(argv: string[]): Promise<void> {
   // Claude Agent's approval bridge: started by nekkod in a chat's --mcp-config, not by hand.
   // The token comes in the environment (NEKKO_BRIDGE_TOKEN), where other users can't list it; `--bridge <token>` is the older form.
   if (cmd === 'mcp' && flags.bridge) return runBridgeServer({ token: process.env.NEKKO_BRIDGE_TOKEN || value(flags, 'bridge'), url: value(flags, 'url'), tools: value(flags, 'tools') });
-  if (cmd === 'mcp') return runMcpServer({ url: value(flags, 'url'), token: value(flags, 'token') });
+  if (cmd === 'mcp') return runMcpServer({ url: value(flags, 'url'), token: value(flags, 'token'), profile: value(flags, 'profile') });
+  // Directory search is offline. It must not open a profile or start a private server.
+  if (cmd === 'connectors' && _[1] === 'search') {
+    const offset = flags.offset === undefined ? 0 : Number(value(flags, 'offset'));
+    let page;
+    try {
+      page = searchConnectors({ query: _.slice(2).join(' '), offset });
+    } catch (error) {
+      throw new CliError((error as Error).message, EXIT_CODES.usage);
+    }
+    if (isMachine(flags)) return void print(page, true);
+    console.log(`${page.total} matches. Actions are examples, not permissions.`);
+    for (const row of page.results) {
+      const routes = [row.registry, row.hypergate && `Hypergate: ${row.hypergate}`, row.native && `Nekko: ${row.native}`].filter(Boolean);
+      console.log(`${row.name} (${routes.join(', ') || row.availability})${row.actions.length ? `: ${row.actions.join('; ')}` : ''}`);
+    }
+    if (page.nextOffset !== null) console.log(`More: repeat with --offset ${page.nextOffset}`);
+    console.log(page.setup, page.private, page.community);
+    return;
+  }
   // Before getClient: building a client opens the data root, which refuses to start while an earlier profile is unmerged.
   if (cmd === 'migrate') { process.exitCode = await migrateCommand(flags); return; }
-  if (!['status', 'sessions', 'chat', 'watch', 'computer', 'workspace', 'prompts', 'tasks', 'scheduled-task', 'scheduled-tasks', 'workflow', 'workflows', 'skills', 'tools', 'models', 'local', 'train'].includes(cmd)) throw new CliError(`Unknown command: ${cmd}`, EXIT_CODES.usage);
+  // Reads the feed folder the running app fills (monitorFeed.ts); no client, no server needed.
+  if (cmd === 'monitor') { process.exitCode = await runMonitor({ feed: value(flags, 'feed'), dataDir: dataDir() }); return; }
+  if (!['setup', 'reports', 'status', 'sessions', 'chat', 'watch', 'computer', 'workspace', 'prompts', 'tasks', 'scheduled-task', 'scheduled-tasks', 'workflow', 'workflows', 'skills', 'plugins', 'plugin', 'connectors', 'tools', 'models', 'local', 'train'].includes(cmd)) throw new CliError(`Unknown command: ${cmd}`, EXIT_CODES.usage);
   // `computer serve` stays up, with the model server, until it is stopped.
-  const client = getClient({ url: value(flags, 'url'), token: value(flags, 'token'), longLived: cmd === 'computer' && _[1] === 'serve' });
+  // `computer` pairs and lists other devices, which reach every profile: the person at this computer, not one profile.
+  const client = getClient({ url: value(flags, 'url'), token: value(flags, 'token'), profile: value(flags, 'profile'), person: cmd === 'computer', longLived: cmd === 'computer' && _[1] === 'serve' });
   const json = isMachine(flags);
+  let temporaryChat: string | undefined;
+  // The running app asks about reports itself, and a server is someone else's to answer for.
+  const target = resolveTarget({ url: value(flags, 'url'), token: value(flags, 'token') });
+  const here = target.source === 'local' || target.source === 'app';
+  const io = terminalIo();
   try {
+    if (cmd === 'setup') {
+      if (!here) throw new CliError('setup chooses a model for the computer it runs on. Run it there, without --url.', EXIT_CODES.usage);
+      const ready = await runSetup(client, io, { model: value(flags, 'model') ?? _[1], quant: value(flags, 'quant'), yes: flags.yes === true, askReports: target.source === 'local' });
+      if (!ready) process.exitCode = EXIT_CODES.notConfigured;
+      return;
+    }
+    if (cmd === 'reports') {
+      const on = _[1];
+      if (on !== undefined && on !== 'on' && on !== 'off') throw new CliError('Usage: nekko-agent reports [on|off]', EXIT_CODES.usage);
+      if (on) return void (await setReports(client, io, on === 'on'));
+      const { enabled, supportCode } = await client.telemetryStatus();
+      if (json) return void print({ enabled, supportCode: supportCode ?? null }, true);
+      return void console.log(enabled ? `Usage reports are on. Support code: ${supportCode}` : 'Usage reports are off.');
+    }
     if (cmd === 'status') {
       const [s, sessions, remote] = await Promise.all([
         client.getSettings(),
         client.listSessionSummaries(),
-        client.remoteStatus(),
+        remoteStatusIfShown(client),
       ]);
       if (json) {
         return void print({
@@ -232,7 +296,6 @@ export async function runCli(argv: string[]): Promise<void> {
           remote,
         }, true);
       }
-      const target = resolveTarget({ url: value(flags, 'url'), token: value(flags, 'token') });
       const via =
         target.source === 'app'
           ? ' (the app on this machine)'
@@ -241,10 +304,10 @@ export async function runCli(argv: string[]): Promise<void> {
             : '';
       console.log(`Nekko Agent, ${target.url ?? dataDir()}${via}`);
       console.log(`Providers: ${s.providers.map((p) => `${p.label} (${p.id})`).join(', ') || 'none'}`);
-      console.log(`Default model: ${s.defaultModelId ?? '-'}`);
+      console.log(`Default model: ${s.defaultModelId ?? 'none yet. Choose one with: nekko-agent setup'}`);
       console.log(`Workspaces: ${s.workspaces.map((w) => w.name).join(', ') || 'none'}`);
       console.log(`Sessions: ${sessions.length}`);
-      console.log(`Remote relay: ${remote.enabled ? 'enabled' : 'off'}`);
+      console.log(`Remote relay: ${remote ? (remote.enabled ? 'enabled' : 'off') : 'shown in the app only (this CLI works in one profile)'}`);
       return;
     }
     if (cmd === 'sessions') {
@@ -263,28 +326,56 @@ export async function runCli(argv: string[]): Promise<void> {
       if (!list.length) return void console.log('No sessions yet.');
       for (const s of list) {
         console.log(
-          `${s.id}  ${new Date(s.updatedAt).toISOString().slice(0, 16).replace('T', ' ')}  ${s.messageCount}msg  ${s.title}`,
+          `${s.id}  ${new Date(s.updatedAt).toISOString().slice(0, 16).replace('T', ' ')}  ${s.messageCount}msg  ${terminalText(s.title)}`,
         );
       }
       return;
     }
     if (cmd === 'chat') {
       const text = await promptInput(_, flags);
-      let sessionId = value(flags, 'session');
-      if (!sessionId && !flags.new) sessionId = (await client.listSessionSummaries())[0]?.id;
-      if (!sessionId) sessionId = (await client.createSession(value(flags, 'workspace'))).id;
-      const session = await client.getSession(sessionId);
-      if (!session) throw new CliError(`Session ${sessionId} not found`, EXIT_CODES.usage);
-      const settings = await client.getSettings();
+      const resume = value(flags, 'session') || (!flags.new && (await client.listSessionSummaries())[0]?.id);
+      let settings = await client.getSettings();
+      if (here && !resume && !json && !flags.quiet && io.interactive && !settings.defaultModelId && !value(flags, 'model')) {
+        io.say('No model is set up yet, so there is nothing to answer with.\n');
+        if (!(await runSetup(client, io, { askReports: target.source === 'local' }))) {
+          process.exitCode = EXIT_CODES.notConfigured;
+          return;
+        }
+        settings = await client.getSettings();
+      }
+      const session = resume ? await client.getSession(resume) : await client.createSession(value(flags, 'workspace'));
+      if (!session) throw new CliError(`Session ${resume} not found`, EXIT_CODES.usage);
+      const sessionId = session.id;
       const { providerId, modelId } = resolveModel(settings, {
         provider: value(flags, 'provider'),
         model: value(flags, 'model'),
         sessionProvider: session.providerId,
         sessionModel: session.modelId,
       });
+      const provider = settings.providers.find((p) => p.id === providerId);
+      if (!resume && provider && isLocalModelProvider(provider)) {
+        // Deleting after the turn alone would still write the prompt during it. Confirm
+        // the host is holding this new chat in memory before giving it any text.
+        temporaryChat = sessionId;
+        await client.setSessionOptions(sessionId, { incognito: true, title: 'Model Server CLI' });
+        if ((await client.getSession(sessionId))?.incognito !== true) {
+          throw new CliError('The server could not enable a temporary chat. No prompt was sent.');
+        }
+      }
+      if (flags['in-place'] && !resume) {
+        await client.setSessionOptions(sessionId, { executionMode: 'unified', gitIsolation: false });
+        if ((await client.getSession(sessionId))?.executionMode !== 'unified') {
+          throw new CliError('The server could not confirm workspace execution for --in-place. No prompt was sent.');
+        }
+      }
       const policy = approvalPolicy(value(flags, 'approve'));
       if (!flags.quiet && !json) {
         process.stderr.write(`· session ${sessionId} · ${modelId} · approve=${policy}\n`);
+      }
+      // A command's own engine leaves the model server off, since most commands need no model. This one does.
+      if (target.source === 'local' && provider?.kind === 'llamacpp' && !(await client.engineStatus()).running) {
+        if (!flags.quiet && !json) io.say('Starting the model...');
+        await startRuntime(client, provider.id);
       }
       const result = await runChat(client, {
         sessionId,
@@ -294,7 +385,7 @@ export async function runCli(argv: string[]): Promise<void> {
         approve: policy,
         timeoutMs: value(flags, 'timeout') ? Number(value(flags, 'timeout')) * 1000 : undefined,
         onText: (t) => {
-          if (!json) process.stdout.write(t);
+          if (!json) process.stdout.write(terminalText(t));
         },
         onEvent: flags.stream === 'ndjson' ? printEvent : undefined,
       });
@@ -322,7 +413,7 @@ export async function runCli(argv: string[]): Promise<void> {
           const mapped = mapWatchEvent(e);
           if (mapped) printEvent(mapped);
         } else if (e.type === 'text') {
-          process.stdout.write(e.delta);
+          process.stdout.write(terminalText(e.delta));
         } else {
           process.stdout.write(`\n[${e.sessionId.slice(0, 8)}] ${e.type}\n`);
         }
@@ -426,6 +517,34 @@ export async function runCli(argv: string[]): Promise<void> {
       }
       throw new CliError('Usage: nekko-agent scheduled-task list|run <name>|trigger <command>|runs', EXIT_CODES.usage);
     }
+    if (cmd === 'plugins' || cmd === 'plugin') {
+      // `--official <folder>`: the parser takes the folder as the flag's value; it is the folder.
+      const official = flags.official !== undefined;
+      const args = _.slice(1);
+      if (typeof flags.official === 'string') args.splice(1, 0, flags.official);
+      if (args[0] === 'dev') {
+        if (!args[1]) throw new CliError(PLUGINS_USAGE, EXIT_CODES.usage);
+        const code = await pluginsDev(client, args[1], nodeDevIo(), { official });
+        if (code) process.exitCode = code;
+        return;
+      }
+      const res = await pluginsCommand(client, args, value(flags, 'approve'), json, {
+        official,
+        template: value(flags, 'template'),
+        id: value(flags, 'id'),
+        name: value(flags, 'name'),
+        git: flags.git === undefined ? undefined : (value(flags, 'git') ?? ''),
+        ref: value(flags, 'ref'),
+      });
+      if ('usage' in res) throw new CliError(res.usage, EXIT_CODES.usage);
+      if (res.exitCode) process.exitCode = res.exitCode;
+      return void print(res.output, json);
+    }
+    if (cmd === 'connectors') {
+      const res = await connectorsCommand(client, _.slice(1), json);
+      if ('usage' in res) throw new CliError(res.usage, EXIT_CODES.usage);
+      return void print(res.output, json);
+    }
     if (cmd === 'skills') {
       if (_[1] === 'install') {
         const id = value(flags, 'id') ?? _[2];
@@ -435,15 +554,8 @@ export async function runCli(argv: string[]): Promise<void> {
             EXIT_CODES.usage,
           );
         }
-        // Vaizer skills only install with a payload snapshot; resolve it here
-        // so the slug vaizer.app publishes (`nyaa`) works, not just built-ins.
-        const { skillId, payload } = await resolveInstall(client, id);
         return void print(
-          await client.installSkill(
-            skillId,
-            normalizeInstallTarget(value(flags, 'target')),
-            payload,
-          ),
+          await client.installSkill(id, normalizeInstallTarget(value(flags, 'target'))),
           json,
         );
       }
@@ -578,6 +690,15 @@ export async function runCli(argv: string[]): Promise<void> {
     const message = (e as Error).message;
     throw new CliError(message, exitCodeForError(message));
   } finally {
+    // Only a chat created here can be discarded. Keep a timeout or turn error
+    // intact if the connection was lost and the host cannot remove the shell.
+    if (temporaryChat) {
+      try {
+        await client.deleteSession(temporaryChat);
+      } catch {
+        console.error(`Could not remove temporary chat ${terminalText(temporaryChat)}. Check the server connection.`);
+      }
+    }
     // A local engine this command started stops with it.
     await client.close?.();
   }

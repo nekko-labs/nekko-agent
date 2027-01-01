@@ -48,6 +48,8 @@ import { ModelPicker } from './agent-console/ModelPicker.js';
 import { MODEL_LIST_TIMEOUT_MS, withTimeout } from './agent-console/modelPickerInteractions.js';
 import { RunPolicyField } from './RunPolicyField.js';
 import { CloseIcon, PlusIcon } from '../icons.js';
+import { openConnectorAccounts } from './ConnectorAccountsSettings.js';
+import { tx, useTexts, msg } from '../texts.js';
 
 /**
  * Create or edit one workflow: what it's called, when it fires, and the steps it
@@ -138,9 +140,10 @@ export function draftPatch(draft: Draft): NewWorkflow {
     prCheckout: draft.prCheckout || null,
     runPolicy: draft.runPolicy ?? null,
     steps: draft.steps.map((s) => {
-      const { providerId, modelId, allowedTools, args, ...rest } = s;
+      const { providerId, modelId, allowedTools, args, files, editable, waitHours, ...rest } = s;
       const out: WorkflowStep = { ...rest };
       if (s.kind === 'skill' && args?.trim()) out.args = args;
+      if (s.kind === 'approve') Object.assign(out, { files: files?.map((f) => f.trim()).filter(Boolean), editable, waitHours });
       if (agent(s) && providerId && modelId) Object.assign(out, { providerId, modelId });
       if (agent(s) && draft.toolAccess === 'allowlist' && allowedTools?.length) out.allowedTools = allowedTools;
       return out;
@@ -187,6 +190,7 @@ export function WorkflowEditor({
   onClose: () => void;
   onSave: (patch: NewWorkflow) => Promise<void> | void;
 }) {
+  useTexts();
   const settings = useStore((s) => s.settings);
   const setView = useStore((s) => s.setView);
   /** Connectors with stored credentials, so an action step can grey out ops it can't run. */
@@ -283,17 +287,16 @@ export function WorkflowEditor({
     });
 
   return (
-    <Modal title={workflow ? `Edit ${workflow.name}` : 'New scheduled task'} onClose={onClose} align="top" className="w-full max-w-4xl px-4">
+    <Modal title={workflow ? tx('Edit {name}', { name: workflow.name }) : tx('New scheduled task')} onClose={onClose} align="top" className="w-full max-w-4xl px-4">
       <div className="card max-h-[86vh] overflow-y-auto p-5">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
-            <h2 className="text-base font-semibold">{workflow ? 'Edit scheduled task' : 'New scheduled task'}</h2>
+            <h2 className="text-base font-semibold">{workflow ? tx('Edit scheduled task') : tx('New scheduled task')}</h2>
             <p className="mt-0.5 text-xs text-ink-faint">
-              Steps run in order unless a step routes elsewhere. Point a failure back at an earlier step to build a
-              retry loop.
+              {tx('Steps run in order unless a step routes elsewhere. Point a failure back at an earlier step to build a retry loop.')}
             </p>
           </div>
-          <button className="btn btn-ghost px-2! py-1!" aria-label="Close" onClick={onClose}>
+          <button className="btn btn-ghost px-2! py-1!" aria-label={tx('Close')} onClick={onClose}>
             <CloseIcon className="h-4 w-4" />
           </button>
         </div>
@@ -301,16 +304,16 @@ export function WorkflowEditor({
         {/* Identity */}
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <label className="block">
-            <span className="mb-1 block text-xs font-medium text-ink-soft">Name</span>
+            <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Name')}</span>
             <input
               className="input w-full"
-              placeholder="Review every new PR"
+              placeholder={tx('Review every new PR')}
               value={draft.name}
               onChange={(e) => set('name', e.target.value)}
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs font-medium text-ink-soft">Category</span>
+            <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Category')}</span>
             <input
               className="input w-full"
               list="wf-categories"
@@ -324,50 +327,50 @@ export function WorkflowEditor({
           </label>
           <label className="block sm:col-span-2">
             <span className="mb-1 block text-xs font-medium text-ink-soft">
-              Description (optional)
+              {tx('Description (optional)')}
             </span>
             <input
               className="input w-full"
-              placeholder="What this does, and when you'd want it"
+              placeholder={tx("What this does, and when you'd want it")}
               value={draft.description}
               onChange={(e) => set('description', e.target.value)}
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs font-medium text-ink-soft">Workspace</span>
+            <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Workspace')}</span>
             <select className="input w-full" value={draft.workspaceId ?? ''} onChange={(e) => set('workspaceId', e.target.value || undefined)}>
-              <option value="">(first workspace)</option>
+              <option value="">{tx('(first workspace)')}</option>
               {(settings?.workspaces ?? []).map((w) => (
                 <option key={w.id} value={w.id}>{w.name ?? w.path}</option>
               ))}
             </select>
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs font-medium text-ink-soft">Notify me</span>
+            <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Notify me')}</span>
             <select className="input w-full" value={draft.notify} onChange={(e) => set('notify', e.target.value as WorkflowNotify)}>
               {WORKFLOW_NOTIFY_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
             </select>
           </label>
           <label className="flex items-end gap-2 pb-1 sm:col-span-2">
             <input type="checkbox" checked={draft.enabled} onChange={(e) => set('enabled', e.target.checked)} />
-            <span className="text-xs">Enabled (triggers fire)</span>
+            <span className="text-xs">{tx('Enabled (triggers fire)')}</span>
           </label>
         </div>
 
         {/* How runs execute: model, local-only, tool access */}
         <div className="mt-5" data-wf-run-settings>
           <div className="flex items-baseline gap-2">
-            <h3 className="text-sm font-semibold">Runs</h3>
+            <h3 className="text-sm font-semibold">{tx('Runs|of an automation')}</h3>
             <span className="text-xs text-ink-faint">unattended: nobody is there to approve anything</span>
           </div>
           <div className="mt-2 grid gap-3 sm:grid-cols-2">
             <div className="block">
-              <span className="mb-1 block text-xs font-medium text-ink-soft">Model</span>
+              <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Model')}</span>
               <WorkflowModelField
                 providers={providers}
                 providerId={draft.providerId}
                 modelId={draft.modelId}
-                unsetLabel="Default model"
+                unsetLabel={tx('Default model')}
                 localOnly={draft.localModelOnly}
                 onChange={(providerId, modelId) => setDraft((d) => ({ ...d, providerId, modelId }))}
               />
@@ -385,7 +388,7 @@ export function WorkflowEditor({
               )}
             </div>
             <label className="block">
-              <span className="mb-1 block text-xs font-medium text-ink-soft">Tool access</span>
+              <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Tool access')}</span>
               <select
                 className="input w-full"
                 data-wf-tool-access
@@ -407,17 +410,16 @@ export function WorkflowEditor({
                 onChange={(e) => set('localModelOnly', e.target.checked)}
               />
               <span className="text-xs">
-                Local models only
+                {tx('Local models only')}
                 <span className="block text-2xs text-ink-faint">
-                  Steps run only on a model server on this computer, with no internet tools or connectors. A cloud model is
-                  refused, never used as a fallback.
+                  Steps run only on a model server on this computer, with no internet tools or connectors. A cloud model is refused, never used as a fallback.
                 </span>
               </span>
             </label>
             <RunPolicyField
               value={draft.runPolicy}
               local={runsLocally}
-              note="Pull request, push, Slack, connector and webhook events, and the Run button, never wait."
+              note={tx('Pull request, push, Slack, connector and webhook events, and the Run button, never wait.')}
               onChange={(v) => set('runPolicy', v)}
             />
             <label className="flex items-start gap-2 sm:col-span-2">
@@ -429,17 +431,14 @@ export function WorkflowEditor({
                 onChange={(e) => set('prCheckout', e.target.checked)}
               />
               <span className="text-xs">
-                Check out the pull request
+                {tx('Check out the pull request')}
                 <span className="block text-2xs text-ink-faint">
-                  A run started by a pull request works in a checkout of its head made for that run and removed when it ends;
-                  your own checkout is never touched. A PR from a fork, or from someone who cannot push to the repo, gets
-                  read-only tools: no package manager, build, linter or script runs its code.
+                  A run started by a pull request works in a checkout of its head made for that run and removed when it ends; your own checkout is never touched. A PR from a fork, or from someone who cannot push to the repo, gets read-only tools: no package manager, build, linter or script runs its code.
                 </span>
               </span>
             </label>
             <p className="text-2xs text-ink-faint sm:pt-0.5">
-              Approvals are denied automatically in runs: a step that would need one gets the refusal as its tool result and
-              carries on. Shell and action steps you write here still run.
+              Approvals are denied automatically in runs: a step that would need one gets the refusal as its tool result and carries on. Shell and action steps you write here still run.
             </p>
           </div>
         </div>
@@ -447,8 +446,8 @@ export function WorkflowEditor({
         {/* Canvas preview */}
         <div className="mt-5">
           <div className="flex items-baseline gap-2">
-            <h3 className="text-sm font-semibold">The graph</h3>
-            <span className="text-xs text-ink-faint">updates as you edit</span>
+            <h3 className="text-sm font-semibold">{tx('The graph')}</h3>
+            <span className="text-xs text-ink-faint">{tx('updates as you edit')}</span>
           </div>
           <div className="mt-2">
             <WorkflowCanvas
@@ -460,8 +459,9 @@ export function WorkflowEditor({
           </div>
           {unreachable.size > 0 && (
             <p className="mt-2 text-xs" style={{ color: 'var(--warning)' }}>
-              {unreachable.size} step{unreachable.size === 1 ? '' : 's'} can never run: nothing routes to{' '}
-              {draft.steps.filter((s) => unreachable.has(s.id)).map((s) => `"${s.name}"`).join(', ')}.
+              {unreachable.size === 1
+                ? tx('1 step can never run: nothing routes to {names}.', { names: draft.steps.filter((s) => unreachable.has(s.id)).map((s) => `"${s.name}"`).join(', ') })
+                : tx('{n} steps can never run: nothing routes to {names}.', { n: unreachable.size, names: draft.steps.filter((s) => unreachable.has(s.id)).map((s) => `"${s.name}"`).join(', ') })}
             </p>
           )}
         </div>
@@ -469,16 +469,16 @@ export function WorkflowEditor({
         {/* Steps */}
         <div className="mt-5" data-wf-steps>
           <div className="flex items-baseline gap-2">
-            <h3 className="text-sm font-semibold">Steps</h3>
+            <h3 className="text-sm font-semibold">{tx('Steps')}</h3>
             <span className="text-xs text-ink-faint">{draft.steps.length}</span>
             <button className="btn btn-outline ml-auto px-2! py-1! text-xs" onClick={addStep}>
-              <PlusIcon className="h-3 w-3" /> Add step
+              <PlusIcon className="h-3 w-3" /> {tx('Add step')}
             </button>
           </div>
           <div className="mt-2 space-y-2">
             {draft.steps.length === 0 && (
               <p className="rounded-xl border border-dashed border-line px-4 py-3 text-xs text-ink-faint">
-                A scheduled task needs at least one step.
+                {tx('A scheduled task needs at least one step.')}
               </p>
             )}
             {draft.steps.map((step, i) => (
@@ -497,7 +497,7 @@ export function WorkflowEditor({
                 toolAccess={draft.toolAccess}
                 isLocal={isLocal}
                 modelLabel={labelOf}
-                onGoConnectors={() => { onClose(); setView('connectors'); }}
+                onGoConnectors={() => { onClose(); openConnectorAccounts(); }}
                 onPatch={(patch) => patchStep(step.id, patch)}
                 onRemove={() => removeStep(step.id)}
                 onMove={(d) => moveStep(step.id, d)}
@@ -511,19 +511,19 @@ export function WorkflowEditor({
         {/* Triggers */}
         <div className="mt-5">
           <div className="flex items-baseline gap-2">
-            <h3 className="text-sm font-semibold">Triggers</h3>
-            <span className="text-xs text-ink-faint">what starts it</span>
+            <h3 className="text-sm font-semibold">{tx('Triggers')}</h3>
+            <span className="text-xs text-ink-faint">{tx('what starts it')}</span>
             <button
               className="btn btn-outline ml-auto px-2! py-1! text-xs"
               onClick={() => set('triggers', [...draft.triggers, { id: newStepId('trg'), kind: 'manual' }])}
             >
-              <PlusIcon className="h-3 w-3" /> Add trigger
+              <PlusIcon className="h-3 w-3" /> {tx('Add trigger')}
             </button>
           </div>
           <div className="mt-2 space-y-2">
             {draft.triggers.length === 0 && (
               <p className="rounded-xl border border-dashed border-line px-4 py-3 text-xs text-ink-faint">
-                No triggers, so this only runs when you press Run.
+                {tx('No triggers, so this only runs when you press Run.')}
               </p>
             )}
             {draft.triggers.map((trigger) => (
@@ -540,12 +540,12 @@ export function WorkflowEditor({
 
         <div className="mt-5 flex items-center gap-2 border-t border-line pt-4">
           <button className="btn btn-primary" disabled={!canSave} onClick={() => void save()}>
-            {workflow ? 'Save changes' : 'Create scheduled task'}
+            {workflow ? tx('Save changes') : tx('Create scheduled task')}
           </button>
-          <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
-          {!draft.name.trim() && <span className="text-xs text-ink-faint">A name is required.</span>}
+          <button className="btn btn-ghost" onClick={onClose}>{tx('Cancel')}</button>
+          {!draft.name.trim() && <span className="text-xs text-ink-faint">{tx('A name is required.')}</span>}
           {draft.name.trim() && draft.steps.length === 0 && (
-            <span className="text-xs text-ink-faint">Add at least one step.</span>
+            <span className="text-xs text-ink-faint">{tx('Add at least one step.')}</span>
           )}
         </div>
       </div>
@@ -555,10 +555,10 @@ export function WorkflowEditor({
 
 /** The skill picker's groups, in the order a step resolves a name. */
 export const SKILL_GROUPS: Array<{ source: NonNullable<SkillDef['source']>; label: string }> = [
-  { source: 'builtin', label: 'Built-in' },
-  { source: 'installed', label: 'Installed' },
-  { source: 'external', label: 'Claude Code skills' },
-  { source: 'plugin', label: 'Plugins' },
+  { source: 'builtin', label: msg('Built-in') },
+  { source: 'installed', label: msg('Installed') },
+  { source: 'external', label: msg('Claude Code skills') },
+  { source: 'plugin', label: msg('Plugins') },
 ];
 
 /** Where a skill lives, for the picker: a plugin's name and version, else its folder. */
@@ -566,7 +566,8 @@ export function skillSourceLabel(s: SkillDef): string | undefined {
   const o = s.origin;
   if (s.source === 'plugin' && o?.plugin) {
     const at = [o.marketplace && `@${o.marketplace}`, o.version && ` ${o.version}`].filter(Boolean).join('');
-    return `${o.kind === 'command' ? 'Command' : 'Skill'} from ${o.plugin}${at} · ${s.pluginRoot ?? o.dir}`;
+    const from = { plugin: `${o.pluginName ?? o.plugin}${at}`, dir: `${s.pluginRoot ?? o.dir}` };
+    return o.kind === 'command' ? tx('Command from {plugin} · {dir}', from) : tx('Skill from {plugin} · {dir}', from);
   }
   return o?.dir;
 }
@@ -587,13 +588,13 @@ function SkillStepFields({
   return (
     <div className="grid gap-2" data-step-skill>
       <select className="input w-full text-xs" value={picked?.id ?? step.run} onChange={(e) => onPatch({ run: e.target.value })}>
-        <option value="">Pick a skill…</option>
-        {missing && <option value={step.run}>{step.run} (not found)</option>}
+        <option value="">{tx('Pick a skill…')}</option>
+        {missing && <option value={step.run}>{tx('{name} (not found)', { name: step.run })}</option>}
         {SKILL_GROUPS.map((g) => {
           const list = skills.filter((s) => (s.source ?? 'installed') === g.source);
           if (!list.length) return null;
           return (
-            <optgroup key={g.source} label={g.label}>
+            <optgroup key={g.source} label={tx(g.label)}>
               {list.map((s) => <option key={s.id} value={s.id}>/{s.name}: {s.description}</option>)}
             </optgroup>
           );
@@ -602,11 +603,11 @@ function SkillStepFields({
       {where && <p className="truncate font-mono text-2xs text-ink-faint" title={where} data-step-skill-source>{where}</p>}
       {missing && (
         <p className="text-2xs" style={{ color: 'var(--warning)' }}>
-          No skill named {step.run} is available here. Install or enable it, or pick another.
+          {tx('No skill named {name} is available here. Install or enable it, or pick another.', { name: step.run })}
         </p>
       )}
       <label className="block">
-        <span className="mb-1 block text-xs font-medium text-ink-soft">Arguments</span>
+        <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Arguments')}</span>
         <input
           className="input w-full font-mono text-xs"
           data-step-args
@@ -615,8 +616,7 @@ function SkillStepFields({
           onChange={(e) => onPatch({ args: e.target.value || undefined })}
         />
         <span className="mt-0.5 block text-2xs text-ink-faint">
-          Fills the skill's $ARGUMENTS ($1, $2… word by word). Templates such as {'{{trigger.number}}'} are filled in when the
-          step runs.
+          {tx("Fills the skill's $ARGUMENTS ($1, $2… word by word).")} {tx('Templates such as {example} are filled in when the step runs.', { example: '{{trigger.number}}' })}
         </span>
       </label>
     </div>
@@ -665,7 +665,7 @@ function StepEditor({
         <span className="font-mono text-2xs text-ink-faint">{index + 1}</span>
         <input
           className="input min-w-0 flex-1 py-1! text-xs"
-          placeholder="Step name"
+          placeholder={tx('Step name')}
           value={step.name}
           onChange={(e) => onPatch({ name: e.target.value })}
         />
@@ -680,14 +680,14 @@ function StepEditor({
           {WORKFLOW_STEP_KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}
         </select>
         <span className="flex shrink-0 items-center gap-1">
-          <button className="btn btn-ghost px-2! py-1! text-xs" disabled={index === 0} aria-label="Move up" onClick={() => onMove(-1)}>↑</button>
-          <button className="btn btn-ghost px-2! py-1! text-xs" disabled={index === total - 1} aria-label="Move down" onClick={() => onMove(1)}>↓</button>
-          <button className="btn btn-ghost px-2! py-1! text-xs text-danger" aria-label="Remove step" onClick={onRemove}>✕</button>
+          <button className="btn btn-ghost px-2! py-1! text-xs" disabled={index === 0} aria-label={tx('Move up')} onClick={() => onMove(-1)}>↑</button>
+          <button className="btn btn-ghost px-2! py-1! text-xs" disabled={index === total - 1} aria-label={tx('Move down')} onClick={() => onMove(1)}>↓</button>
+          <button className="btn btn-ghost px-2! py-1! text-xs text-danger" aria-label={tx('Remove step')} onClick={onRemove}>✕</button>
         </span>
       </div>
       {kindMeta && <p className="mt-1 text-2xs text-ink-faint">{kindMeta.hint}</p>}
       {unreachable && (
-        <p className="mt-1 text-2xs" style={{ color: 'var(--warning)' }}>Nothing routes here, so this step never runs.</p>
+        <p className="mt-1 text-2xs" style={{ color: 'var(--warning)' }}>{tx('Nothing routes here, so this step never runs.')}</p>
       )}
 
       {/* What it runs, per kind */}
@@ -695,7 +695,7 @@ function StepEditor({
         {step.kind === 'prompt' && (
           <textarea
             className="input min-h-[56px] w-full resize-y text-xs"
-            placeholder="What the agent should do in this step"
+            placeholder={tx('What the agent should do in this step')}
             value={step.run}
             onChange={(e) => onPatch({ run: e.target.value })}
           />
@@ -710,16 +710,42 @@ function StepEditor({
             />
             <input
               className="input w-full text-xs"
-              placeholder="working dir (optional)"
+              placeholder={tx('working dir (optional)')}
               value={step.cwd ?? ''}
               onChange={(e) => onPatch({ cwd: e.target.value || undefined })}
             />
           </div>
         )}
+        {step.kind === 'approve' && (
+          <>
+            <textarea
+              className="input min-h-[56px] w-full resize-y text-xs"
+              placeholder={tx('What to show you. An earlier step\'s answer: {{steps.draft.output}}')}
+              value={step.run}
+              onChange={(e) => onPatch({ run: e.target.value })}
+            />
+            <textarea
+              className="input mt-2 min-h-[34px] w-full resize-y text-xs"
+              placeholder={tx('Files to show with it, one per line (optional)')}
+              value={step.files?.join('\n') ?? ''}
+              onChange={(e) => onPatch({ files: e.target.value ? e.target.value.split('\n') : undefined })}
+            />
+            <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-ink-soft">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={!!step.editable} onChange={(e) => onPatch({ editable: e.target.checked || undefined })} />
+                {tx('Let me change the text first')}
+              </label>
+              <label className="flex items-center gap-2">
+                {tx('Hours to wait for an answer')}
+                <input type="number" min={1} max={720} className="input w-20 py-1! tabular-nums" placeholder="72" value={step.waitHours ?? ''} onChange={(e) => onPatch({ waitHours: Number(e.target.value) || undefined })} />
+              </label>
+            </div>
+          </>
+        )}
         {step.kind === 'skill' && <SkillStepFields step={step} skills={skills} onPatch={onPatch} />}
         {step.kind === 'workflow' && (
           <select className="input w-full text-xs" value={step.run} onChange={(e) => onPatch({ run: e.target.value })}>
-            <option value="">Pick a scheduled task…</option>
+            <option value="">{tx('Pick a scheduled task…')}</option>
             {workflows.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
           </select>
         )}
@@ -734,7 +760,7 @@ function StepEditor({
         {(step.kind === 'prompt' || step.kind === 'skill') && (
           <input
             className="input mt-2 w-full text-xs"
-            placeholder="Extra context for this step (optional)"
+            placeholder={tx('Extra context for this step (optional)')}
             value={step.with ?? ''}
             onChange={(e) => onPatch({ with: e.target.value || undefined })}
           />
@@ -742,12 +768,12 @@ function StepEditor({
         {(step.kind === 'prompt' || step.kind === 'skill') && (
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             <div className="block">
-              <span className="mb-1 block text-xs font-medium text-ink-soft">Model</span>
+              <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Model')}</span>
               <WorkflowModelField
                 providers={providers}
                 providerId={step.providerId}
                 modelId={step.modelId}
-                unsetLabel="Use the task's model"
+                unsetLabel={tx("Use the task's model")}
                 localOnly={localOnly}
                 onChange={(providerId, modelId) => onPatch({ providerId, modelId })}
               />
@@ -759,7 +785,7 @@ function StepEditor({
             </div>
             {toolAccess === 'allowlist' && (
               <label className="block">
-                <span className="mb-1 block text-xs font-medium text-ink-soft">Allowed tools</span>
+                <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Allowed tools')}</span>
                 <textarea
                   className="input min-h-[36px] w-full resize-y font-mono text-xs"
                   data-step-allowed-tools
@@ -780,8 +806,7 @@ function StepEditor({
                   </span>
                 )}
                 <span className="mt-0.5 block text-2xs text-ink-faint">
-                  Claude Code syntax. Commands match by their words; chaining, substitution and redirection never match. gh and git
-                  stay read-only.
+                  Claude Code syntax. Commands match by their words; chaining, substitution and redirection never match. gh and git stay read-only.
                 </span>
               </label>
             )}
@@ -792,7 +817,7 @@ function StepEditor({
       {/* Retry + routing */}
       <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <label className="block">
-          <span className="mb-1 block text-xs font-medium text-ink-soft">Retries</span>
+          <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Retries')}</span>
           <input
             type="number"
             min={0}
@@ -803,7 +828,7 @@ function StepEditor({
           />
         </label>
         <label className="block">
-          <span className="mb-1 block text-xs font-medium text-ink-soft">Timeout (s)</span>
+          <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Timeout (s)')}</span>
           <input
             type="number"
             min={0}
@@ -814,19 +839,19 @@ function StepEditor({
           />
         </label>
         <RouteSelect
-          label="On success"
+          label={tx('On success')}
           value={step.onSuccess}
           steps={steps}
           selfId={step.id}
-          defaultLabel={index === total - 1 ? 'Finish the run' : `Next step (${steps[index + 1]?.name || '—'})`}
+          defaultLabel={index === total - 1 ? tx('Finish the run') : tx('Next step ({name})', { name: steps[index + 1]?.name || '—' })}
           onChange={(t) => onPatch({ onSuccess: t })}
         />
         <RouteSelect
-          label="On failure"
+          label={tx('On failure')}
           value={step.onFailure}
           steps={steps}
           selfId={step.id}
-          defaultLabel={step.continueOnError ? 'Carry on' : 'Fail the run'}
+          defaultLabel={step.continueOnError ? tx('Carry on') : tx('Fail the run')}
           onChange={(t) => onPatch({ onFailure: t })}
         />
       </div>
@@ -836,7 +861,7 @@ function StepEditor({
           checked={!!step.continueOnError}
           onChange={(e) => onPatch({ continueOnError: e.target.checked || undefined })}
         />
-        <span className="text-xs text-ink-soft">Keep going even if this step fails</span>
+        <span className="text-xs text-ink-soft">{tx('Keep going even if this step fails')}</span>
       </label>
       {(step.kind === 'prompt' || step.kind === 'skill') && (
         <label className="mt-1 flex items-center gap-2" title="For a step that reads text someone else wrote. Later steps share the chat, so keep it last.">
@@ -895,14 +920,14 @@ function ActionStepFields({
         // fields the op never reads.
         onChange={(e) => onPatch({ run: e.target.value, params: undefined })}
       >
-        <option value="">Pick an action…</option>
+        <option value="">{tx('Pick an action…')}</option>
         {groups.map((g) => (
           <optgroup key={g.label} label={g.label}>
             {g.ops.map((a) => {
               const blocked = !!a.connector && !connectedKinds.has(a.connector);
               return (
                 <option key={a.op} value={a.op} disabled={blocked}>
-                  {a.label}{blocked ? ` (connect ${a.group} first)` : ''}
+                  {a.label}{blocked ? ` ${tx('(connect {group} first)', { group: a.group })}` : ''}
                 </option>
               );
             })}
@@ -912,8 +937,8 @@ function ActionStepFields({
       {spec?.hint && <p className="text-2xs text-ink-faint">{spec.hint}</p>}
       {needsConnector && (
         <p className="text-xs" style={{ color: 'var(--warning)' }}>
-          {connectorLabel} isn't connected, so this step can't run yet.{' '}
-          <button className="underline" onClick={onGoConnectors}>Connect it</button>
+          {tx("{connector} isn't connected, so this step can't run yet.", { connector: `${connectorLabel}` })}{' '}
+          <button className="underline" onClick={onGoConnectors}>{tx('Connect it')}</button>
           {' '}— closing the editor discards this draft.
         </p>
       )}
@@ -946,7 +971,7 @@ function ActionStepFields({
       )}
       {spec && (
         <p className="text-2xs text-ink-faint">
-          Values can interpolate the run: <code className="font-mono">{'{{trigger.branch}}'}</code>,{' '}
+          {tx('Values can interpolate the run:')} <code className="font-mono">{'{{trigger.branch}}'}</code>,{' '}
           <code className="font-mono">{'{{steps.<stepId>.output}}'}</code>,{' '}
           <code className="font-mono">{'{{run.status}}'}</code>.
         </p>
@@ -958,7 +983,7 @@ function ActionStepFields({
 const POLLABLE_CONNECTORS: ConnectorKind[] = ['slack', 'linear', 'jira', 'github', 'gitlab'];
 
 function connectorLabel(kind: ConnectorKind | undefined): string {
-  if (!kind) return 'Connector';
+  if (!kind) return tx('Connector');
   return CONNECTOR_CATALOG.find((c) => c.kind === kind)?.label ?? kind;
 }
 
@@ -979,20 +1004,20 @@ function ConnectorTriggerFields({
   return (
     <div className="mt-2 grid gap-2 sm:grid-cols-2">
       <label className="block">
-        <span className="mb-1 block text-xs font-medium text-ink-soft">Connector</span>
+        <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Connector')}</span>
         <select
           className="input w-full py-1! text-xs"
           value={trigger.connector ?? ''}
           onChange={(e) => onPatch({ connector: e.target.value as ConnectorKind, event: undefined, channel: undefined, repo: undefined, action: undefined, actor: undefined })}
         >
-          <option value="">Pick a connector…</option>
+          <option value="">{tx('Pick a connector…')}</option>
           {POLLABLE_CONNECTORS.map((k) => (
             <option key={k} value={k}>{connectorLabel(k)}</option>
           ))}
         </select>
       </label>
       <label className="block">
-        <span className="mb-1 block text-xs font-medium text-ink-soft">Event type</span>
+        <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Event type')}</span>
         <input
           className="input w-full text-xs"
           placeholder={trigger.connector === 'slack' ? 'message' : 'issue'}
@@ -1009,7 +1034,7 @@ function ConnectorTriggerFields({
         )}
       </label>
       <label className="block">
-        <span className="mb-1 block text-xs font-medium text-ink-soft">Poll every N minutes</span>
+        <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Poll every N minutes')}</span>
         <input
           type="number"
           min={1}
@@ -1018,14 +1043,14 @@ function ConnectorTriggerFields({
           value={intervalMin}
           onChange={(e) => onPatch({ pollIntervalMs: Number(e.target.value) ? Number(e.target.value) * 60_000 : undefined })}
         />
-        {trigger.pollIntervalMs && <span className="mt-1 block text-2xs text-ink-faint">Polls every {formatEvery(trigger.pollIntervalMs)}.</span>}
+        {trigger.pollIntervalMs && <span className="mt-1 block text-2xs text-ink-faint">{tx('Polls every {interval}.', { interval: formatEvery(trigger.pollIntervalMs) })}</span>}
       </label>
       {isChannel && (
         <label className="block">
-          <span className="mb-1 block text-xs font-medium text-ink-soft">Channel</span>
+          <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Channel')}</span>
           <input
             className="input w-full text-xs"
-            placeholder={trigger.connector === 'slack' ? '#builds or a channel id' : 'channel id'}
+            placeholder={trigger.connector === 'slack' ? tx('#builds or a channel id') : tx('channel id')}
             value={trigger.channel ?? ''}
             onChange={(e) => onPatch({ channel: e.target.value || undefined })}
           />
@@ -1033,10 +1058,10 @@ function ConnectorTriggerFields({
       )}
       {isRepo && (
         <label className="block">
-          <span className="mb-1 block text-xs font-medium text-ink-soft">Repo / project</span>
+          <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Repo / project')}</span>
           <input
             className="input w-full text-xs"
-            placeholder={pollEvent ? 'owner/name (required)' : 'owner/name (any)'}
+            placeholder={pollEvent ? tx('owner/name (required)') : tx('owner/name (any)')}
             value={trigger.repo ?? ''}
             onChange={(e) => onPatch({ repo: e.target.value || undefined })}
           />
@@ -1049,25 +1074,25 @@ function ConnectorTriggerFields({
             checked={!!trigger.includeDrafts}
             onChange={(e) => onPatch({ includeDrafts: e.target.checked || undefined })}
           />
-          <span className="text-xs text-ink-soft">Include draft PRs</span>
+          <span className="text-xs text-ink-soft">{tx('Include draft PRs')}</span>
         </label>
       )}
       {isGitHub && (
         <>
           <label className="block">
-            <span className="mb-1 block text-xs font-medium text-ink-soft">Action</span>
+            <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Action')}</span>
             <input
               className="input w-full text-xs"
-              placeholder="opened (any)"
+              placeholder={tx('opened (any)')}
               value={trigger.action ?? ''}
               onChange={(e) => onPatch({ action: e.target.value.trim() || undefined })}
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs font-medium text-ink-soft">Only by</span>
+            <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Only by')}</span>
             <input
               className="input w-full text-xs"
-              placeholder="GitHub username (anyone)"
+              placeholder={tx('GitHub username (anyone)')}
               value={trigger.actor ?? ''}
               onChange={(e) => onPatch({ actor: e.target.value.trim() || undefined })}
             />
@@ -1075,16 +1100,16 @@ function ConnectorTriggerFields({
         </>
       )}
       <label className="block sm:col-span-2">
-        <span className="mb-1 block text-xs font-medium text-ink-soft">Filter</span>
+        <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Filter')}</span>
         <input
           className="input w-full text-xs"
-          placeholder="Optional substring filter on the event text or payload"
+          placeholder={tx('Optional substring filter on the event text or payload')}
           value={trigger.filter ?? ''}
           onChange={(e) => onPatch({ filter: e.target.value || undefined })}
         />
       </label>
       <p className="text-2xs text-ink-faint sm:col-span-2">
-        The connector must be connected under Connectors. Nekko Agent polls it on the interval and starts a run for each new matching event.
+        {tx('The connector must be connected under Connectors. Nekko Agent polls it on the interval and starts a run for each new matching event.')}
       </p>
     </div>
   );
@@ -1109,7 +1134,7 @@ function WebhookTriggerFields({
   return (
     <div className="mt-2 grid gap-2 sm:grid-cols-2">
       <label className="block sm:col-span-2">
-        <span className="mb-1 block text-xs font-medium text-ink-soft">Webhook secret</span>
+        <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Webhook secret')}</span>
         <div className="flex gap-2">
           <input
             className="input w-full font-mono text-xs"
@@ -1122,7 +1147,7 @@ function WebhookTriggerFields({
             className="btn btn-outline shrink-0 px-2! py-1! text-xs"
             onClick={() => onPatch({ webhookSecret: newWebhookSecret() })}
           >
-            Regenerate
+            {tx('Regenerate')}
           </button>
         </div>
         <p className="mt-1 text-2xs text-ink-faint">
@@ -1130,12 +1155,12 @@ function WebhookTriggerFields({
         </p>
       </label>
       <div className="block sm:col-span-2">
-        <span className="mb-1 block text-xs font-medium text-ink-soft">Webhook URL</span>
+        <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Webhook URL')}</span>
         <code className="block break-all rounded-lg border border-line bg-(--surface) px-3 py-1 font-mono text-2xs text-ink-soft">
           POST https://&lt;your-host&gt;/api/hooks/{slug}?key={secret}
         </code>
         <p className="mt-1 text-2xs text-ink-faint">
-          Requires the server edition or a reachable URL. The desktop can opt in to a loopback listener (127.0.0.1:1441) under Settings → Experimental.
+          {tx('Requires the server edition or a reachable URL. The desktop can opt in to a loopback listener (127.0.0.1:1441) under Settings → Developer → Experimental.')}
         </p>
       </div>
     </div>
@@ -1169,13 +1194,13 @@ function RouteSelect({
           onChange({ goto: 'step', stepId: v.slice('step:'.length) });
         }}
       >
-        <option value="default">Default ({defaultLabel})</option>
-        <option value="next">Next step</option>
-        <option value="end">Finish, successfully</option>
-        <option value="fail">Stop, as a failure</option>
+        <option value="default">{tx('Default ({label})', { label: defaultLabel })}</option>
+        <option value="next">{tx('Next step')}</option>
+        <option value="end">{tx('Finish, successfully')}</option>
+        <option value="fail">{tx('Stop, as a failure')}</option>
         {steps.map((s) => (
           <option key={s.id} value={`step:${s.id}`}>
-            Go to: {s.name || '(unnamed)'}{s.id === selfId ? ' (itself)' : ''}
+            {tx('Go to: {name}', { name: s.name || tx('(unnamed)') })}{s.id === selfId ? ` ${tx('(itself)')}` : ''}
           </option>
         ))}
       </select>
@@ -1216,33 +1241,49 @@ function TriggerEditor({
         <span className="min-w-0 flex-1 truncate text-xs text-ink-faint">{meta?.hint}</span>
         <label className="flex shrink-0 items-center gap-2">
           <input type="checkbox" checked={trigger.enabled !== false} onChange={(e) => onPatch({ enabled: e.target.checked })} />
-          <span className="text-xs">Armed</span>
+          <span className="text-xs">{tx('Armed')}</span>
         </label>
-        <button className="btn btn-ghost px-2! py-1! text-xs text-danger" aria-label="Remove trigger" onClick={onRemove}>✕</button>
+        <button className="btn btn-ghost px-2! py-1! text-xs text-danger" aria-label={tx('Remove trigger')} onClick={onRemove}>✕</button>
       </div>
 
       {trigger.kind === 'schedule' && (
+        <label className="mt-2 block">
+          <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Once, at')}</span>
+          <input
+            type="datetime-local"
+            className="input w-full text-xs sm:w-56"
+            value={trigger.runAt ? localTime(trigger.runAt) : ''}
+            onChange={(e) => {
+              const at = e.target.value ? new Date(e.target.value).getTime() : NaN;
+              onPatch(Number.isNaN(at) ? { runAt: undefined, cron: undefined } : { runAt: at, cron: undefined, intervalMs: undefined, startAt: undefined });
+            }}
+          />
+          {trigger.runAt && <span className="mt-1 block text-2xs text-ink-faint">{tx('Clear the time to make it repeat.')}</span>}
+        </label>
+      )}
+
+      {trigger.kind === 'schedule' && !trigger.runAt && (
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           <label className="block">
-            <span className="mb-1 block text-xs font-medium text-ink-soft">Cron</span>
+            <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Cron')}</span>
             <input
               className="input w-full font-mono text-xs"
               placeholder="0 3 * * *"
               value={trigger.cron ?? ''}
-              onChange={(e) => onPatch({ cron: e.target.value || undefined })}
+              onChange={(e) => onPatch({ cron: e.target.value || undefined, startAt: undefined })}
             />
             {trigger.cron && !cronValid && (
               <span className="mt-1 block text-2xs text-danger">
-                Not a valid 5-field expression (minute hour day month weekday).
+                {tx('Not a valid 5-field expression (minute hour day month weekday).')}
               </span>
             )}
             {nextFire && (
-              <span className="mt-1 block text-2xs text-ink-faint">Next: {new Date(nextFire).toLocaleString()}</span>
+              <span className="mt-1 block text-2xs text-ink-faint">{tx('Next: {when}', { when: new Date(nextFire).toLocaleString() })}</span>
             )}
           </label>
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-ink-soft">
-              Or every N minutes
+              {tx('Or every N minutes')}
             </span>
             <input
               type="number"
@@ -1251,19 +1292,19 @@ function TriggerEditor({
               placeholder="60"
               disabled={!!trigger.cron}
               value={trigger.intervalMs ? Math.round(trigger.intervalMs / 60_000) : ''}
-              onChange={(e) => onPatch({ intervalMs: Number(e.target.value) ? Number(e.target.value) * 60_000 : undefined })}
+              onChange={(e) => onPatch({ intervalMs: Number(e.target.value) ? Number(e.target.value) * 60_000 : undefined, startAt: undefined })}
             />
             {trigger.intervalMs && !trigger.cron && (
-              <span className="mt-1 block text-2xs text-ink-faint">Runs every {formatEvery(trigger.intervalMs)}.</span>
+              <span className="mt-1 block text-2xs text-ink-faint">{tx('Runs every {interval}.', { interval: formatEvery(trigger.intervalMs) })}</span>
             )}
-            {trigger.cron && <span className="mt-1 block text-2xs text-ink-faint">Cron takes precedence.</span>}
+            {trigger.cron && <span className="mt-1 block text-2xs text-ink-faint">{tx('Cron takes precedence.')}</span>}
           </label>
         </div>
       )}
 
       {trigger.kind === 'cli' && (
         <label className="mt-2 block">
-          <span className="mb-1 block text-xs font-medium text-ink-soft">Command</span>
+          <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Command')}</span>
           <input
             className="input w-full font-mono text-xs"
             placeholder={slugSource ? cliCommand({ name: slugSource } as Workflow, undefined) : 'task-name'}
@@ -1271,7 +1312,7 @@ function TriggerEditor({
             onChange={(e) => onPatch({ command: e.target.value || undefined })}
           />
           <span className="mt-1 block text-2xs text-ink-faint">
-            Run it with <code className="font-mono">nekko-agent scheduled-task trigger {trigger.command?.trim() || (slugSource ? cliCommand({ name: slugSource } as Workflow, undefined) : '<command>')}</code>
+            {tx('Run it with')} <code className="font-mono">nekko-agent scheduled-task trigger {trigger.command?.trim() || (slugSource ? cliCommand({ name: slugSource } as Workflow, undefined) : '<command>')}</code>
           </span>
         </label>
       )}
@@ -1279,7 +1320,7 @@ function TriggerEditor({
       {trigger.kind === 'slack' && (
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           <label className="block">
-            <span className="mb-1 block text-xs font-medium text-ink-soft">Channel</span>
+            <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Channel')}</span>
             <input
               className="input w-full text-xs"
               placeholder="builds"
@@ -1289,11 +1330,11 @@ function TriggerEditor({
           </label>
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-ink-soft">
-              Only when it contains
+              {tx('Only when it contains')}
             </span>
             <input
               className="input w-full text-xs"
-              placeholder="ship it"
+              placeholder={tx('ship it')}
               value={trigger.keyword ?? ''}
               onChange={(e) => onPatch({ keyword: e.target.value || undefined })}
             />
@@ -1305,7 +1346,7 @@ function TriggerEditor({
         <div className="mt-2 space-y-2">
           <div className="grid gap-2 sm:grid-cols-3">
             <label className="block">
-              <span className="mb-1 block text-xs font-medium text-ink-soft">Provider</span>
+              <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Provider')}</span>
               <select
                 className="input w-full py-1! text-xs"
                 value={trigger.provider ?? 'github'}
@@ -1315,19 +1356,19 @@ function TriggerEditor({
               </select>
             </label>
             <label className="block">
-              <span className="mb-1 block text-xs font-medium text-ink-soft">Repo</span>
+              <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Repo')}</span>
               <input
                 className="input w-full text-xs"
-                placeholder="owner/name (any)"
+                placeholder={tx('owner/name (any)')}
                 value={trigger.repo ?? ''}
                 onChange={(e) => onPatch({ repo: e.target.value || undefined })}
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-xs font-medium text-ink-soft">Branches</span>
+              <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Branches')}</span>
               <input
                 className="input w-full text-xs"
-                placeholder="main, release/* (any)"
+                placeholder={tx('main, release/* (any)')}
                 value={(trigger.branches ?? []).join(', ')}
                 onChange={(e) => {
                   const list = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
@@ -1337,7 +1378,7 @@ function TriggerEditor({
             </label>
           </div>
           <div>
-            <span className="mb-1 block text-xs font-medium text-ink-soft">Events</span>
+            <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Events')}</span>
             <div className="flex flex-wrap gap-2">
               {GIT_EVENTS.map((e) => {
                 const on = events.has(e.id);
@@ -1359,7 +1400,7 @@ function TriggerEditor({
               })}
             </div>
             <p className="mt-1 text-2xs text-ink-faint">
-              {events.size === 0 ? 'No events picked, so any event from this provider starts it.' : `${events.size} selected.`}
+              {events.size === 0 ? tx('No events picked, so any event from this provider starts it.') : events.size === 1 ? tx('1 selected.') : tx('{n} selected.', { n: events.size })}
             </p>
           </div>
         </div>
@@ -1443,9 +1484,15 @@ export function WorkflowModelField({
       </div>
       {set && (
         <button className="btn btn-ghost px-2! py-1! text-xs" onClick={() => onChange(undefined, undefined)} title={unsetLabel}>
-          Reset
+          {tx('Reset')}
         </button>
       )}
     </div>
   );
+}
+
+/** A time as a `datetime-local` field takes it: local, to the minute. */
+function localTime(at: number): string {
+  const d = new Date(at);
+  return new Date(at - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }

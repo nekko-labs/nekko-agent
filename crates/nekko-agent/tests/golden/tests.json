@@ -431,7 +431,7 @@
     "requests": [
       {
         "method": "GET",
-        "url": "https://chatgpt.com/backend-api/codex/models?client_version=0.171.0",
+        "url": "https://chatgpt.com/backend-api/codex/models?client_version=0.177.3",
         "headers": {
           "Accept": "application/json",
           "Authorization": "Bearer oauth-chatgpt-token",
@@ -450,7 +450,7 @@
     "requests": [
       {
         "method": "GET",
-        "url": "https://chatgpt.com/backend-api/codex/models?client_version=0.171.0",
+        "url": "https://chatgpt.com/backend-api/codex/models?client_version=0.177.3",
         "headers": {
           "Accept": "application/json",
           "Authorization": "Bearer oauth-chatgpt-token",
@@ -462,14 +462,14 @@
     ],
     "result": {
       "ok": false,
-      "message": "chatgpt 401: {\"detail\":\"Unauthorized\"}"
+      "message": "ChatGPT sign-in expired or was rejected. Sign in again."
     }
   },
   "chatgpt-unreachable": {
     "requests": [
       {
         "method": "GET",
-        "url": "https://chatgpt.com/backend-api/codex/models?client_version=0.171.0",
+        "url": "https://chatgpt.com/backend-api/codex/models?client_version=0.177.3",
         "headers": {
           "Accept": "application/json",
           "Authorization": "Bearer oauth-chatgpt-token",
@@ -488,14 +488,14 @@
     "requests": [],
     "result": {
       "ok": false,
-      "message": "This ChatGPT sign-in is missing an account id. Sign out and sign in again so it can be captured (sessions signed in before this version may lack one)."
+      "message": "ChatGPT sign-in expired or was rejected. Sign in again."
     }
   },
   "chatgpt-signed-out": {
     "requests": [],
     "result": {
       "ok": false,
-      "message": "Not signed in. Sign in with ChatGPT in the provider settings."
+      "message": "ChatGPT sign-in expired or was rejected. Sign in again."
     }
   }
 }

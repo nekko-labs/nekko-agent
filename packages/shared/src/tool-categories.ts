@@ -46,10 +46,12 @@ export const TOOL_CATEGORY_OF: Readonly<Record<string, ToolCategory>> = {
   complete_session: 'agent',
   ask_user: 'agent',
   request_secret: 'agent',
+  request_system_permission: 'agent',
   decide: 'agent',
   report_experiment: 'agent',
   report_artifact: 'agent',
   remember: 'agent',
+  simulator: 'shell',
   // Local image models only, so they stay offline (cloud media models will be classified apart).
   generate_image: 'media',
   edit_image: 'media',

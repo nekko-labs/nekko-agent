@@ -20,6 +20,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub const CHANNELS: &[&str] = &[
+    "engine:modelSetup",
     "engine:models",
     "engine:importModel",
     "engine:deleteModel",
@@ -82,7 +83,8 @@ pub async fn shareable_models(library: &Arc<Library>) -> Vec<nekko_cloud::LocalM
 pub struct Library {
     settings: Arc<crate::settings::Settings>,
     store: Arc<SettingsStore>,
-    data_dir: PathBuf,
+    /// The machine level of the data folder.
+    machine_dir: PathBuf,
     machine: Arc<nekko_machine::Machine>,
     engine: Arc<crate::engine::Engine>,
     /// One library operation at a time: they all read, change and write the index.
@@ -100,11 +102,12 @@ impl Library {
         engine: Arc<crate::engine::Engine>,
     ) -> Arc<Self> {
         let store = settings.store.clone();
-        let data_dir = store.path().parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+        // Models and calibration are this computer's (profiles/), not the settings file's folder.
+        let machine_dir = machine.data_dir().map(std::path::Path::to_path_buf).unwrap_or_default();
         Arc::new(Self {
             settings,
             store,
-            data_dir,
+            machine_dir,
             machine,
             engine,
             lock: tokio::sync::Mutex::new(()),
@@ -113,12 +116,19 @@ impl Library {
         })
     }
 
+    /// Load a running model again so it picks up a file fetched for it.
+    pub async fn reload_when_idle(&self, id: &str) {
+        if let Some(server) = self.engine.server.get() {
+            server.reload_when_idle(id).await;
+        }
+    }
+
     /// The library's folders as the engine settings say now.
     fn config(&self) -> LibraryConfig {
         let engine = engine_settings(&self.store.get());
         let models_dir = nekko_js::truthy_str(engine.get("modelsDir"))
             .map(str::to_string)
-            .unwrap_or_else(|| path::join(&[&self.data_dir.to_string_lossy(), "models"]));
+            .unwrap_or_else(|| path::join(&[&self.machine_dir.to_string_lossy(), "models"]));
         LibraryConfig {
             models_dir,
             folders: engine.get("modelFolders").and_then(Value::as_array).cloned().unwrap_or_default(),
@@ -144,6 +154,23 @@ impl Library {
     pub async fn list(self: &Arc<Self>) -> Result<Vec<Value>, String> {
         self.seed().await;
         self.run(|cfg| lib::list(&cfg)).await
+    }
+
+    /// Validate and patch in the same library turn as the read. No lost unrelated settings.
+    pub async fn model_setup(self: &Arc<Self>, args: &[Value], status: Value) -> Result<Value, String> {
+        let id = args.first().and_then(Value::as_str).filter(|id| !id.is_empty()).ok_or("Invalid model id")?.to_owned();
+        let patch = args.get(1).cloned();
+        self.seed().await;
+        self.run(move |cfg| {
+            let rows = lib::list(&cfg)?;
+            let engines = status["engines"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let (view, preset) = crate::model_setup::request(&rows, engines, &id, patch.as_ref())?;
+            if let Some(preset) = preset {
+                lib::save_preset(&cfg, &id, &preset)?;
+            }
+            Ok(view)
+        })
+        .await
     }
 
     /// One row by id (`library.find`).
@@ -203,7 +230,7 @@ impl Library {
 
     /// `overheadFloorFor('llamacpp', version)` from `runtime-calibration.json`.
     pub fn overhead_floor(&self, version: Option<&Value>) -> f64 {
-        let calibration = std::fs::read(self.data_dir.join("runtime-calibration.json"))
+        let calibration = std::fs::read(self.machine_dir.join("runtime-calibration.json"))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_else(|| json!({}));
@@ -247,7 +274,18 @@ impl Library {
         let floor = self.overhead_floor(install.as_ref().and_then(|i| i.get("version")));
         // The engine a load would use, so each row carries the verdict the load gate gives it.
         let engine = install.as_ref().map(EngineInUse::from_install).unwrap_or_default();
-        Ok(Value::Array(lib::with_load_state(rows, &loaded, &errors, Some(&hw), Some(floor), &engine)))
+        let mut rows = lib::with_load_state(rows, &loaded, &errors, Some(&hw), Some(floor), &engine);
+        // What an image model makes (`create`, `edit`, `video`), from its known companion set: a phone lists
+        // only the models that make clips in a Video chat, and cannot ask `engine:imageCompanions`.
+        for row in rows.iter_mut().filter(|r| r.get("modality").and_then(Value::as_str) == Some("image")) {
+            if let Some(caps) =
+                nekko_engine::acquire::image_companion_set_for(row).and_then(|s| s.get("capabilities").cloned())
+                && let Some(o) = row.as_object_mut()
+            {
+                o.insert("capabilities".into(), caps);
+            }
+        }
+        Ok(Value::Array(rows))
     }
 
     /// The machine's memory pools in the planner's shape (`hardware()`).
@@ -365,6 +403,18 @@ impl Library {
                 self.save_engine(json!({ "autoload": next })).await
             }
             other => Err(format!("{other} is not a library channel")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// A preset's companion files are paths on this computer, so a phone names none of them.
+    #[test]
+    fn a_phone_is_refused_every_companion_path_a_preset_can_hold() {
+        let refused = &nekko_remote::phone::policy().preset_path_keys;
+        for role in nekko_engine::launch::ROLES {
+            assert!(refused.iter().any(|k| k == role), "{role} is missing from PHONE_PRESET_PATH_KEYS");
         }
     }
 }

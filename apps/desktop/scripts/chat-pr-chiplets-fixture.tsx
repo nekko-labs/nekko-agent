@@ -5,7 +5,7 @@ const prs: Record<string, any[]> = {};
 const sessions = Array.from({ length: 12 }, (_, i) => {
   const id = `done-${i}`;
   prs[id] = i === 0 ? [pr(100), pr(101), pr(102)] : [pr(100 + i * 3)];
-  return { id, title: i === 0 ? 'Ship sidebar improvements' : `Completed implementation ${i + 1}`, providerId: 'fixture', modelId: 'gpt-fixture', createdAt: now - i * 1000, updatedAt: now - i * 1000, lastReplyAt: now - 3600000, messageCount: 2, exchangeCount: 1, transcriptTokens: 82000, recentTurns: [], prUrls: prs[id].map(p => p.url), imageCount: 0, stalled: false };
+  return { id, title: i === 0 ? 'Ship sidebar improvements' : `Completed implementation ${i + 1}`, providerId: 'fixture', modelId: 'gpt-fixture', createdAt: now - i * 1000, updatedAt: now - i * 1000, lastReplyAt: now - 3600000, messageCount: 2, exchangeCount: 1, transcriptTokens: 82000, prUrls: prs[id].map(p => p.url), imageCount: 0, stalled: false };
 });
 const working = { ...sessions[0], id: 'working', title: 'Implement next feature', transcriptTokens: 41000, prUrls: [] };
 const watching = { ...sessions[0], id: 'watching', title: 'Watch required CI checks', activeWatchCount: 1, prUrls: [] };

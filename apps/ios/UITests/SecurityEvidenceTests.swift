@@ -2,7 +2,7 @@ import XCTest
 
 /// Decision 0054 on the iPhone, over the real ChatView and an in-memory computer
 /// (`-uiTestSecurityEvidence`): an MCP approval offers "Always allow this tool",
-/// and choosing No restrictions in Simple's tool picker shows the warning first.
+/// and choosing No restrictions in the Configurations sheet shows the warning first.
 @MainActor
 final class SecurityEvidenceTests: XCTestCase {
     func testAlwaysAllowAndYoloWarningEvidence() {
@@ -21,11 +21,12 @@ final class SecurityEvidenceTests: XCTestCase {
         XCTAssertTrue(app.buttons["Allow"].exists)
         attach(app, "always-allow-tool")
 
-        // (b) Simple's "when the agent asks you" picker: No restrictions warns before anything changes.
-        let picker = app.buttons["chat.asksFirst"]
+        // (b) The Configurations sheet's Approvals: No restrictions warns before anything changes.
+        // The configuration under the message box opens the Configurations sheet, with one row per Approvals level.
+        let picker = app.buttons["chat.configurations"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         picker.tap()
-        let yolo = app.buttons["tools.yolo"]
+        let yolo = app.buttons["configurations.approvals.yolo"]
         XCTAssertTrue(yolo.waitForExistence(timeout: 5))
         yolo.tap()
         let title = app.staticTexts["yoloWarning.title"]
@@ -41,6 +42,7 @@ final class SecurityEvidenceTests: XCTestCase {
         app.buttons["yoloWarning.cancel"].tap()
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: title)
         waitForExpectations(timeout: 5)
+        app.buttons["Done"].tap()
         XCTAssertEqual(picker.value as? String, "Ask when it matters")
     }
 
@@ -74,16 +76,17 @@ final class SecurityEvidenceTests: XCTestCase {
         hierarchy.lifetime = .keepAlways
         add(hierarchy)
         XCTAssertTrue(card.exists, "the Lock Screen card is shown")
-        // Decision 0070 replaced the approval strip with totals. Check the actual fixture's
-        // counts, not just a container, while the in-app signed action is still refused below.
-        for (count, title) in [(0, "Building"), (1, "Need input"), (0, "Done")] {
-            let metric = card.descendants(matching: .any).matching(NSPredicate(
-                format: "label CONTAINS %@ AND label MATCHES %@", title, "(?s).*\\b\(count)\\b.*")).firstMatch
-            XCTAssertTrue(metric.exists, "the dashboard shows \(count) \(title)")
+        // The card names the chat that waits, and a high-risk call is answered in the app:
+        // it offers Deny and Open, never Allow or Review.
+        for text in ["Release notes needs you", "Wants to use slack: post_message"] {
+            let line = card.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+            XCTAssertTrue(line.exists, "the card says \(text)")
         }
-        XCTAssertTrue(card.staticTexts["Open app"].exists, "the dashboard hands approvals back to the app")
-        XCTAssertFalse(card.staticTexts["Always allow"].exists, "the dashboard does not offer an approval strip")
-        XCTAssertFalse(card.buttons["approval.alwaysAllow"].exists, "an approval cannot run from the dashboard")
+        XCTAssertTrue(card.staticTexts["Open"].exists, "the card hands a high-risk approval to the app")
+        XCTAssertFalse(card.staticTexts["Allow"].exists, "the card never allows a high-risk call")
+        XCTAssertFalse(card.staticTexts["Review"].exists, "nor offers to review it there")
+        XCTAssertFalse(card.staticTexts["Always allow"].exists, "the card does not offer Always allow")
+        XCTAssertFalse(card.buttons["approval.alwaysAllow"].exists, "Always allow cannot run from the card")
         XCTAssertTrue(ran, "the link ran the card's own Always allow")
         XCTAssertTrue(waiting.exists, "a refused save approves nothing: the call still waits")
     }

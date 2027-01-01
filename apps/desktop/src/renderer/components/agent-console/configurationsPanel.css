@@ -1,0 +1,39 @@
+/* The Configurations panel inside the message box (Voice, Photo, Video).
+   One fixed height for every mode and task (--config-panel-height, styles.css):
+   rows past it scroll inside with a soft fade. Quiet surfaces: rows and space,
+   no cards (docs/design-system.md). */
+
+.config-panel { display: flex; flex-direction: column; height: var(--config-panel-height); min-height: 0; padding: 8px 12px 0; animation: config-panel-in var(--dur-med) var(--ease-out) both; }
+@keyframes config-panel-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .config-panel { animation-name: photo-menu-fade; } }
+.config-panel[data-busy] .config-panel-scroll { opacity: .6; }
+
+.config-panel-tasks { flex: none; padding-bottom: 8px; }
+.config-panel-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 16px; -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 16px), transparent); mask-image: linear-gradient(to bottom, black calc(100% - 16px), transparent); }
+.config-panel-foot { flex: none; display: flex; align-items: center; gap: 16px; min-height: 28px; font-size: var(--text-2xs); color: var(--ink-faint); }
+
+.config-panel-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; }
+.config-panel-grid > [data-config-wide] { grid-column: 1 / -1; }
+@media (max-width: 560px) { .config-panel-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.config-persona { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px; margin-bottom: 8px; border-radius: 10px; background: var(--q-wash); text-align: left; transition: background var(--dur-fast) var(--ease-out); }
+@media (hover: hover) { .config-persona:hover:not(:disabled) { background: var(--q-wash-strong); } }
+.config-persona:disabled { cursor: default; }
+.config-persona-avatar { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: var(--text-xs); font-weight: 600; }
+.config-persona-avatar[data-model] { border-radius: 8px; }
+.config-persona-name { font-size: var(--text-xs); color: var(--ink); }
+.config-persona-line { font-size: var(--text-2xs); color: var(--ink-faint); }
+
+.config-row { display: flex; align-items: center; gap: 12px; min-height: 32px; font-size: var(--text-xs); }
+.config-row > :first-child { flex: none; color: var(--ink-soft); }
+.config-shapes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.config-shape { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; border-radius: 999px; font-size: var(--text-2xs); color: var(--ink-soft); }
+.config-shape[aria-checked='true'] { color: var(--accent); background: var(--q-wash-strong); }
+@media (hover: hover) { .config-shape:hover:not(:disabled) { background: var(--q-wash); } }
+.config-advanced-toggle { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: var(--text-xs); color: var(--ink-soft); }
+.config-advanced-toggle > span:last-child { color: var(--ink-faint); font-size: var(--text-2xs); }
+.config-advanced-caret { display: inline-block; transition: transform var(--dur-fast) var(--ease-out); }
+.config-advanced-toggle[aria-expanded='true'] .config-advanced-caret { transform: rotate(90deg); }
+.config-note { margin: 0; font-size: var(--text-2xs); color: var(--ink-faint); }
+.config-setup { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 8px; border-radius: 10px; background: var(--q-wash); }
+.config-setup-title { font-size: var(--text-xs); color: var(--ink); }

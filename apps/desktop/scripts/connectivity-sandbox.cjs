@@ -2,15 +2,12 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Use layout-evidence-integration.cjs');
-app.setPath('userData', path.join(out, 'profile'));
-app.setPath('sessionData', path.join(out, 'profile'));
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Use layout-evidence-integration.cjs');
+useProfile(app, out, { sessionData: true });
 app.on('window-all-closed', () => {});
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((r, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(r.url) }));
-  session.defaultSession.setPermissionRequestHandler((_c, _p, done) => done(false));
+  isolate(session, { devtools: true });
   const report = { checks: [], errors: [] };
   let win;
   const check = (name, passed) => report.checks.push({ name, passed: !!passed });
@@ -28,10 +25,9 @@ app.whenReady().then(async () => {
       await sleep(1600);
       await run(`layoutFixture.store.getState().setView('settings')`);
       await sleep(1000);
-      await run(`[...document.querySelectorAll('h2')].find(h => h.textContent === 'Agent loop')?.scrollIntoView({block:'start'})`);
       await capture(`settings-off-${width}`);
       const present = await run(`!!document.querySelector('[aria-label="Automatically resume after internet restoration"]')`);
-      check(`settings rendered (${width})`, await run(`document.body.textContent.includes('Agent loop')`));
+      check(`settings rendered (${width})`, await run(`document.body.textContent.includes('Automatically resume after internet restoration')`));
       if (present) {
         check(`default off (${width})`, await run(`document.querySelector('[aria-label="Automatically resume after internet restoration"]').getAttribute('aria-checked') === 'false'`));
         await run(`document.querySelector('[aria-label="Automatically resume after internet restoration"]').click()`);

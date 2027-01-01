@@ -1,16 +1,29 @@
 # Fusion routing and model tiers
 
-Use **Auto · this provider** when Nekko may choose a model but must stay on the selected provider/account. Use **Fusion** when replies and subagents may use other configured providers. A saved local subagent preference does **not** turn Fusion on.
+**Auto** in the composer means the Fusion Router can choose a model. In the model picker, the same setting is called **Automatic**. Choosing a primary model leaves Automatic on. Switch it off to stay on one model.
+
+### Inspect a local model
+
+In the desktop app or Local Web UI, choose the sliders beside a model on this computer’s Model Server. Change its context, parallel sessions, draft model, supported engine or advanced load controls without selecting it for the chat. These are the same saved settings as in Models, not overrides for this chat. They take effect on the next load. Use **Reload with these settings** only when you want to replace the running copy now.
+
+On iOS and Android, open the settings button beside a Model Server model and choose **Save for next load**. The paired phone needs Change access and the computer must allow **Connected devices choose model settings**. Opening and saving each require confirmation. The computer offers settings for the model’s runtime. For GGUF, parallel slots, GPU layers and advanced load controls are available on llama.cpp, not flyx or Bloomery. **None** turns off speculative decoding on llama.cpp, flyx and MLX. Bloomery manages speculation itself and does not offer a draft control. Save an engine change to see the controls for that engine. An empty numeric setting uses the default. This saves the model’s settings on the computer without reloading it or changing the chat selection.
+
+Hover over a local model or focus its name with the keyboard to see its details. On touch screens, use **Details** in the editor or the info button on read-only rows. Checking details does not select the model. The file path, parameter counts, quantization, context window and saved load settings appear when available. Configured context is the saved setting, not necessarily the maximum the model supports.
 
 ## Choose a routing strategy
 
-1. Open the chat's model picker and select **Fusion → Fusion** (or the Fusion row in All).
-2. Open the **Fusion** control beside the model chip to change the strategy. The same setting is in **Settings → Agents → Fusion routing**.
-3. Choose Balanced, Economical, Quality first, Local first, or Capacity fallback.
+1. Open the chat's model picker. Turn on **Automatic** beside Cloud and Local, or above them in a narrow window.
+2. Choose an **Approach**: Balanced, Economical, Quality first or Capacity fallback. The same setting is in **Settings → Agents → Fusion routing**, which the row links to.
 
-Balanced chooses a suitable capability level, then value. Economical prioritizes known per-turn cost among suitable models. Quality first prefers the strongest tier. Local first prefers a suitable local model, not an undersized one. Capacity fallback stays on the current provider while it can serve. Selection uses deterministic rules, with no extra classifier-model call. The route reason explains the choice.
+Balanced chooses a suitable capability level, then value. Economical prioritizes known per-turn cost among suitable models. Quality first prefers the strongest tier. Local first prefers a suitable local model, not an undersized one. Capacity fallback stays on the current provider while it has headroom. Fusion uses cached subscription limits and other active chats on the same sign-in as a pressure signal, without reading past chats or making another provider request. Selection uses deterministic rules, with no extra classifier-model call. The route reason explains the choice.
 
-Strategy is shared by Fusion chats; permission to switch providers is per-chat. Picking a concrete model or **Auto · this provider** turns switching off for that chat. Cloud-only/offline/incognito restrictions still apply and are not cleared by Fusion.
+### Quick or complex
+
+Balanced and Economical first read your message as a quick or a complex task. It is complex when it is longer than 600 characters, holds a code block, or uses a word for real work: *implement*, *debug*, *optimize*, *why does*. The words are known in English, Spanish, French, German, Portuguese, Italian, Japanese and Chinese (`packages/shared/src/complex-prompt.json`, read by the app and the daemon). Only the message itself is read, not the chat before it, so a short "go ahead with #123" counts as quick.
+
+Strategy is shared by Fusion chats; permission to switch providers is per-chat. Turning the switch off keeps the primary model if one was chosen. Cloud-only/offline/incognito restrictions still apply and are not cleared by Fusion.
+
+While Fusion chooses, the model button reads **Auto → Haiku 5.5**: the model that answers your next message. It updates as you type. In the list that model is marked **Next reply**. Hover either one for the reason.
 
 ## Classify your models
 
@@ -21,12 +34,16 @@ Nekko suggests a tier from known model families and parameter-count labels. The 
 ## Example: Medium local subagents
 
 1. Classify your local coding model as **Medium**, if the suggestion is missing or wrong.
-2. In the model picker's **Subagents** section (also in Settings → Agents), set **Capability target → Medium** and select **Auto · prefer local**.
-3. Enable **Fusion** in chats where using a different provider is allowed.
+2. In the model picker's **Automatic** panel, open **Subagents** (also in Settings → Agents), set **Capability target → Medium** and select **Auto · prefer local**.
+3. Enable **Automatic** in chats where using a different provider is allowed.
 
 Automatic delegates choose the target tier, then the nearest smaller available tier, and never exceed the parent automatically. With several local providers, the requested tier wins over a smaller model on the first provider. Default Auto only considers already-loaded local models; prefer-local may use an unloaded one.
 
 Without Fusion, those preferences stay on the chat's provider. A specific saved or agent-requested model on another provider is refused visibly instead of silently substituted. If no eligible automatic pick is available, the child inherits the parent model. **Same model as the chat** and exact picks remain available.
+
+## Photos you attach
+
+When your message or the chat has a photo, Fusion passes over models that can't see, including your chosen primary model. If none of your available models can see, it still answers, and the reply says the photo could not be read.
 
 ## Pictures and clips
 

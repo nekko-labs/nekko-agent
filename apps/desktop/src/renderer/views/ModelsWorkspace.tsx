@@ -3,14 +3,17 @@ import { isLocalProvider, type ProviderConfig } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
 import { hasAppChrome } from '../chrome.js';
 import { CloudIcon, ComputerIcon } from '../icons.js';
-import { GfBotsIcon } from '../gentleface-icons.js';
-import { AgentApps } from '../components/agentapps/AgentApps.js';
 import { ModelsView } from './ModelsView.js';
 import { ModelServerView } from './ModelServerView.js';
 import { SystemModels } from '../components/engine/SystemModels.js';
 import { Engines } from '../components/engine/Engines.js';
+import { ComputerModels } from '../components/engine/ComputerModels.js';
+import { thisComputerName } from '../components/ComputerChip.js';
+import { QuietTabs } from '../components/primitives/Quiet.js';
 import { FirstLocalModel } from '../components/engine/FirstLocalModel.js';
 import { forwardWheelToContent } from '../railWheel.js';
+import { reducedMotionQuery } from '../motion.js';
+import { tx, useTexts, msg } from '../texts.js';
 
 /**
  * The page's sections in reading order, as the side menu lists them. Each
@@ -18,13 +21,12 @@ import { forwardWheelToContent } from '../railWheel.js';
  * heading only exist on the full local page, not the first-model screen.
  */
 export const MODELS_SECTIONS = [
-  { id: 'cloud', label: 'Cloud providers', Icon: CloudIcon },
-  { id: 'local', label: 'Local model server', Icon: ComputerIcon },
-  { id: 'engines', label: 'Engines', parent: 'local' },
-  { id: 'system', label: 'System models', parent: 'local' },
-  { id: 'library', label: 'Models', parent: 'local' },
-  { id: 'connections', label: 'Connected servers', parent: 'local' },
-  { id: 'apps', label: 'Agent apps', Icon: GfBotsIcon },
+  { id: 'cloud', label: msg('Cloud providers'), Icon: CloudIcon },
+  { id: 'local', label: msg('Local model server'), Icon: ComputerIcon },
+  { id: 'engines', label: msg('Engines'), parent: 'local' },
+  { id: 'system', label: msg('System models'), parent: 'local' },
+  { id: 'library', label: msg('Models'), parent: 'local' },
+  { id: 'connections', label: msg('Connected servers'), parent: 'local' },
 ] as const;
 export type ModelsSectionId = (typeof MODELS_SECTIONS)[number]['id'];
 
@@ -46,6 +48,7 @@ export function activeModelsSection(scroller: HTMLElement): ModelsSectionId {
  * machine has no model yet, so the cloud list stays visible.
  */
 export function ModelsWorkspace() {
+  useTexts();
   const view = useStore((s) => s.view);
   const firstRun = useFirstLocalModel();
   const showAll = useCallback(() => firstRun.set(false), [firstRun.set]);
@@ -66,7 +69,7 @@ export function ModelsWorkspace() {
     if (target instanceof HTMLDetailsElement) target.open = true;
     setActive(id);
     jumping.current = true;
-    target.scrollIntoView?.({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    target.scrollIntoView?.({ behavior: reducedMotionQuery().matches ? 'auto' : 'smooth', block: 'start' });
   }, []);
   // Section spy: it measures the page, so at most once a frame, not per scroll event.
   const spyFrame = useRef(0);
@@ -86,7 +89,7 @@ export function ModelsWorkspace() {
     if (shown.current !== view) goTo(view === 'modelserver' ? 'local' : 'cloud');
     shown.current = view;
   }, [view, goTo]);
-  // A request from elsewhere (the command palette) for one section, such as Agent apps.
+  // A request from elsewhere (Developer settings, the engine line) for one section.
   const modelsJump = useStore((s) => s.modelsJump);
   useEffect(() => {
     if (!modelsJump) return;
@@ -95,14 +98,16 @@ export function ModelsWorkspace() {
     // After the page has laid out its sections.
     if (id) requestAnimationFrame(() => goTo(id));
   }, [modelsJump, goTo]);
-  const fullLocal = firstRun.value === false;
+  const computers = useStore((s) => s.computers);
+  const computer = useStore((s) => s.computers.find((c) => c.id === s.modelsComputer));
+  const fullLocal = firstRun.value === false && !computer;
   // A change of engine re-reads the model server below it, which offers that engine's models.
   const [engineEpoch, engineChanged] = useReducer((n: number) => n + 1, 0);
   return <div className="models-layout" onWheel={(e) => { releaseJump(); forwardWheelToContent(e, scrollRef.current); }}>
     <aside className="models-rail">
-      {!hasAppChrome && <h1 className="view-title">Models</h1>}
-      <nav aria-label="Models sections" className="models-navigation">
-        {MODELS_SECTIONS.filter((s) => !('parent' in s) || s.id === 'engines' || s.id === 'system' || fullLocal).map((s) => (
+      {!hasAppChrome && <h1 className="view-title">{tx('Models')}</h1>}
+      <nav aria-label={tx('Models sections')} className="models-navigation">
+        {MODELS_SECTIONS.filter((s) => !('parent' in s) || (!computer && (s.id === 'engines' || s.id === 'system')) || fullLocal).map((s) => (
           <button
             key={s.id}
             type="button"
@@ -110,7 +115,7 @@ export function ModelsWorkspace() {
             aria-current={active === s.id ? 'true' : undefined}
             onClick={() => goTo(s.id)}
           >
-            {'Icon' in s && <s.Icon className="h-4 w-4 shrink-0" />}{s.label}
+            {'Icon' in s && <s.Icon className="h-4 w-4 shrink-0" />}{tx(s.label)}
           </button>
         ))}
       </nav>
@@ -122,23 +127,25 @@ export function ModelsWorkspace() {
       }}
     >
       <section data-models-section="cloud" className="models-section models-section-cloud" aria-labelledby="models-cloud-title">
-        <h2 id="models-cloud-title" className="models-section-heading"><CloudIcon className="h-6 w-6 shrink-0" /> Cloud providers</h2>
+        <h2 id="models-cloud-title" className="models-section-heading"><CloudIcon className="h-6 w-6 shrink-0" /> {tx('Cloud providers')}</h2>
         <ModelsView />
       </section>
       <section data-models-section="local" className="models-section models-section-local" aria-labelledby="models-local-title">
-        <h2 id="models-local-title" className="models-section-heading"><ComputerIcon className="h-6 w-6 shrink-0" /> Local model server</h2>
-        <div className="mb-(--q-section) space-y-(--q-inline)"><Engines onChanged={engineChanged} /><SystemModels /></div>
+        <h2 id="models-local-title" className="models-section-heading"><ComputerIcon className="h-6 w-6 shrink-0" /> {tx('Local model server')}</h2>
+          {computers.length > 0 && <QuietTabs role="radiogroup" label={tx('Computer whose models to manage')} className="mb-(--q-group)" value={computer?.id ?? ''}
+            onChange={(id) => useStore.setState({ modelsComputer: id || null })}
+            items={[{ value: '', label: thisComputerName() }, ...computers.map((c) => ({ value: c.id, label: c.name, hint: c.state === 'online' ? undefined : tx('Offline') }))]} />}
+          {computer ? <ComputerModels computer={computer} /> : <>
+        {/* Engines, System models and the Model server below read as one stack of panels. */}
+        <div className={`${firstRun.value === false ? 'mb-(--q-group)' : 'mb-(--q-section)'} space-y-(--q-group)`}><Engines onChanged={engineChanged} /><SystemModels /></div>
         {firstRun.value === null ? null : firstRun.value ? <FirstLocalModel onShowAll={showAll} /> : <>
           <ModelServerView embedded engineEpoch={engineEpoch} />
           <div data-models-section="connections" className="models-local-connections">
-            <h3 className="models-section-title">Connected servers</h3>
+            <h3 className="models-section-title">{tx('Connected servers')}</h3>
             <ModelsView localOnly />
           </div>
         </>}
-      </section>
-      <section data-models-section="apps" className="models-section models-section-apps" aria-labelledby="models-apps-title">
-        <h2 id="models-apps-title" className="models-section-heading"><GfBotsIcon className="h-6 w-6 shrink-0" /> Agent apps</h2>
-        <AgentApps />
+        </>}
       </section>
     </div>
   </div>;
@@ -156,12 +163,15 @@ export function guideFirstModel(providers: Pick<ProviderConfig, 'enabled' | 'kin
  */
 function useFirstLocalModel() {
   const [value, set] = useState<boolean | null>(null);
+  // Settings > Developer's First local model shows the guided screen whatever is installed.
+  const forced = useStore((s) => s.devState === 'firstLocalModel');
   useEffect(() => {
+    if (forced) { set(true); return; }
     let live = true;
     window.nekko.engineModels()
       .then((models) => { if (live) set(guideFirstModel(useStore.getState().providers, models)); })
       .catch(() => { if (live) set(false); });
     return () => { live = false; };
-  }, []);
+  }, [forced]);
   return { value, set };
 }

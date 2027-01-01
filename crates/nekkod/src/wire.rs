@@ -19,7 +19,7 @@
 //! parameter. A request carrying an `Origin` must come from an allowed one.
 
 use crate::hub::Scope;
-use crate::routes::{Ctx, route};
+use crate::routes::{Ctx, route_as};
 use axum::Router;
 use axum::body::to_bytes;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
@@ -55,7 +55,6 @@ pub fn router(app: App) -> Router {
         .route("/api/ws", get(rpc))
         .route("/api/term/{id}", get(term))
         .route("/api/{channel}", post(call))
-        .route("/harness/approve", post(harness_approve))
         .route("/harness/tool", post(harness_tool))
         .with_state(app)
 }
@@ -94,13 +93,11 @@ fn check(app: &App, headers: &HeaderMap, query: &HashMap<String, String>) -> Res
     }
 }
 
-/// A Claude Agent chat's permission prompt, from its approval bridge
-/// (`nekko-agent mcp --bridge`, harness.rs). Authenticated by that chat's
-/// bridge token alone, never the daemon's: the token is written into the
-/// chat's MCP config, so it may only ever answer that chat's prompts. No
-/// browser may call it, and only on a loopback host.
-/// The bridge's caller: loopback only, no browser origin, the chat's bridge
-/// token, and a JSON body. `Err` is the response to send instead.
+/// The tool bridge's caller (`nekko-agent mcp --bridge`, harness.rs):
+/// loopback only, no browser origin, the chat's bridge token, and a JSON body.
+/// The token is the chat's alone, never the daemon's: it is written into the
+/// chat's MCP config, so it may only ever reach that chat. `Err` is the
+/// response to send instead.
 async fn bridge_call(headers: &HeaderMap, request: Request) -> Result<(String, Value), Response> {
     let refuse = |code: StatusCode| (code, axum::Json(json!({ "error": "unauthorized" }))).into_response();
     if headers.contains_key(header::ORIGIN) {
@@ -129,8 +126,8 @@ async fn bridge_call(headers: &HeaderMap, request: Request) -> Result<(String, V
     Ok((token, value))
 }
 
-/// `POST /harness/tool`: a Nekko tool (`agent_watch`) Claude Code called
-/// through the chat's bridge, authenticated like `/harness/approve`.
+/// `POST /harness/tool`: a Nekko tool (`agent_watch`, naming, pictures)
+/// Claude Code called through the chat's bridge.
 async fn harness_tool(State(app): State<App>, headers: HeaderMap, request: Request) -> Response {
     let (token, call) = match bridge_call(&headers, request).await {
         Ok(v) => v,
@@ -142,39 +139,8 @@ async fn harness_tool(State(app): State<App>, headers: HeaderMap, request: Reque
     }
 }
 
-async fn harness_approve(State(app): State<App>, headers: HeaderMap, request: Request) -> Response {
-    let refuse = |code: StatusCode| (code, axum::Json(json!({ "error": "unauthorized" }))).into_response();
-    if headers.contains_key(header::ORIGIN) {
-        return refuse(StatusCode::FORBIDDEN);
-    }
-    if let Some(host) = headers.get(header::HOST).and_then(|h| h.to_str().ok()) {
-        let name = host.rsplit_once(':').map(|(h, _)| h).unwrap_or(host);
-        if !matches!(name, "127.0.0.1" | "localhost" | "[::1]") {
-            return refuse(StatusCode::FORBIDDEN);
-        }
-    }
-    let Some(token) = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .map(|t| t.trim().to_string())
-    else {
-        return refuse(StatusCode::UNAUTHORIZED);
-    };
-    let Ok(body) = to_bytes(request.into_body(), CALL_BODY_LIMIT).await else {
-        return (StatusCode::PAYLOAD_TOO_LARGE, axum::Json(json!({ "error": "body too large" }))).into_response();
-    };
-    let Ok(prompt) = serde_json::from_slice::<Value>(&body) else {
-        return (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": "body is not JSON" }))).into_response();
-    };
-    match app.ctx.turns.claude_code_approve(&token, &prompt).await {
-        Some(decision) => axum::Json(decision).into_response(),
-        None => refuse(StatusCode::UNAUTHORIZED),
-    }
-}
-
 async fn health() -> impl IntoResponse {
-    axum::Json(json!({ "ok": true, "app": "nekkod", "version": env!("CARGO_PKG_VERSION") }))
+    axum::Json(json!({ "ok": true, "app": "nekkod", "version": crate::config::VERSION }))
 }
 
 // An inline image expands to base64 in a transcript. The full transcript is
@@ -221,34 +187,83 @@ async fn call(
             }
         }
     };
-    match route_from(&app.ctx, crate::security::Surface::Web, &channel, args).await {
+    let caller = match web_caller(&app.ctx, &headers, &query) {
+        Ok(c) => c,
+        Err(e) => return (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": e }))).into_response(),
+    };
+    match route_from(&app.ctx, crate::security::Surface::Web, &caller, &channel, args).await {
+        Ok(v) if matches!(channel.as_str(), "session:getComposerDraft" | "session:setComposerDraft") => {
+            ([(axum::http::header::CACHE_CONTROL, "no-store")], axum::Json(v)).into_response()
+        }
         Ok(v) => axum::Json(v).into_response(),
-        Err(e) => (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": e }))).into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, axum::Json(error_body(&e))).into_response(),
     }
 }
 
-/// A call from the desktop window or the Local Web UI: the step-up check
-/// first (security.rs), then Settings → Security's own channels, which only
-/// these two surfaces reach, or the router.
+/// An error reply's body: the message, plus the stable `code` when the route
+/// named one (a chat store failure, see `ChatError::route_text`). Other errors
+/// carry no `code`, so their replies are unchanged.
+fn error_body(route_error: &str) -> Value {
+    match route_error.rsplit_once(nekko_plugins::chat_store::CODE_SEPARATOR) {
+        Some((message, code)) => json!({ "error": message, "code": code }),
+        None => json!({ "error": route_error }),
+    }
+}
+
+/// The header (or, on a socket, the query parameter `caller`) with which
+/// `nekko-agent` says it is the CLI, and so binds itself to one profile.
+pub const CALLER_HEADER: &str = "x-nekko-caller";
+/// The profile the CLI names (`--profile <name|id>`; query `profile`).
+pub const PROFILE_HEADER: &str = "x-nekko-profile";
+
+/// Who calls `POST /api/{channel}` or `/api/events` with the daemon's token:
+/// the Local Web UI, or the CLI, which names itself and is bound to the
+/// profile it names (by id or name), else the active one.
+fn web_caller(
+    ctx: &Ctx,
+    headers: &HeaderMap,
+    query: &HashMap<String, String>,
+) -> Result<crate::routes::Caller, String> {
+    let read = |header: &str, param: &str| {
+        headers.get(header).and_then(|v| v.to_str().ok()).map(str::to_string).or_else(|| query.get(param).cloned())
+    };
+    if read(CALLER_HEADER, "caller").as_deref() != Some("cli") {
+        return Ok(crate::routes::Caller::LocalWebUi);
+    }
+    let profile = match read(PROFILE_HEADER, "profile").filter(|p| !p.trim().is_empty()) {
+        None => ctx.profiles.active(),
+        Some(named) => ctx.profiles.find(&named).ok_or_else(|| format!("No profile named \"{}\".", named.trim()))?,
+    };
+    Ok(crate::routes::Caller::Cli { profile })
+}
+
+/// A call from the desktop window, the Local Web UI or the CLI: the step-up
+/// check first (security.rs), then Settings → Security's own channels, which
+/// only the window and the Local Web UI reach, or the router.
 async fn route_from(
     ctx: &Ctx,
     surface: crate::security::Surface,
+    caller: &crate::routes::Caller,
     channel: &str,
     args: Vec<Value>,
 ) -> Result<Value, String> {
+    if caller.profile().is_some() && crate::security::CHANNELS.contains(&channel) {
+        return Err(format!("{channel} is only available in the app."));
+    }
     if crate::computers::CHANNELS.contains(&channel) {
         // The window only: the paths an agent can reach never see another computer.
         if !matches!(surface, crate::security::Surface::Desktop) {
             return Err(format!("{channel} is only available in the desktop app."));
         }
-        return ctx.computers.route(channel, &args).await;
+        return crate::computers::route_profiles(&ctx.profiles, channel, &args).await;
     }
     let desktop = matches!(surface, crate::security::Surface::Desktop);
-    let args = if desktop && ctx.computers.any() {
+    let args = if desktop && crate::computers::any_of(&ctx.profiles) {
         match crate::federation::route(channel, &args) {
             crate::federation::Route::Local => args,
             crate::federation::Route::Remote(computer, args) => {
-                return ctx.computers.forward(&computer, channel, args).await;
+                // On the profile whose computer it is.
+                return crate::computers::holding(&ctx.profiles, &computer).forward(&computer, channel, args).await;
             }
             crate::federation::Route::Refused(why) => return Err(why),
         }
@@ -269,8 +284,8 @@ async fn route_from(
         let (security, ch) = (ctx.security.clone(), channel.to_string());
         tokio::task::spawn_blocking(move || security.guard(surface, &ch)).await.map_err(|e| e.to_string())??;
     }
-    let out = route(ctx, channel, args).await?;
-    Ok(if desktop { ctx.computers.merged(channel, out) } else { out })
+    let out = route_as(ctx, caller, channel, args).await?;
+    Ok(if desktop { crate::computers::merged_profiles(&ctx.profiles, channel, out) } else { out })
 }
 
 async fn events(
@@ -288,10 +303,17 @@ async fn events(
     // `?sessions=a,b` takes the stream of those chats only (summary events of
     // every chat still come); `?sessions=` (empty) takes no chat's stream.
     let mut subs = query.get("sessions").map_or_else(Subscription::default, |list| Subscription::of(list));
+    // The CLI's socket takes its own profile's chats' agent events only
+    // (routes/callers.rs), and none of the running turns' replays.
+    let bound = match web_caller(&app.ctx, &headers, &query) {
+        Ok(caller) => caller.profile().map(str::to_string),
+        Err(_) => return StatusCode::BAD_REQUEST.into_response(),
+    };
     ws.on_upgrade(move |socket| async move {
         let (mut sink, mut stream) = socket.split();
         let mut rx = app.ctx.hub.subscribe();
-        if !send_opening(&mut sink, &mut subs, &app.ctx.hub).await {
+        let mut seen = HashMap::new();
+        if bound.is_none() && !send_opening(&mut sink, &mut subs, &app.ctx.hub).await {
             return;
         }
         loop {
@@ -300,6 +322,11 @@ async fn events(
                     Ok(ev) => {
                         if only.as_ref().is_some_and(|p| !ev.text.starts_with(p.as_str())) { continue }
                         if !subs.wants(&ev) { continue }
+                        if let Some(p) = &bound
+                            && !crate::routes::callers::event_reaches(&app.ctx.profiles, p, &ev, &mut seen)
+                        {
+                            continue
+                        }
                         if !send_text(&mut sink, ev.text.clone()).await { break }
                     }
                     Err(RecvError::Lagged(_)) => {
@@ -308,7 +335,7 @@ async fn events(
                         // What it missed of the turns still running, right after the notice
                         // (#2269); a socket asking for one channel only has no turns to show.
                         let mut failed = false;
-                        let frames = if only.is_some() { Vec::new() } else { subs.after_lag(&app.ctx.hub) };
+                        let frames = if only.is_some() || bound.is_some() { Vec::new() } else { subs.after_lag(&app.ctx.hub) };
                         for frame in frames {
                             if !send_text(&mut sink, frame).await { failed = true; break }
                         }
@@ -327,7 +354,8 @@ async fn events(
                         let Some((ids, all)) = subscribe_request(&args) else { continue };
                         subs.set(ids, all);
                         let mut gone = false;
-                        for frame in subs.replays(&app.ctx.hub) {
+                        let replays = if bound.is_some() { Vec::new() } else { subs.replays(&app.ctx.hub) };
+                        for frame in replays {
                             if !send_text(&mut sink, frame).await { gone = true; break }
                         }
                         if gone { break }
@@ -661,9 +689,14 @@ async fn rpc_socket(socket: WebSocket, app: App, term_data: bool, mut subs: Subs
         // Each call runs on its own task, so one slow channel never holds up
         // the rest of the socket.
         tokio::spawn(async move {
-            let reply = match route_from(&ctx, crate::security::Surface::Desktop, &channel, args).await {
+            let caller = crate::routes::Caller::Window;
+            let reply = match route_from(&ctx, crate::security::Surface::Desktop, &caller, &channel, args).await {
                 Ok(result) => json!({ "id": id, "result": result }),
-                Err(error) => json!({ "id": id, "error": error }),
+                Err(error) => {
+                    let mut body = error_body(&error);
+                    body["id"] = json!(id);
+                    body
+                }
             };
             tx.send(Out::Reply(reply.to_string()));
         });
@@ -768,6 +801,15 @@ async fn term_socket(socket: WebSocket, app: App, id: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chat_store_error_carries_its_code_beside_the_message() {
+        let coded =
+            error_body(&format!("this chat holds too many keys{}full", nekko_plugins::chat_store::CODE_SEPARATOR));
+        assert_eq!(coded, json!({ "error": "this chat holds too many keys", "code": "full" }));
+        // Any other error is unchanged: no code key at all.
+        assert_eq!(error_body("that plugin is off"), json!({ "error": "that plugin is off" }));
+    }
 
     #[tokio::test]
     async fn a_socket_whose_writer_stopped_taking_replies_is_dropped_past_the_byte_bound() {

@@ -2,7 +2,9 @@
 //! `packages/shared/src/chat-links.ts`. The local files an agent linked
 //! (Markdown links and images, `file://` URLs and absolute paths, outside
 //! fenced and inline code) and the local preview servers it named
-//! (`http(s)://localhost|127.0.0.1|0.0.0.0|[::1]`, outside fenced code), read
+//! (`http(s)://localhost|127.0.0.1|0.0.0.0|[::1]`, outside fenced code), plus
+//! the pages, images and PDFs a reply only names (a code span holding one
+//! path, or a bare path with a folder; #5181), read
 //! from a chat's assistant messages. A paired phone may open exactly these
 //! (`artifact:read`, `preview:fetch`), so this is a security boundary.
 //!
@@ -269,6 +271,239 @@ pub fn link_artifact_path(href: &str, base: Option<&str>) -> Option<String> {
     local_path(href, base).filter(|p| LINK_EXT.contains(&path_ext(p).as_str()))
 }
 
+/// `NAMED_OUTPUT_EXT`: extensions of a file a reply may only name.
+pub const NAMED_OUTPUT_EXT: [&str; 9] = ["gif", "htm", "html", "jpeg", "jpg", "pdf", "png", "svg", "webp"];
+
+fn is_word(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || c == b'_'
+}
+
+fn is_path_char(c: u8) -> bool {
+    is_word(c) || b"./\\-".contains(&c)
+}
+
+/// JS `\s` (and `trim`): whitespace including U+FEFF and U+00A0.
+fn is_js_space(c: char) -> bool {
+    c.is_whitespace() || c == '\u{feff}'
+}
+
+/// `outputSegments`: `[\w.-]+` segments joined by single `/` or `\`, the last a stem plus a named extension.
+fn output_segments(s: &str) -> bool {
+    let mut last = "";
+    for seg in s.split(['/', '\\']) {
+        if seg.is_empty() || !seg.bytes().all(|c| is_word(c) || c == b'.' || c == b'-') {
+            return false;
+        }
+        last = seg;
+    }
+    match last.rfind('.') {
+        Some(dot) if dot > 0 => NAMED_OUTPUT_EXT.contains(&last[dot + 1..].to_ascii_lowercase().as_str()),
+        _ => false,
+    }
+}
+
+/// `isOutputPath`: one local page/image/PDF path, relative, absolute or with a drive.
+fn is_output_path(s: &str) -> bool {
+    if output_segments(s) {
+        return true;
+    }
+    if starts_with_drive_slash(s) {
+        return output_segments(&s[3..]);
+    }
+    s.strip_prefix('/').is_some_and(output_segments)
+}
+
+/// `codeSpans`: byte ranges [start, end] of the backticks of each span.
+fn code_spans(t: &str, allow_empty: bool) -> Vec<(usize, usize)> {
+    let b = t.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'`' {
+            let mut j = i + 1;
+            while j < b.len() && b[j] != b'`' && b[j] != b'\n' {
+                j += 1;
+            }
+            if j < b.len() && b[j] == b'`' && (allow_empty || j > i + 1) {
+                out.push((i, j));
+                i = j + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// `blankRanges`: `t` with each inclusive byte range replaced by one space.
+fn blank_ranges(t: &str, ranges: &[(usize, usize)]) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    for &(a, b) in ranges {
+        out.push_str(&t[at..a]);
+        out.push(' ');
+        at = b + 1;
+    }
+    out.push_str(&t[at..]);
+    out
+}
+
+/// `linkRanges`: `[label](target)` links and images, as `markdown_hrefs` scans them.
+fn link_ranges(t: &str) -> Vec<(usize, usize)> {
+    let b = t.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'[' {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        while j < b.len() && b[j] != b']' && b[j] != b'\n' {
+            j += 1;
+        }
+        if j >= b.len() || b[j] != b']' || b.get(j + 1) != Some(&b'(') {
+            i += 1;
+            continue;
+        }
+        let start = j + 2;
+        let mut k = start;
+        while k < b.len() && b[k] != b')' && b[k] != b'\n' {
+            k += 1;
+        }
+        if k >= b.len() || b[k] != b')' || k == start {
+            i += 1;
+            continue;
+        }
+        out.push((i, k));
+        i = k + 1;
+    }
+    out
+}
+
+/// `urlRanges`: `scheme://...` URLs, to the next whitespace, `<`, `>` or quote.
+fn url_ranges(t: &str) -> Vec<(usize, usize)> {
+    let b = t.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i].is_ascii_alphabetic() && (i == 0 || !is_word(b[i - 1])) {
+            let mut j = i + 1;
+            while j < b.len() && (b[j].is_ascii_alphanumeric() || b"+.-".contains(&b[j])) {
+                j += 1;
+            }
+            if t[j..].starts_with("://") {
+                let mut k = j + 3;
+                while k < t.len() {
+                    let c = t[k..].chars().next().unwrap_or(' ');
+                    if is_js_space(c) || "<>\"'".contains(c) {
+                        break;
+                    }
+                    k += c.len_utf8();
+                }
+                out.push((i, k - 1));
+                i = k;
+                continue;
+            }
+            // Any later start inside this run ends at the same `j`, so it fails too.
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// `bareOutputEnd`: where a bare path starting at `i` ends, or None.
+fn bare_output_end(t: &str, i: usize) -> Option<usize> {
+    let b = t.as_bytes();
+    let mut r = i;
+    if b[i].is_ascii_alphabetic() && b.get(i + 1) == Some(&b':') && matches!(b.get(i + 2), Some(b'/' | b'\\')) {
+        r = i + 2;
+    }
+    while r < b.len() && is_path_char(b[r]) {
+        r += 1;
+    }
+    for e in (i + 1..=r).rev() {
+        if let Some(&next) = b.get(e)
+            && (is_word(next)
+                || next == b'/'
+                || next == b'\\'
+                || next == b'-'
+                || (next == b'.' && b.get(e + 1).is_some_and(|&c| is_word(c))))
+        {
+            continue;
+        }
+        let ext_ok = NAMED_OUTPUT_EXT.iter().any(|x| {
+            e > x.len() + 1 + i && b[e - x.len() - 1] == b'.' && b[e - x.len()..e].eq_ignore_ascii_case(x.as_bytes())
+        });
+        if ext_ok && is_output_path(&t[i..e]) {
+            return Some(e);
+        }
+    }
+    None
+}
+
+/// `fenceRanges`: fenced code blocks (an unclosed fence runs to the end).
+fn fence_ranges(t: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(open) = find(t, "```", i) {
+        let Some(close) = find(t, "```", open + 3) else {
+            out.push((open, t.len() - 1));
+            return out;
+        };
+        out.push((open, close + 2));
+        i = close + 3;
+    }
+    out
+}
+
+/// `namedOutputPaths`: the page, image and PDF paths a reply only names (a code
+/// span holding one path, or a bare path with a folder in prose), as written.
+pub fn named_output_paths(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let source = blank_ranges(text, &fence_ranges(text));
+    for (a, b) in code_spans(&source, false) {
+        let code = source[a + 1..b].trim_matches(is_js_space);
+        let file_url = code.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("file:"));
+        let ok = if file_url {
+            local_path(code, None).is_some_and(|p| NAMED_OUTPUT_EXT.contains(&path_ext(&p).as_str()))
+        } else {
+            is_output_path(code)
+        };
+        if ok {
+            out.push(code.to_string());
+        }
+    }
+    let mut plain = blank_ranges(&source, &code_spans(&source, true));
+    plain = blank_ranges(&plain, &link_ranges(&plain));
+    plain = blank_ranges(&plain, &url_ranges(&plain));
+    let b = plain.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if i > 0 && (is_path_char(b[i - 1]) || b[i - 1] == b':') {
+            i += 1;
+            continue;
+        }
+        let Some(e) = bare_output_end(&plain, i) else {
+            i += 1;
+            continue;
+        };
+        let path = &plain[i..e];
+        if path.contains(['/', '\\']) {
+            out.push(path.to_string());
+        }
+        i = e;
+    }
+    out
+}
+
+/// `namedArtifactPath`: a named page/image/PDF as an artifact path, resolved like a relative link.
+pub fn named_artifact_path(raw: &str, base: Option<&str>) -> Option<String> {
+    local_path(raw, base).filter(|p| NAMED_OUTPUT_EXT.contains(&path_ext(p).as_str()))
+}
+
 /// `LoopbackUrl`: a parsed loopback URL.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoopbackUrl {
@@ -413,6 +648,13 @@ pub fn message_links(text: &str, base: Option<&str>) -> ChatLinks {
     let mut artifacts: Vec<String> = Vec::new();
     for href in markdown_hrefs(&without_inline_code(&prose)) {
         if let Some(p) = link_artifact_path(&href, base)
+            && !artifacts.contains(&p)
+        {
+            artifacts.push(p);
+        }
+    }
+    for raw in named_output_paths(text) {
+        if let Some(p) = named_artifact_path(&raw, base)
             && !artifacts.contains(&p)
         {
             artifacts.push(p);

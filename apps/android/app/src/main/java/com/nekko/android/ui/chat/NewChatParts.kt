@@ -5,6 +5,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,19 +57,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekko.android.R
 import com.nekko.android.data.ComputersRepository
 import com.nekko.android.ui.components.PixelCat
 import com.nekko.android.ui.theme.Nekko
-import com.nekko.protocol.Channels
 import com.nekko.protocol.ConnectChecklist
 import com.nekko.protocol.LimitLine
 import com.nekko.protocol.PhoneRateLimits
-import com.nekko.protocol.ProviderLimits
 import com.nekko.protocol.providerLimits
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * One quiet line under the model (#2950, the iPhone's `LimitLineView`, #2923): a 3 dp meter and the
@@ -131,39 +131,23 @@ fun PhoneLimitLine(limits: PhoneRateLimits?, modifier: Modifier = Modifier, swit
 }
 
 /**
- * The limit line for a provider on the active computer: `limits:get`, asked again every 30 seconds
- * while it shows and only while the computer is online. Nothing until the computer reports a window.
- * A Claude plan chat on Fable adds how the plan pays for it (#2465, the desktop's composer note):
- * close to its weekly cap, or on usage credits. Informs; never blocks.
+ * The limit line for a provider on the active computer, from the shared reading ([ComputersRepository.watchProvider]).
+ * Nothing until the computer reports a window. A Claude plan chat on Fable adds how the plan pays for it (#2465, the
+ * desktop's composer note): close to its weekly cap, or on usage credits. Informs; never blocks.
  */
 @Composable
 fun ComputerLimitLine(
     repo: ComputersRepository,
     providerId: String?,
-    activeId: String?,
-    online: Boolean,
     modifier: Modifier = Modifier,
-    /** The chat's provider and model, for the plan note; null or Auto says nothing. */
+    /** The chat's provider and model, for scoped windows and the plan note. */
     provider: com.nekko.protocol.PublicProvider? = null,
     modelId: String? = null,
     switchModel: (() -> Unit)? = null,
 ) {
-    var limits by remember { mutableStateOf<ProviderLimits?>(null) }
-    LaunchedEffect(activeId, providerId, online) {
-        limits = null
-        if (providerId == null || !online) return@LaunchedEffect
-        while (true) {
-            limits = try {
-                ProviderLimits.from(repo.remote().call(Channels.LIMITS_GET, JsonPrimitive(providerId)))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                limits
-            }
-            delay(30_000)
-        }
-    }
-    val line = LimitLine.tightest(limits)
+    val computers by repo.state.collectAsStateWithLifecycle()
+    val limits = providerId?.let { computers.limits[it] }
+    val line = LimitLine.tightest(limits, modelId)
     AnimatedVisibility(line != null, enter = fadeIn(), exit = fadeOut()) {
         line?.let { LimitLineView(it, modifier, switchModel) }
     }
@@ -209,7 +193,8 @@ fun FirstThatFits(modifier: Modifier = Modifier, variants: List<@Composable (liv
         }
         val chosen = subcompose("live$index") { variants[index](true) }.first()
             .measure(if (index == variants.lastIndex) constraints.copy(minWidth = 0) else loose)
-        layout(chosen.width, chosen.height) { chosen.place(0, 0) }
+        // At least the width it was given: a narrower result is centered by its parent, which floated the row off the edge.
+        layout(chosen.width.coerceAtLeast(constraints.minWidth), chosen.height) { chosen.place(0, 0) }
     }
 }
 
@@ -359,7 +344,7 @@ private val GREETING_QUESTIONS = intArrayOf(
  * ([paused]) or with animations off.
  */
 @Composable
-fun NewChatGreeting(paused: Boolean, modifier: Modifier = Modifier) {
+fun NewChatGreeting(paused: Boolean, modifier: Modifier = Modifier, showsCat: Boolean = true, firstName: String? = null) {
     val p = Nekko.palette
     val still = paused || com.nekko.android.ui.simple.rememberReduceMotion()
     var index by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
@@ -370,16 +355,30 @@ fun NewChatGreeting(paused: Boolean, modifier: Modifier = Modifier) {
         }
     }
     Row(
-        modifier.fillMaxWidth().padding(start = 4.dp, top = 28.dp, bottom = 20.dp).testTag("newChat.greeting"),
+        modifier.fillMaxWidth().then(if (showsCat) Modifier.padding(start = 4.dp, top = 28.dp, bottom = 20.dp) else Modifier).testTag("newChat.greeting"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        PixelCat(Modifier.size(56.dp).clearAndSetSemantics {})
-        androidx.compose.animation.Crossfade(index, animationSpec = androidx.compose.animation.core.tween(600), label = "greeting") { i ->
-            Text(
-                stringResource(GREETING_QUESTIONS[i]),
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = p.ink,
+        // Beside the phone's open composer Nekko is drawn by the panel, rising from behind its edge.
+        if (showsCat) PixelCat(Modifier.size(56.dp).clearAndSetSemantics {})
+        val style = if (showsCat) MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold) else Nekko.greeting
+        androidx.compose.animation.Crossfade(
+            index, modifier = Modifier.weight(1f), animationSpec = androidx.compose.animation.core.tween(600), label = "greeting",
+        ) { i ->
+            val namedQuestion = if (firstName == null) null else when (i) {
+                0 -> R.string.newchat_q_next_named
+                3 -> R.string.newchat_q_mind_named
+                8 -> R.string.newchat_q_start_named
+                else -> null
+            }
+            BasicText(
+                if (namedQuestion != null) stringResource(namedQuestion, firstName.orEmpty()) else stringResource(GREETING_QUESTIONS[i]),
+                style = style.copy(color = p.ink),
                 modifier = Modifier.semantics { heading() },
+                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = style.fontSize, stepSize = 1.sp),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

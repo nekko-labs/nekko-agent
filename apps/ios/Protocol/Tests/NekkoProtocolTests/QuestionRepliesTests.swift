@@ -32,6 +32,26 @@ final class QuestionRepliesTests: XCTestCase {
         XCTAssertEqual(QuestionReplies.project([failed]), [failed])
     }
 
+    func testClaudeCodeAnswersAndSkippedQuestionsShowEachQuestion() {
+        let input: [String: JSONValue] = ["questions": [["question": "Which fix?"], ["question": "Where, \"really\"?"]]]
+        // Both wordings Claude Code has used, as saved in real chats.
+        for output in [
+            "Your questions have been answered: \"Which fix?\"=\"Remove it, \"now\"\", \"Where, \"really\"?\"=\"Phone\". You can now continue with these answers in mind.",
+            "The user answered: \"Which fix?\"=\"Remove it, \"now\"\", \"Where, \"really\"?\"=\"Phone\". Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say.",
+        ] {
+            XCTAssertEqual(QuestionReplies.reply(name: "AskUserQuestion", output: output, input: input),
+                           "Q: Which fix?\nA: Remove it, \"now\"\n\nQ: Where, \"really\"?\nA: Phone")
+        }
+        XCTAssertEqual(QuestionReplies.reply(name: "AskUserQuestion", output: "The user did not answer the questions.", input: input),
+                       "Q: Which fix?\nA: (skipped / not answered)\n\nQ: Where, \"really\"?\nA: (skipped / not answered)")
+        let skipped = "The user did not answer. Do not ask again: pick the most reasonable option, say which one you picked and why, and carry on."
+        XCTAssertEqual(QuestionReplies.reply(name: "ask_user", output: skipped, input: ["questions": [["question": "Scope?"]]]),
+                       "Q: Scope?\nA: (skipped / not answered)")
+        // An unknown wording, or a refusal, shows no bubble rather than a wrong one.
+        XCTAssertNil(QuestionReplies.reply(name: "AskUserQuestion", output: "The user doesn't want to proceed with this tool use.", input: input))
+        XCTAssertNil(QuestionReplies.reply(name: "bash", output: skipped, input: input))
+    }
+
     func testLongLiveAnswerIsNotClippedBeforeProjection() {
         let long = String(repeating: "x", count: 5000)
         var live = Transcript.apply(LiveTurn(), .toolCall(sessionId: "s", call: ToolCall(id: "ask", name: "ask_user")))

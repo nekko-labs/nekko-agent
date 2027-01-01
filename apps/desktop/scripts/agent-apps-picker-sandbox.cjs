@@ -2,15 +2,13 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Run through layout-evidence-integration.cjs');
+const { outputDir, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Run through layout-evidence-integration.cjs');
 const profile = path.join(out, 'profile');
 app.setPath('userData', profile);
 app.setPath('sessionData', profile);
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((r, done) => done({ cancel: !/^(file:|data:|blob:)/.test(r.url) }));
-  session.defaultSession.setPermissionRequestHandler((_c, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 900, height: 820, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -12000, y: -12000, webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false } });
   const report = { checks: [], errors: [] };
   win.on('focus', () => report.errors.push('Unexpected window focus'));
@@ -24,6 +22,7 @@ app.whenReady().then(async () => {
     check('no Agent apps section', await run('!document.querySelector("[data-model-column=\\"agent-apps\\"]") && ![...document.querySelectorAll("[data-provider-heading]")].some((h) => h.textContent === "Agent apps")'));
     const names = await run('[...document.querySelectorAll("[data-model-row] [data-model-name]")].map((n) => n.textContent)');
     check('no agent app is listed as a model', !names.some((n) => ["OpenCode", "Qwen Code", "Hermes Agent", "Copilot CLI"].includes(n)));
+    check('a Google AI plan is listed under its own heading', await run('[...document.querySelectorAll("[data-provider-heading]")].some((h) => h.textContent === "Google AI plan")') && names.includes('Antigravity CLI'));
     check('the models are still there', names.includes("Claude Opus 5.5") && names.includes("Qwen3 8B"));
     check('the picker does not ask which apps are installed', await run('window.integration.acpAsked === 0'));
     await shot('picker-dark-desktop');

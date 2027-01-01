@@ -35,7 +35,7 @@ final class PanesTests: XCTestCase {
 
         // Second chat in the other pane: Replace with… → New chat on the list's pane.
         let list = app.otherElements.matching(paneIds).allElementsBoundByIndex
-            .first { $0.navigationBars["Chats"].exists }
+            .first { $0.navigationBars["Agents"].exists }
         let listPane = try XCTUnwrap(list, "the list pane")
         listPane.buttons["pane.menu"].firstMatch.tap()
         app.buttons["Replace with…"].firstMatch.tap()
@@ -54,7 +54,7 @@ final class PanesTests: XCTestCase {
         let leftId = left.identifier
         left.scrollViews.firstMatch.swipeDown()
         left.scrollViews.firstMatch.swipeDown()
-        XCTAssertTrue(left.buttons["Jump to latest"].waitForExistence(timeout: 5), "scrolled back from the end")
+        XCTAssertTrue(left.buttons["Scroll to latest"].waitForExistence(timeout: 5), "scrolled back from the end")
         attach(app, "panes-3-scrolled")
 
         // Rotate: the panes stack, the same two chats, the scrolled one still scrolled back.
@@ -62,7 +62,7 @@ final class PanesTests: XCTestCase {
         let same = app.otherElements[leftId]
         XCTAssertTrue(waitFor { same.exists && panes.count == 2 && abs(panes.element(boundBy: 0).frame.minX - panes.element(boundBy: 1).frame.minX) < 1 },
                       "stacked after rotating")
-        XCTAssertTrue(same.buttons["Jump to latest"].exists, "the scroll position was kept through the rotation")
+        XCTAssertTrue(same.buttons["Scroll to latest"].exists, "the scroll position was kept through the rotation")
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "chat.message").count, 2, "both chats are still open")
         attach(app, "panes-4-stacked")
 
@@ -174,7 +174,7 @@ final class PanesTests: XCTestCase {
         attach(app, "panes-11-after-tap")
 
         // Touching a pane still gives it the focus (the accent outline moves to it).
-        app.navigationBars["Chats"].staticTexts["Chats"].firstMatch.tap()
+        app.navigationBars["Agents"].staticTexts["Agents"].firstMatch.tap()
         attach(app, "panes-12-list-pane-focused")
         app.staticTexts.matching(contains("word1")).firstMatch.tap()
         attach(app, "panes-13-chat-pane-focused")
@@ -239,7 +239,7 @@ final class PanesTests: XCTestCase {
 
     private func startChat(_ app: XCUIApplication, _ text: String, tapNewChat: Bool = true) {
         if tapNewChat { app.navigationBars.buttons["New chat"].firstMatch.tap() }
-        let prompt = app.input("What should your computer do?")
+        let prompt = app.newChatPrompt
         XCTAssertTrue(prompt.waitForExistence(timeout: 10))
         prompt.tap()
         prompt.typeText(text)

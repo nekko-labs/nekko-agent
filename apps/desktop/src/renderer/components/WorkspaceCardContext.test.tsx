@@ -9,7 +9,6 @@ const state: Record<string, unknown> = {
   providers: [],
   models: [{ id: 'm', contextLength: 1_000_000 }],
   prsBySession: {},
-  sessionCtxEstimate: {} as Record<string, number>,
   computers: [] as unknown[],
   computerCatalogs: {},
 };
@@ -18,6 +17,8 @@ vi.mock('../store.js', () => ({
   // store-archive.test covers the full rule; here a chat with nothing sent is a draft.
   isDraftChat: (sessions: SessionSummary[], id: string) => sessions.some((s) => s.id === id && s.messageCount === 0),
 }));
+const ctxEstimates: Record<string, number> = {};
+vi.mock('../ctxEstimates.js', () => ({ useCtxEstimates: (pick: (s: Record<string, number>) => unknown) => pick(ctxEstimates) }));
 const gitStatus: { current: unknown } = { current: null };
 vi.mock('../useGitStatus.js', () => ({ useGitStatus: () => gitStatus.current }));
 const compaction = vi.hoisted(() => ({ active: false }));
@@ -26,7 +27,7 @@ import { WorkspaceCard, chatRenameTitle } from './WorkspaceCard.js';
 
 const session = {
   id: 's1', title: 'Chat', modelId: 'm', providerId: 'p', transcriptTokens: 76_000,
-  messageCount: 2, exchangeCount: 1, stalled: false, recentTurns: [], prUrls: [], imageCount: 0, createdAt: 0,
+  messageCount: 2, exchangeCount: 1, stalled: false, prUrls: [], imageCount: 0, createdAt: 0,
 } as unknown as SessionSummary;
 
 const card = (status: 'working' | 'done' | 'idle' | 'input' | 'error' = 'working', chat: SessionSummary = session) => renderToStaticMarkup(
@@ -88,7 +89,7 @@ describe('workspace card archive control', () => {
 
 describe('workspace card context readout', () => {
   it('shows the same total the open chat\'s composer gauge shows while unfinished', () => {
-    (state.sessionCtxEstimate as Record<string, number>).s1 = 81_000;
+    ctxEstimates.s1 = 81_000;
     expect(card('idle', { ...session, activeWatchCount: 1 })).toContain('81k/1M');
     expect(card('working')).toContain('81k/1M');
   });
@@ -109,7 +110,7 @@ describe('workspace card context readout', () => {
   });
 
   it('falls back to the transcript estimate when the chat is not open', () => {
-    delete (state.sessionCtxEstimate as Record<string, number>).s1;
+    delete ctxEstimates.s1;
     expect(card()).toContain('76k/1M');
   });
 
@@ -198,8 +199,8 @@ describe('workspace card model line and attention', () => {
       expect(html).not.toContain('border-color:');
     }
     expect(render({ status: 'input' })).toContain('var(--attention)');
-    expect(render({ isActive: true })).toContain('font-semibold text-ink');
-    expect(render({ isActive: false })).toContain('font-semibold text-ink');
+    expect(render({ isActive: true })).toContain('text-ink font-normal');
+    expect(render({ isActive: false })).toContain('text-ink font-normal');
   });
 });
 

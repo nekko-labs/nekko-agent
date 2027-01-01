@@ -22,6 +22,18 @@ CI have been removed. Remaining native feature gaps below stay tracked separatel
   (saves the tool in the chat's `allowedMcpTools`, signed, before allowing); the agent's questions as choices with a free-text
   answer. Transcripts are re-read after each turn and after reconnecting.
 
+- **Chat link and image previews:** GitHub PRs and issues, websites, and files
+  linked in chat paragraphs or list items appear as compact inline chips. Tap a
+  website or remote image to open it in the browser. Tap a linked file or
+  loopback page to open the existing preview for that chat. Small embedded
+  raster images render on their own rows in the reply without covering text
+  or chips. Rendering never fetches remote content or reads files from the computer.
+  Files a reply names in a code span or relative link resolve against the chat's folder and
+  open the same way; once the reply has finished, a card follows the paragraph that first
+  names each file (a page or image shows its picture, read only when the card is on screen,
+  or taken from the synced Library thumbnail), with **Open in Library** when this phone's
+  Library holds the file (#5181).
+
 - **Nekko Cloud:** *Settings → Nekko Cloud* (also the welcome's *Connect with Nekko Cloud*) signs in with
   Apple, GitHub or Google in the browser or an emailed code, joins the account's end-to-end encrypted sync
   with the recovery key or by approval on a computer, approves a new computer, and reads synced chats
@@ -32,6 +44,14 @@ CI have been removed. Remaining native feature gaps below stay tracked separatel
   opens or comes back (on by default, *Settings → Security*). Locked means nothing
   is shown or approvable, recents stay blank (`FLAG_SECURE`), and after a restart
   the relay doesn't connect until the first unlock.
+
+- **Account passkeys (unverified on a device):** sign in to Nekko Cloud with a
+  passkey (*Sign in with a passkey* on the sign-in screen), the one-time offer
+  after sign-in, and the passkey list with Add and a confirmed Remove on the
+  account page (Credential Manager, relying party `nekkoagent.com`, decision
+  0176). It works only in a build signed with the certificate named in
+  `apps/website/.well-known/assetlinks.json` and the server's
+  `PASSKEY_ANDROID_CERT_SHA256`; a debug build is refused and says so.
 
 - **Step-up (unverified on hardware):** when the computer answers a mode raise
   with `step-up-required`, a sheet asks for a security key or passkey
@@ -73,10 +93,17 @@ CI have been removed. Remaining native feature gaps below stay tracked separatel
   you press Send. Whisper on the computer (encrypted, up to 30 s) when its Nekko
   Voice is on, else the phone's recognizer; *Settings → Dictation*.
 
-- **The computer's skills:** type `/` in the message box for the skills on the
-  computer (built-in, Marketplace, imported from Claude Code / Codex / Gemini),
-  re-read every time a chat opens. The computer adds each skill's instructions
-  itself; the phone only ever sees names and descriptions. No `/goal`.
+- **Skills and saved prompts (#4546):** on an online paired computer, use **+ → Skills**,
+  **+ → Saved prompts**, or type `/` in New Chat or an existing agent chat. Picking
+  a saved prompt inserts editable text into the draft. Picking a skill adds a
+  removable chip; the phone keeps only the skill's summary, and the computer
+  expands its instructions on Send. The skill stays with that computer's draft
+  rather than following Automatic to another computer. Image, video, and
+  on-phone chats don't offer the paired computer's catalog.
+- **New Chat greeting:** when the signed-in Nekko Cloud profile has a display
+  name, Nekko uses the first name in some bundled greetings. Without a name the
+  questions stay generic. The name is not added to the draft or sent to the
+  model. Physical-device and live-account verification are pending.
 
 - **Folding phones and tablets** (written, not yet run on a foldable): open
   (600 dp or wider) shows two panes from `FoldingFeature` and the window size
@@ -92,8 +119,17 @@ CI have been removed. Remaining native feature gaps below stay tracked separatel
   and the next automations, from `monitor:summary` every 10 s while on screen; a
   pane when open, the last row of the chat list on any phone. Flat rows with
   hairline dividers under accented headings, as in the chat list.
-- **The computer menu:** the pill at the top left of Chats (its dot, its name, and
-  *N paired* under it once several are paired) switches computers and holds
+- **Next up (#5550, implemented, device verification pending):** swipe left from
+  the right gutter of the chat list or transcript, or use **Open Next up** in the
+  toolbar. The inset panel keeps the current list or conversation in place. Swipe
+  right, tap outside, press Back, or use **Close Next up** to dismiss. With system
+  animations disabled the panel does not slide. The notebook shows the computer's
+  own to-dos and notes (`notebook:get`): add, tick off, edit and delete,
+  with Undo after a delete. Each change goes up as the items it touched
+  (`notebook:update`, agent class, so the computer's Change switch applies);
+  `notebook:changed` keeps it in step with the desktop.
+- **The computer menu:** the button at the top left of Chats (three lines and the
+  computers' dot) opens the side panel, which switches computers and holds
   *Search chats* (a field in place of the slim row), *Computers* (pairing lives
   there) and *Sign out or disconnect* (the safety exits).
 - **Simple and Expert:** a two-segment switch in the slim row under the header, which

@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +42,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,13 +66,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekko.android.NekkoApp
 import com.nekko.android.R
+import com.nekko.android.passkeys.PasskeySupport
 import com.nekko.android.ui.components.NCard
+import com.nekko.android.ui.components.ProfileMark
 import com.nekko.android.ui.components.SectionHeader
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.android.util.localAgo
 import com.nekko.protocol.CloudError
 import com.nekko.protocol.CloudSync
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -80,7 +85,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CloudScreen(app: NekkoApp, onBack: () -> Unit) {
+fun CloudScreen(app: NekkoApp, onBack: () -> Unit, onAccount: () -> Unit = {}) {
     val p = Nekko.palette
     val cloud = app.cloud
     val v by cloud.view.collectAsStateWithLifecycle()
@@ -95,15 +100,25 @@ fun CloudScreen(app: NekkoApp, onBack: () -> Unit) {
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).testTag("cloud.view")) {
-            if (v.phase == CloudSync.Phase.SIGNED_OUT) CloudSignIn(app) else CloudSignedIn(cloud, v)
+            if (v.phase == CloudSync.Phase.SIGNED_OUT) {
+                CloudSignIn(app)
+            } else {
+                // Right after sign-in, once: the server says whether this account has never been offered a passkey.
+                val supported = PasskeySupport.available(LocalContext.current)
+                var offer by remember { mutableStateOf(false) }
+                LaunchedEffect(v.account?.id) { if (supported) offer = runCatching { cloud.passkeyState().offer }.getOrDefault(false) }
+                if (offer) PasskeyOffer(cloud) { offer = false } else CloudSignedIn(cloud, v, onAccount)
+            }
         }
     }
 }
 
 /** Runs one Nekko Cloud call at a time, keeping the busy flag and the error in our own words. */
-private class CloudRunner(private val generic: String) {
+internal class CloudRunner(private val generic: String) {
     var busy by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
+    /** The raw API error code from the last failed call; null when the last call succeeded. */
+    var errorCode by mutableStateOf<String?>(null)
 
     suspend fun run(work: suspend () -> Unit): Boolean {
         if (busy) return false
@@ -111,11 +126,15 @@ private class CloudRunner(private val generic: String) {
         return try {
             work()
             error = null
+            errorCode = null
             true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = (e as? CloudError)?.message ?: generic
+            val ce = e as? CloudError
+            errorCode = ce?.code?.takeIf { it.isNotEmpty() }
+            // Suppress the error message for account-not-available: the caller shows a different UI.
+            error = if (errorCode == "account-not-available") null else (ce?.message ?: generic)
             false
         } finally {
             busy = false
@@ -125,7 +144,7 @@ private class CloudRunner(private val generic: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CloudSignedIn(cloud: CloudSync, v: CloudSync.View) {
+private fun CloudSignedIn(cloud: CloudSync, v: CloudSync.View, onAccount: () -> Unit = {}) {
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
     val generic = stringResource(R.string.cloud_failed)
@@ -208,10 +227,14 @@ private fun CloudSignedIn(cloud: CloudSync, v: CloudSync.View) {
             runner.error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp)) }
             Group(stringResource(R.string.cloud_account_header), stringResource(R.string.cloud_account_footer)) {
                 v.account?.let { a ->
-                    Row(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        v.look?.let { ProfileMark(it) }
                         Text(a.email, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(when (a.plan) { "team" -> "Enterprise"; "pro" -> "Pro"; else -> stringResource(R.string.cloud_plan_free) }, color = p.inkSoft)
                     }
+                }
+                TextButton(onClick = onAccount, modifier = Modifier.testTag("cloud.manageAccount")) {
+                    Text(stringResource(R.string.cloud_account_manage), color = p.accent)
                 }
                 TextButton(onClick = { launch { cloud.signOut() } }, modifier = Modifier.testTag("cloud.signOut")) { Text(stringResource(R.string.cloud_sign_out), color = p.danger) }
             }
@@ -298,91 +321,144 @@ private fun Group(title: String, footer: String?, content: @Composable () -> Uni
     footer?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Nekko.palette.inkSoft, modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp)) }
 }
 
-/** Sign in to Nekko Cloud: Apple, GitHub or Google in the browser, or an emailed code. */
+/** Sign in to Nekko Cloud: Apple, GitHub or Google in the browser, or an emailed code.
+ *  When the API returns account-not-available (waitlist mode), shows the Coming soon screen. */
 @Composable
-private fun CloudSignIn(app: NekkoApp) {
+internal fun CloudSignIn(app: NekkoApp) {
     val p = Nekko.palette
-    val cloud = app.cloud
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val generic = stringResource(R.string.cloud_failed)
-    val noBrowser = stringResource(R.string.cloud_no_browser)
-    val runner = remember { CloudRunner(generic) }
-    val browserError by app.cloudSignInError.collectAsStateWithLifecycle()
-    var email by rememberSaveable { mutableStateOf("") }
-    var code by rememberSaveable { mutableStateOf("") }
-    var sent by rememberSaveable { mutableStateOf(false) }
-
-    fun verify() = scope.launch { if (!runner.run { cloud.verifyCode(email.trim(), code) }) code = "" }
-    fun oauth(provider: String) = scope.launch {
-        app.cloudSignInError.value = null
-        runner.run {
-            val start = cloud.oauthStart(provider)
-            app.cloudOAuth = start
-            try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(start.url)))
-            } catch (_: ActivityNotFoundException) {
-                app.cloudOAuth = null
-                throw CloudError(noBrowser)
-            }
-        }
-    }
-
+    val state = rememberCloudSignIn(app.cloud, app.browserSignIn)
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)).background(p.accentSoft), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.splash_mark), contentDescription = null, tint = p.accent, modifier = Modifier.size(72.dp))
-        }
+        // The mark stands on the screen alone: no plate behind an icon (design system).
+        Icon(painterResource(R.drawable.splash_mark), contentDescription = null, tint = p.accent, modifier = Modifier.size(72.dp))
+        // Coming soon, when waitlist mode blocked the sign-in, has a title of its own.
+        if (state.comingSoon) return@Column CloudSignInFields(state)
+        val sent = state.sent
         Text(stringResource(if (sent) R.string.cloud_check_email else R.string.cloud_sign_in_title), style = MaterialTheme.typography.headlineSmall, color = p.ink, textAlign = TextAlign.Center)
         Text(
-            if (sent) stringResource(R.string.cloud_code_sent, email.trim()) else stringResource(R.string.cloud_sign_in_body),
+            if (sent) stringResource(R.string.cloud_code_sent, state.email.trim()) else stringResource(R.string.cloud_sign_in_body),
             style = MaterialTheme.typography.bodyMedium, color = p.inkSoft, textAlign = TextAlign.Center,
         )
-        if (sent) {
-            OutlinedTextField(
-                value = code,
-                onValueChange = { new ->
-                    code = new.filter(Char::isDigit).take(6)
-                    if (code.length == 6) verify()
-                },
-                label = { Text(stringResource(R.string.cloud_code_label)) }, singleLine = true,
-                textStyle = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                modifier = Modifier.fillMaxWidth().testTag("cloud.code"),
-            )
-            Button(onClick = { verify() }, enabled = !runner.busy && code.length == 6, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                Text(stringResource(if (runner.busy) R.string.cloud_signing_in else R.string.cloud_sign_in))
-            }
-            TextButton(onClick = { sent = false; code = "" }) { Text(stringResource(R.string.cloud_different_email), color = p.inkSoft) }
-        } else {
-            ProviderButton(stringResource(R.string.cloud_continue_apple), null, !runner.busy) { oauth("apple") }
-            ProviderButton(stringResource(R.string.cloud_continue_github), R.drawable.connector_github, !runner.busy) { oauth("github") }
-            ProviderButton(stringResource(R.string.cloud_continue_google), R.drawable.provider_google, !runner.busy) { oauth("google") }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HorizontalDivider(Modifier.weight(1f), color = p.line)
-                Text(stringResource(R.string.cloud_or), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
-                HorizontalDivider(Modifier.weight(1f), color = p.line)
-            }
-            OutlinedTextField(
-                value = email, onValueChange = { email = it }, label = { Text(stringResource(R.string.cloud_email)) }, singleLine = true,
-                placeholder = { Text("you@example.com") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false),
-                modifier = Modifier.fillMaxWidth().testTag("cloud.email"),
-            )
-            Button(
-                onClick = { scope.launch { if (runner.run { cloud.sendCode(email.trim()) }) sent = true } },
-                enabled = !runner.busy && email.contains('@'),
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("cloud.sendCode"),
-            ) { Text(stringResource(if (runner.busy) R.string.cloud_sending else R.string.cloud_send_code)) }
-        }
-        (runner.error ?: browserError)?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center) }
+        CloudSignInFields(state)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
             Icon(Icons.Outlined.Lock, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(16.dp))
             Text(stringResource(R.string.cloud_privacy), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
         }
+    }
+}
+
+/** The browser sign-in on its way out and back ([NekkoApp.finishCloudSignIn]): what it started with, and what went wrong. */
+class BrowserSignIn(
+    val error: MutableStateFlow<String?> = MutableStateFlow(null),
+    val starting: (CloudSync.OAuthStart?) -> Unit = {},
+)
+
+/** A sign-in being filled in, on the Nekko Cloud page or in Library's Share sheet (#5711). */
+internal class CloudSignInState(val cloud: CloudSync, val browser: BrowserSignIn, generic: String, email: MutableState<String>, code: MutableState<String>, sent: MutableState<Boolean>) {
+    var email by email
+    var code by code
+    /** The code's field is showing. */
+    var sent by sent
+    val runner = CloudRunner(generic)
+    val comingSoon get() = runner.errorCode == "account-not-available"
+}
+
+@Composable
+internal fun rememberCloudSignIn(cloud: CloudSync, browser: BrowserSignIn): CloudSignInState {
+    val generic = stringResource(R.string.cloud_failed)
+    val email = rememberSaveable { mutableStateOf("") }
+    val code = rememberSaveable { mutableStateOf("") }
+    val sent = rememberSaveable { mutableStateOf(false) }
+    return remember(cloud) { CloudSignInState(cloud, browser, generic, email, code, sent) }
+}
+
+/** Every way to sign in, then the code's field once it is sent. */
+@Composable
+internal fun ColumnScope.CloudSignInFields(state: CloudSignInState) {
+    val p = Nekko.palette
+    val cloud = state.cloud
+    val runner = state.runner
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val noBrowser = stringResource(R.string.cloud_no_browser)
+    val browserError by state.browser.error.collectAsStateWithLifecycle()
+    if (state.comingSoon) return CloudComingSoon(context)
+
+    fun verify() = scope.launch { if (!runner.run { cloud.verifyCode(state.email.trim(), state.code) }) state.code = "" }
+    fun oauth(provider: String) = scope.launch {
+        state.browser.error.value = null
+        runner.run {
+            val start = cloud.oauthStart(provider)
+            state.browser.starting(start)
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(start.url)))
+            } catch (_: ActivityNotFoundException) {
+                state.browser.starting(null)
+                throw CloudError(noBrowser)
+            }
+        }
+    }
+
+    if (state.sent) {
+        OutlinedTextField(
+            value = state.code,
+            onValueChange = { new ->
+                state.code = new.filter(Char::isDigit).take(6)
+                if (state.code.length == 6) verify()
+            },
+            label = { Text(stringResource(R.string.cloud_code_label)) }, singleLine = true,
+            textStyle = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            modifier = Modifier.fillMaxWidth().testTag("cloud.code"),
+        )
+        Button(onClick = { verify() }, enabled = !runner.busy && state.code.length == 6, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+            Text(stringResource(if (runner.busy) R.string.cloud_signing_in else R.string.cloud_sign_in))
+        }
+        TextButton(onClick = { state.sent = false; state.code = "" }) { Text(stringResource(R.string.cloud_different_email), color = p.inkSoft) }
+    } else {
+        PasskeySignInButton(cloud, enabled = !runner.busy, onBusy = { runner.busy = it }, onFailure = { runner.error = it })
+        ProviderButton(stringResource(R.string.cloud_continue_apple), null, !runner.busy) { oauth("apple") }
+        ProviderButton(stringResource(R.string.cloud_continue_github), R.drawable.connector_github, !runner.busy) { oauth("github") }
+        ProviderButton(stringResource(R.string.cloud_continue_google), R.drawable.provider_google, !runner.busy) { oauth("google") }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HorizontalDivider(Modifier.weight(1f), color = p.line)
+            Text(stringResource(R.string.cloud_or), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+            HorizontalDivider(Modifier.weight(1f), color = p.line)
+        }
+        OutlinedTextField(
+            value = state.email, onValueChange = { state.email = it }, label = { Text(stringResource(R.string.cloud_email)) }, singleLine = true,
+            placeholder = { Text("you@example.com") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false),
+            modifier = Modifier.fillMaxWidth().testTag("cloud.email"),
+        )
+        Button(
+            onClick = { scope.launch { if (runner.run { cloud.sendCode(state.email.trim()) }) state.sent = true } },
+            enabled = !runner.busy && state.email.contains('@'),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("cloud.sendCode"),
+        ) { Text(stringResource(if (runner.busy) R.string.cloud_sending else R.string.cloud_send_code)) }
+    }
+    (runner.error ?: browserError)?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center) }
+}
+
+/** Coming soon, shown shown when the cloud API returns account-not-available (Floop #4628).
+ *  "Join the waitlist" opens the beta page in the browser. */
+@Composable
+private fun ColumnScope.CloudComingSoon(context: android.content.Context) {
+    val p = Nekko.palette
+    Text(stringResource(R.string.cloud_coming_soon_title), style = MaterialTheme.typography.headlineSmall, color = p.ink, textAlign = TextAlign.Center)
+    Text(stringResource(R.string.cloud_coming_soon_body), style = MaterialTheme.typography.bodyMedium, color = p.inkSoft, textAlign = TextAlign.Center)
+    Button(
+        onClick = {
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://nekkoagent.com/beta?source=android")))
+            } catch (_: ActivityNotFoundException) {}
+        },
+        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("cloud.joinWaitlist"),
+    ) {
+        Text(stringResource(R.string.cloud_join_waitlist))
     }
 }
 

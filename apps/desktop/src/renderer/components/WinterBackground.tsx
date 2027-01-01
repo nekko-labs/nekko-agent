@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { isAuroraHour } from '../seasonal.js';
+import { SnowBank } from './Snow.js';
 
 /**
  * Eight snowflake designs. Each is one arm, drawn pointing up from the centre
@@ -28,6 +29,12 @@ const FLAKE_COUNT = 10;
 /** Flake size range (px) and how long one fall takes (s): large and always slow. */
 const SIZE = { min: 22, max: 40 };
 const FALL = { min: 48, max: 96 };
+/**
+ * The snow moves this many times a second, every flake on the same tick. Each
+ * move redraws the whole window, so flakes on ticks of their own cost as much
+ * as moving on every frame.
+ */
+export const SNOW_FPS = 12;
 /** How often to look at the clock for the aurora. */
 const AURORA_CHECK_MS = 5 * 60_000;
 
@@ -41,7 +48,8 @@ let nextFlakeId = 0;
  */
 function randomFlake(random: () => number, first: boolean): Flake {
   const between = ({ min, max }: { min: number; max: number }) => min + random() * (max - min);
-  const fall = Math.round(between(FALL));
+  // Whole seconds per quarter (a keyframe segment), so every flake's steps land on the shared tick.
+  const fall = 4 * Math.round(between(FALL) / 4);
   return {
     id: nextFlakeId++,
     type: Math.floor(random() * SNOWFLAKE_TYPES.length) % SNOWFLAKE_TYPES.length,
@@ -51,6 +59,16 @@ function randomFlake(random: () => number, first: boolean): Flake {
     delay: first ? -Math.round(random() * fall) : Math.round(random() * 8),
     spin: random() < 0.5 ? 1 : -1,
   };
+}
+
+/** Put every animation under `root` on the shared tick: each starts whenever its element was drawn. */
+function alignToTick(root: HTMLElement | null) {
+  const tick = 1000 / SNOW_FPS;
+  for (const a of root?.getAnimations?.({ subtree: true }) ?? []) {
+    a.ready.then(() => {
+      if (typeof a.startTime === 'number') a.startTime = Math.round(a.startTime / tick) * tick;
+    }, () => { /* cancelled: its flake is gone */ });
+  }
 }
 
 function usePageHidden() {
@@ -78,11 +96,11 @@ const defaultNow = () => new Date();
 
 /**
  * Winter's backdrop: large, faint snowflakes in eight designs drifting slowly
- * down the window, and a soft drift along the bottom. Each flake picks its
+ * down the window, and a low bank of snow along the bottom. Each flake picks its
  * design, column, size and speed at random, and when it lands a new random
  * flake takes its place. Decorative only: it never intercepts input, and it
  * pauses while the window is hidden. Two things are left for people to find
- * (spec/brand/winter-theme.md): the drift slowly piles up over the first hour
+ * (spec/brand/winter-theme.md): the bank slowly piles up over the first hour
  * the app is open, and late at night a faint aurora shimmers along the top.
  */
 export function WinterBackground({ now = defaultNow, random = Math.random }: { now?: () => Date; random?: () => number }) {
@@ -92,16 +110,19 @@ export function WinterBackground({ now = defaultNow, random = Math.random }: { n
   const landed = useCallback((id: number) => {
     setFlakes((current) => current.map((flake) => (flake.id === id ? randomFlake(random, false) : flake)));
   }, [random]);
+  const root = useRef<HTMLDivElement>(null);
+  // Again after a pause: resuming gives every animation a new start.
+  useEffect(() => { if (!hidden) alignToTick(root.current); }, [hidden, flakes, aurora]);
   return (
-    <div className={`winter-background${hidden ? ' is-paused' : ''}`} aria-hidden="true">
+    <div ref={root} className={`winter-background${hidden ? ' is-paused' : ''}`} aria-hidden="true">
       {aurora && <div className="winter-aurora" data-winter-egg="aurora" />}
       {flakes.map(({ id, type, left, size, fall, delay, spin }) => {
         const { arm, center } = SNOWFLAKE_TYPES[type];
         return (
           // The div moves, not the svg: Chromium composites a div's transform, but restyles the page every frame for an animated inline svg.
           <div key={id} className={`winter-flake${spin < 0 ? ' is-ccw' : ''}`} data-flake-type={type}
-            style={{ left: `${left}%`, animationDelay: `${delay}s`, animationDuration: `${fall}s` }}
-            onAnimationEnd={() => landed(id)}>
+            style={{ left: `${left}%`, animationDelay: `${delay}s`, animationDuration: `${fall}s`, animationTimingFunction: `steps(${(fall / 4) * SNOW_FPS}), steps(15)` }}
+            onAnimationEnd={(e) => { if (e.animationName !== 'winter-fade') landed(id); }}>
             <svg viewBox="0 0 24 24" width={size} height={size}>
               <g stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" fill="none">
                 {[0, 60, 120, 180, 240, 300].map((angle) => (
@@ -113,9 +134,7 @@ export function WinterBackground({ now = defaultNow, random = Math.random }: { n
           </div>
         );
       })}
-      <svg className="winter-drift" data-winter-egg="drift" viewBox="0 0 1200 60" preserveAspectRatio="none">
-        <path d="M0 60V34C90 22 170 18 260 28S430 46 520 34 700 10 800 22 980 46 1080 32 1170 20 1200 24V60Z" fill="currentColor" />
-      </svg>
+      <div className="winter-drift" data-winter-egg="drift"><SnowBank /></div>
     </div>
   );
 }

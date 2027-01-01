@@ -215,8 +215,11 @@ pub struct Policy(pub BTreeMap<ClaudeAuth, BTreeMap<Capability, Row>>);
 
 impl Policy {
     /// The shipped table. `api_key` and `cloud` keep every feature;
-    /// `subscription` has three approval-gated features off; `unknown` is a
-    /// plan with plan usage off too (fail closed).
+    /// `subscription` has two approval-gated features off; `unknown` is a
+    /// plan with plan usage and the context note off too (fail closed).
+    /// The context note is on for a plan since 2026-12-20: it is Claude Code's
+    /// own documented `--append-system-prompt` on the unmodified binary
+    /// (decision 0189).
     pub fn shipped() -> Policy {
         let all_on: BTreeMap<_, _> = Capability::ALL.into_iter().map(|c| (c, Row::ENABLED)).collect();
         let plan: BTreeMap<_, _> = Capability::ALL
@@ -224,8 +227,11 @@ impl Policy {
             .map(|c| {
                 let row = match c {
                     // Plan usage is what the user's own Claude Code printed.
-                    Capability::InteractiveChat | Capability::PhoneRemote | Capability::UsageLimits => Row::ENABLED,
-                    Capability::UnattendedRuns | Capability::NekkoTools | Capability::ContextNote => Row::awaiting(c),
+                    Capability::InteractiveChat
+                    | Capability::PhoneRemote
+                    | Capability::UsageLimits
+                    | Capability::ContextNote => Row::ENABLED,
+                    Capability::UnattendedRuns | Capability::NekkoTools => Row::awaiting(c),
                     Capability::CostEstimate => {
                         Row { state: RowState::Unsupported, reason: Some(ReasonId::BilledToPlan) }
                     }
@@ -254,10 +260,11 @@ impl Policy {
     }
 }
 
-/// `unknown`: a plan, with plan usage held off too.
+/// `unknown`: a plan, with plan usage and the context note held off too.
 fn unknown_auth(plan: &BTreeMap<Capability, Row>) -> BTreeMap<Capability, Row> {
     let mut rows = plan.clone();
     rows.insert(Capability::UsageLimits, Row::awaiting(Capability::UsageLimits));
+    rows.insert(Capability::ContextNote, Row::awaiting(Capability::ContextNote));
     rows
 }
 
@@ -397,13 +404,16 @@ mod tests {
     #[test]
     fn unknown_fails_closed() {
         let p = Policy::shipped();
-        for cap in Capability::ALL.into_iter().filter(|c| *c != Capability::UsageLimits) {
+        // What a plan gets only by being one stays off for an unread sign-in.
+        let plan_only = [Capability::UsageLimits, Capability::ContextNote];
+        for cap in Capability::ALL.into_iter().filter(|c| !plan_only.contains(c)) {
             assert_eq!(p.row(ClaudeAuth::Unknown, cap), p.row(ClaudeAuth::Subscription, cap), "{cap:?}");
         }
         assert!(!p.row(ClaudeAuth::Unknown, Capability::UnattendedRuns).enabled());
         // A plan sees what its Claude Code reported; an unread sign-in does not.
         assert!(p.row(ClaudeAuth::Subscription, Capability::UsageLimits).enabled());
         assert!(!p.row(ClaudeAuth::Unknown, Capability::UsageLimits).enabled());
+        assert!(!p.row(ClaudeAuth::Unknown, Capability::ContextNote).enabled());
     }
 
     #[test]
@@ -440,6 +450,13 @@ mod tests {
         }
         assert_eq!(p.row(ClaudeAuth::Subscription, Capability::ModelRouting).state, RowState::Unsupported);
         assert!(!p.row(ClaudeAuth::Unknown, Capability::UnattendedRuns).enabled());
+    }
+
+    #[test]
+    fn the_context_note_is_on_for_a_plan_and_off_for_an_unread_sign_in() {
+        let p = Policy::shipped();
+        assert!(p.row(ClaudeAuth::Subscription, Capability::ContextNote).enabled());
+        assert_eq!(p.row(ClaudeAuth::Unknown, Capability::ContextNote).state, RowState::AwaitingApproval);
     }
 
     #[test]

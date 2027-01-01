@@ -1,0 +1,9 @@
+{
+  "about": "Share format v1 (#4485): the app seals, nekkoagent.com/s opens. Fixed key and nonce, never used for a real share.",
+  "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "nonce": "yMnKy8zNzs_Q0dLT",
+  "name": "checkout-design.html",
+  "type": "text/html",
+  "text": "<!doctype html><h1>Checkout</h1>\n",
+  "blob": "AcjJysvMzc7P0NHS0xF4Yff97pUCTh581ntlgHuV88HMYRjBQ4OHU5W3_YnF7vgInLBrT9JG0CzT3XsjneOQf9fneY5gfjgu4cw-eQCuzpoHTShBquOUJ1TI94DpDnODCkSiRq-6gyxGATSnJoA"
+}

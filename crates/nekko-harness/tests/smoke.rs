@@ -56,6 +56,9 @@ async fn signed_out_end_to_end() {
         add_dirs: Vec::new(),
         config_dir: None,
         env: Vec::new(),
+        private: false,
+        own_settings_only: false,
+        append_system_prompt: None,
     })
     .expect("spawn");
     let (cancel, steering) = (Cancel::default(), Steering::default());
@@ -66,7 +69,8 @@ async fn signed_out_end_to_end() {
         cancel: &cancel,
         steering: &steering,
         interrupt_grace: Duration::from_secs(5),
-        require_mcp: None,
+        asks: None,
+        startup: Some(Duration::from_secs(60)),
     };
     let exit =
         tokio::time::timeout(Duration::from_secs(90), run_turn(&mut session, &mut mapper, input, &mut |m| out.push(m)))

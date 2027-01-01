@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react';
 import type { WallLayoutMode } from '@nekko-agent/shared';
 import type { ClaimMode, DisplaysBridge, DisplaysState } from '../displayWindows.js';
+import { reducedMotionQuery } from './motion.js';
 export type { DesktopInfo, DisplayInfo, DisplayPlacement, DisplaysState, GoTarget, SpacesMode } from '../displayWindows.js';
 export { MAIN_KEY } from '../displayWindows.js';
 
@@ -71,5 +72,5 @@ export async function claimAgent(sessionId: string, mode: ClaimMode): Promise<st
 
 /** Whether the OS asks for less motion, so a screen window appears without the swipe. */
 export function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  return typeof window !== 'undefined' && !!reducedMotionQuery().matches;
 }

@@ -66,6 +66,15 @@ describe('store toasts', () => {
     expect(live().map((x) => [x.message, x.count])).toEqual([['saved', undefined], ['Could not open Simulator', 3]]);
   });
 
+  it('keeps different accounts apart and updates the time on a repeat', () => {
+    const { pushToast } = useStore.getState();
+    const message = 'Usage limit reached';
+    const work = pushToast('error', message, { context: { at: 1, providerId: 'work', label: 'Work' } });
+    const personal = pushToast('error', message, { context: { at: 2, providerId: 'personal', label: 'Personal' } });
+    expect(pushToast('error', message, { context: { at: 3, providerId: 'work', label: 'Work' } })).toBe(work);
+    expect(live().map(({ id, count, context }) => [id, count, context?.at])).toEqual([[personal, undefined, 2], [work, 2, 3]]);
+  });
+
   it('keeps the same text of a different kind apart', () => {
     const { pushToast } = useStore.getState();
     pushToast('info', 'done');

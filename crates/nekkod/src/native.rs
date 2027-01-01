@@ -40,6 +40,12 @@ pub const CHANNELS: &[&str] = &[
 const NOTES_URL: &str = "https://github.com/nekko-labs/nekko-agent/releases/latest";
 /// Wait before the first automatic check, as main waited.
 const AUTO_CHECK_DELAY: std::time::Duration = std::time::Duration::from_secs(4);
+/// Between automatic checks while the app stays open.
+const AUTO_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
+/// The release's "What's new" highlights, beside its feed file.
+const HIGHLIGHTS_FILE: &str = "whats-new.json";
+/// The largest one that is read; the real file is about 15 KB.
+const HIGHLIGHTS_MAX: usize = 512 * 1024;
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -180,22 +186,68 @@ impl Native {
 
     /// Find the latest release's feed and the file this machine would download,
     /// and the feed file's URL (the release's other files sit beside it).
-    async fn latest(&self) -> Result<(update::UpdateInfo, update::Resolved, url::Url), String> {
+    /// The nightly channel's tag: the highest published version tag in the
+    /// releases list, prerelease or not. `None` when the list cannot be read
+    /// (the unauthenticated API allows 60 calls an hour per address), and the
+    /// check falls back to the stable release.
+    async fn nightly_tag(&self, owner: &str, repo: &str, host: &str) -> Option<String> {
+        let api = update::github_api_base(host);
+        let url = url::Url::parse(&format!("{api}/repos/{owner}/{repo}/releases?per_page=30")).ok()?;
+        match self.fetch_text(&url, "application/vnd.github+json").await {
+            Ok(body) => update::pick_release_tag(&serde_json::from_str::<Value>(&body).ok()?),
+            Err(e) => {
+                eprintln!("nekkod: nightly releases not readable ({e}); checking the stable release instead");
+                None
+            }
+        }
+    }
+
+    /// The newest non-prerelease app release from the releases list, for when
+    /// `/releases/latest` points at something else.
+    async fn stable_tag(&self, owner: &str, repo: &str, host: &str) -> Option<String> {
+        let api = update::github_api_base(host);
+        let url = url::Url::parse(&format!("{api}/repos/{owner}/{repo}/releases?per_page=30")).ok()?;
+        let body = self.fetch_text(&url, "application/vnd.github+json").await.ok()?;
+        update::pick_stable_tag(&serde_json::from_str::<Value>(&body).ok()?)
+    }
+
+    async fn latest(&self, ctx: &Ctx) -> Result<(update::UpdateInfo, update::Resolved, url::Url), String> {
         let (feed, _, _) = self.feed()?;
         let arch = update::current_arch();
         let channel = update::channel_file(self.platform, arch);
+        let release_channel = {
+            let s = crate::settings::current(ctx).await;
+            update::Channel::from_setting(s.pointer("/updates/channel").and_then(Value::as_str))
+        };
         let (tag, feed_url) = match &feed {
             Feed::GitHub { owner, repo, host } => {
-                // GitHub answers /releases/latest with the tag as JSON (no API rate limit).
-                let latest =
-                    url::Url::parse(&format!("{host}/{owner}/{repo}/releases/latest")).map_err(|e| e.to_string())?;
-                let body = self.fetch_text(&latest, "application/json").await.map_err(|e| {
-                    format!("Unable to find latest version on GitHub ({latest}), please ensure a production release exists: {e}")
-                })?;
-                let tag = serde_json::from_str::<Value>(&body)
-                    .ok()
-                    .and_then(|v| v.get("tag_name").and_then(Value::as_str).map(str::to_string))
-                    .ok_or("No published versions on GitHub")?;
+                let nightly = match release_channel {
+                    update::Channel::Nightly => self.nightly_tag(owner, repo, host).await,
+                    update::Channel::Stable => None,
+                };
+                let tag = match nightly {
+                    Some(tag) => tag,
+                    None => {
+                        // GitHub answers /releases/latest with the tag as JSON (no API rate limit).
+                        let latest = url::Url::parse(&format!("{host}/{owner}/{repo}/releases/latest"))
+                            .map_err(|e| e.to_string())?;
+                        let body = self.fetch_text(&latest, "application/json").await.map_err(|e| {
+                            format!("Unable to find latest version on GitHub ({latest}), please ensure a production release exists: {e}")
+                        })?;
+                        let latest_tag = serde_json::from_str::<Value>(&body)
+                            .ok()
+                            .and_then(|v| v.get("tag_name").and_then(Value::as_str).map(str::to_string))
+                            .ok_or("No published versions on GitHub")?;
+                        if update::is_version_tag(&latest_tag) {
+                            latest_tag
+                        } else {
+                            // A helper package took GitHub's latest mark: find the newest app release instead.
+                            self.stable_tag(owner, repo, host).await.ok_or_else(|| {
+                                format!("GitHub's latest release ({latest_tag}) is not an app release, and the release list could not be read")
+                            })?
+                        }
+                    }
+                };
                 let url = url::Url::parse(&format!("{host}/{owner}/{repo}/releases/download/{tag}/{channel}"))
                     .map_err(|e| e.to_string())?;
                 (tag, url)
@@ -228,25 +280,33 @@ impl Native {
         Ok((info, file, feed_url))
     }
 
-    /// `checkForUpdates()`.
-    pub async fn check(&self, ctx: &Ctx) -> Value {
+    /// `checkForUpdates()`. A `quiet` check is one nobody asked for: it leaves
+    /// a finished download alone, and says nothing about looking or failing, so
+    /// being offline at launch is not an error in the title bar.
+    pub async fn check(&self, ctx: &Ctx, quiet: bool) -> Value {
         if !self.cfg.is_packaged && self.cfg.update_feed_url.is_none() {
             return self.set(ctx, json!({ "state": "none", "message": "Updates are available in the installed app." }));
         }
         let Ok(_busy) = self.busy.try_lock() else { return self.current() };
-        self.set(ctx, json!({ "state": "checking", "version": null, "percent": null, "message": null }));
+        if quiet && self.current()["state"] == "downloaded" {
+            return self.current();
+        }
+        if !quiet {
+            self.set(ctx, json!({ "state": "checking", "version": null, "percent": null, "message": null }));
+        }
         let result = async {
             let current = semver::parse(&self.version)
                 .ok_or_else(|| format!("App version is not a valid semver version: \"{}\"", self.version))?;
-            let (info, file, feed_url) = self.latest().await?;
+            let (info, file, feed_url) = self.latest(ctx).await?;
             self.fetch_claude_policy(ctx, &feed_url).await;
             self.fetch_model_feed(ctx, &feed_url).await;
             let available = semver::is_update_available(&current, &info.version)?;
-            Ok::<_, String>((info, file, available))
+            let highlights = if available { self.fetch_highlights(&feed_url, &info.version).await } else { None };
+            Ok::<_, String>((info, file, available, highlights))
         }
         .await;
         match result {
-            Ok((info, file, true)) => {
+            Ok((info, file, true, highlights)) => {
                 let mut found = lock(&self.found);
                 if found.file.as_ref().map(|f| &f.url) != Some(&file.url) {
                     found.downloaded = None;
@@ -255,14 +315,44 @@ impl Native {
                 drop(found);
                 self.set(
                     ctx,
-                    json!({ "state": "available", "version": info.version, "percent": null, "message": null }),
+                    json!({
+                        "state": "available", "version": info.version, "percent": null, "message": null,
+                        "releaseDate": info.release_date, "highlights": highlights,
+                    }),
                 )
             }
-            Ok((_, _, false)) => {
-                self.set(ctx, json!({ "state": "none", "version": null, "percent": null, "message": null }))
+            Ok((_, _, false, _)) => self.set(
+                ctx,
+                json!({ "state": "none", "version": null, "percent": null, "message": null, "releaseDate": null, "highlights": null }),
+            ),
+            Err(e) if quiet => {
+                eprintln!("nekkod: automatic update check failed: {e}");
+                self.current()
             }
             Err(e) => self.set(ctx, json!({ "state": "error", "message": e })),
         }
+    }
+
+    /// What the releases this app has missed brought, from the highlights file
+    /// beside the release's feed file, for the update prompt. Checked against
+    /// the release key like the feed itself. Best effort: without it the
+    /// update is offered with no highlights.
+    async fn fetch_highlights(&self, feed_url: &url::Url, offered: &str) -> Option<Value> {
+        let url = feed_url.join(HIGHLIGHTS_FILE).ok()?;
+        let bytes = self.fetch_bytes(&url, "application/json").await.ok()?;
+        if bytes.len() > HIGHLIGHTS_MAX {
+            eprintln!("nekkod: highlights from {url} not used: too large");
+            return None;
+        }
+        let key = nekko_native::release_key::RELEASE_SIGNING_KEY;
+        if !nekko_native::release_key::is_placeholder(&key) {
+            let sig = self.fetch_bytes(&update::signature_url(&url), "*/*").await.ok();
+            if let Err(e) = update::verify_feed(&key, HIGHLIGHTS_FILE, &bytes, sig.as_deref()) {
+                eprintln!("nekkod: highlights not used: {e}");
+                return None;
+            }
+        }
+        update::missed_highlights(&serde_json::from_slice(&bytes).ok()?, &self.version, offered)
     }
 
     /// The release's signed `claude-policy.json`, beside its feed file, when it
@@ -413,19 +503,23 @@ impl Native {
         Ok(json!({ "installing": true, "plan": plan }))
     }
 
-    /// The automatic check main used to schedule: 4 s after start, when the
-    /// user turned on app update checks.
+    /// The automatic checks, when the user turned on app update checks: 4 s
+    /// after start, as main used to, then every few hours, for the people who
+    /// leave the app open for days.
     pub fn start(self: &Arc<Self>, ctx: Ctx) {
         let me = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep(AUTO_CHECK_DELAY).await;
-            let s = crate::settings::current(&ctx).await;
-            let app = s
-                .pointer("/updates/app")
-                .and_then(Value::as_bool)
-                .or_else(|| s.get("autoUpdate").and_then(Value::as_bool));
-            if app == Some(true) {
-                me.check(&ctx).await;
+            loop {
+                let s = crate::settings::current(&ctx).await;
+                let app = s
+                    .pointer("/updates/app")
+                    .and_then(Value::as_bool)
+                    .or_else(|| s.get("autoUpdate").and_then(Value::as_bool));
+                if app == Some(true) {
+                    me.check(&ctx, true).await;
+                }
+                tokio::time::sleep(AUTO_CHECK_EVERY).await;
             }
         });
     }
@@ -497,7 +591,7 @@ impl Native {
                 // A prompt can wait on the user; keep it off the runtime threads.
                 tokio::task::spawn_blocking(move || mic::permission(action, platform)).await.map_err(|e| e.to_string())
             }
-            "update:check" => Ok(self.check(ctx).await),
+            "update:check" => Ok(self.check(ctx, arg(0)["quiet"] == true).await),
             "update:download" => Ok(self.download(ctx).await),
             "update:install" => self.install(ctx).await,
             "update:state" => Ok(self.current()),

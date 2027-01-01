@@ -167,4 +167,50 @@ class ChatReposTest {
         assertEquals("repos:clone", Channels.REPOS_CLONE)
         assertTrue(json("{}").jsonObject.isEmpty())
     }
+
+    private val saved = WorkspaceFolder.list(
+        kotlinx.serialization.json.Json.parseToJsonElement(
+            """[{"id":"app","name":"nekko-agent","path":"/code/nekko-agent","repo":{"provider":"github","fullName":"nekko-labs/nekko-agent"}},
+                {"id":"docs","name":"docs","path":"/code/docs"},{"id":"odd","name":"odd","repo":{"provider":"bitbucket","fullName":"a/b"}}]""",
+        ),
+    )
+
+    @Test fun aSavedFolderSaysWhichRepositoryItIs() {
+        assertEquals(listOf("nekko-labs/nekko-agent", "docs", "odd"), saved.map { it.label })
+        assertEquals("github", saved[0].repo?.provider)
+        assertEquals(null, saved[2].repo)
+        // The list kept for offline names repositories too, and still holds no path.
+        val kept = SavedChatList.from(SavedChatList(1, emptyList(), saved).json())!!.folders
+        assertEquals(listOf("nekko-labs/nekko-agent", "docs", "odd"), kept.map { it.label })
+        assertEquals(listOf(null, null, null), kept.map { it.path })
+    }
+
+    @Test fun newChatStartsWithTheStarredFolders() {
+        val stars = listOf("docs", "gone", "app", "docs")
+        fun start(d: Draft, defaults: List<String> = stars, list: List<WorkspaceFolder> = saved) = ChatFolders.forNewChat(d, defaults, list)
+        assertEquals(listOf("docs", "app"), start(Draft("Hi")))
+        // None starred: no folder, as before.
+        assertEquals(emptyList<String>(), start(Draft(), emptyList()))
+        // Picked for this chat, "no folder" included.
+        assertEquals(listOf("app"), start(Draft(workspaceId = "app")))
+        assertEquals(listOf("app", "docs"), start(Draft(workspaceId = "app", supportingWorkspaceIds = listOf("docs", "gone"), foldersChosen = true)))
+        assertEquals(emptyList<String>(), start(Draft(foldersChosen = true)))
+        // A list not read yet rules nothing picked out, and offers nothing starred.
+        assertEquals(listOf("app"), start(Draft(workspaceId = "app"), list = emptyList()))
+        assertEquals(emptyList<String>(), start(Draft(), list = emptyList()))
+    }
+
+    @Test fun aPickOfNoFolderStaysWithTheDraft() {
+        val none = Draft(foldersChosen = true)
+        assertEquals(false, none.isEmpty)
+        assertEquals(none, Draft.from(none.json()))
+        assertEquals(null, none.merging(Draft(workspaceId = "app")).workspaceId)
+        assertEquals("app", Draft().merging(Draft(workspaceId = "app", foldersChosen = true)).workspaceId)
+    }
+
+    @Test fun theChatsFoldersComeMainFirst() {
+        assertEquals(listOf("docs", "Saved folder", "nekko-labs/nekko-agent"), ChatFolders.connected(saved, "docs", listOf("gone", "app", "docs"), "Saved folder").map { it.label })
+        assertEquals(listOf("docs", "gone"), PcSettings.from(kotlinx.serialization.json.Json.parseToJsonElement("""{"defaultWorkspaceIds":["docs","gone",3]}""")).defaultWorkspaceIds)
+        assertEquals("""{"defaultWorkspaceIds":["docs"]}""", PcSettings.patch(defaultFolders = listOf("docs")).toString())
+    }
 }

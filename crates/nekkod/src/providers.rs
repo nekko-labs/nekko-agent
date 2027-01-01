@@ -58,10 +58,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             if p.is_null() {
                 return Err("Cannot read properties of undefined (reading 'id')".into());
             }
-            let mut list: Vec<Value> =
-                providers(ctx).await.into_iter().filter(|x| x.get("id") != p.get("id")).collect();
-            list.push(p);
-            save(ctx, list).await
+            save_provider(ctx, p).await
         }
         "providers:remove" => {
             let target = id(0);
@@ -69,7 +66,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             if let Some(key) =
                 find(&list, &target).and_then(|p| p.get("tokenKey")).filter(|k| nekko_js::truthy(Some(k)))
             {
-                ctx.accounts.route("limits:clear", std::slice::from_ref(key)).await?;
+                ctx.active_accounts().route("limits:clear", std::slice::from_ref(key)).await?;
             }
             save(
                 ctx,
@@ -154,6 +151,30 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     }
 }
 
+async fn save_provider(ctx: &Ctx, provider: Value) -> Result<Value, String> {
+    // Keep the original profile's store even if the user switches profiles while Claude Code runs.
+    let (profile, stores) = ctx.profiles.active_stores();
+    let settings = &stores.settings;
+    loop {
+        let current = crate::settings::route(settings, "settings:get", &[]).await?;
+        let saved = current.get("providers").filter(|v| !v.is_null());
+        let list = saved.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        crate::claude_policy::refuse_second_copy(ctx, list, &provider).await?;
+        let next = Value::Array(
+            list.iter().filter(|p| p.get("id") != provider.get("id")).cloned().chain([provider.clone()]).collect(),
+        );
+        let (store, expected, updated) = (settings.store.clone(), saved.cloned(), next.clone());
+        // No settings lock is held during auth checks. If the checked list changed, validate again.
+        let committed = crate::profiles::channels::commit_if_listed(&ctx.profiles, &profile, move || {
+            store.compare_set_key("providers", expected.as_ref(), Some(&updated))
+        })
+        .await?;
+        if committed {
+            return Ok(next);
+        }
+    }
+}
+
 async fn providers(ctx: &Ctx) -> Vec<Value> {
     crate::settings::current(ctx).await.get("providers").and_then(Value::as_array).cloned().unwrap_or_default()
 }
@@ -168,23 +189,25 @@ const ACCOUNT_FIRST_READ: Duration = Duration::from_secs(4);
 /// `account`, who its login is (`AccountIdentity::view`), so every client,
 /// phones included, can show one email's personal plan and organization seat
 /// as two accounts. A login never read is read now, briefly; an old read is
-/// shown and refreshed in the background.
+/// shown and refreshed in the background. A ChatGPT plan carries the email it
+/// signed in with, so another computer can tell two of them apart.
 async fn with_accounts(ctx: &Ctx, mut list: Vec<Value>) -> Vec<Value> {
-    let claude: Vec<String> = list
+    // (id, where its login is kept: claude_policy::status_key).
+    let claude: Vec<(String, String)> = list
         .iter()
         .filter(|p| p.get("kind").and_then(Value::as_str) == Some("claude-code") && is_enabled(p))
-        .filter_map(|p| p.get("id").and_then(Value::as_str).map(str::to_string))
+        .filter_map(|p| Some((p.get("id").and_then(Value::as_str)?.to_string(), crate::claude_policy::key_of(p))))
         .collect();
-    let unread: Vec<String> =
-        claude.iter().filter(|id| ctx.claude_policy.account_view(id).is_none()).cloned().collect();
+    let unread: Vec<&String> =
+        claude.iter().filter(|(_, key)| ctx.claude_policy.account_view(key).is_none()).map(|(id, _)| id).collect();
     if !unread.is_empty() {
         let reads = unread.iter().map(|id| async move {
             let _ = crate::claude_policy::code_status_route(ctx, &[json!(id)]).await;
         });
         let _ = tokio::time::timeout(ACCOUNT_FIRST_READ, futures_util::future::join_all(reads)).await;
     }
-    for id in &claude {
-        if ctx.claude_policy.account_view(id).is_some_and(|(_, age)| age > ACCOUNT_FRESH) {
+    for (id, key) in &claude {
+        if ctx.claude_policy.account_view(key).is_some_and(|(_, age)| age > ACCOUNT_FRESH) {
             let (ctx, id) = (ctx.clone(), id.clone());
             tokio::spawn(async move {
                 let _ = crate::claude_policy::code_status_route(&ctx, &[json!(id)]).await;
@@ -193,10 +216,17 @@ async fn with_accounts(ctx: &Ctx, mut list: Vec<Value>) -> Vec<Value> {
     }
     for p in &mut list {
         let Some(id) = p.get("id").and_then(Value::as_str).map(str::to_string) else { continue };
-        let account = claude.contains(&id).then(|| ctx.claude_policy.account_view(&id)).flatten();
+        let key = claude.iter().find(|(i, _)| *i == id).map(|(_, key)| key);
+        let account = match key {
+            Some(key) => ctx.claude_policy.account_view(key).map(|(view, _)| view),
+            None if p.get("kind").and_then(Value::as_str) == Some("chatgpt") => {
+                ctx.active_oauth().account_email(&id).map(|email| json!({ "signedIn": true, "email": email }))
+            }
+            None => None,
+        };
         if let Some(o) = p.as_object_mut() {
             o.remove("account");
-            if let Some((view, _)) = account {
+            if let Some(view) = account {
                 o.insert("account".into(), view);
             }
         }
@@ -245,6 +275,16 @@ async fn save(ctx: &Ctx, list: Vec<Value>) -> Result<Value, String> {
 /// token store (a subscription, or OpenRouter's signed-in key) with a fresh
 /// token as its `apiKey`, and the account id backfilled from the stored token.
 pub async fn resolve(ctx: &Ctx, config: &Value) -> Result<Value, String> {
+    resolve_with(&ctx.active_oauth(), config).await
+}
+
+/// [`resolve`] for chat `chat_id`: the token comes from the sign-ins of the
+/// profile that holds the chat.
+pub async fn resolve_for(ctx: &Ctx, chat_id: &str, config: &Value) -> Result<Value, String> {
+    resolve_with(&ctx.profiles.stores_of(chat_id).oauth, config).await
+}
+
+async fn resolve_with(oauth: &crate::oauth::OAuth, config: &Value) -> Result<Value, String> {
     // Claude on Vertex AI authenticates with the user's own Google Cloud
     // credentials: a short-lived access token, fetched fresh for each use.
     if config.get("kind").and_then(Value::as_str) == Some("vertex") {
@@ -257,13 +297,21 @@ pub async fn resolve(ctx: &Ctx, config: &Value) -> Result<Value, String> {
     if !subscription && key.is_none() {
         return Ok(config.clone());
     }
+    let chatgpt = config.get("kind").and_then(Value::as_str) == Some("chatgpt");
+    let sign_in = nekko_agent::providers::chatgpt::SIGN_IN_REQUIRED;
     let Some(key) = key.map(nekko_js::display) else {
-        return Err(
+        return Err(if chatgpt {
+            sign_in.into()
+        } else {
             "Provider is configured for subscription sign-in but has no token key. Sign in again in Settings.".into()
-        );
+        });
     };
-    let oauth = &ctx.oauth;
-    let access = oauth.ensure_fresh(&key, false).await?;
+    let access = oauth.ensure_fresh(&key, false).await.map_err(|error| {
+        if chatgpt && error == nekko_oauth::SUBSCRIPTION_SIGN_IN_REQUIRED { sign_in.into() } else { error }
+    })?;
+    if chatgpt && access.as_str().is_none_or(str::is_empty) {
+        return Err(sign_in.into());
+    }
     let account = match config.get("accountId") {
         Some(v) if !v.is_null() => Some(v.clone()),
         _ => oauth.stored(&key).and_then(|t| t.get("accountId").cloned()),
@@ -285,6 +333,15 @@ pub async fn resolve(ctx: &Ctx, config: &Value) -> Result<Value, String> {
 /// A saved provider by id, ready to call: [`resolve`] applied.
 pub async fn resolve_provider(ctx: &Ctx, id: &str) -> Result<Value, String> {
     let p = find(&providers(ctx).await, id).cloned().ok_or("Provider not found.")?;
+    resolve(ctx, &p).await
+}
+
+/// [`resolve_provider`] from chat `chat`'s profile's saved providers, or
+/// the active profile's when `None`.
+pub async fn resolve_provider_in(ctx: &Ctx, chat: Option<&str>, id: &str) -> Result<Value, String> {
+    let settings = crate::settings::of_chat_or_active(ctx, chat).await;
+    let list = settings.get("providers").and_then(Value::as_array).cloned().unwrap_or_default();
+    let p = find(&list, id).cloned().ok_or("Provider not found.")?;
     resolve(ctx, &p).await
 }
 

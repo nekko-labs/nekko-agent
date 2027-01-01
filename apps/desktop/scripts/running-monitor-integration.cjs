@@ -14,7 +14,7 @@ async function main() {
   if (process.env.NEKKO_TEST_REVISION) {
     const source = path.join(out, 'base-source'); fs.rmSync(source, { recursive: true, force: true }); fs.mkdirSync(source, { recursive: true });
     const tar = path.join(out, 'base.tar');
-    cp.execFileSync('git', ['archive', '--format=tar', `--output=${tar}`, process.env.NEKKO_TEST_REVISION, 'apps/desktop/src', 'packages/shared/src', 'docs/hub/whats-new.json'], { cwd: repo, windowsHide: true });
+    cp.execFileSync('git', ['archive', '--format=tar', `--output=${tar}`, process.env.NEKKO_TEST_REVISION, 'apps/desktop/src', 'packages/shared/src', 'docs/hub/whats-new.json', 'vendor/mermaid/diagram-themes.js'], { cwd: repo, windowsHide: true });
     cp.execFileSync('tar', ['-xf', tar, '-C', source], { windowsHide: true });
     entry = path.join(out, 'base-fixture.tsx');
     fs.writeFileSync(entry, fs.readFileSync(path.join(__dirname, 'running-monitor-fixture.tsx'), 'utf8')
@@ -23,7 +23,7 @@ async function main() {
     shared = path.join(source, 'packages/shared/src/index.ts');
   }
   await require(path.join(modules, 'esbuild')).build({ entryPoints: [entry], bundle: true, jsx: 'automatic', conditions: ['style', 'browser', 'import', 'default'], format: 'iife', outfile: path.join(out, 'fixture.js'), nodePaths: [modules], alias: { '@nekko-agent/shared': shared }, loader: { '.woff2': 'dataurl', '.svg': 'dataurl', '.png': 'dataurl', '.wasm': 'file' } });
-  const css = await require(path.join(modules, 'postcss'))([require(path.join(modules, '@tailwindcss/postcss/dist/index.js'))({ base: repo })]).process(fs.readFileSync(path.join(out, 'fixture.css'), 'utf8'), { from: path.join(out, 'fixture.css') });
+  const css = await require(path.join(modules, 'postcss'))([require(path.join(modules, '@tailwindcss/postcss/dist/index.js'))({ base: path.join(repo, 'apps/desktop/src') })]).process(fs.readFileSync(path.join(out, 'fixture.css'), 'utf8'), { from: path.join(out, 'fixture.css') });
   fs.writeFileSync(path.join(out, 'styled.css'), css.css);
   fs.writeFileSync(path.join(out, 'index.html'), '<!doctype html><html data-theme="dark"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'self\' data: blob:; script-src \'self\'; style-src \'self\' \'unsafe-inline\'; connect-src \'none\'"><link rel="stylesheet" href="styled.css"></head><body><div id="root"></div><script src="fixture.js"></script></body></html>');
   const env = { ...process.env, NEKKO_INTEGRATION_OUT: out }; delete env.ELECTRON_RUN_AS_NODE;

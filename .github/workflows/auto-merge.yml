@@ -1,6 +1,7 @@
 name: Auto-merge
 # Arms GitHub's native auto-merge (squash) on every ready PR into main, so it
-# merges itself once `gate` and the other branch rules pass. There is no merge
+# merges itself once `gate` and the other branch rules pass. First it waits up
+# to 30 minutes for the PR's review (scripts/review-hold.mjs). There is no merge
 # queue (removed 2026-11-06): `gate` on the PR, which waits for the speed
 # contract and itests when the PR can affect them (decision 0059), is the last
 # check before main. Then it closes the PR's linked issues; a PR that merges
@@ -80,11 +81,34 @@ jobs:
   auto-merge:
     if: ${{ github.event.pull_request.base.ref == 'main' && !github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'hold') }}
     runs-on: ubuntu-latest
-    # Above the 40-minute wait below, so the timeout never turns this into a
-    # red check on its own.
-    timeout-minutes: 45
+    # Above the 30-minute review hold plus the 40-minute wait below, so the
+    # timeout never turns this into a red check on its own.
+    timeout-minutes: 80
     steps:
+      # main's script, never the PR's. Nothing reviews a fork's PR, so those do not wait.
+      - if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          filter: blob:none
+      - name: Wait for the review
+        id: review
+        if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          code=0
+          node scripts/review-hold.mjs || code=$?
+          if [ "$code" = 75 ]; then
+            echo "moved=true" >> "$GITHUB_OUTPUT"
+          elif [ "$code" != 0 ]; then
+            echo "::warning::The review hold failed, so this PR does not wait for its review."
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+
       - name: Arm auto-merge
+        if: ${{ steps.review.outputs.moved != 'true' }}
         run: gh pr merge --auto --squash "$PR_URL" || echo '::warning::Auto-merge not armed; queue-sweeper.yml retries.'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -86,7 +86,7 @@ function Fixture() {
     clearLiveRun('alpha');
     record = makeSession();
     // The sandbox picks the mode before a reset; keep it.
-    useStore.setState({ computers: scene.remote ? [{ id: 'ab12cd34', name: 'Studio', relayUrl: '', alts: [], pairedAt: 0, color: 0, state: 'online', route: null, read: true, change: true }] : [], view: 'chat', providers: [provider], models, activeProviderId: 'fixture', sessions: [], terminals: [], workspaces: [], activeWorkspaceId: null, activeSessionId: 'alpha', activeProjectId: null, settings: { providers: [provider], workspaceFolders: [], workspaces: [], theme: 'dark', effort: 'normal', experimental: {}, agent: {}, ui: {} }, activeSkillBySession: {}, prsBySession: {}, installedSkillDefs: [], contextPanelOpen: false, planRailOpen: false, paletteOpen: false } as any);
+    useStore.setState({ computers: scene.remote ? [{ id: 'ab12cd34', name: 'Studio', relayUrl: '', alts: [], pairedAt: 0, color: 0, state: 'online', route: null, read: true, change: true }] : [], view: 'chat', providers: [provider], models, activeProviderId: 'fixture', sessions: [], terminals: [], workspaces: [], activeWorkspaceId: null, activeSessionId: 'alpha', activeProjectId: null, settings: { providers: [provider], workspaceFolders: [], workspaces: [], theme: 'dark', effort: 'normal', experimental: {}, agent: {}, ui: {} }, activeSkillsBySession: {}, prsBySession: {}, installedSkillDefs: [], contextPanelOpen: false, planRailOpen: false, paletteOpen: false } as any);
     putCachedSession(record);
     setEpoch(e => e + 1);
   };

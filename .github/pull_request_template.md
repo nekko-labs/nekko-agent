@@ -1,3 +1,10 @@
+<!--
+  Title: Follow the requester's title or format first. Otherwise use the project's convention:
+  <Initiative>: <outcome>. Reuse an existing initiative and say what gets better, not how it works.
+  Example: Optimizations: Chat: scroll long chats with fewer dropped frames
+  Keep benchmarks in context: give before and after, the workload, platform and evidence below.
+-->
+
 ## What & why
 
 <!-- What does this change and why? Link any related issue. -->

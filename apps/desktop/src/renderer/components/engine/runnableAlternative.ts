@@ -1,6 +1,7 @@
 import type { CatalogModelDetail, CatalogQuant, EngineInstall, LocalModel } from '@nekko-agent/shared';
 import { cannotLoadReason } from '@nekko-agent/shared';
 import { formatBytes } from '../runtimes/verdict.js';
+import { tx } from '../../texts.js';
 
 /**
  * A build of the same model, from the same repo, that the managed engine can run,
@@ -72,7 +73,9 @@ export function runnableAlternative(model: Row, repo: CatalogModelDetail | null 
 
 /** What the row says: the build, and when the engine is too old, that it needs updating too. */
 export function offerText(alt: RunnableAlternative): string {
-  const build = `A build that runs here is in the same repo: ${alt.quant.label}, ${formatBytes(alt.quant.sizeBytes ?? 0)}.`;
+  const build = tx('A build that runs here is in the same repo: {build}, {size}.', { build: alt.quant.label, size: formatBytes(alt.quant.sizeBytes ?? 0) });
   if (!alt.engineTooOld) return build;
-  return `${build} It needs llama.cpp${alt.minBuild ? ` b${alt.minBuild}` : ''} or newer, so update the engine first.`;
+  return `${build} ${alt.minBuild
+    ? tx('It needs llama.cpp b{n} or newer, so update the engine first.', { n: alt.minBuild })
+    : tx('It needs llama.cpp or newer, so update the engine first.')}`;
 }

@@ -16,9 +16,44 @@ pub struct Output {
 }
 
 /// Run `bin args` in `cwd`, at most `timeout`, with at most `max` bytes on
-/// either stream.
+/// either stream. Git and gh get the environment that keeps a folder's own
+/// configuration from naming programs to run ([`guard`]).
 pub async fn run(bin: &str, args: &[&str], timeout: Duration, cwd: Option<&str>, max: usize) -> Output {
+    let env = match cwd {
+        Some(dir) => guard(bin, dir, args, &[]).await,
+        None => Vec::new(),
+    };
+    run_env(bin, args, timeout, cwd, max, env).await
+}
+
+/// `env` with what [`nekko_tools::git_safe`] adds for a `git` or `gh` run in
+/// `dir`; for any other program, `env` as it is.
+pub(crate) async fn guard(bin: &str, dir: &str, args: &[&str], env: &[(&str, &str)]) -> Vec<(String, String)> {
+    let env: Vec<(String, String)> = env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let name = std::path::Path::new(bin).file_stem().map(|n| n.to_string_lossy().to_lowercase());
+    let (dir, args) = (dir.to_string(), args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+    let made = match name.as_deref() {
+        Some("git") => tokio::task::spawn_blocking(move || {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            nekko_tools::git_safe::git_env(&dir, &args, &env)
+        }),
+        Some("gh") => tokio::task::spawn_blocking(move || nekko_tools::git_safe::gh_env(&dir)),
+        _ => return env,
+    };
+    made.await.unwrap_or_default()
+}
+
+/// [`run`] with exactly these variables added to the daemon's own.
+pub(crate) async fn run_env(
+    bin: &str,
+    args: &[&str],
+    timeout: Duration,
+    cwd: Option<&str>,
+    max: usize,
+    env: Vec<(String, String)>,
+) -> Output {
     let mut cmd = tokio::process::Command::new(bin);
+    cmd.envs(env);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     if let Some(dir) = cwd {
         cmd.current_dir(dir);

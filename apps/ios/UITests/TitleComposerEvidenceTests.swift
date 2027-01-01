@@ -23,9 +23,10 @@ final class TitleComposerEvidenceTests: XCTestCase {
         app.terminate()
 
         app = launch("-uiTestNewChat")
-        let effort = app.buttons["newChat.effort"]
+        // The effort rides on the model chip (#5122).
+        let effort = app.buttons["newChat.model"]
         XCTAssertTrue(effort.waitForExistence(timeout: 10))
-        for id in ["newChat.model", "newChat.effort", "newChat.folder", "newChat.tools"] {
+        for id in ["newChat.model", "newChat.configurations"] {
             let control = app.buttons[id]
             XCTAssertTrue(control.exists, id)
             // CGRect subtraction can report a nominal 44 pt as 43.99999999999994.
@@ -36,11 +37,22 @@ final class TitleComposerEvidenceTests: XCTestCase {
         }
         attach(app, "new-chat-options")
         effort.tap()
-        XCTAssertTrue(app.buttons["Medium (Recommended)"].waitForExistence(timeout: 3))
-        attach(app, "new-chat-effort-menu")
-        app.buttons["Medium (Recommended)"].tap()
-        app.buttons["newChat.folder"].tap()
-        XCTAssertTrue(app.buttons["Manage folders"].waitForExistence(timeout: 3))
+        let slider = app.descendants(matching: .any)["modelEffort.slider"].firstMatch
+        if slider.waitForExistence(timeout: 3) {
+            attach(app, "new-chat-effort-menu")
+            app.buttons["Done"].tap()
+        } else {
+            // The baseline revision used a dismiss-on-selection menu.
+            let medium = app.buttons["Medium (Recommended)"]
+            XCTAssertTrue(medium.exists)
+            attach(app, "new-chat-effort-menu")
+            medium.tap()
+        }
+        app.openNewChatConfigurations()
+        app.buttons["configurations.detail.simple"].tap()
+        XCTAssertTrue(app.buttons["configurations.folders"].waitForExistence(timeout: 5))
+        app.buttons["configurations.folders"].tap()
+        XCTAssertTrue(app.buttons["folders.add"].waitForExistence(timeout: 3))
         attach(app, "new-chat-folder-menu")
         app.terminate()
 

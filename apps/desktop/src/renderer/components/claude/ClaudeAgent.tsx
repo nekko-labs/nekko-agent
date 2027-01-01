@@ -4,6 +4,7 @@ import { CLAUDE_PLAN_SHEET, CLAUDE_POLICY, claudeComparisonTable } from '@nekko-
 import { useStore } from '../../store.js';
 import { CloseIcon } from '../../icons.js';
 import { Modal } from '../primitives/index.js';
+import { tx, useTexts } from '../../texts.js';
 
 /**
  * Claude Agent: the user's own installed Claude Code runs the chat and the
@@ -92,11 +93,11 @@ export function useClaudePolicy(): ClaudePolicy {
 }
 
 /** "Why?": opens the "What works with a Claude plan?" sheet. */
-export function ClaudeWhyLink({ label = 'Why?' }: { label?: string }) {
+export function ClaudeWhyLink({ label }: { label?: string }) {
   const open = useStore((s) => s.setClaudePlanSheet);
   return (
     <button type="button" className="claude-why" onClick={() => open(true)}>
-      {label}
+      {label ?? tx('Why?')}
     </button>
   );
 }
@@ -112,13 +113,14 @@ export function ClaudeReasonLine({ message }: { message: string }) {
 
 /** What each Claude path can do, generated from the policy table. */
 export function ClaudeComparison() {
+  useTexts();
   const table = claudeComparisonTable(useClaudePolicy());
   return (
-    <div className="claude-compare" role="region" aria-label="What each Claude option can do">
+    <div className="claude-compare" role="region" aria-label={tx('What each Claude option can do')}>
       <table>
         <thead>
           <tr>
-            <th scope="col"><span className="sr-only">Feature</span></th>
+            <th scope="col"><span className="sr-only">{tx('Feature')}</span></th>
             {table.columns.map((c) => (
               <th key={c.id} scope="col">{c.label}</th>
             ))}
@@ -147,6 +149,7 @@ export function ClaudeComparison() {
 
 /** "Using your Claude plan in Nekko Agent": mounted once at the app root. */
 export function ClaudePlanSheet() {
+  useTexts();
   const open = useStore((s) => s.claudePlanSheet);
   const setOpen = useStore((s) => s.setClaudePlanSheet);
   const titleId = useId();
@@ -156,7 +159,7 @@ export function ClaudePlanSheet() {
     <Modal title={CLAUDE_PLAN_SHEET.title} labelledBy={titleId} onClose={close} overlayClassName="p-4" className="card claude-sheet w-full max-w-2xl p-5">
       <div className="flex items-start justify-between gap-3">
         <h2 id={titleId} className="text-base font-semibold">{CLAUDE_PLAN_SHEET.title}</h2>
-        <button className="rounded-sm p-1 text-ink-faint hover:text-ink" onClick={close} aria-label="Close">
+        <button className="rounded-sm p-1 text-ink-faint hover:text-ink" onClick={close} aria-label={tx('Close')}>
           <CloseIcon className="h-4 w-4" />
         </button>
       </div>

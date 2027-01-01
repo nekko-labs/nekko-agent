@@ -1,5 +1,6 @@
 import React from 'react';
 import { PageIntro, dismissIntro, introKey, introSeen, type PageGuide } from './PageIntro.js';
+import { msg } from '../texts.js';
 
 export const LIBRARY_INTRO_KEY = introKey('library');
 export const libraryIntroSeen = () => introSeen('library');
@@ -37,18 +38,18 @@ export function LibraryArtwork() {
 
 export const LIBRARY_GUIDE: PageGuide = {
   page: 'library',
-  name: 'Library',
-  title: 'Welcome to your Library',
-  eyebrow: 'Made in a chat. Found here.',
-  lead: 'A home for the reports, pages, designs and other files your agents create, without digging through old chats.',
+  name: msg('Library'),
+  title: msg('Welcome to your Library'),
+  eyebrow: msg('Made in a chat. Found here.'),
+  lead: msg('A home for the reports, pages, designs and other files your agents create, without digging through old chats.'),
   steps: [
-    ['Make something', 'Ask an agent for a report, a page or a diagram. Files it creates or links in a chat appear here automatically.'],
-    ['Find it again', 'Browse by kind or filter by name and chat. Pick a file to preview it, or open its original chat to keep working.'],
-    ['Keep it yours', 'Files stay in their original folders. Open a file in its usual app to save a copy or share it. Nothing is published automatically.'],
+    [msg('Make something'), msg('Ask an agent for a report, a page or a diagram. Files it creates or links in a chat appear here automatically.')],
+    [msg('Find it again'), msg('Browse by kind or filter by name and chat. Pick a file to preview it, or open its original chat to keep working.')],
+    [msg('Keep it yours'), msg('Files stay in their original folders. Open a file in its usual app to save a copy or share it. Nothing is published automatically.')],
   ],
-  tryLabel: 'Try this in a chat',
-  tryThis: '“Create a one-page report and link the file in your reply.”',
-  cta: 'Explore Library',
+  tryLabel: msg('Try this in a chat'),
+  tryThis: msg('“Create a one-page report and link the file in your reply.”'),
+  cta: msg('Explore Library'),
   artwork: <LibraryArtwork />,
 };
 

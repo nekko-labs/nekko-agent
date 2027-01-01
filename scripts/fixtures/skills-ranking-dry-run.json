@@ -1,0 +1,28 @@
+{
+  "today": "2026-12-17",
+  "candidates": ["acme/skills-a", "beta/agent-kit", "iota/new-entrant", "gamma/too-new", "delta/no-license", "eps/archived", "zeta/root-only", "eta/few-stars"],
+  "repos": {
+    "acme/skills-a": { "full_name": "acme/skills-a", "html_url": "https://github.com/acme/skills-a", "description": "Skills for release notes", "stargazers_count": 120, "archived": false, "license": { "spdx_id": "MIT" }, "created_at": "2025-01-01T00:00:00Z", "default_branch": "main" },
+    "beta/agent-kit": { "full_name": "beta/agent-kit", "html_url": "https://github.com/beta/agent-kit", "description": null, "stargazers_count": 60, "archived": false, "license": { "spdx_id": "Apache-2.0" }, "created_at": "2026-06-01T00:00:00Z", "default_branch": "main" },
+    "iota/new-entrant": { "full_name": "iota/new-entrant", "html_url": "https://github.com/iota/new-entrant", "description": "Reviews pull requests", "stargazers_count": 40, "archived": false, "license": { "spdx_id": "MIT" }, "created_at": "2025-03-01T00:00:00Z", "default_branch": "main" },
+    "gamma/too-new": { "full_name": "gamma/too-new", "html_url": "https://github.com/gamma/too-new", "description": "Brand new", "stargazers_count": 90, "archived": false, "license": { "spdx_id": "MIT" }, "created_at": "2026-12-05T00:00:00Z", "default_branch": "main" },
+    "delta/no-license": { "full_name": "delta/no-license", "html_url": "https://github.com/delta/no-license", "description": null, "stargazers_count": 300, "archived": false, "license": null, "created_at": "2025-01-01T00:00:00Z", "default_branch": "main" },
+    "eps/archived": { "full_name": "eps/archived", "html_url": "https://github.com/eps/archived", "description": null, "stargazers_count": 200, "archived": true, "license": { "spdx_id": "MIT" }, "created_at": "2025-01-01T00:00:00Z", "default_branch": "main" },
+    "zeta/root-only": { "full_name": "zeta/root-only", "html_url": "https://github.com/zeta/root-only", "description": null, "stargazers_count": 80, "archived": false, "license": { "spdx_id": "MIT" }, "created_at": "2025-01-01T00:00:00Z", "default_branch": "main" },
+    "eta/few-stars": { "full_name": "eta/few-stars", "html_url": "https://github.com/eta/few-stars", "description": null, "stargazers_count": 5, "archived": false, "license": { "spdx_id": "MIT" }, "created_at": "2025-01-01T00:00:00Z", "default_branch": "main" }
+  },
+  "trees": {
+    "acme/skills-a": { "paths": ["README.md", "skills/release/SKILL.md"], "truncated": false },
+    "beta/agent-kit": { "paths": ["skills/review/SKILL.md", "LICENSE"], "truncated": false },
+    "iota/new-entrant": { "paths": ["skills/review-pr/SKILL.md"], "truncated": false },
+    "zeta/root-only": { "paths": ["SKILL.md"], "truncated": false }
+  },
+  "history": {
+    "schema": 1,
+    "snapshots": {
+      "2026-11-17": { "acme/skills-a": 80, "beta/agent-kit": 50 },
+      "2026-12-10": { "acme/skills-a": 100, "beta/agent-kit": 58 },
+      "2026-12-15": { "acme/skills-a": 110, "beta/agent-kit": 59, "iota/new-entrant": 30 }
+    }
+  }
+}

@@ -95,7 +95,13 @@ class ViewerPhoto(val small: String, val full: (suspend () -> String?)? = null)
  * it or shares it, using the full photo once it has arrived.
  */
 @Composable
-fun PhotoViewer(photos: List<ViewerPhoto>, start: Int, label: (Int) -> String, onDismiss: () -> Unit) {
+fun PhotoViewer(
+    photos: List<ViewerPhoto>, start: Int, label: (Int) -> String, onDismiss: () -> Unit,
+    /** Takes the place of the menu's Share, in the bar (Library's own Share). */
+    share: (@Composable () -> Unit)? = null,
+    /** Something to say over the photo's foot. */
+    foot: (@Composable () -> Unit)? = null,
+) {
     if (photos.isEmpty()) return
     val pager = rememberPagerState(initialPage = start.coerceIn(0, photos.lastIndex)) { photos.size }
     // What each page shows: the full photo once it is here, else the small copy; and whether it is still asked.
@@ -156,6 +162,7 @@ fun PhotoViewer(photos: List<ViewerPhoto>, start: Int, label: (Int) -> String, o
                     onDismiss = onDismiss,
                 )
             }
+            foot?.let { Box(Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(20.dp)) { it() } }
             // The bar: close, which photo, and what can be done with it.
             Row(
                 Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 4.dp).graphicsLayer { alpha = fade },
@@ -170,6 +177,7 @@ fun PhotoViewer(photos: List<ViewerPhoto>, start: Int, label: (Int) -> String, o
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f),
                 )
+                share?.invoke()
                 Box {
                     IconButton(onClick = { menu = true }, enabled = ready, modifier = Modifier.testTag("photo.actions")) {
                         Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.photo_actions), tint = if (ready) Color.White else Color.White.copy(alpha = 0.4f))
@@ -200,7 +208,7 @@ fun PhotoViewer(photos: List<ViewerPhoto>, start: Int, label: (Int) -> String, o
                             },
                             modifier = Modifier.testTag("photo.copy"),
                         )
-                        DropdownMenuItem(
+                        if (share == null) DropdownMenuItem(
                             text = { Text(stringResource(R.string.chat_share)) },
                             leadingIcon = { Icon(Icons.Outlined.Share, null) },
                             onClick = {

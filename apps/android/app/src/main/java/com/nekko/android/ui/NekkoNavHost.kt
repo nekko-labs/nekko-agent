@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.nekko.android.data.ModelPick
 import androidx.compose.ui.platform.LocalContext
@@ -44,7 +45,9 @@ import com.nekko.android.ui.files.FilesScreen
 import com.nekko.android.ui.files.LogsScreen
 import com.nekko.android.ui.screens.ProvidersScreen
 import com.nekko.android.ui.screens.TailscaleSetupSheet
+import com.nekko.android.ui.screens.AutomationQuestionScreen
 import com.nekko.android.ui.screens.AutomationsScreen
+import com.nekko.android.ui.components.NextUpPanelHost
 import com.nekko.android.ui.screens.ChatScreen
 import com.nekko.android.ui.screens.UsageScreen
 import com.nekko.android.ui.screens.ChatsScreen
@@ -97,23 +100,34 @@ import com.nekko.protocol.PaneMode
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 object Routes {
     const val CHATS = "chats"
     const val PHONE = "phone?chat={chat}&open={open}"
     const val VOICE = "voice"
     const val CHAT = "chat/{id}"
-    const val NEW = "new?kind={kind}"
+    const val NEW = "new?kind={kind}&attach={attach}"
+    const val NEW_WITH_ATTACHMENT = "new?attach=true"
     const val PAIR = "pair?link={link}"
     const val COMPUTERS = "computers"
     const val COMPUTER = "computers/{id}"
+    const val FLEET_SETUP = "fleet-setup"
     fun computer(id: String) = "computers/${Uri.encode(id)}"
     const val SETTINGS = "settings"
     const val LICENSES = "settings/licenses"
     const val MONITORS = "monitors"
     const val AUTOMATIONS = "settings/automations"
+    /** What one waiting run asks, and the answer (#5806). */
+    const val AUTOMATION_QUESTION = "automation/{computer}/{run}"
+    fun automationQuestion(computerId: String, runId: String) = "automation/${Uri.encode(computerId)}/${Uri.encode(runId)}"
     const val USAGE = "settings/usage"
     const val FILES = "settings/files"
+    /** Library: the artifacts synced through Nekko Cloud (#4388). */
+    const val LIBRARY = "library"
+    /** Library with one record's viewer open: Open in Library on a chat's card (#5181). */
+    const val LIBRARY_OPEN = "library/open?key={key}"
+    fun libraryOpen(key: String) = "library/open?key=${Uri.encode(key)}"
     const val LOGS = "settings/logs"
     const val PROVIDERS = "settings/providers"
     const val CONNECTORS = "settings/connectors"
@@ -122,6 +136,10 @@ object Routes {
     const val CUSTOMIZE = "settings/customize"
     const val PERMISSIONS = "settings/permissions"
     const val CLOUD = "settings/cloud"
+    const val ACCOUNT = "settings/account"
+    const val ACCOUNT_SESSIONS = "settings/account/sessions"
+    const val ACCOUNT_CLOSE = "settings/account/close"
+    const val ACCOUNT_DELETE = "settings/account/delete"
 
     /** New chat, opened on [kind] (a Photo or Video row of a chat's **+**) or as an agent chat. */
     fun new(kind: com.nekko.protocol.NewChatKind? = null) = if (kind == null) "new" else "new?kind=${kind.wire}"
@@ -143,11 +161,22 @@ fun NekkoNavHost(
     shareInbox: ShareInbox,
     haptics: AndroidHaptics? = null,
     incomingLink: StateFlow<DeepLink?>,
-    onLinkHandled: () -> Unit,
+    onLinkHandled: (DeepLink) -> Unit,
     nav: NavHostController = rememberNavController(),
 ) {
     // Folding phones: closed is today's one-column app; open shows two panes (PanesHost).
     val window = rememberWindowPosture()
+    // "Start Talk in that chat" never outlives the app going to the background or locking.
+    val talkOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(talkOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) com.nekko.android.voice.PendingTalk.clear() }
+        talkOwner.lifecycle.addObserver(observer)
+        onDispose { talkOwner.lifecycle.removeObserver(observer) }
+    }
+    val talkLock = com.nekko.android.lock.LocalAppLock.current
+    val talkLocked = talkLock?.status?.collectAsStateWithLifecycle()?.value
+    val talkCovered = talkLock?.covered?.collectAsStateWithLifecycle()?.value
+    androidx.compose.runtime.LaunchedEffect(talkLocked, talkCovered) { if (talkLock?.locked == true || talkCovered == true) com.nekko.android.voice.PendingTalk.clear() }
     val mode = window.mode
     val panes: PanesViewModel = viewModel(key = "panes") { PanesViewModel(PaneLayouts(phonePrefs)) }
     // The panes follow the active computer; collected in an effect so composition never reads StateFlow.value.
@@ -172,19 +201,22 @@ fun NekkoNavHost(
 
     val link by incomingLink.collectAsStateWithLifecycle()
     LaunchedEffect(link) {
-        when (val l = link) {
+        val l = link ?: return@LaunchedEffect
+        when (l) {
             is DeepLink.Pair -> nav.navigate(Routes.pair(l.raw)) { launchSingleTop = true }
             is DeepLink.Chat -> nav.navigate(Routes.chat(l.id)) { launchSingleTop = true }
+            is DeepLink.Automation -> nav.navigate(Routes.automationQuestion(l.computerId, l.runId)) { launchSingleTop = true }
             is DeepLink.Computer -> nav.navigate(Routes.computer(l.id)) { launchSingleTop = true }
             // Over whatever is open; Back from New chat returns there.
-            DeepLink.Share, DeepLink.NewChat -> nav.navigate(Routes.new()) { launchSingleTop = true }
+            DeepLink.NewChat -> if (nav.currentDestination?.route != Routes.NEW) nav.navigate(Routes.new())
+            DeepLink.Share -> nav.navigate(Routes.new()) { launchSingleTop = true }
             DeepLink.Talk -> nav.navigate(Routes.VOICE) { launchSingleTop = true }
             is DeepLink.OpenRouterKey, DeepLink.ChatGptSignedIn -> nav.navigate(Routes.phone()) { launchSingleTop = true }
             is DeepLink.CloudCallback -> nav.navigate(Routes.CLOUD) { launchSingleTop = true }
+            is DeepLink.Shared -> nav.navigate(Routes.LIBRARY) { launchSingleTop = true }
             DeepLink.Dashboard -> nav.navigate(Routes.CHATS) { popUpTo(Routes.CHATS) { inclusive = true }; launchSingleTop = true }
-            null -> return@LaunchedEffect
         }
-        onLinkHandled()
+        onLinkHandled(l)
     }
 
     // Start fresh from Simple's "chat getting long" line: New chat opens on that chat's model.
@@ -200,7 +232,17 @@ fun NekkoNavHost(
     var tailscaleSetup by rememberSaveable { mutableStateOf<String?>(null) }
 
     Box(Modifier.fillMaxSize()) {
-        NavHost(navController = nav, startDestination = Routes.CHATS) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.nekko.android.previews.LocalOpenInLibrary provides { key: String -> nav.navigate(Routes.libraryOpen(key)) },
+        ) {
+        // A chat just started takes New chat's place at once: its message is what moves.
+        fun starting(to: androidx.navigation.NavBackStackEntry) =
+            to.destination.route == Routes.CHAT && com.nekko.android.ui.chat.ChatStarts.of(to.arguments?.getString("id")) != null
+        NavHost(
+            navController = nav, startDestination = Routes.CHATS,
+            enterTransition = { if (starting(targetState)) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(700)) },
+            exitTransition = { if (starting(targetState)) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(700)) },
+        ) {
             composable(Routes.VOICE) {
                 val context = LocalContext.current
                 val app = context.applicationContext as com.nekko.android.NekkoApp
@@ -217,7 +259,9 @@ fun NekkoNavHost(
             ) { entry ->
                 val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
                 val open = entry.arguments?.getString("open")
-                com.nekko.android.phone.PhoneScreen(app.phoneChats, startChat = entry.arguments?.getString("chat"), openProviders = open != null, addProvider = open == "add", startProvider = open?.removePrefix("provider:")?.takeIf { open.startsWith("provider:") }) { nav.popBackStack() }
+                NextUpPanelHost(repo, enabled = open == null) {
+                    com.nekko.android.phone.PhoneScreen(app.phoneChats, startChat = entry.arguments?.getString("chat"), openProviders = open != null, addProvider = open == "add", startProvider = open?.removePrefix("provider:")?.takeIf { open.startsWith("provider:") }) { nav.popBackStack() }
+                }
             }
             composable(Routes.CHATS) {
                 val chatsPhone = (LocalContext.current.applicationContext as? com.nekko.android.NekkoApp)?.phoneChats?.state?.collectAsStateWithLifecycle()?.value
@@ -248,69 +292,57 @@ fun NekkoNavHost(
             }
             composable(Routes.CHAT, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
                 val id = entry.arguments?.getString("id").orEmpty()
-                if (mode != PaneMode.ONE) {
-                    // A chat opened from a link, New chat, or the closed phone as it unfolds: into a chat pane.
-                    LaunchedEffect(id) {
-                        val running = repo.state.value.activity.keys
-                        panes.update(running) { it.open(id) }
-                        nav.onMain { backToChats() }
+                val folded = mode != PaneMode.ONE
+                var routed by remember(id, folded) { mutableStateOf(false) }
+                LaunchedEffect(id, folded) {
+                    repo.state.first { it.ready || it.activeId != null }
+                    if (!repo.focusChat(id)) {
+                        nav.popBackStack()
+                        return@LaunchedEffect
                     }
-                    return@composable
+                    if (folded) {
+                        // Route before opening the pane, so a same-id copy cannot keep its old controller.
+                        val s = repo.state.value
+                        panes.attach(s.activeId)
+                        panes.update(s.activity.keys) { it.open(id) }
+                        nav.onMain { backToChats() }
+                    } else {
+                        routed = true
+                    }
                 }
+                if (!routed) return@composable
                 val context = LocalContext.current
-                val vm = viewModel(key = "chat:$id") { ChatViewModel(id, repo, AndroidMic(context), phonePrefs) }
+                val owner = remember(id) { repo.state.value.activeId }
+                val vm = viewModel(key = "chat:$owner:$id") { ChatViewModel(id, repo, AndroidMic(context), phonePrefs) }
                 // Text shared into a chat that was just created; taken once, never sent by itself.
                 val draft = remember(id) { shareInbox.takeDraft(id) }
                 val dictationOn by phonePrefs.flow(Dictation.ENABLED).collectAsStateWithLifecycle()
-                ChatScreen(
-                    vm = vm, initialDraft = draft, dictationOn = dictationOn, onBack = { nav.popBackStack() },
-                    onOpenChat = { newId, text ->
-                        text?.let { shareInbox.putDraft(newId, it) }
-                        nav.navigate(Routes.chat(newId))
-                    },
-                    onNewChat = { nav.navigate(Routes.new()) },
-                    onNewKind = { nav.navigate(Routes.new(it)) },
-                    onSettings = { nav.navigate(Routes.SETTINGS) },
-                    onStartFresh = startFresh,
-                )
+                NextUpPanelHost(repo) {
+                    ChatScreen(
+                        vm = vm, initialDraft = draft, dictationOn = dictationOn, onBack = { nav.popBackStack() },
+                        onOpenChat = { newId, text ->
+                            text?.let { shareInbox.putDraft(newId, it) }
+                            nav.navigate(Routes.chat(newId))
+                        },
+                        onNewChat = { nav.navigate(Routes.new()) },
+                        onNewKind = { nav.navigate(Routes.new(it)) },
+                        onSettings = { nav.navigate(Routes.SETTINGS) },
+                        onStartFresh = startFresh,
+                    )
+                }
             }
-            composable(Routes.NEW, arguments = listOf(navArgument("kind") { type = NavType.StringType; nullable = true; defaultValue = null })) { entry ->
-                // The phone's default model for the active computer (Settings → New chats).
-                val defaults = remember(phonePrefs) { NewChatDefaults(phonePrefs) }
-                val c by repo.state.collectAsStateWithLifecycle()
-                val models by defaults.modelsFlow.collectAsStateWithLifecycle()
-                val phonePick = remember(models, c.activeId) { c.activeId?.let(defaults::model) }
-                // Text shared from another app (Share to Nekko), editable here, never sent by itself.
-                val shared by shareInbox.shared.collectAsStateWithLifecycle()
-                // Taken once, so a later New chat opens on the usual default.
+            composable(Routes.NEW, arguments = listOf(
+                navArgument("kind") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("attach") { type = NavType.BoolType; defaultValue = false },
+            )) { entry ->
                 val startPick = remember { freshPick.also { freshPick = null } }
-                val newChatApp = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
-                val newChatPhone by newChatApp.phoneChats.state.collectAsStateWithLifecycle()
-                NewChatScreen(
-                    repo = repo,
-                    startKind = com.nekko.protocol.NewChatKind.parse(entry.arguments?.getString("kind")),
-                    phonePick = phonePick,
-                    startPick = startPick,
-                    shared = shared,
-                    onEditShared = shareInbox::edit,
-                    onBack = {
-                        shareInbox.clear()
-                        nav.popBackStack()
-                    },
-                    onPair = { nav.navigate(Routes.pair()) },
-                    onQueued = {
-                        shareInbox.clear()
-                        nav.popBackStack()
-                    },
-                    onCreated = { id ->
-                        shareInbox.handOff(id)
-                        nav.onMain { navigate(Routes.chat(id)) { popUpTo(Routes.NEW) { inclusive = true } } }
-                    },
-                    onThisPhone = if (newChatPhone.available) { { nav.navigate(Routes.phone()) { popUpTo(Routes.NEW) { inclusive = true } } } } else null,
-                    onFolders = { nav.navigate(Routes.FILES) },
-                    onConnectors = { nav.navigate(Routes.CONNECTORS) },
-                    connectors = newChatApp.connectors.state,
-                    phoneSent = newChatPhone.chats.any { chat -> chat.messages.any { it.role == "assistant" } },
+                NewChatDestination(
+                    repo, phonePrefs, shareInbox, nav, startPick,
+                    attach = entry.arguments?.getBoolean("attach") == true,
+                    kind = com.nekko.protocol.NewChatKind.parse(entry.arguments?.getString("kind")),
+                    minimize = false,
+                    onBack = { shareInbox.clear(); nav.popBackStack() },
+                    onQueued = { shareInbox.clear(); nav.popBackStack() },
                 )
             }
             composable(
@@ -354,7 +386,47 @@ fun NekkoNavHost(
             }
             composable(Routes.CLOUD) {
                 val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
-                com.nekko.android.ui.screens.CloudScreen(app, onBack = { nav.popBackStack() })
+                com.nekko.android.ui.screens.CloudScreen(app, onBack = { nav.popBackStack() },
+                    onAccount = { nav.navigate(Routes.ACCOUNT) { launchSingleTop = true } })
+            }
+            composable(Routes.ACCOUNT) {
+                val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
+                com.nekko.android.ui.screens.AccountScreen(
+                    app = app,
+                    onBack = { nav.popBackStack() },
+                    onSessions = { nav.navigate(Routes.ACCOUNT_SESSIONS) { launchSingleTop = true } },
+                    onClose = { nav.navigate(Routes.ACCOUNT_CLOSE) { launchSingleTop = true } },
+                    onDelete = { nav.navigate(Routes.ACCOUNT_DELETE) { launchSingleTop = true } },
+                    onSignedOut = { nav.navigate(Routes.CLOUD) { popUpTo(Routes.SETTINGS) { inclusive = false }; launchSingleTop = true } },
+                )
+            }
+            composable(Routes.ACCOUNT_SESSIONS) {
+                val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
+                com.nekko.android.ui.screens.AccountSessionsScreen(app.cloud, onBack = { nav.popBackStack() })
+            }
+            composable(Routes.ACCOUNT_CLOSE) {
+                val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
+                com.nekko.android.ui.screens.AccountCloseScreen(
+                    cloud = app.cloud,
+                    onBack = { nav.popBackStack() },
+                    onClosed = {
+                        // Server revoked all tokens and signOut() ran; go back to the Cloud sign-in screen.
+                        nav.navigate(Routes.CLOUD) { popUpTo(Routes.SETTINGS) { inclusive = false }; launchSingleTop = true }
+                    },
+                )
+            }
+            composable(Routes.ACCOUNT_DELETE) {
+                val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
+                val v by app.cloud.view.collectAsStateWithLifecycle()
+                val email = v.account?.email.orEmpty()
+                com.nekko.android.ui.screens.AccountDeleteScreen(
+                    cloud = app.cloud,
+                    accountEmail = email,
+                    onBack = { nav.popBackStack() },
+                    onDeleted = {
+                        nav.navigate(Routes.CLOUD) { popUpTo(Routes.SETTINGS) { inclusive = false }; launchSingleTop = true }
+                    },
+                )
             }
             composable(Routes.PERMISSIONS) {
                 com.nekko.android.permissions.PermissionsScreen(phonePrefs, onBack = { nav.popBackStack() })
@@ -366,7 +438,13 @@ fun NekkoNavHost(
                 LicensesScreen(onBack = { nav.popBackStack() })
             }
             composable(Routes.AUTOMATIONS) {
-                AutomationsScreen(repo = repo, onBack = { nav.popBackStack() })
+                AutomationsScreen(repo = repo, prefs = phonePrefs, onBack = { nav.popBackStack() },
+                    onQuestion = { computer, run -> nav.navigate(Routes.automationQuestion(computer, run)) { launchSingleTop = true } },
+                    onOpenChat = { chat -> nav.navigate(Routes.chat(chat)) { launchSingleTop = true } })
+            }
+            composable(Routes.AUTOMATION_QUESTION, arguments = listOf("computer", "run").map { navArgument(it) { type = NavType.StringType } }) { entry ->
+                AutomationQuestionScreen(repo, entry.arguments?.getString("computer").orEmpty(), entry.arguments?.getString("run").orEmpty(),
+                    onBack = { nav.popBackStack() })
             }
             composable(Routes.PULL_REQUESTS) {
                 val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
@@ -388,6 +466,23 @@ fun NekkoNavHost(
             composable(Routes.LOGS) {
                 LogsScreen(repo = repo, onBack = { nav.popBackStack() })
             }
+            composable(Routes.LIBRARY) {
+                val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
+                com.nekko.android.ui.screens.LibraryScreen(
+                    app = app,
+                    onBack = { nav.popBackStack() },
+                    onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },
+                )
+            }
+            composable(Routes.LIBRARY_OPEN, arguments = listOf(navArgument("key") { type = NavType.StringType })) { entry ->
+                val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
+                com.nekko.android.ui.screens.LibraryScreen(
+                    app = app,
+                    onBack = { nav.popBackStack() },
+                    onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },
+                    openKey = entry.arguments?.getString("key"),
+                )
+            }
             composable(Routes.FILES) {
                 FilesScreen(repo = repo, onBack = { nav.popBackStack() })
             }
@@ -401,7 +496,11 @@ fun NekkoNavHost(
                     onBack = { nav.popBackStack() },
                     onPair = { nav.navigate(Routes.pair()) },
                     onOpen = { id -> nav.navigate(Routes.computer(id)) },
+                    onFleetSetup = { nav.navigate(Routes.FLEET_SETUP) { launchSingleTop = true } },
                 )
+            }
+            composable(Routes.FLEET_SETUP) {
+                com.nekko.android.ui.screens.FleetSetupScreen(repo = repo, onBack = { nav.popBackStack() }, onPair = { nav.navigate(Routes.pair()) })
             }
             composable(Routes.COMPUTER, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
                 ComputerScreen(
@@ -411,6 +510,7 @@ fun NekkoNavHost(
                     onProviders = { nav.navigate(Routes.PROVIDERS) },
                 )
             }
+        }
         }
         AnimatedVisibility(visible = justPaired != null, enter = fadeIn(tween(200)), exit = fadeOut(tween(250))) {
             // Held while it fades out, after justPaired is already cleared.
@@ -445,6 +545,7 @@ private fun Panes(
     val noteDismissed by phonePrefs.flow(PaneLayouts.FOLDABLE_NOTE_DISMISSED).collectAsStateWithLifecycle()
     val dictationOn by phonePrefs.flow(Dictation.ENABLED).collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val running = s.activity.keys
     val waiting = remember(s.activity) { s.activity.filterValues { it == Activity.NEEDS_YOU }.keys }
     val newChat = stringResource(R.string.chats_new_chat)
@@ -467,7 +568,21 @@ private fun Panes(
     PanesHost(
         window = window,
         layout = layout,
-        onChange = { change -> panes.update(running, change) },
+        onChange = { change ->
+            val after = change(panes.layout.value)
+            val id = (after[after.focused] as? PaneContent.Chat)?.id
+            val before = repo.state.value
+            val owner = id?.let(before::chatOwner)
+            if (id == null || owner == null || owner == before.activeId) {
+                panes.update(running, change)
+            } else scope.launch {
+                if (repo.focusChat(id)) {
+                    val current = repo.state.value
+                    panes.attach(current.activeId)
+                    panes.update(current.activity.keys) { if (current.activeId == before.activeId) change(it) else it.open(id) }
+                }
+            }
+        },
         labels = labels,
         chats = chats,
         waiting = waiting,
@@ -490,9 +605,11 @@ private fun Panes(
                 pane = slot,
                 phonePrefs = phonePrefs,
                 phone = phoneChats(),
+                onAttachNewChat = { nav.navigate(Routes.NEW_WITH_ATTACHMENT) },
                 onOpenPhone = { nav.navigate(Routes.phone(it)) },
                 onCustomize = { nav.navigate(Routes.CUSTOMIZE) { launchSingleTop = true } },
                 onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },
+                onRoute = { nav.navigate(it) { launchSingleTop = true } },
             )
             PaneContent.Monitors -> {
                 val vm = viewModel(viewModelStoreOwner = panes.stores.owner(c.key), key = c.key) { MonitorsViewModel(repo) }
@@ -503,7 +620,7 @@ private fun Panes(
                 if (id == null) {
                     EmptyChatPane(slot, onNewChat = { nav.navigate(Routes.new()) })
                 } else {
-                    val vm = viewModel(viewModelStoreOwner = panes.stores.owner(c.key), key = c.key) {
+                    val vm = viewModel(viewModelStoreOwner = panes.stores.owner(c.key), key = "${s.activeId}:${c.key}") {
                         ChatViewModel(id, repo, AndroidMic(context), phonePrefs)
                     }
                     // Text shared into a chat that was just created; taken once, never sent by itself.
@@ -634,27 +751,112 @@ private fun PhoneComputerHome(
 
     // First run (IO-31): step 1 before pairing, step 3 right after the first pairing.
     if (firstRunStep(repo, phonePrefs)) return
-    if (mode != PaneMode.ONE) {
-        Panes(window, panes, repo, phonePrefs, shareInbox, nav, startFresh)
-        return
-    }
-    ChatsScreen(
-        repo = repo,
-        onOpenChat = { nav.navigate(Routes.chat(it)) },
-        onNewChat = { nav.navigate(Routes.new()) },
-        onPair = { nav.navigate(Routes.pair()) },
-        onComputers = { nav.navigate(Routes.COMPUTERS) },
-        onSettings = { nav.navigate(Routes.SETTINGS) },
-        onMonitors = { nav.navigate(Routes.MONITORS) },
-        onPullRequests = { nav.navigate(Routes.PULL_REQUESTS) },
-        onSkipFirstRun = firstRunSkip(phonePrefs),
-        phonePrefs = phonePrefs,
-        phone = phoneChats(),
-        onOpenPhone = { nav.navigate(Routes.phone(it)) },
-        onCustomize = { nav.navigate(Routes.CUSTOMIZE) { launchSingleTop = true } },
-                onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },
+    // The slim bar on Agents is the composer: it opens in place, over the list, never as a pushed screen.
+    // It is hosted over the two panes as well, so turning or unfolding the phone keeps the open composer as it is.
+    val morph = com.nekko.android.ui.chat.rememberComposerMorph()
+    com.nekko.android.ui.chat.ComposerMorphHost(
+        morph = morph,
+        agents = { barHidden ->
+            NextUpPanelHost(repo, enabled = !barHidden) {
+                if (mode != PaneMode.ONE) Panes(window, panes, repo, phonePrefs, shareInbox, nav, startFresh)
+                else ChatsScreen(
+                    repo = repo,
+                    barHidden = barHidden,
+                    onOpenChat = { nav.navigate(Routes.chat(it)) },
+                    onNewChat = { morph.open() },
+                    onPair = { nav.navigate(Routes.pair()) },
+                    onComputers = { nav.navigate(Routes.COMPUTERS) },
+                    onSettings = { nav.navigate(Routes.SETTINGS) },
+                    onMonitors = { nav.navigate(Routes.MONITORS) },
+                    onPullRequests = { nav.navigate(Routes.PULL_REQUESTS) },
+                    onSkipFirstRun = firstRunSkip(phonePrefs),
+                    phonePrefs = phonePrefs,
+                    phone = phoneChats(),
+                    onAttachNewChat = { morph.open(withAttach = true) },
+                    onOpenPhone = { nav.navigate(Routes.phone(it)) },
+                    onCustomize = { nav.navigate(Routes.CUSTOMIZE) { launchSingleTop = true } },
+                    onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },
+                    onRoute = { nav.navigate(it) { launchSingleTop = true } },
+                )
+            }
+        },
+        composer = {
+            NewChatDestination(
+                repo, phonePrefs, shareInbox, nav, startPick = null,
+                attach = morph.attach, kind = com.nekko.protocol.NewChatKind.AGENT, minimize = true,
+                // An unsent message stays in the slim bar (the draft), and no empty chat is created.
+                onBack = { morph.minimize() },
+                onQueued = { morph.minimize() },
+                onCreated = { id ->
+                    shareInbox.handOff(id)
+                    morph.minimize()
+                    nav.onMain { navigate(Routes.chat(id)) }
+                },
+            )
+        },
     )
 
+}
+
+/** New chat: the pushed route, and the screen the phone's Agents opens in place ([ComposerMorphHost]). */
+@Composable
+private fun NewChatDestination(
+    repo: ComputersRepository,
+    phonePrefs: PhonePrefs,
+    shareInbox: ShareInbox,
+    nav: NavHostController,
+    startPick: ModelPick?,
+    attach: Boolean,
+    kind: com.nekko.protocol.NewChatKind,
+    minimize: Boolean,
+    onBack: () -> Unit,
+    onQueued: () -> Unit,
+    onCreated: ((String) -> Unit)? = null,
+) {
+    // The phone's default model for the active computer (Settings → New chats).
+    val defaults = remember(phonePrefs) { NewChatDefaults(phonePrefs) }
+    val c by repo.state.collectAsStateWithLifecycle()
+    val models by defaults.modelsFlow.collectAsStateWithLifecycle()
+    val phonePick = remember(models, c.activeId) { c.activeId?.let(defaults::model) }
+    // Text shared from another app (Share to Nekko), editable here, never sent by itself.
+    val shared by shareInbox.shared.collectAsStateWithLifecycle()
+    val newChatApp = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
+    val newChatPhone by newChatApp.phoneChats.state.collectAsStateWithLifecycle()
+    val cloudView by newChatApp.cloud.view.collectAsStateWithLifecycle()
+    val accountId = cloudView.account?.id.takeIf { cloudView.signedIn }
+    var firstName by remember(accountId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(accountId) {
+        if (accountId != null) try {
+            firstName = newChatApp.cloud.greetingFirstName()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The bundled greeting is just as usable without a profile name.
+        }
+    }
+    NewChatScreen(
+        repo = repo,
+        greetingFirstName = firstName,
+        openAttach = attach,
+        startKind = kind,
+        minimize = minimize,
+        phonePick = phonePick,
+        startPick = startPick,
+        shared = shared,
+        onEditShared = shareInbox::edit,
+        onBack = onBack,
+        onPair = { nav.navigate(Routes.pair()) },
+        onQueued = onQueued,
+        onCreated = onCreated ?: { id ->
+            shareInbox.handOff(id)
+            nav.onMain { navigate(Routes.chat(id)) { popUpTo(Routes.NEW) { inclusive = true } } }
+        },
+        onThisPhone = if (newChatPhone.available) { { nav.navigate(Routes.phone()) { popUpTo(Routes.NEW) { inclusive = true } } } } else null,
+        onFolders = { nav.navigate(Routes.FILES) },
+        onConnectors = { nav.navigate(Routes.CONNECTORS) },
+        connectors = newChatApp.connectors.state,
+        phoneSent = newChatPhone.chats.any { chat -> chat.messages.any { it.role == "assistant" } },
+    )
 }
 
 /** This phone's own chats, listed with the computers' (#2108); none in previews and tests without the app. */

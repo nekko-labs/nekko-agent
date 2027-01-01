@@ -60,6 +60,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekko.android.data.Computer
 import com.nekko.android.data.ComputersRepository
 import com.nekko.android.data.ComputersState
+import com.nekko.android.data.offersFleetSetup
 import com.nekko.android.ui.components.ComputerTileIcon
 import com.nekko.android.ui.components.Dot
 import com.nekko.android.ui.components.NCard
@@ -75,7 +76,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ComputersScreen(repo: ComputersRepository, onBack: () -> Unit, onPair: () -> Unit, onOpen: (String) -> Unit = {}) {
+fun ComputersScreen(repo: ComputersRepository, onBack: () -> Unit, onPair: () -> Unit, onOpen: (String) -> Unit = {}, onFleetSetup: () -> Unit = {}) {
     val s by repo.state.collectAsStateWithLifecycle()
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
@@ -101,6 +102,7 @@ fun ComputersScreen(repo: ComputersRepository, onBack: () -> Unit, onPair: () ->
                 color = p.inkSoft,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
+            if (offersFleetSetup(s)) FleetSetupCard(onFleetSetup)
             if (s.computers.isNotEmpty()) SectionHeader(stringResource(R.string.settings_paired))
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 s.computers.forEach { c ->
@@ -284,7 +286,7 @@ private fun ComputerCard(
 }
 
 @Composable
-private fun Step(n: Int, text: String) {
+internal fun Step(n: Int, text: String) {
     val p = Nekko.palette
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(22.dp).clip(CircleShape).background(p.accentSoft), contentAlignment = Alignment.Center) {

@@ -13,6 +13,21 @@ export interface SimulatorUse {
   title?: string | null;
 }
 
+export interface SimulatorReservation {
+  sessionId: string;
+  title?: string | null;
+  /** Epoch ms it is given back when nothing more happens; null while one of the chat's device commands runs. */
+  endsAt: number | null;
+}
+
+/** A chat waiting for a device, first in line first. */
+export interface SimulatorWaiting {
+  sessionId: string;
+  title?: string | null;
+  /** The model it asked for, or "iPhone or iPad". */
+  what: string;
+}
+
 export interface BootedSimulator {
   /** The UDID on iOS, the AVD name on Android. */
   id: string;
@@ -28,15 +43,21 @@ export interface BootedSimulator {
   processes: number;
   serial?: string;
   lastUse?: SimulatorUse;
+  /** The chat that reserved it; no other chat may use it. */
+  reserved?: SimulatorReservation;
   /** Simulator.app can show it (iOS; a headless emulator has no window). */
   canOpen: boolean;
 }
 
 export interface SimulatorsState {
   devices: BootedSimulator[];
+  /** Chats waiting for a device. */
+  waiting?: SimulatorWaiting[];
   sampledAt: number;
   /** Set when idle simulators an agent used are shut down after this many minutes. */
   autoShutdownMinutes?: number | null;
+  /** How many may be booted while `simulatorLimit` is unset, from this computer's processor and memory. */
+  automaticLimit?: number;
 }
 
 /** `simulators:updated`: read the state again; `used` names a chat that just started on a device. */
@@ -60,6 +81,9 @@ export const SIMULATOR_AUTO_SHUTDOWN_CHOICES: ReadonlyArray<readonly [number, st
   [60, 'After 1 hour'],
   [240, 'After 4 hours'],
 ];
+
+/** How many may be booted before an agent is refused another (0 is no limit). Unset is automatic. */
+export const SIMULATOR_LIMIT_CHOICES = [1, 2, 3, 4, 0] as const;
 
 /** Below this a device counts as quiet (percent of a core). */
 export const SIMULATOR_QUIET_CPU = 3;
@@ -97,6 +121,15 @@ export function simulatorUsedLabel(d: BootedSimulator, now: number): string | nu
   const who = d.lastUse.title?.trim() || 'an agent';
   const ago = now - d.lastUse.at;
   return ago < 60_000 ? `used by ${who} now` : `used by ${who}, ${simulatorDuration(ago)} ago`;
+}
+
+/** "reserved by Fix iPad tests, ends in 6 min", or null. */
+export function simulatorReservedLabel(d: BootedSimulator, now: number): string | null {
+  if (!d.reserved) return null;
+  const who = d.reserved.title?.trim() || 'a chat';
+  const left = d.reserved.endsAt === null ? null : Math.max(1, Math.ceil((d.reserved.endsAt - now) / 60_000));
+  // Only once it is running out: a device in use counts down from the top all the time.
+  return left !== null && left <= 10 ? `reserved by ${who}, ends in ${left} min` : `reserved by ${who}`;
 }
 
 /** "iPhone 18 Pro · iOS 27.0", the model and OS when known. */

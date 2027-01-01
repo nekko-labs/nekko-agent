@@ -5,7 +5,7 @@ area: automation
 
 # Quiet Automations panel and one switch
 
-**User intent (Philip, 2026-11-14).** The Automations panel on the Agent board should follow the quiet design system ([docs/design-system.md](../../docs/design-system.md)) and show less: the large "Nothing scheduled" card had too much text, and the slider switches did not match from one screen to the next.
+**User intent (Philip, 2026-11-14).** The Automations panel on the Agent board should follow the Agent theme ([docs/design-system.md](../../docs/design-system.md)) and show less: the large "Nothing scheduled" card had too much text, and the slider switches did not match from one screen to the next.
 
 > Since 2026-12-03 the Monitors dock has no Automations monitor: running automations show in the [Running monitor](../desktop/running-monitor.md), and scheduled tasks are managed on the Automations page.
 

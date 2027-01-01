@@ -13,7 +13,7 @@ final class PhoneDirectCloudTests: XCTestCase {
             let chat = launch("-uiTestPhoneComposer", theme: theme)
             XCTAssertTrue(chat.buttons["phoneChat.model"].waitForExistence(timeout: 10))
             chat.buttons["phoneChat.model"].tap()
-            XCTAssertTrue(chat.navigationBars["Model"].waitForExistence(timeout: 5))
+            XCTAssertTrue(chat.staticTexts["Model"].waitForExistence(timeout: 5))
             attach(chat, "\(theme)-direct-empty-model-picker")
             // Present only after implementation. The same before harness still
             // captures the original empty picker, not an invented before state.
@@ -76,7 +76,7 @@ final class PhoneDirectCloudTests: XCTestCase {
         let prompt = app.textViews["newChat.prompt"]
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
         XCTAssertFalse(app.descendants(matching: .any)["newChat.phoneNote"].exists, "no \"no tools\" note under the composer")
-        XCTAssertTrue(app.buttons["newChat.computer"].label.contains("This iPhone"))
+        XCTAssertEqual(app.buttons["newChat.configurations"].value as? String, "This iPhone")
         prompt.tap()
         prompt.typeText("Hello without a computer")
         let start = app.buttons["newChat.start"]
@@ -85,6 +85,26 @@ final class PhoneDirectCloudTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Hello from this iPhone."].waitForExistence(timeout: 15))
         XCTAssertTrue(app.descendants(matching: .any)["phoneChat.place"].exists)
         attach(app, "direct-text-reply-no-computer")
+        app.terminate()
+    }
+
+    /// The first double tap in New chat: the sheet, then a new chat with Talk already in its message box.
+    func testDoubleTapInNewChatTalksInTheNewChat() {
+        let app = launch("-uiTestPhoneProvider", theme: "dark", extra: ["-voiceSheetSeen", "NO", "-uiTestVoiceSheet", "ready"])
+        // iOS asks for speech and the microphone here; nobody answers, so nothing is recorded.
+        let newChat = app.navigationBars.buttons["New chat"]
+        XCTAssertTrue(newChat.waitForExistence(timeout: 10))
+        newChat.tap()
+        let mic = app.buttons["composer.voiceConversation"]
+        XCTAssertTrue(mic.waitForExistence(timeout: 5))
+        mic.doubleTap()
+        let start = app.buttons["voiceIntro.turnOn"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.tap()
+        XCTAssertTrue(app.buttons["talk.end"].waitForExistence(timeout: 10), "talking in the chat it made")
+        XCTAssertFalse(app.textViews["newChat.prompt"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["phoneChat.place"].exists)
+        attach(app, "new-chat-double-tap-talks")
         app.terminate()
     }
 

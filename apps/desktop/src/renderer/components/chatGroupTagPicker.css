@@ -39,6 +39,10 @@
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease-out);
 }
+/* A picked row of a searchable picker: the option, and its remove button beside it. */
+.chat-picker-row { display: flex; align-items: center; gap: 4px; }
+.chat-picker-row > .chat-picker-option { flex: 1 1 auto; min-width: 0; }
+.chat-picker-row-x { flex-shrink: 0; margin-right: 4px; }
 .chat-picker-option[data-active] { background: var(--q-wash); }
 .chat-picker-option[aria-selected='true'] { background: var(--accent-soft); }
 .chat-picker-option[aria-selected='true'][data-active] { background: var(--q-wash-strong); }

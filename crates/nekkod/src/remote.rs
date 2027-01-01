@@ -41,6 +41,10 @@ pub struct Remote {
 /// name, at }`. The desktop's main process turns it into a notification.
 pub const SAFETY_EXIT_EVENT: &str = "remote:safetyExit";
 
+/// The hub event when a phone asks to change automations, or the owner answers
+/// or takes the yes back (#5832): `{ id, name, state }`.
+pub const AUTOMATIONS_EVENT: &str = "remote:automationsChanged";
+
 impl Remote {
     pub fn new(dir: PathBuf, hub: Hub) -> Self {
         let dispatch: Arc<OnceLock<PhoneDispatcher>> = Arc::default();
@@ -60,6 +64,8 @@ impl Remote {
         };
         let svc =
             RemoteService::new(&dir, nekko_remote::hello::os_random(), nekko_remote::system_clock(), Box::new(link));
+        let asked = events.clone();
+        svc.set_automations_notice(Arc::new(move |change| asked.publish(AUTOMATIONS_EVENT, change, false)));
         Self { svc, tickets, dispatch, router, terminals, security, hub: events }
     }
 
@@ -106,6 +112,12 @@ impl Remote {
     /// access is on (relay, room, room secret, host key), or null.
     pub fn pairing(&self) -> Value {
         self.svc.pairing()
+    }
+
+    /// Where each chat's files are: its profile's folder (`attachment:import`
+    /// writes there, and `session:setAttachments` from a phone must point inside it).
+    pub fn set_chat_dir(&self, dir: nekko_remote::service::ChatDir) {
+        self.svc.set_chat_dir(dir);
     }
 
     /// Let devices of this computer's account connect through the fleet (fleet.rs).
@@ -202,8 +214,8 @@ impl Link for HubLink {
         let access: Option<nekko_remote::Access> =
             (machine_access.is_none() && nekko_remote::route::is_cloud_relay(relay_url)).then(|| {
                 let (cell, room) = (self.tickets.clone(), room.to_string());
-                let access: nekko_remote::Access = Arc::new(move || match cell.get() {
-                    Some(tickets) => tickets(room.clone())(),
+                let access: nekko_remote::Access = Arc::new(move |refused| match cell.get() {
+                    Some(tickets) => tickets(room.clone())(refused),
                     None => Box::pin(std::future::ready(Err("Nekko Cloud is still starting.".to_string()))),
                 });
                 access
@@ -353,6 +365,8 @@ mod tests {
         assert!(relayed(r#"{"channel":"downloads:updated","payload":[]}"#).is_none());
         // A fleet runner alert reaches the relay agent, which pushes it (`runner_notify`).
         assert!(relayed(r#"{"channel":"runners:fleetAlert","payload":{"id":"offline:o/d"}}"#).is_some());
+        // A phone on its Next up screen follows the to-dos and notes (#5366).
+        assert!(relayed(r#"{"channel":"notebook:changed","payload":{"todos":[],"notes":[]}}"#).is_some());
         assert!(relayed(r#"{"channel":"limits:updated","payload":{"relayOnly":true}}"#).is_none());
         assert!(relayed("not json").is_none());
         // The window's changed fields are not sent to a phone.

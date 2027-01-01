@@ -56,6 +56,36 @@ pub fn due(session: &Value, at: u64, now: u64) -> bool {
         && !t("activeRun")
 }
 
+/// Only edit the time on the failure the other computer saw. Check and write
+/// under one lock so a late click cannot restore a dismissed or superseded failure.
+pub async fn set_remote(ctx: &Ctx, id: &str, request: Value) -> Result<Value, String> {
+    let (store, sid) = (ctx.sessions_of(id), id.to_string());
+    let saved = tokio::task::spawn_blocking(move || {
+        store.update_if(&sid, |chat| {
+            let stale = "This failed reply is no longer current. Reopen the chat.";
+            let last = chat.get("messages").and_then(Value::as_array).and_then(|m| m.last()).and_then(|m| m.get("id"));
+            if last != request.get("afterMessageId") || nekko_js::truthy(chat.get("activeRun")) {
+                return Err(stale.into());
+            }
+            let failure = chat.get_mut("turnFailure").and_then(Value::as_object_mut).ok_or(stale)?;
+            if ["message", "afterMessageId"].iter().any(|k| failure.get(*k) != request.get(*k)) {
+                return Err(stale.into());
+            }
+            if let Some(at) = request.get("continueAt") {
+                failure.insert("continueAt".into(), at.clone());
+            } else {
+                failure.remove("continueAt");
+            }
+            Ok(true)
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())??
+    .ok_or("Session not found")?;
+    follow(ctx, id, &saved);
+    Ok(saved)
+}
+
 /// Follow a `session:setOptions` that touched `turnFailure`: arm the schedule
 /// it saved, or drop the one it removed.
 pub fn follow(ctx: &Ctx, id: &str, saved: &Value) {
@@ -105,9 +135,13 @@ pub fn arm(ctx: &Ctx, id: &str, at: u64) {
 pub fn start(ctx: &Ctx) {
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        let store = ctx.sessions.clone();
-        let saved =
-            tokio::task::spawn_blocking(move || store.list_containing("\"continueAt\"")).await.unwrap_or_default();
+        // Every profile's chats: a schedule runs whatever profile is active.
+        let sets = ctx.profiles.each();
+        let saved = tokio::task::spawn_blocking(move || {
+            sets.iter().flat_map(|stores| stores.sessions.list_containing("\"continueAt\"")).collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
         for session in saved {
             if let (Some(id), Some(at)) = (session.get("id").and_then(Value::as_str), continue_at(&session)) {
                 arm(&ctx, id, at);
@@ -123,7 +157,7 @@ fn running(ctx: &Ctx, id: &str) -> bool {
 }
 
 async fn fire(ctx: &Ctx, id: &str, at: u64) {
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(id);
     let sid = id.to_string();
     let Some(session) = tokio::task::spawn_blocking(move || store.get(&sid)).await.ok().flatten() else { return };
     if !due(&session, at, nekko_js::now_ms()) || running(ctx, id) {
@@ -135,7 +169,7 @@ async fn fire(ctx: &Ctx, id: &str, at: u64) {
     if let Some(f) = failure.as_object_mut() {
         f.remove("continueAt");
     }
-    let (store, sid) = (ctx.sessions.clone(), id.to_string());
+    let (store, sid) = (ctx.sessions_of(id), id.to_string());
     let _ = tokio::task::spawn_blocking(move || store.set_options(&sid, &json!({ "turnFailure": failure }))).await;
     ctx.hub.publish("agent:event", json!({ "type": "limit_reset", "sessionId": id, "continuing": true }), false);
     // As the chat's Retry sends it, and attended: the user asked for it.

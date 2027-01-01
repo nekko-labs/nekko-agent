@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DECOR_HZ, startDecorClock, type DecorAnimation } from './decorClock.js';
+import { DECOR_ANIMATIONS, DECOR_HZ, startDecorClock, type DecorAnimation } from './decorClock.js';
 
 function fakeAnimation(animationName: string, startTime = 100) {
   const target = { isConnected: true };
@@ -139,5 +139,18 @@ describe('decorClock', () => {
     parked = false;
     clock.doc.timeline.currentTime = 1600; clock.tick();
     expect(hop.currentTime).toBe(1500);
+  });
+});
+
+describe('decorations on screen while an agent works or a new chat waits', () => {
+  // Each redraws a large window at the display's rate for as long as it is up, if nothing slows it.
+  it('never loop on every display frame', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+    for (const name of ['live-label-flow', 'reply-thought-bob', 'reply-thought-pulse', 'reply-terminal-scroll', 'new-chat-tint']) {
+      const rule = css.match(new RegExp(`animation: ${name} [^;]*infinite;`))?.[0];
+      expect(rule, name).toBeTruthy();
+      expect(DECOR_ANIMATIONS.has(name) || /steps\(/.test(rule!), name).toBe(true);
+    }
   });
 });

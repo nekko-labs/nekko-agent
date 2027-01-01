@@ -5,7 +5,7 @@ area: models
 
 # Running models bigger than the GPU (AirLLM) and comparing engines
 
-Requested 2026-11-29. Decision: [0129](../../docs/decisions/0129-airllm-is-a-managed-engine-for-checkpoints.md). Docs: [Engines](../../docs/engines.md).
+Requested 2026-11-29. Decision: [0129](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0129-airllm-is-a-managed-engine-for-checkpoints.md). Docs: [Engines](../../docs/engines.md).
 
 ## Intent
 

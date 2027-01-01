@@ -134,3 +134,86 @@ fn quitting_stops_only_the_devices_agents_used() {
     assert_eq!(stopping, vec!["Nekko-1314-iPad"]);
     assert!(used_by_agents(&devices, &HashMap::new()).is_empty());
 }
+
+#[test]
+fn a_command_that_boots_a_device_is_told_from_one_that_uses_or_mentions_it() {
+    for yes in [
+        "xcrun simctl boot A205885C-E689-4FCE-93EE-E39B21CC52F8",
+        "cd ios && U=$(xcrun simctl create x y z); /usr/bin/xcrun simctl boot $U 2>/dev/null",
+        "if ! timeout 60 xcrun simctl bootstatus $U -b; then exit 1; fi",
+        "xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 17'",
+        "~/Library/Android/sdk/emulator/emulator -avd Pixel -no-window &",
+        "node scripts/ios-evidence-local.mjs --preset mode",
+    ] {
+        assert!(boots_simulator(yes), "{yes}");
+    }
+    for no in [
+        "xcrun simctl list devices booted",
+        "xcrun simctl bootstatus $U",
+        "xcrun simctl shutdown $U",
+        "grep -rn 'simctl boot' docs",
+        "xcodebuild build-for-testing -destination 'generic/platform=iOS Simulator'",
+        "ls sdk/emulator",
+    ] {
+        assert!(!boots_simulator(no), "{no}");
+    }
+}
+
+#[test]
+fn text_a_command_writes_is_not_a_boot_unless_a_shell_runs_it() {
+    let boot = "xcrun simctl boot $U";
+    let to = |start: &str| format!("{start}\n{boot}\nEOF\necho done");
+    for no in ["cat > notes.md <<'EOF'", "python3 - <<EOF", "tee a.txt <<-\"EOF\""] {
+        assert!(!boots_simulator(&to(no)), "{no}");
+    }
+    for yes in ["bash <<'EOF'", "/bin/sh -s <<EOF", "ssh mac <<EOF", "cat <<EOF | bash"] {
+        assert!(boots_simulator(&to(yes)), "{yes}");
+    }
+    // After the text, in the same command, and where the text never ends.
+    assert!(boots_simulator(&format!("cat > a <<EOF\nhi\nEOF\n{boot}")));
+    assert!(boots_simulator(&format!("echo $((1 << n))\n{boot}")));
+}
+
+#[test]
+fn the_automatic_limit_follows_the_processor_and_memory() {
+    let gib = f64::from(1 << 30);
+    for (cores, memory, each, limit) in [
+        (2, 4.0, 16.0, 1),
+        (12, 24.0, 16.0, 1),
+        (12, 31.3, 16.0, 2),
+        (12, 36.0, 16.0, 2),
+        (10, 64.0, 16.0, 2),
+        (28, 256.0, 16.0, 7),
+        (8, 15.6, 8.0, 2),
+        (64, 256.0, 8.0, 16),
+    ] {
+        assert_eq!(automatic_limit(cores, memory * gib, each), limit, "{cores} cores, {memory} GB");
+    }
+    assert!(this_computers_limit() >= 1);
+}
+
+#[test]
+fn a_boot_over_the_limit_is_refused_and_says_what_is_booted() {
+    let devices = [ios(IPAD, "Nekko-1314-iPad", 600)];
+    let uses = HashMap::from([(IPAD.to_string(), Use { session_id: "chat-a".into(), at: 1 })]);
+    let ask = |chat: &str, command: &str, booting: usize, limit: usize| {
+        over_limit(command, chat, &devices, &uses, booting, limit)
+    };
+    let other = format!("xcrun simctl boot {PHONE}");
+    assert!(ask("chat-b", &other, 0, 2).is_none(), "room for one more");
+    let why = ask("chat-b", &other, 1, 2).expect("one booted and one booting");
+    assert!(why.contains("allows 2") && why.contains("Nekko-1314-iPad, 1 still starting"), "{why}");
+    // The booted device itself, or the chat's own under a variable, is not one more.
+    assert!(ask("chat-b", &format!("xcrun simctl boot {IPAD}"), 0, 1).is_none());
+    assert!(ask("chat-a", "xcrun simctl boot $U", 0, 1).is_none());
+    assert!(ask("chat-b", "xcrun simctl boot $U", 0, 1).is_some());
+    assert!(ask("chat-a", &other, 0, 1).is_some(), "a second one by name is");
+}
+
+#[test]
+fn a_saved_picture_is_not_a_seen_one() {
+    assert!(unseen("xcrun simctl io 1 screenshot a.png").is_some());
+    assert!(unseen("adb -s emulator-5554 exec-out screencap -p > a.png").is_some());
+    assert!(unseen("xcrun simctl io 1 recordVideo a.mp4").is_none());
+    assert!(unseen("xcrun simctl launch 1 dev.x").is_none());
+}

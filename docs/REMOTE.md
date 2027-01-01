@@ -14,7 +14,7 @@ and tools always execute on **your** machine, under its guardrails; the phone is
 
 After pairing your first computer, the permissions checklist explains what Nekko uses and why. Tap an item to allow it, or **Continue** and decide later. Existing users can open **Settings → Device access → Permissions** without repeating onboarding.
 
-- **Notifications** let you know about approvals, questions, and finished or failed replies. Choose the kinds in Settings. Permission alone does not guarantee delivery: your computer and relay must also be reachable, and iOS notification settings still apply.
+- **Notifications** let you know about approvals, questions, and finished or failed replies. On iPhone, chats, sub-agents, and automations waiting on the same computer share one notification. When a wait is answered, it moves quietly to another wait or clears if none remain. Finished and failed replies share a separate notification per computer that counts the chats. Choose the kinds in Settings. Permission alone does not guarantee delivery: your computer and relay must also be reachable, and iOS notification settings still apply.
 - **Local Network** finds nearby computers and reaches local connections. Looking does not pair. iOS does not expose a simple authorization status, so no discovery result means access is not verified, not necessarily denied. Check system Settings and your computer's network visibility.
 - **Optional tools:** Live Activities, camera for QR pairing, microphone and on-device speech recognition for dictation, device authentication, and add-only access to save images to Photos. Checking authentication does not change App lock. Live Activities has a separate system setting and app content controls.
 
@@ -30,19 +30,35 @@ If the request changed or was answered elsewhere, the message says **No longer p
 
 ## Draft photos and appearance on iPhone
 
+On iPhone, **+** lists what you can add first (Photos, Files, Paste image), then the chat's tools, and last **Mode** in New chat (or **New chat** inside a chat), which opens into Agent, Photo and Video. **+ → Files** sends any file up to 50 MB to your computer, which attaches it to the chat so the agent reads it with your next message. A file goes as soon as you pick it in a chat, or right after a new chat starts; it needs your computer connected.
+
 Photos added with **+ → Photos** or **Paste image** appear inside the message composer, above the message. Tap a thumbnail to preview it, or its remove button to leave it out. Adding or removing a photo saves the draft immediately on the phone; reopening the app restores its text and attachments. Photos stay local until you send the message.
 
 **+** starts with what the desktop's create menu has: **Agent** (a chat), **Photo** (an image chat), **Video** (a video chat) and **Terminal**. In New chat, Agent, Photo and Video choose what the new chat is; in a chat they open a new one of that kind, and Terminal opens that chat's terminals. Image and video chats run on a paired computer.
+
+On iPhone and Android, open **+ → Skills** or **+ → Saved prompts** in New Chat or an existing agent chat on a connected computer. You can also type `/` and start typing a name. A saved prompt becomes editable text. A skill appears as a removable chip and runs only after you send. A selected skill stays with the computer you picked it from.
+
+If your signed-in profile has a name, Nekko uses your first name in its New Chat greeting. The greeting is app text: it isn't added to your message or sent to the model.
 
 After a reply, an empty message box shows the model's likely next message as its placeholder, as on the desktop. Tap the arrow at the end of the box to type it in, then edit or send it. Nothing is sent until you do. While the keyboard is up, the button just above it hides the keyboard.
 
 The primary Home Screen icon follows iOS icon appearance: the light version keeps the white Nekko outline on plum, and the dark version uses the brand-plum outline on charcoal. Choose **Dark** or **Automatic** in the Home Screen customization controls. The seasonal alternate icon is unchanged.
 
+## Replying when two computers show the same chat
+
+On iPhone, iPad and Android, opening a chat listed by both its original computer and a computer with a synced copy uses the original. Your reply runs there with that computer's models, folders and tools.
+
+If only the synced copy is available, you can read it, but changing the model cannot make it writable. Check **Computers** for the original computer, reconnect it and reopen the chat. To work on a different computer instead, start a new chat there.
+
 ## Reconnecting and reading replies on iPhone and iPad
 
-When a paired computer is unavailable, New chat says that prompts you send wait on this iPhone or Android phone. You can write your message and choose Send while waiting; the queued text stays on this device until the computer reconnects. Drafting without choosing Send does not queue or send a message. Image chats and supporting folders that require confirmation retain their specific reconnect instructions.
+When a paired computer is unavailable, New chat says that prompts you send wait on this iPhone or Android phone. You can write your message and choose Send while waiting; the queued text stays on this device until the computer reconnects. Drafting without choosing Send does not queue or send a message. A chat with extra folders or other choices that need confirming waits too; when the computer is back, open the phone app and it asks for Face ID or your screen lock before starting the chat. Image chats keep their own reconnect instructions.
 
-On iOS 18 and later, an open computer chat follows the measured growth of the reply while you are at the end. Scroll into history to stop following, then tap **Jump to latest** to resume. iOS 17 retains the previous scrolling implementation. The reconnect ellipsis stays still with Reduce Motion enabled.
+On iOS 18 and later, an open computer chat follows the measured growth of the reply while you are at the end. On iPhone and Android, scroll into history to stop following, then tap **↓ Scroll to latest** above the message box to resume. It also works in finished chats and chats that run on the phone. iOS 17 retains the previous scrolling implementation. The reconnect ellipsis stays still with Reduce Motion enabled.
+
+If a reply stopped early, the chat says why under it: your usage limit was reached (and when it resets), it was paused, cut off, or failed. **Retry** or **Continue** picks up from the work saved so far, without a new message. If you changed the model, effort, mode or other chat settings since, the button reads **Continue with changes** and the reply goes on with them. After a reply you stopped, or one that was cut off, **Edit message** lets you reword what you asked: **Save & send** replaces your message and everything after it. To have a chat continue by itself when a limit resets, set that on your computer.
+
+When a reply offers several suggestions as a checklist, tick the ones you want, add a note if you like, and tap **Send**: your picks go as your next message.
 
 ## Groups on iPhone
 
@@ -56,23 +72,29 @@ A desktop can connect to another computer the same way a phone does (Settings, C
 
 **Without pasting a link.** On the computer you want to reach, make a link (Settings, Computers, *Make a link*). For the ten minutes it works, a computer on the same Wi-Fi finds it under *Add a computer*, *On this network*. Click **Connect** there and both screens show the same six digits. If they match, tap **Pair** on the first computer; if they don't, tap **Don't pair**, because something between the two swapped keys. Nothing is shared before **Pair**. This uses the local network, so on Tailscale alone paste the link instead.
 
-**Treat a connected computer like sitting at this one.** A phone asks for Face ID or the passcode before a change. A computer does not: the check is its own screen lock. It can start a chat in No restrictions mode, and an agent in No restrictions mode can do anything your account can on this computer, including reading files and keys. So a stolen, unlocked laptop can act on your other computers until you revoke it under *Paired devices*. What the computer can't do directly is call the app's own settings for provider keys, sign-ins and remote access, open a terminal, or attach a file from this computer to a chat.
+**Treat a connected computer like sitting at this one.** A phone asks for Face ID or the passcode before a change. A computer does not: the check is its own screen lock. It can start a chat in No restrictions mode, and an agent in No restrictions mode can do anything your account can on this computer, including reading files and keys. It can also add this computer's folders to a chat and clone repositories here with your connected GitHub or GitLab account; turn off **Change** for it to stop that. So a stolen, unlocked laptop can act on your other computers until you revoke it under *Paired devices*. What the computer can't do directly is call the app's own settings for provider keys, sign-ins and remote access, open a terminal, or attach a file from this computer to a chat.
 
 If you turn on step-up (Settings, Security), raising a chat's mode from a computer is refused until you confirm it on this computer.
 
 **Missing a running agent?** Click **Refresh** (just left of the view options in the Agents sidebar). It checks for changes to enabled Nekko Cloud sync data and reads live activity from connected computers. Synced chat history is not live activity. A computer that doesn't answer within 15 seconds is listed as not refreshed, so the button never waits on it for long. If a computer can’t be reached, check **Settings > Computers**. For a Tailscale route, make sure Tailscale is connected on both computers and the other computer is awake.
 
+**Continuing a live chat.** Open the chat from the Agents panel and reply as usual if the other computer is online and allows changes. The reply uses the model and account on the computer that owns the chat. You do not need that model or account set up here. If its model is no longer available, choose another from that computer’s providers in the chat.
+
 **Watching another computer.** Once a computer is connected, the Monitors panel has a switch beside its title. Pick the computer, and Hardware, Local models and Utilization all read that one: its CPU, memory and GPU, the models its Model Server holds, and its cloud plans' quota and token use. A model's Settings, Open Model Server and Manage providers stay with this computer, so they hide while you watch another.
 
 **Its Model Server from here.** While the Monitors panel watches a connected computer, Local models can load a model there, unload one or all, and set how many stay loaded, when an idle one unloads and whether a chat may load one, unless that Model Server keeps its own model settings.
 
+**Managing its models from here.** When both computers are signed in to the same Nekko Cloud account, open **Models** and pick the other computer under *Local model server*. You can star its models, set its default, delete one, search Hugging Face and download to it. Deleting always asks first and names the computer. In a chat that runs there, right-click a model in the picker for the same. Stars and the default are saved on that computer, so all your computers show the same ones. A computer paired with a link that isn't on your account can use the models but not manage them. Turn off **Change** for a computer to stop it.
+
 **Using its models from here.** Each connected computer adds its Model Server to your model picker, so a chat on this computer can use a model running there. Only that computer's Model Server is reachable this way: a Claude or ChatGPT plan stays on the computer it signed in on. To stop this, turn off *Let connected computers use these models* on the Model Server's Server tab.
 
-**Create a fleet.** With a supported plan and an unlocked account, open Settings > Nekko Cloud > Fleet management, choose **Create a fleet**, and give it a name. To show this computer in the fleet, turn on **Share this computer** separately. Creating a fleet does not share your chats or computers. If Fleet management says it cannot load your fleets, choose **Try again**.
+**Create a fleet.** With a supported plan and an unlocked account, open Settings > Account > Fleet, choose **Create a fleet** (**New fleet** once you have one), and give it a name. Nekko Agent then asks whether to add this computer, and asks again once on each other computer you sign in on. If adding fails, the prompt returns the next time you open Nekko Agent. After **Not now**, turn on **Share this computer** there whenever you like. Creating a fleet does not share your chats or computers by itself. If Fleet management says it cannot load your fleets, choose **Try again**. On the Fleet page, **Set up** and then **My team or company** does the same in steps: name the fleet or accept an invitation, share computers, invite people. The page's **Team** tab shows the fleet afterwards, and its **Computers** tab lists the computers of all your fleets together.
 
 **Your account's computers, with no organization.** Sign in to the same Nekko Cloud account on two computers (Pro or Team, sync on) and turn on **Remote access** on the one you want to reach. Within a few seconds the other one lists it under Settings, Computers as *From your Nekko Cloud account* and shows its chats live in the Agents panel: you can send, approve a tool call, or answer the agent's question from either. A chat that synced over before the link opened switches to the live chat by itself. Nothing is paired and nothing is saved; the computer goes when either side signs out or locks, or Remote access goes off there. To require pairing instead, turn off **Devices on your Nekko Cloud account connect without pairing** in Remote access on the computer being reached.
 
 **Your own computers, with no link.** When your computers share themselves with your organization in Nekko Cloud, any of them signed in to the same account and unlocked can open a chat on another without a pairing link. In the organization's Computers list, hover one of your own online computers and choose **Open chat**. It connects with your account's keys, adds the computer to Settings, Computers (as *Opened from your organization*) and opens a new chat there. The other computer needs **Remote access** on; otherwise its row says so. A teammate's computer is listed but can't be opened. Nothing is paired and nothing is saved: the link ends when you restart, sign out or lock, and the other computer cuts it within 15 seconds if it stops sharing, signs out, or your account removes this device. The same rules apply as for any connected computer above.
+
+**Reading its chats while it is offline.** This computer keeps a saved copy of the other computer's recent chats: each chat you open, and its 12 most recently changed chats while it is online. When that computer is asleep or switched off, its chats still open here from the saved copy, under *Saved copy from 10:42. It updates when MacBook Pro is back.* The live chat replaces it once the computer answers. Up to 30 chats and 30 MB are kept per computer. Photos, screenshots and incognito chats are never kept. Forgetting the computer deletes its copies, and so does signing out of your account for a computer reached through it. A computer of your organization keeps no copies here.
 
 **Keeping a computer awake for its agents.** A run you start on another computer stops when that computer falls asleep. On the computer that runs the agents, turn on *Keep this computer awake while agents run* (Settings, Computers). While any agent runs there it won't go to sleep on its own, and once the last one finishes it sleeps as usual. Closing the lid still sleeps it.
 
@@ -89,11 +111,11 @@ If you turn on step-up (Settings, Security), raising a chat's mode from a comput
   exception is the short Lock Screen status, if you turn it on (see [what the relay does see](#what-the-relay-does-see)).
 - Your computer **proves who it is** on every connection, with a key your phone pins when it pairs.
   Anything that can't prove it gets no prompt and no pairing code
-  ([decision 0041](decisions/0041-a-computer-proves-itself-and-every-connection-has-its-own-key.md)).
+  ([decision 0041](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0041-a-computer-proves-itself-and-every-connection-has-its-own-key.md)).
 - The relay never receives the pairing secret. Both ends present a room credential derived from it
   under its own label (HMAC-SHA256 over `nekko-relay-auth:<room>`), which lets the relay match a phone
   to its computer but gives it nothing the encryption key can be derived from
-  ([decision 0036](decisions/0036-the-relay-sees-a-derived-room-credential-never-the-pairing-secret.md)).
+  ([decision 0036](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0036-the-relay-sees-a-derived-room-credential-never-the-pairing-secret.md)).
 - On top of the encrypted transport, every device must pass a **handshake against your computer's
   device registry**: new devices enroll only through a **single-use pairing code that expires in
   10 minutes**, and your computer answers each device individually (never broadcast).
@@ -157,7 +179,7 @@ These iPhone and desktop controls are implemented in source for [#2053](https://
 
 ## iPhone chat controls
 
-New chat and phone-only chat support Markdown formatting while you type. Effort is a gauge, including in Simple mode. The permission picker shows separate icons and single-line choices: **Always ask**, **Ask when it matters**, and **No restrictions**. On the iPhone, choosing **No restrictions** first shows **Turn on No restrictions?**: in that mode the agent never asks, so a web page or tool output it reads can get your files or data sent out. **Keep asking** changes nothing. The same warning shows for the chat's tool policy in Expert's menu, in New chat and for the default in **Settings → On <computer>**. **Don't warn me again** applies to this iPhone only; **Settings → Security → Warn before No restrictions** turns it back on. When an MCP tool waits for approval in a chat that read the web or a tool's output, the iPhone's approval card also offers **Always allow this tool**: it allows the call and stops asking for that tool in this chat (other tools still ask), after Face ID or your passcode. [Voice conversation](https://nekkoagent.com/docs/voice#hands-free-conversation-on-iphone) is separate from draft dictation.
+New chat and phone-only chat support Markdown formatting while you type. Effort is a gauge, including in Simple mode. The permission picker shows separate icons and single-line choices: **Always ask**, **Ask when it matters**, and **No restrictions**. On the iPhone, choosing **No restrictions** first shows **Turn on No restrictions?**: in that mode the agent never asks, so a web page or tool output it reads can get your files or data sent out. **Keep asking** changes nothing. The same warning shows for the chat's tool policy in Expert's menu, in New chat and for the default in **Settings → On <computer>**. **Don't warn me again** applies to this iPhone only; **Settings → Security → Warn before No restrictions** turns it back on. When an MCP tool waits for approval in a chat that read the web or a tool's output, the iPhone's approval card also offers **Always allow this tool**: it allows the call and stops asking for that tool in this chat (other tools still ask), after Face ID or your passcode. [Talk](https://nekkoagent.com/docs/voice#talk-on-iphone) is separate from draft dictation.
 
 The chat list defaults to **Status**: Needs input, Draft, Building, Verifying, Watching and Done. Existing saved view choices stay intact. Empty groups disappear unless you turn on **View options → Show → Always show groups**. Status moves animate; Reduce Motion disables that movement.
 
@@ -165,7 +187,7 @@ Each chat row on the iPhone and on Android reads like the desktop's agent card. 
 
 On the iPhone a row is two lines at most, with no preview of the conversation and no divider lines: the title and when it last moved, then those facts. Under a chat, each sub-agent it spawned gets its own line, hanging from the chat on a thin tree line as on the desktop, with its status, its title and, at the end, the model it runs on (*Haiku 5.5*). Tap one to open the sub-agent's chat; **View → Card details → Sub-agents** hides them. Android still shows the preview and no sub-agent lines.
 
-From New chat's folder picker, choose **Manage folders** to add a computer path or remove a saved folder. Removing never deletes files. Stars select default folders for future chats: the first is primary, and the others are supporting folders. An explicit folder choice overrides those defaults for the current chat. Changing supporting folders may ask for device authentication; multi-folder starts wait for an online computer rather than queue a start that could lose folder context.
+**Configurations** lists the folders and repositories in the chat, the main one first. Tap × to take one out, or **Folders** to open the list: what is in the chat is on top, and a tap adds one of the others. **Add a folder** takes a path on the computer, and in a started chat **Add a repository** clones one from your connected GitHub or GitLab account. Starred ones are connected in every new chat, the first as the main folder; what you pick for a chat replaces them. To remove a saved folder from the computer's list, open **Files**. Removing never deletes files. Changing supporting folders may ask for device authentication; a chat started offline keeps its folders and asks once the computer is back.
 
 ## The phone app
 
@@ -258,8 +280,8 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > works straight away. A slim row under the title shows every paired computer with a dot and its
 > name (green online, a ring while connecting, amber offline, red refused). A problem adds one word,
 > such as *offline* or *refused*; tap it to read one line and the fix (**Retry**, **Pair again**,
-> **Open Tailscale**). A computer that only Tailscale reaches says *Tailscale off* itself when
-> Tailscale is off on the iPhone; nothing about Tailscale leads the row. On a computer's page,
+> **Open Tailscale**). A computer that only Tailscale reaches also says *offline* while
+> Tailscale is off on the iPhone, and offers **Open Tailscale** when you tap it. On a computer's page,
 > **Connect through** lets you pick Tailscale, Nekko Cloud Relay or both for that computer (at
 > least one stays on, and a kind the pairing code did not carry says to pair again to add it).
 > Computers and the computer's page offer **Reconnect** too.
@@ -293,10 +315,40 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > git provider is connected, one line offers **Connect**. Close either with **×** (and **Undo** if
 > you change your mind); it stays closed on this iPhone.
 >
-> **Connectors** (iPhone): **Settings → Connectors** (or **Connectors** in the chat list's menu)
+> **The side panel** (iPhone): the button at the top left of the chat list, or a swipe right
+> anywhere on the list, opens a glass panel over it: **Search** and **New chat**, then **Agents**,
+> **Library**, **Code** (Git, Automations, Logs) and **Extras** (Computers, Models on this iPhone,
+> Connectors, Send feedback). Your recent agents come next, and your account and **Settings** sit
+> at the bottom. Tap beside it or swipe it left to close it. On a chat, keep
+> swiping right past **Menu** to **Pin** it instead; you feel each step. Android works the same way. With more than one computer, **Show
+> chats from** in the Agents page's filter menu picks whose agents the list shows.
+>
+> **Library** (iPhone and Android): what your agents make on computers with Nekko Cloud sync on, as cards grouped
+> by kind, Designs first. The chips under the search jump between groups and follow as you scroll;
+> each group shows 12 cards, and **Show more** adds up to 100 and says how many. Pictures load as a
+> card comes near the screen. The first time Library has files, Nekko welcomes you and offers a short
+> tour he runs one tap at a time, on an example file (nothing real is opened, shared or sent): tap
+> anywhere or **Next** to go on, **Back** to go back, **Skip** to leave. **Watch the tour** in the
+> **•••** menu plays it again. With Reduce Motion (Android: Remove animations) the welcome starts finished and the
+> tour cuts between steps; VoiceOver or TalkBack reads each step and stops only on Back, Next and Skip.
+>
+> **Sharing a file** (iPhone and Android): open it in Library and tap **Share**. Add people by name or email and
+> **Send invite**, choose who else can open it, or **Copy link**. The file is sealed on the phone and
+> the key is only in the link. **Stop sharing** ends it at once, with **Undo**. Sharing needs a Nekko
+> Cloud plan that includes it; **Send a copy** hands over the file itself and needs nothing.
+>
+> **A shared link** (iPhone): on a Nekko Cloud share page, **Open in Nekko Agent** opens the app on
+> **Library**, where a card shows the file downloading from Nekko Cloud and unlocking on the iPhone,
+> then the file opens in the viewer its kind uses. It is unlocked on the phone with the key
+> from the link, so Nekko Labs never sees it. A share anyone with the link may open needs no sign-in;
+> one for certain people asks for the address the invite went to and emails it a code, then opens the
+> file with a free account or without one. You can also view it on the web. The copy stays in Library as **Shared with you** until **Remove from Library**.
+>
+> **Connectors** (iPhone): **Settings → Connectors** (or **Extras → Connectors** in the side panel)
 > connects this iPhone to a git provider (GitHub, GitHub Enterprise, GitLab, Bitbucket) and to
 > project tools (Linear, Jira, Floop, Asana, ClickUp, Trello, Todoist). Each token stays in this
 > iPhone's Keychain and goes only to its own service; your computers keep their own connectors.
+> **Connect** opens a sheet that says what the service lets Nekko do, then asks for its token.
 > Connect checks the token first and says who it signed in as. Each service is shown with its own
 > logo.
 >
@@ -305,12 +357,27 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > https. With more than one git provider connected, **Pull requests from** picks the one Pull
 > requests lists.
 >
-> **Pull requests** (Android): in the chat list's menu, as on the iPhone: **Mine** and **Projects**,
+> **The side panel** (Android): the pill at the top left of the chat list opens the same glass panel as
+> the iPhone's, with the same rows. Back closes it (it never opens from the left edge, which is Back).
+>
+> **A shared link** (Android): **Open in Nekko Agent** on a Nekko Cloud share link's page opens the
+> file in **Library**. A card shows it downloading from Nekko Cloud and unlocking on the phone, then
+> the file opens, with **View on the web** and **Remove from Library**. A link anyone may
+> open needs no sign-in; one for certain people asks for the address the invite went to and emails it a
+> code, then opens the file with a free account or without one.
+> The copy stays in Library under **Shared with you** until you remove it.
+>
+> **Editing a shared file** (iPhone and Android): with **Can edit**, a text file shared with you has **Edit**. What you type is kept on
+> the phone and sent when you pause, tap **Done** or leave. If someone else changed the same lines, choose **Keep mine** or
+> **Use theirs**. To let someone edit your file, tap their role under **Share**, or pick **Edit** under **Who can open it**.
+> Their edits show on your phone; the file on your computer doesn't change.
+>
+> **Pull requests** (Android): **Git** in the side panel, as on the iPhone: **Mine** and **Projects**,
 > filters, **Add a repository**, and the same one-tap prompts. A prompt opens New chat on the
 > computer whose folder holds the repository, with the words filled in; nothing is sent until
 > **Start**.
 >
-> **Pull requests** (iPhone): in the chat list's menu. **Mine** lists the open pull requests to
+> **Pull requests** (iPhone): **Code → Git** in the side panel. **Mine** lists the open pull requests to
 > review, opened by you and assigned to you on the selected git provider; **Projects** lists the
 > ones in the repositories your computers' folders hold, plus any you add. Tap one for **Review
 > it**, **Fix the failing checks**, **Address the review comments**, **Summarize it**, **Update
@@ -318,19 +385,28 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > Each opens New chat with the prompt written, on the computer that has that repository and in
 > its folder; nothing is sent until you tap **Start**.
 >
-> **Simple and Detailed** (iPhone and Android): on iPhone the chat's **More** menu (or the chats list's view menu) picks the
+> **Simple and Advanced** (iPhone and Android): on iPhone the chat's **More** menu (or the chats list's view menu) picks the
 > mode; on Android the switch at the top left of a chat does. The phone remembers it. On an open folding phone each chat pane has its own switch, shown as a dial icon. Both modes show, as the message box's bottom row, one control for the chat's **model
-> and effort** (an effort dial beside the model's name; tap it to change either) and the chat's
+> and effort** (the model's name over a thin effort bar, one step per level; tap it to change either) and the chat's
 > **context window** (a ring that fills as the window does, green, amber from 60% and red from 85%,
 > with the tokens in use; Simple shows the ring alone). Tap it to see what fills it, as on the
 > desktop: where the numbers come from, a bar in each source's colour, a row per source, Free space
 > and Total in use. New chat shows the same row, with the computer the chat starts on; its ring
-> counts what the chat starts with plus what you type. **Detailed** adds a monitor under the chat's title: your computer's CPU, memory,
+> counts what the chat starts with plus what you type. **Advanced** adds a monitor under the chat's title: your computer's CPU, memory,
 > GPU and GPU memory as dials (with temperatures where the computer has sensors) and how many
 > models its Model Server holds. Tap it for the whole monitor: each loaded model with where it
 > runs (GPU, GPU + CPU, CPU), its context size and memory, and **Unload**; models still loading;
 > how much of the memory for models they take; and this chat's context. The monitor is read every
-> few seconds only while Detailed mode is on and a chat is open.
+> few seconds only while Advanced mode is on and a chat is open.
+> **Advanced Configurations** (iPhone and Android): in a chat, the Configurations sheet's Advanced view has every row of the
+> desktop's Advanced panel, in its groups. *Environment*: where it runs, **Use worktrees**, **Folders** (add one, or remove one
+> other than the main folder) and **Memory**. *Run with every chat*: **Skills** and **Saved prompt**. *Privacy*: **Incognito**,
+> **Read other chats**, **Internet access**, **Approvals**, **Tools**, **MCP servers** and **Connectors**. *Approach*:
+> **Orchestration mode** (No subagents, Swarm only, Optimized) and **Code mode**. A row that can't change with the chat's
+> settings stays and says why, as on the desktop: for example Use worktrees once the chat has started, or Code mode for
+> Claude Code. Where a chat runs is set when it starts; start a new chat to run it elsewhere. New chat's Advanced view has the same
+> rows, and there you can still choose the computer, the main folder and worktrees. Your choices stay with the draft and
+> apply before the first message.
 > **The agent's plan** (iPhone): as on the desktop, the agent's plan sits behind the top of the
 > message box. Folded, it shows the step being worked (its kind, such as Build or Verify, and
 > *2 of 4*) and chips for it: sub-agents, its check, the PR it opened with its CI, and the task it
@@ -444,10 +520,22 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > with the shared text or link. You can edit it on the New chat screen; after you start the chat it
 > waits in the message box and you send it yourself. Nekko never sends shared text on its own, and
 > it is kept only in memory until then. Text and links only for now, up to 20,000 characters.
+> **Customize** (iPhone): **Settings → Customize**, or **Customize…** in the chat list's view menu.
+> **Theme** is a row to swipe, with **All themes** under it. **Tone** shows how each of the five
+> sounds: swipe to one and it is set on the connected computer and for chats that run on this
+> iPhone. The line under the sample reply says which of them it reaches; a computer on an older
+> version keeps its own tone until it is updated. **Working steps** shows two sample chats that open
+> and fold as you choose.
+>
 > **Customize** (Android): **Settings → Customize**, or **Customize…** at the bottom of the chat
-> list's view menu. **Experience** picks Simple or Detailed, the **Tone** of models running on this
-> phone (Default, Friendly, Professional, Concise or Explanatory; agents on your computer keep its
-> own tone) and the look. **Skills** lists your computer's skills: type `/name` in a chat to run one.
+> list's view menu. **Experience** has the **Theme** (swipe for more, with a light and dark switch for
+> themes that have both), the **Tone** of replies (Default, Friendly, Professional, Concise or
+> Explanatory, each with a sample answer), Simple or Advanced, and **Working steps**: Smart shows the
+> steps of coding requests and folds other chats, or always show or fold them. A tone you pick is saved
+> on the connected computer and for chats that run on this phone; the line under the sample says which.
+> While the computer is not connected it changes only this phone's chats, and a computer on an older
+> version says it needs an update. **Skills** lists your computer's skills: type `/name` in a chat to
+> run one.
 >
 > **Vibration** (Android): while the app is open, the phone vibrates when the agent needs your
 > approval (two pulses) or asks you a question (one long pulse). In **Settings → Vibration** you can
@@ -515,7 +603,7 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 >   and Remove, and the agent reads it at its next step. A message with photos or a skill, or one
 >   for a Claude Code chat, runs when the reply ends. An edit only lands if that prompt hasn't
 >   started yet; otherwise nothing changes.
-> - **Don't wait:** **Interrupt and send now** stops the reply and starts that message at once.
+> - **Don't wait:** **Interrupt and send now** stops the reply and starts that message at once. The chat notes where the reply was interrupted.
 > - **Fork:** touch and hold a message. On your prompt, **Edit in a new chat** starts a new chat with
 >   the conversation before it and the prompt in the message box; on a reply, **Fork from here**.
 > - **Photos:** selected photos appear as thumbnails in the iPhone's message box and **New chat**, before you send. Tap one to inspect it full screen, or use its **Remove photo** button to remove just that photo. Sent photos stay visible in the message bubble; tap one to open the same viewer. It sharpens as the computer sends the photo at full size (a spinner shows while it loads). **⋯** saves it to Photos, copies it or shares it, and swiping up or down closes the viewer. **+ → Paste image** adds photos from the clipboard. Chats carry small previews; the viewer asks for one full-size photo at a time (`session:photo`). Older or unavailable photos may show a placeholder. Offline saved transcripts keep only photo counts.
@@ -528,9 +616,12 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > - **On Android** the queue's Edit and Remove, the fork (touch and hold a message, then **Edit in a
 >   new chat** or **Fork from here**), saved prompts in `/` and under **+**, and **Search chats** at
 >   the top of the chat list work the same way, and **Settings → Automations** and **Settings → Usage
->   and limits** show the same lists and Run now.
-> - **Automations:** **Computers and settings → Automations** lists the computer's tasks and
->   workflows with how each last went, and **Run now**. You set them up on the computer.
+>   and limits** show the same things.
+> - **Automations:** **Computers and settings → Automations** shows every computer, its
+>   automations and the apps they use on one map. Tap one to see its steps, how it last went and
+>   **Run now**. Ask in the message box to change it or make a new one, then press **Keep** or
+>   **Turn on**. One that waits for your yes is at the top. Open it to see all of what it asks about, then
+>   answer. The first time, your computer asks you to allow automation changes from that phone.
 > - **Pull requests:** a chip shows the chat's pull request and its checks. **Commit these changes**,
 >   **Open a PR** and **Fix the failing checks** send a prompt to the chat, so the agent does the git
 >   work on your computer and asks you before anything that needs approval. Or do it yourself from
@@ -663,7 +754,8 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > permission) has a switch for **Approvals and questions**, **Finished replies** and **Failed
 > replies**, and sends that notification while you're out of the app. **Send a test notification**
 > shows one at once. When an approval or a question is answered elsewhere (the desktop, another phone)
-> or its run ends, its notification goes away by itself. Notifications say what happened and in which chat, never the reply, the
+> or its run ends, its notification goes away by itself. Finished and failed replies share one
+> notification: it names the chat while there is one, then counts them, and goes when you open the app. Notifications say what happened and in which chat, never the reply, the
 > command or the question; with the app lock on they don't name the chat either, and tapping one opens
 > the chat through the lock. Without push (not built yet), these only arrive while the phone is still
 > connected. If Android restricts Nekko in the background, Settings says so and opens the app's
@@ -686,17 +778,13 @@ inference or close the native apps' remaining feature and release gaps; see the
 
 **The native iPhone app** (`apps/ios`, SwiftUI) runs chats over the encrypted relay, and
 adds what only iOS can: one **Live Activity** card for all your chats on the Lock Screen and in
-the Dynamic Island (only ever one, tied to the active computer; while the app runs its counts
-cover every chat the chat list shows, and its header says so: "All computers"). The current
-[status dashboard](voice.md#from-the-status-dashboard) replaces tappable chat chips with
-Building, Need input and Done counts, primary **Talk to Nekko**, and secondary **Open app**.
-On iOS 18+ voice requires authentication; on iOS 17 it opens the list without automatic
-listening. The dashboard replaces the old focused-chat microphone and chip actions;
-review chats and approvals in the app. **Settings → Live Activities** still offers None,
-Minimal, Standard and Detailed; Minimal removes chat text from push payloads, whereas
-Standard/Detailed still permit it even though the dashboard draws counts. Native/device
-verification for the redesign remains incomplete; background push delivery requires
-APNs configuration. Separate notifications retain Allow /
+the Dynamic Island (only ever one, tied to the active computer; while the app runs it covers every
+chat the chat list shows). It says one thing: the chat that needs you, else a chat that just stopped
+with an error, else what is working, else **All done**, and it leaves 15 minutes after the last chat
+ended. For an approval, **Review** asks for Face ID, reads the command from your computer over the
+encrypted connection and shows it on the card; only then can you **Allow** it. Long or risky ones open
+in the app. **Settings → Live Activities** offers None, Minimal (counts only, no names), Standard and
+Detailed. Updates while the app is closed need a relay with APNs set up. Separate notifications retain Allow /
 Deny actions while the app is in the background (Allow asks you to unlock first); photo attachments;
 and dictation (Whisper on your computer when Nekko Voice is installed, else the iPhone's own
 speech recognition). Its pairing screen leads with Tailscale and shows whether Tailscale is on on
@@ -734,31 +822,33 @@ phone app is not the boundary, your computer is. A phone can use your chats and 
 changes how the computer itself is set up:
 
 - **Allowed:** list, open, start, fork, archive and delete chats; send, queue, edit or remove
-  queued, and stop messages; answer approvals and the agent's questions; pick a model from the
+  queued, and stop messages; edit a message, which replaces it and everything after it; answer approvals and the agent's questions; pick a model from the
   computer's providers and a folder from its list; voice status and transcription; read a chat's
   pull requests, the computer's automations, its usage and plan limits, and run an automation now;
   the computer's hardware readings, the Model Server's loaded models and a chat's context size,
   and unload a model; load a model, unload them all, and choose how many stay loaded, when an idle
   one unloads and whether a chat may load one, while the Model Server lets connected devices choose
-  model settings (each change confirmed with Face ID or the screen lock); a chat's run settings, including its memory, project rules, Privacy Shield
-  and which tools it may call (from the computer's list of tool names), each confirmed with Face ID
-  or the screen lock;
+  model settings (each change confirmed with Face ID or the screen lock); a chat's run settings, including its memory, project rules, Privacy Shield,
+  the skills and saved prompts it always runs, its orchestration mode, which MCP servers and connectors it uses,
+  whether it may read your other chats, and which tools it may call (from the computer's list of tool names), each confirmed with Face ID
+  or the screen lock (a phone sees only an MCP server's name and whether it is on, never its command or address);
   git in a chat's folder and its terminals and SSH (below); a chat's or saved folder's files and the computer's logs (below);
+  making, changing, stopping and deleting automations, once you said yes to that phone on the computer (below; no phone screen for it yet);
   and a few settings (below).
 - **Never allowed from a phone:** wiping data or resetting settings, remote access itself (pairing,
   revoking, rotating the secret), terminals not opened for a chat, files by a path on the computer or outside a chat's or
   saved folder, creating files, accepting or reverting changes,
-  git outside a chat's own folder, restacking or linking stacked pull requests, making, changing or
-  deleting automations, adding or removing folders, installing
+  git outside a chat's own folder, restacking or linking stacked pull requests, copying an automation or
+  setting its webhook secret, adding or removing folders, installing
   or removing voice models, connecting or disconnecting connectors, provider keys and sign-ins, MCP
   servers and hooks. Everything not on the allowed list is refused too, with an error that starts
   *Not allowed from a paired phone*.
 - **Settings a phone may change:** the chat mode for new chats (Always ask, Ask when it matters or No restrictions), what the chat pane's top-right button does (Archive or Delete),
-  whether deleting asks first, and voice on/off and its language. An update that touches any other
+  whether deleting asks first, the tone your agents reply in (one of the five in Customize, by name), and voice on/off and its language. An update that touches any other
   setting is refused as a whole: nothing in it is applied.
 - **Settings a phone can read:** only the theme and accents, the default and starred models, your
   saved prompts (name and text), whether automations are paused, and the settings above. API keys, tokens, provider details, folders, hooks, guardrails and your
-  instructions never leave the computer this way; provider lists arrive as name and type only.
+  instructions never leave the computer this way (a phone gets the tone's name, and picking another changes only the tone); provider lists arrive as name and type only.
 - **A chat's changes, read only, only if you allow it:** with *Let phones see changes* on (off
   unless you turn it on, in Remote access on the computer), a phone can see a diff of the files the
   agent changed in a chat. Your computer works out the diff and sends only that: short paths, a
@@ -828,7 +918,7 @@ Git, files, logs, terminals and SSH are on the iPhone now (above), and Git on An
   the hardware monitor, loaded models and a chat's context size, and look at files, git status and
   history, logs and boards.
 - **Change:** send and queue prompts, stop a run, approve tools, answer questions, start, fork,
-  delete and change chats, change the phone-settable settings, run an automation, transcribe a voice
+  delete and change chats, edit messages, change the phone-settable settings, run an automation, transcribe a voice
   prompt, unload a model; edit and save files, commit and push, branch and pull request actions, type in a
   terminal, edit boards, SSH.
 
@@ -851,6 +941,12 @@ on its own doesn't count.
 Your computer trusts the first key a phone gives it. A phone that later shows up with a different
 key is refused until you remove it and pair it again. *Forget all computers* on the iPhone deletes
 its key too; on Android, forgetting the last paired computer does.
+
+**Making and changing automations needs one more yes, on the computer.** An automation keeps running after
+the phone is gone, and it can run commands and use your connected accounts. So the first time a phone tries to
+make, change, stop or delete one, your computer asks you, once for that phone. *Remote access → What phones
+can do* shows who allowed it and when, with **Take back**. Turning an automation off or pausing it never waits
+for this. The phone apps don't have the screens for it yet; the computer is ready for them.
 
 **Activity.** *Activity* under each phone lists every change it made or tried, prompts and approvals
 included, newest first, with why one was refused (Change off, no fresh Face ID or passcode, a changed
@@ -950,6 +1046,12 @@ on. Without Tailscale on this computer the row links to Tailscale and can't be t
   only to Tailscale names); it moves between the other routes the same way.
   Switch **Also on this Wi-Fi** off to keep the relay on the tailnet only; pair the phone again
   after changing it. Phones paired before this keep the one route until they scan a new code.
+- **An asleep computer shows as offline at once** (iPhone and Android): when the pairing code
+  carries Nekko Cloud Relay too, the phone asks that relay whether the computer is connected
+  while it tries the computer's own addresses. If the relay says no, the phone shows the computer
+  as offline straight away, opens chats from their saved copy without waiting, and waits on the
+  relay, which tells it the moment the computer is back. A LAN or Tailscale connection that
+  already opened is kept, since the computer can be on your Wi-Fi while its internet is down.
 
 **After pairing over Tailscale** (iPhone and Android), the phone shows **Set up Tailscale**: is
 Tailscale on on this phone (with **Open Tailscale**), does the computer answer, and how to keep it
@@ -1025,9 +1127,9 @@ services:
 `ghcr.io/nekko-labs/nekko-agent-relay:latest`, expose port 4400, attach a domain, and let Coolify's
 proxy terminate TLS. Point Nekko Agent at `wss://relay.your-domain.com`.
 
-**Fly.io**: `fly deploy -c apps/relay-server/fly.toml` from a repo checkout. Keep it at **one machine**
-(`fly scale count 1`): rooms live in a machine's memory, so agent and phone must land on the same
-instance.
+**Fly.io**: `fly deploy -c apps/relay-server/fly.toml` from a repo checkout. Run **one machine**
+(`fly scale count 1`), or several that share a secret: see
+[Several machines](../apps/relay-server/README.md#several-machines).
 
 Put any self-hosted relay behind TLS (`wss://`) for internet use; the E2E layer protects content
 regardless, but TLS also protects the transport-auth query string. Then paste the URL into

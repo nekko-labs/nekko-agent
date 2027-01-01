@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fleet_setup_title">Fleet</string>
+    <string name="fleet_setup_heading">Pon a trabajar todos tus ordenadores</string>
+    <string name="fleet_setup_intro">Fleet envía cada chat a un ordenador libre.</string>
+    <string name="fleet_setup_now">Configurar ahora en mi ordenador</string>
+    <string name="fleet_setup_pick_title">¿En qué ordenador?</string>
+    <string name="fleet_setup_pick_text">La configuración de Fleet se abre en su pantalla.</string>
+    <string name="fleet_setup_row_free">Nadie lo está usando</string>
+    <string name="fleet_setup_row_in_use">En uso. Recibirá una notificación</string>
+    <string name="fleet_setup_row_away">Sin conexión. Actívalo para usarlo</string>
+    <string name="fleet_setup_row_old">Actualiza primero Nekko Agent allí</string>
+    <string name="fleet_setup_other">Usar un ordenador que no aparece</string>
+    <string name="fleet_setup_open_title">Abierto en %1$s</string>
+    <string name="fleet_setup_open_text">Ve a él y continúa allí.</string>
+    <string name="fleet_setup_notice_title">%1$s ha recibido una notificación</string>
+    <string name="fleet_setup_notice_text">Puede que alguien lo esté usando, así que pregunta antes. Haz clic allí en la notificación para abrir la configuración.</string>
+    <string name="fleet_setup_done">Listo</string>
+    <string name="fleet_setup_again">Abrir otra vez</string>
+    <string name="fleet_setup_another">Elegir otro ordenador</string>
+    <string name="fleet_setup_none_title">Primero, un ordenador</string>
+    <string name="fleet_setup_none_text">Fleet funciona en tus ordenadores. Tu teléfono les envía trabajo.</string>
+    <string name="fleet_setup_step_1">Instala Nekko Agent en un Mac, un PC con Windows o un PC con Linux.</string>
+    <string name="fleet_setup_step_2">Inicia sesión allí con la misma cuenta o vincúlalo con este teléfono.</string>
+    <string name="fleet_setup_step_3">Abre Fleet allí y elige Configurar.</string>
+    <string name="fleet_setup_looking">Buscando un ordenador</string>
+    <string name="fleet_setup_share">Compartir el enlace de descarga</string>
+</resources>

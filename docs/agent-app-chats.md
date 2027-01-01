@@ -24,7 +24,7 @@ Nekko does not install, update or sign in to any of these. Install the app the w
 
 ## Start a chat
 
-The model picker lists models only, so it no longer offers agent apps, and a new chat cannot be moved onto one for now. To use an app today, open it from its row on **Models > Agent apps** with **Open in terminal**.
+The model picker lists models only, so it no longer offers agent apps, and a new chat cannot be moved onto one for now. To use an app today, run it in its own terminal.
 
 A chat that already runs on an app keeps running on it, and the picker's chip shows the app's name. Send a message and the app's replies, tool calls and plan appear in the transcript and plan sheet.
 
@@ -35,7 +35,7 @@ If an app says it needs you to sign in, open it in a terminal, sign in there, an
 ## Approvals, folders and terminals
 
 - **Approvals.** When the app asks permission to run a command or change a file, the request appears in Nekko's approval bar and follows the chat's mode (Ask, Guardrails, YOLO, Plan), the same as for Claude Code. Nekko only ever allows or refuses that one request; it never grants "always allow" for you. Whether an app asks at all is the app's own setting: some allow their own edits by default and never ask.
-- **Folders.** The app can read and write files through Nekko only inside the chat's folders. Changing git configuration is refused.
+- **Folders.** The app can read and write files through Nekko only inside the chat's folders. Changing git configuration is refused, and changing a file other programs run commands from (a shell profile, a folder's hooks) asks first.
 - **Terminals.** Commands the app runs through Nekko run in a Nekko terminal listed for the chat, so you can see them. A finished terminal stays in the panel.
 
 ## Scheduled and automatic runs

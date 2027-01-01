@@ -57,6 +57,9 @@ final class E2ETests: XCTestCase {
         XCTAssertEqual(E2E.activityTag("s2"), "c999df987ff9835d74f4acf7bae0b592")
         // A fleet runner alert's tag, as `runner_tag` in crates/nekko-remote computes it.
         XCTAssertEqual(E2E.runnerTag("offline:o1/d2"), "2427d817a2aa3293201e92116978c72b")
+        // The same vector as the relay's push.test.ts.
+        XCTAssertEqual(E2E.finishedId(room: "Room-1"), "d23305248c71d638358c5cdd55e13c4a")
+        XCTAssertEqual(E2E.needsYouId(room: "Room-1"), "bf6a961fbc726814cf60ff07926e2b4c")
     }
 
     func testHex() {
@@ -153,6 +156,10 @@ final class RelayRouteTests: XCTestCase {
         XCTAssertEqual(RelayRoute.of("ws://127.0.0.1:4400"), .loopback)
         XCTAssertEqual(RelayRoute.of("wss://relay.nekkoagent.com"), .internet)
         XCTAssertEqual(RelayRoute.of("wss://evil.ts.net.example.com"), .internet)
+        // An "@" after the host is part of the path, not a user name.
+        XCTAssertEqual(RelayRoute.of("ws://evil.example/@192.168.1.2"), .internet)
+        XCTAssertEqual(RelayRoute.of("ws://evil.example?@192.168.1.2"), .internet)
+        XCTAssertEqual(RelayRoute.of("ws://a@b@192.168.1.2:4400"), .lan)
     }
 
     func testOnlyEncryptedRelaysOnTheOpenInternet() {
@@ -184,7 +191,9 @@ final class WireTests: XCTestCase {
         }
         let start = try XCTUnwrap(src.range(of: "export const PHONE_CHANNELS = ["))
         let end = try XCTUnwrap(src.range(of: "]", range: start.upperBound..<src.endIndex))
+        // Line comments inside the list (`// Next up's own to-dos ...`) are not channels.
         let list = src[start.upperBound..<end.lowerBound]
+            .split(separator: "\n").map { $0.components(separatedBy: "//")[0] }.joined(separator: "\n")
             .split(separator: ",").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \n'\"")) }.filter { !$0.isEmpty }
         var expected = Set(list)
         // Service channels are composed in the backend policy rather than inlined.
@@ -196,6 +205,27 @@ final class WireTests: XCTestCase {
                 let end = try XCTUnwrap(service.range(of: "]", range: begin.upperBound..<service.endIndex))
                 expected.formUnion(service[begin.upperBound..<end.lowerBound]
                     .split(separator: ",").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \n'\"")) })
+            }
+        }
+        // Changing automations is a class of its own, in its own file (#5832).
+        for name in ["PHONE_AUTOMATION_CHANNELS", "PHONE_AUTOMATION_READ_CHANNELS"] where expected.remove("...\(name)") != nil {
+            let automationsFile = file.deletingLastPathComponent().appendingPathComponent("phone-automations.ts")
+            let automations = try String(contentsOf: automationsFile, encoding: .utf8)
+            let begin = try XCTUnwrap(automations.range(of: "export const \(name): readonly string[] = ["))
+            let end = try XCTUnwrap(automations.range(of: "]", range: begin.upperBound..<automations.endIndex))
+            expected.formUnion(automations[begin.upperBound..<end.lowerBound]
+                .split(separator: ",").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \n'\"")) }.filter { !$0.isEmpty })
+        }
+        // The redo and version channels are the keys of the voice policy's `redoChannels`.
+        if expected.remove("...PHONE_VOICE_REDO_CHANNELS") != nil {
+            let voiceFile = file.deletingLastPathComponent().appendingPathComponent("phone-access-voice.ts")
+            let voice = try String(contentsOf: voiceFile, encoding: .utf8)
+            let begin = try XCTUnwrap(voice.range(of: "redoChannels: {"))
+            let close = try XCTUnwrap(voice.range(of: "\n  },", range: begin.upperBound..<voice.endIndex))
+            for line in voice[begin.upperBound..<close.lowerBound].split(separator: "\n") {
+                if let q = line.firstIndex(of: "'"), let q2 = line[line.index(after: q)...].firstIndex(of: "'") {
+                    expected.insert(String(line[line.index(after: q)..<q2]))
+                }
             }
         }
         XCTAssertEqual(Set(Channels.all), expected)
@@ -244,7 +274,7 @@ final class WireTests: XCTestCase {
         let groups = ChatGroup.of(list, folders: [WorkspaceFolder(id: "w1", name: "App"), WorkspaceFolder(id: "w2", name: "Empty")])
         XCTAssertEqual(groups.map(\.name), ["General", "App", "Empty"])
         XCTAssertEqual(groups[0].active.map(\.id), ["a", "g"])
-        XCTAssertEqual(groups[1].active.map(\.id), ["c", "b", "d"])
+        XCTAssertEqual(groups[1].active.map(\.id), ["b", "d", "c"], "newest first, whatever was dragged on the computer")
         XCTAssertEqual(groups[1].archived.map(\.id), ["e"])
         XCTAssertTrue(groups[2].active.isEmpty)
     }
@@ -260,6 +290,9 @@ final class WireTests: XCTestCase {
         XCTAssertTrue(pc.voiceEnabled)
         XCTAssertTrue(pc.known)
         XCTAssertEqual(PcSettings.patch(mode: .ask), ["defaultChatMode": "ask"])
+        XCTAssertNil(pc.agentTone, "a computer that can't take a tone says none")
+        XCTAssertEqual(PcSettings.from(["agentTone": "Concise"]).agentTone, "Concise")
+        XCTAssertEqual(PcSettings.patch(tone: "Friendly"), ["agentTone": "Friendly"])
     }
 
     func testDecodesPhoneChanges() throws {
@@ -486,6 +519,20 @@ final class ActiveWatchSummaryTests: XCTestCase {
         for (field, expected): (String, Int64) in [("", 0), (",\"activeWatchCount\":0", 0), (",\"activeWatchCount\":2", 2)] {
             let summary = try XCTUnwrap(SessionSummary.from(JSONValue.parse("{\"id\":\"chat\"\(field)}")))
             XCTAssertEqual(summary.activeWatchCount, expected)
+        }
+    }
+
+    func testBackgroundWatchersAreCountedApartAndTogether() throws {
+        let both = try XCTUnwrap(SessionSummary.from(JSONValue.parse(#"{"id":"chat","activeWatchCount":2,"backgroundWatchCount":1}"#)))
+        XCTAssertEqual([both.activeWatchCount, both.backgroundWatchCount, both.watching], [2, 1, 3])
+        let older = try XCTUnwrap(SessionSummary.from(JSONValue.parse(#"{"id":"chat"}"#)))
+        XCTAssertEqual(older.watching, 0)
+    }
+
+    func testBackgroundTaskNewsChangesTheListAsATurnEndingDoes() throws {
+        for (type, expected) in [("done", true), ("session_meta", true), ("claude_code_background", true), ("text", false), ("something_new", false)] {
+            let event = try XCTUnwrap(AgentEvent.from(JSONValue.parse(#"{"sessionId":"s","type":"\#(type)"}"#)), type)
+            XCTAssertEqual(event.changesList, expected, type)
         }
     }
 }

@@ -19,15 +19,15 @@ final class ConnectionNotesTests: XCTestCase {
         XCTAssertTrue(ConnectionNotes.problems(notes).isEmpty)
     }
 
-    func testATailnetOnlyComputerSaysTailscaleOffItselfAndNothingLeadsTheRow() {
+    func testATailnetOnlyComputerIsOfflineWhileTailscaleIsOffAndOffersItWhenOpened() {
         let notes = ConnectionNotes.make([facts("studio", .connecting, route: .tailscale, active: true, waiting: 2),
                                           facts("laptop", .offline)], tailscaleOn: false)
         XCTAssertEqual(notes.map(\.id), ["studio", "laptop"])
         let n = notes[0]
         XCTAssertEqual(n.tone, .warning)
-        XCTAssertEqual(n.word, "Tailscale off")
-        XCTAssertEqual(n.line, "Turn on Tailscale to reach Studio.")
-        XCTAssertEqual(n.tail, "2 prompts wait to send.")
+        XCTAssertEqual(n.word, "offline")
+        XCTAssertEqual(n.line, "Studio is offline.")
+        XCTAssertEqual(n.tail, "If it’s on, turn on Tailscale to reach it. 2 prompts wait to send.")
         XCTAssertEqual(n.actions, [.openTailscale, .details])
         XCTAssertTrue(n.more)
         XCTAssertEqual(notes[1].word, "offline")
@@ -56,7 +56,7 @@ final class ConnectionNotesTests: XCTestCase {
 
     func testAComputerAlsoOnNekkoCloudRelayIsNeverBlamedOnTailscale() {
         // Paired with Tailscale first and Nekko Cloud Relay as the fallback (decision 0116):
-        // Tailscale being off is not what keeps it away, so no "Tailscale off" item.
+        // Tailscale being off is not what keeps it away, so Tailscale is not offered.
         let notes = ConnectionNotes.make([facts("macbook", .offline, route: .tailscale, active: true, offTailnet: true)], tailscaleOn: false)
         XCTAssertEqual(notes.map(\.id), ["macbook"])
         XCTAssertEqual(notes[0].word, "offline")
@@ -81,9 +81,9 @@ final class ConnectionNotesTests: XCTestCase {
         let notes = ConnectionNotes.make([facts("gomi", .connecting, route: .tailscale),
                                           facts("macbook", .offline, route: .tailscale, offTailnet: true)], tailscaleOn: false)
         XCTAssertEqual(notes.map(\.id), ["gomi", "macbook"])
-        XCTAssertEqual(notes[0].word, "Tailscale off")
-        XCTAssertEqual(notes[0].line, "Turn on Tailscale to reach Gomi.")
-        XCTAssertEqual(notes[1].word, "offline")
+        XCTAssertEqual(notes.map(\.word), ["offline", "offline"])
+        XCTAssertEqual(notes[0].actions, [.openTailscale])
+        XCTAssertEqual(notes[1].actions, [.retry])
     }
 
     func testARouteDenialSaysThePhoneIsLetInThroughAnotherRoute() {

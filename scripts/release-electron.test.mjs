@@ -100,5 +100,31 @@ test('recovery workflow checks out tag source and retains signing/publication ga
   assert.ok(steps.indexOf(profile) < steps.indexOf(build));
   assert.equal(workflow.jobs['publish-release'].needs, 'release');
   assert.match(workflow.jobs['publish-release'].steps[0].run, /tag_name=\$RELEASE_TAG/);
-  for (const job of ['nekkod-npm', 'publish-web', 'publish-cli']) assert.equal(workflow.jobs[job].if, '${{ !inputs.release_tag }}');
+  // A recovery run and a nightly (docs/decisions/0178) publish nothing on npm.
+  for (const job of ['nekkod-npm', 'publish-web', 'publish-cli']) {
+    assert.match(workflow.jobs[job].if, /!inputs\.release_tag && inputs\.channel != 'nightly'/, job);
+  }
+});
+
+test('a nightly is a prerelease that never becomes latest, and npm_only skips the desktop build', async () => {
+  const require = createRequire(import.meta.url);
+  const yaml = require('js-yaml');
+  const workflow = yaml.load(await readFile(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8'));
+  assert.deepEqual(workflow.on.workflow_dispatch.inputs.channel.options, ['stable', 'nightly']);
+  assert.equal(workflow.jobs.release.if, '${{ !inputs.npm_only }}');
+  const publish = workflow.jobs['publish-release'].steps[0];
+  assert.equal(publish.env.CHANNEL, "${{ inputs.channel || 'stable' }}");
+  assert.match(publish.run, /"\$CHANNEL" == nightly \]\]; then\n\s*prerelease=true\n\s*make_latest=false/);
+  assert.match(publish.run, /-f make_latest="\$make_latest"/);
+  // An npm_only run (a promoted nightly) still publishes once the skipped build is not a failure.
+  for (const job of ['publish-web', 'publish-cli']) {
+    assert.match(workflow.jobs[job].if, /inputs\.npm_only && needs\.release\.result == 'skipped'/, job);
+  }
+  const nightly = yaml.load(await readFile(new URL('../.github/workflows/nightly-release.yml', import.meta.url), 'utf8'));
+  const dispatch = nightly.jobs['tag-and-release'].steps.find(s => s.name === 'Build, sign and publish the prerelease');
+  assert.match(dispatch.run, /gh workflow run release\.yml --ref "\$TAG" -f channel=nightly/);
+  const promote = yaml.load(await readFile(new URL('../.github/workflows/promote-stable.yml', import.meta.url), 'utf8'));
+  const flip = promote.jobs.promote.steps.find(s => s.name === 'Make it the stable release');
+  assert.match(flip.run, /-F prerelease=false/);
+  assert.match(flip.run, /-f make_latest=true/);
 });

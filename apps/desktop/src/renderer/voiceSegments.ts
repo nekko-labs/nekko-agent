@@ -1,7 +1,7 @@
 // Whisper writes non-speech as bracketed or parenthesised tags ("[BLANK_AUDIO]", "[Music]",
 // "(keyboard clicking)"), the same rule the Android app applies; none of them are words.
 const ANNOTATION = /\[[^\]\n]{1,40}]|\([^)\n]{1,40}\)/g;
-const onlyAnnotations = (text: string) => !text.replace(ANNOTATION, '').trim();
+export const onlyAnnotations = (text: string) => !text.replace(ANNOTATION, '').trim();
 
 // The engine transcribes one recording at a time (nekkod refuses a second while one runs),
 // so segments are transcribed one after another and applied strictly in push order.

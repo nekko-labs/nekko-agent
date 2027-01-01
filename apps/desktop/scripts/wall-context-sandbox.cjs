@@ -3,17 +3,15 @@ const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through layout-evidence-integration.cjs');
-app.setPath('userData', path.join(out, 'profile'));
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir();
+useProfile(app, out);
 app.disableHardwareAcceleration();
 const narrow = process.env.NEKKO_WALL_CONTEXT_NARROW === '1';
 const baseline = process.env.NEKKO_WALL_CONTEXT_BASELINE === '1';
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const report = { errors: [], checks: [] };
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: narrow ? 850 : 1320, height: 820, useContentSize: true, show: false, focusable: false, x: -10000, y: -10000, webPreferences: { backgroundThrottling: false, sandbox: true } });
   const run = code => win.webContents.executeJavaScript(code);
   const wait = async (name, code) => {

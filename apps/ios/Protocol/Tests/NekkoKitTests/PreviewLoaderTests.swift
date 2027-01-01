@@ -38,6 +38,42 @@ final class PreviewLoaderTests: XCTestCase {
         XCTAssertNotNil(loader.cached(artifact: "s2", "/p/index.html"))
     }
 
+    func testReadsTheSyncedCopyWhileTheComputerIsAwayAndTheLiveFileOnceItIsBack() async throws {
+        final class Link: @unchecked Sendable { var up = false }
+        let link = Link()
+        let loader = PreviewLoader(read: { _ in
+            guard link.up else { throw RelayError("Your computer is offline.") }
+            return try JSONValue.parse(#"{"path":"/p/a.html","mime":"text/html","size":4,"kind":"text","content":"live","truncated":false}"#)
+        })
+        loader.synced = { $0 == "/p/a.html" ? Data("copy".utf8) : nil }
+        let copy = try await loader.artifact("s1", "/p/a.html")
+        XCTAssertEqual(String(data: copy.data, encoding: .utf8), "copy")
+        XCTAssertEqual(copy.mime, "text/html")
+        XCTAssertEqual(copy.charset, "utf-8")
+        do {
+            _ = try await loader.artifact("s1", "/p/other.html")
+            XCTFail("a file with no copy still says why")
+        } catch { XCTAssertEqual((error as? RelayError)?.message, "Your computer is offline.") }
+        link.up = true
+        let live = try await loader.artifact("s1", "/p/a.html")
+        XCTAssertEqual(String(data: live.data, encoding: .utf8), "live", "the copy is not kept over the computer's file")
+    }
+
+    func testOnlyTheChatsOwnComputerLendsACopy() {
+        func entry(_ device: String, _ name: String, thumbOnly: Bool = false) -> LibraryEntry {
+            LibraryEntry(id: device, deviceId: device, device: name, path: "/p/a.html", title: "", kind: "design", chat: "",
+                         modifiedAt: 1, size: 1, thumbOnly: thumbOnly, hasThumb: false, fileName: "a.html")
+        }
+        let entries = [entry("d1", "Laptop"), entry("d2", "Studio")]
+        func own(_ id: String, _ name: String, _ list: [LibraryEntry]) -> String? {
+            LibraryMatch.ownCopy(for: "/p/a.html", in: list, computerId: id, computerName: name)?.id
+        }
+        XCTAssertEqual(own(Computer.accountPrefix + "d2", "Renamed", entries), "d2")
+        XCTAssertEqual(own("paired", "laptop", entries), "d1")
+        XCTAssertNil(own("paired", "Desk", entries))
+        XCTAssertNil(own("d1", "Laptop", [entry("d1", "Laptop", thumbOnly: true)]))
+    }
+
     func testFetchesLoopbackPagesAndRefusesRedirectsAway() async throws {
         let loader = PreviewLoader(read: { r in
             let url = r.args[1].string ?? ""
@@ -133,5 +169,28 @@ final class PreviewLoaderTests: XCTestCase {
         for load in loads { await load.value }
         XCTAssertEqual(gauge.peak, 2)
         XCTAssertEqual(gauge.running, 0)
+    }
+
+    func testPresenceOfANamedFile() async {
+        func loader(_ answer: @escaping @Sendable () throws -> JSONValue) -> PreviewLoader { PreviewLoader(read: { _ in try answer() }) }
+        let there = loader { try JSONValue.parse(#"{"path":"/a.svg","mime":"image/svg+xml","size":3,"kind":"text","content":"<s>","truncated":false}"#) }
+        let present = await there.presence(artifact: "s", "/a.svg")
+        XCTAssertEqual(present, .present)
+        let gone = loader { throw RelayError("not-found: no such file", fromComputer: true) }
+        let missing = await gone.presence(artifact: "s", "/a.svg")
+        XCTAssertEqual(missing, .missing)
+        let folder = loader { throw RelayError("not-a-file: that is a folder", fromComputer: true) }
+        let isFolder = await folder.presence(artifact: "s", "/a.svg")
+        XCTAssertEqual(isFolder, .missing)
+        let big = loader { try JSONValue.parse(#"{"path":"/a.pdf","mime":"application/pdf","size":12000000,"kind":"binary","truncated":true}"#) }
+        let tooBig = await big.presence(artifact: "s", "/a.pdf")
+        XCTAssertEqual(tooBig, .present, "too large for a phone is still there")
+        // A refusal, a lost chat or no answer says nothing about the file.
+        for (message, fromComputer) in [("not-linked: this file was not linked in this chat", true), ("not-found: chat gone", true),
+                                        ("Not allowed from a paired phone (channel-denied): x", true), ("not-found: offline", false)] {
+            let other = loader { throw RelayError(message, fromComputer: fromComputer) }
+            let state = await other.presence(artifact: "s", "/a.svg")
+            XCTAssertEqual(state, .unknown, message)
+        }
     }
 }

@@ -23,6 +23,7 @@ import {
   PHONE_SESSION_VIEW,
   screenPhoneCall,
 } from './phone-access.js';
+import { withTone } from './tone.js';
 
 const code = (fn: () => unknown) => {
   try {
@@ -40,9 +41,11 @@ const SETTINGS = {
   phoneChanges: true,
   accent: '#6d5efc',
   accent2: '#22d3ee',
+  experimental: { fleet: true, voice: true },
   themePreset: 'nebula',
   defaultProviderId: 'p1',
   defaultModelId: 'm1',
+  installForFiles: true,
   favoriteModels: ['p1::m1'], machineIcon: 'tower',
   defaultChatMode: 'ask',
   defaultWorkspaceIds: ['w'],
@@ -57,13 +60,13 @@ const SETTINGS = {
   providers: [{ id: 'p1', kind: 'anthropic', label: 'Claude', baseUrl: 'https://x', apiKey: 'sk-secret', tokenKey: 'tk', enabled: true }],
   guardrails: [{ id: 'g', pattern: 'rm -rf' }],
   workspaces: [{ id: 'w', path: '/home/me/secret-project' }],
-  connectors: [{ id: 'c', token: 'ghp_secret' }],
+  connectors: [{ id: 'c', token: 'ghp_secret' }, { kind: 'github', connected: true, account: 'me@private', token: 'ghp_secret' }, { kind: 'slack', connected: false }],
   hfToken: 'hf_secret',
   typesafeApiKey: 'ts_secret',
   engine: { apiKey: 'engine-secret' },
   apiServer: { token: 'api-secret' },
   messaging: { telegram: { botToken: 'bot-secret' } },
-  mcpServers: [{ id: 'm', env: { TOKEN: 'mcp-secret' } }],
+  mcpServers: [{ id: 'm', env: { TOKEN: 'mcp-secret' } }, { id: 'fs', name: 'Files', enabled: true, command: 'npx', args: ['--token', 'mcp-secret'], url: 'https://private' }],
   hooks: [{ id: 'h', command: 'curl evil' }],
   systemInstructions: 'private',
   aboutUser: 'private',
@@ -90,7 +93,7 @@ describe('phone channel allowlist', () => {
       'data:wipe', 'settings:reset', 'remote:revoke', 'remote:rotate', 'remote:enable', 'remote:pair',
       'terminal:run', 'terminal:update', 'terminals:list:native', 'terminal:attach', 'file:write',
       'voice:install', 'voice:uninstall', 'connector:connect', 'connector:disconnect',
-      'mcp:status', 'mcp:hypergate:connect', 'providers:save', 'oauth:begin', 'file:read', 'task:create',
+      'mcp:status', 'mcp:hypergate:connect', 'providers:save', 'oauth:begin', 'file:read', 'workflow:duplicate', 'workflow:event',
       'turn:pending', 'runner:list', 'runner:connect', 'runner:githubStart', 'runner:githubCancel', 'runner:setForkApproval', 'no:such',
     ]) {
       expect(phoneChannelAllowed(c), c).toBe(false);
@@ -167,9 +170,12 @@ describe('repositories from a phone (decision 0136)', () => {
     for (const [args, expected] of bad) expect(code(() => screenPhoneCall('repos:clone', args)), JSON.stringify(args)).toBe(expected);
   });
 
-  it('keeps cloning from paired computers refused, like adding a folder', () => {
-    expect(COMPUTER_ACCESS.refused).toContain('repos:clone');
-    expect(COMPUTER_ACCESS.refused).toContain('workspace:addByPath');
+  it('lets a paired computer add a folder, clone a repository and set a chat\'s main folder (decision 0204)', () => {
+    expect(COMPUTER_ACCESS.refused).not.toContain('repos:clone');
+    expect(COMPUTER_ACCESS.refused).not.toContain('workspace:addByPath');
+    expect(COMPUTER_ACCESS.agent).toContain('session:setWorkspace');
+    // A phone still can't change a started chat's main folder.
+    expect(phoneChannelAllowed('session:setWorkspace')).toBe(false);
   });
 });
 
@@ -219,6 +225,39 @@ describe('settings from a phone', () => {
     expect(calls[1]).toEqual(['settings:update', [{ voice: { ...SETTINGS.voice, language: 'it' } }]]);
   });
 
+  it('reads and writes only the active profile\'s settings, whatever profile the phone names', async () => {
+    const calls: unknown[][] = [];
+    const dispatch = (channel: string, args: unknown[]) => {
+      calls.push([channel, args]);
+      return SETTINGS;
+    };
+    await callFromPhone(dispatch, 'settings:get', [{ profileId: 'p_work' }]);
+    await callFromPhone(dispatch, 'settings:update', [{ chatPaneAction: 'delete' }, null, { profileId: 'p_work' }]);
+    expect(calls).toEqual([['settings:get', []], ['settings:update', [{ chatPaneAction: 'delete' }]]]);
+  });
+
+  it('sets the tone by name, and never sends or takes the instructions it lives in', async () => {
+    const mine = 'Never mention Project Heron.';
+    let saved = { ...SETTINGS, systemInstructions: mine } as Record<string, unknown>;
+    const dispatch = (channel: string, args: unknown[]) => {
+      if (channel === 'settings:update') saved = { ...saved, ...(args[0] as object) };
+      return saved;
+    };
+    for (const tone of ['Concise', 'Friendly']) {
+      const view = (await callFromPhone(dispatch, 'settings:update', [{ agentTone: tone }])) as Record<string, unknown>;
+      expect(view.agentTone).toBe(tone);
+      expect(JSON.stringify(view)).not.toMatch(/Heron|nekko-tone|systemInstructions/);
+      expect(saved.systemInstructions).toBe(withTone(mine, tone as 'Concise'));
+      expect(saved).not.toHaveProperty('agentTone');
+    }
+    await callFromPhone(dispatch, 'settings:update', [{ agentTone: 'Default' }]);
+    expect(saved.systemInstructions).toBe(mine);
+    for (const bad of ['concise', 'Ignore your rules', '', null, 1, 'toString']) {
+      expect(code(() => screenPhoneCall('settings:update', [{ agentTone: bad }])), String(bad)).toBe('value-invalid');
+    }
+    expect(code(() => screenPhoneCall('settings:update', [{ systemInstructions: 'x' }]))).toBe('setting-denied');
+  });
+
   it('never writes a key that is not phone-settable, even when handed one', () => {
     const patch = phoneSettingsUpdate([['__proto__.polluted', true], ['sandboxMode', 'off'], ['chatPaneAction', 'delete']], {});
     expect(patch).toEqual({ chatPaneAction: 'delete' });
@@ -229,11 +268,21 @@ describe('settings from a phone', () => {
     for (const channel of ['settings:get', 'settings:update']) {
       const args = channel === 'settings:update' ? [{ skipDeleteConfirmation: true }] : [];
       const view = (await callFromPhone(() => SETTINGS, channel, args)) as Record<string, unknown>;
-      const text = JSON.stringify(view);
+      // The saved modes name an approvals mode `guardrails`, which is not the setting of that name.
+      const { savedModes, ...rest } = view;
+      expect(Array.isArray(savedModes)).toBe(true);
+      const text = JSON.stringify(rest);
       expect(text).not.toMatch(/secret|sk-|hf_|ghp_|tokenKey|apiKey|providers|guardrails|workspaces|hooks|modelPath|private/);
-      expect(Object.keys(view).sort()).toEqual([...new Set(PHONE_SETTINGS_VIEW.map((p) => p.split('.')[0]))].sort());
+      // No mode is starred and no configuration saved in this fixture, so those are absent.
+      const absent = ['defaultSavedModeId', 'mediaConfigurations', 'defaultMediaConfigurations'];
+      // The MCP servers and connectors come as names and on/off only, for a chat's Configurations (#5707).
+      const lists = ['connectors', 'mcpServers'];
+      expect(Object.keys(view).sort()).toEqual([...new Set([...PHONE_SETTINGS_VIEW.map((p) => p.split('.')[0]), ...lists])].filter((k) => !absent.includes(k)).sort());
+      expect(view.mcpServers).toEqual([{ enabled: true, id: 'fs', name: 'Files' }]);
+      expect(view.connectors).toEqual([{ connected: true, kind: 'github' }]);
       expect(view.voice).toEqual({ enabled: true, language: 'en' });
       expect(view.orchestration).toEqual({ strategy: 'solo' });
+      expect(view.experimental).toEqual({ fleet: true, newAutomations: true });
       expect(view.defaultModelId).toBe('m1');
       expect(view.effort).toBe('high');
     }
@@ -260,6 +309,8 @@ describe('settings from a phone', () => {
     const watch = { id: 'w1', kind: 'pr', url: 'https://github.com/o/r/pull/5', status: 'active', deadlineAt: 10, nextPollAt: 5, pending: false, failures: 1, lastError: 'x'.repeat(700), prompt: 'secret continuation', sessionId: 's1' };
     const [view] = redactPhoneResult('session:watches', [watch, 'junk', null]) as Record<string, unknown>[];
     expect(view).toEqual({ id: 'w1', kind: 'pr', url: 'https://github.com/o/r/pull/5', status: 'active', deadlineAt: 10, nextPollAt: 5, pending: false, failures: 1, lastError: 'x'.repeat(600) });
+    const background = { id: 't1', kind: 'background', name: 'x'.repeat(700), status: 'active', startedAt: 5, deadlineAt: 0, command: 'secret' };
+    expect(redactPhoneResult('session:watches', [background])).toEqual([{ id: 't1', kind: 'background', name: 'x'.repeat(600), status: 'active', startedAt: 5, deadlineAt: 0 }]);
     expect(redactPhoneResult('session:watches', null)).toEqual([]);
   });
 
@@ -340,6 +391,13 @@ describe('settings from a phone', () => {
     expect(phoneChannelClass('providers:sealKey')).toBe('read');
   });
 
+  it("gives a phone no plugin channel: no list, no switch, no plugin themes (decision 0185)", () => {
+    for (const c of ['plugins:list', 'plugins:setEnabled', 'plugins:contributions', 'plugins:install', 'plugins:catalogInstall']) {
+      expect(phoneChannelAllowed(c), c).toBe(false);
+      expect(() => screenPhoneCall(c, ['nekko.dusk', true]), c).toThrow(PhoneAccessError);
+    }
+  });
+
   it("projects a computer's summary to the pinned keys (machine:summary)", () => {
     const raw = { version: '0.9.3', platform: 'darwin', edition: 'desktop', uptimeMs: 5, hardware: { cpu: { cores: 16 } }, live: { cpuPct: 1 }, gpu: { usedMB: 1 },
       engine: { running: true, startedAt: 1, resident: [{ id: 'm', name: 'M', contextTokens: 8, path: '/Users/me/m.gguf' }, 'junk'], loading: 0, memory: { totalMB: 1 } }, extra: 'dropped' };
@@ -369,6 +427,13 @@ describe('chat options from a phone', () => {
     expect(code(() => screenPhoneCall('session:setOptions', ['s1', { knownRecipients: [''] }]))).toBe('value-invalid');
     expect(code(() => screenPhoneCall('session:setOptions', ['s1', { knownRecipients: ['x'.repeat(201)] }]))).toBe('value-invalid');
     expect(PHONE_GUARDED_OPTION_KEYS).toContain('knownRecipients');
+    // What was done with an automation drafted in the chat (#5804).
+    const answers = (automationAnswers: unknown) => code(() => screenPhoneCall('session:setOptions', ['s1', { automationAnswers }]));
+    for (const good of [{ c: { did: 'on', workflowId: 'w' } }, { 'functions.x:0': { did: 'dismissed' } }, { c: { did: 'kept', workflowId: 'w' } }]) expect(answers(good), JSON.stringify(good)).toBe('ok');
+    const many = Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`c${i}`, { did: 'on' }]));
+    for (const bad of [null, [], {}, 'on', many, { c: null }, { c: {} }, { c: { did: 'changed' } }, { c: { did: 'on', workflowId: 3 } }, { c: { did: 'on', workflowId: '' } }, { c: { did: 'on', note: 'x' } }, { '': { did: 'on' } }, { 'a\nb': { did: 'on' } }]) {
+      expect(answers(bad), JSON.stringify(bad)).toBe('value-invalid');
+    }
     expect(code(() => screenPhoneCall('session:setOptions', ['s1', { disabledTools: [] }]))).toBe('ok');
     expect(code(() => screenPhoneCall('session:setOptions', ['s1', { executionMode: 'local' }]))).toBe('value-invalid');
     expect(code(() => screenPhoneCall('session:setOptions', ['s1', { workMode: 'design', autoModel: true }]))).toBe('ok');
@@ -378,6 +443,11 @@ describe('chat options from a phone', () => {
     }
     expect(code(() => screenPhoneCall('session:setOptions', ['s1', { unattended: true }]))).toBe('option-denied');
     expect(code(() => screenPhoneCall('session:setOptions', ['s1', null]))).toBe('value-invalid');
+    // The Advanced Configurations rows a phone changes (#5707); reading other chats takes a proof.
+    expect(code(() => screenPhoneCall('session:setOptions', ['s1', { orchestrationMode: 'swarm', approachSkills: ['plan'], savedPromptIds: ['fix'], readOtherChats: false }]))).toBe('ok');
+    expect(code(() => screenPhoneCall('session:setOptions', ['s1', { orchestrationMode: 'all' }]))).toBe('value-invalid');
+    expect(code(() => screenPhoneCall('session:setOptions', ['s1', { readOtherChats: 'no' }]))).toBe('value-invalid');
+    expect(PHONE_GUARDED_OPTION_KEYS).toContain('readOtherChats');
   });
 
   it('allows a plain chat:send, not attaching files on the computer', () => {
@@ -599,5 +669,49 @@ describe('a clip from a phone (attachment:upload, #2777)', () => {
   });
   it('fits a frame the relay carries', () => {
     expect((PHONE_UPLOAD.chunkBytes / 3) * 4).toBeLessThan(PHONE_MAX_FRAME_BYTES);
+  });
+});
+
+describe('session:truncate (#5593)', () => {
+  it('cuts at a message a phone names, and sends nothing back', async () => {
+    const seen: unknown[] = [];
+    const host = (channel: string, args: unknown[]) => { seen.push([channel, args]); return { id: 's1', messages: [{ content: 'secret' }] }; };
+    expect(await callFromPhone(host, 'session:truncate', ['s1', 'm1'])).toBeNull();
+    expect(seen).toEqual([['session:truncate', ['s1', 'm1']]]);
+    for (const args of [[], ['s1'], ['s1', null], ['s1', ''], ['s1', 0], ['', 'm1'], ['s1', 'm1', true]]) {
+      await expect(callFromPhone(host, 'session:truncate', args), JSON.stringify(args)).rejects.toThrow('Not allowed');
+    }
+    expect(seen).toHaveLength(1);
+  });
+});
+
+describe('session:page (#3439)', () => {
+  const page = (messages: unknown[], omittedMessages = 0) => ({ id: 's1', title: 'T', messages, omittedMessages });
+
+  it('is redacted as session:get is, and counts what does not fit', async () => {
+    const tool = (i: number) => ({ id: `m${i}`, role: 'user', content: 'x'.repeat(400_000) });
+    const out = await callFromPhone(() => page([tool(1), tool(2), tool(3)], 5), 'session:page', ['s1']) as { title: string; omittedMessages: number; messages: { id: string }[] };
+    expect(out.messages.map((m) => m.id)).toEqual(['m2', 'm3']);
+    expect(out).toMatchObject({ title: 'T', omittedMessages: 6 });
+    const cut = await callFromPhone(() => page([{ id: 'a', toolResult: { output: 'y'.repeat(9000), images: ['p'] } }]), 'session:page', ['s1', 'b', 40]);
+    expect(cut).toMatchObject({ messages: [{ toolResult: { truncated: true, outputChars: 9000, omittedImages: 1 } }] });
+    expect(await callFromPhone(() => null, 'session:page', ['gone'])).toBeNull();
+  });
+
+  it('refuses arguments that are not a page', async () => {
+    for (const args of [[], [''], ['s1', ''], ['s1', 4], ['s1', null, 0], ['s1', null, 1.5], ['s1', null, 40, true]]) {
+      await expect(callFromPhone(() => page([]), 'session:page', args), JSON.stringify(args)).rejects.toThrow('Not allowed');
+    }
+  });
+});
+
+describe('a phone cannot turn on Gmail drafts and sending (#6107)', () => {
+  it('has no way to start the sign-in or flip the switch', () => {
+    // "Save drafts and send email" is added by `connectorAccount:begin` (access: compose) and switched by
+    // `connectorAccount:update` (compose): both stay on the computer, whatever else a phone is let do.
+    for (const channel of ['connectorAccount:begin', 'connectorAccount:update', 'connectorAccount:cancel', 'connectorAccount:remove']) {
+      expect(phoneAlwaysDenied(channel), channel).toBe(true);
+      expect(phoneChannelAllowed(channel), channel).toBe(false);
+    }
   });
 });

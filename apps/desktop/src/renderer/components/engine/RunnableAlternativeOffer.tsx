@@ -5,6 +5,7 @@ import { loadCatalogDetail } from './catalogDetails.js';
 import { ModelDownloadButton } from './ModelDownloadButton.js';
 import { useDownloadAction } from './useDownloadAction.js';
 import { offerText, runnableAlternative, updateBuildId, wantsAlternative, type RunnableAlternative } from './runnableAlternative.js';
+import { tx, useTexts } from '../../texts.js';
 
 /**
  * Under a row the engine refuses for its weight format: a build of the same model
@@ -17,6 +18,7 @@ import { offerText, runnableAlternative, updateBuildId, wantsAlternative, type R
  * that is blocked and on screen: never for the polled listing.
  */
 export function RunnableAlternativeOffer({ model, have, onChanged }: { model: LocalModel; have: readonly string[]; onChanged: () => void }) {
+  useTexts();
   // A row with nothing to offer mounts nothing, so no hook below runs for it.
   return wantsAlternative(model) ? <Offer model={model} have={have} onChanged={onChanged} /> : null;
 }
@@ -48,7 +50,7 @@ function Shown({ offer, onChanged }: { offer: RunnableAlternative; onChanged: ()
     if (!buildId) return;
     const res = await update.run(() => window.nekko.engineInstall(buildId));
     if (!res) return;
-    pushToast(res.ok ? 'info' : 'error', res.ok ? 'Updating the engine. The server stops while it swaps in, so switch it back on once it finishes.' : res.message);
+    pushToast(res.ok ? 'info' : 'error', res.ok ? tx('Updating the engine. The server stops while it swaps in, so switch it back on once it finishes.') : res.message);
     onChanged();
   };
   return (
@@ -79,7 +81,7 @@ export function OfferView({ offer, canUpdate, updating, onUpdate, onDownloaded }
       <div className="flex items-center gap-1">
         {offer.engineTooOld && canUpdate && (
           <button className="btn btn-ghost py-1 text-xs disabled:opacity-60" data-update-engine disabled={updating} onClick={onUpdate}>
-            {updating ? 'Updating…' : 'Update engine'}
+            {updating ? tx('Updating…') : tx('Update engine')}
           </button>
         )}
         <ModelDownloadButton modelId={offer.repo} quant={offer.quant.label} variant="quiet" onResult={onDownloaded} />

@@ -1,10 +1,17 @@
 package com.nekko.android.data
 
+import com.nekko.protocol.AgentWatch
+import com.nekko.protocol.ApplyResult
+import com.nekko.protocol.SavedModeList
+import com.nekko.protocol.NewChatStart
+import com.nekko.protocol.SavedModes
+import com.nekko.protocol.Session
 import com.nekko.protocol.ConnectionLog
 import com.nekko.protocol.NetworkPath
 import com.nekko.protocol.RouteChoice
 import com.nekko.protocol.RunnerAlert
 import com.nekko.protocol.Tailnet
+import com.nekko.protocol.Watchers
 import com.nekko.protocol.RelayHint
 import com.nekko.protocol.DenyReason
 import com.nekko.protocol.AccountIdentity
@@ -52,6 +59,8 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import com.nekko.protocol.PcSettings
+import com.nekko.protocol.catalogEffort
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -64,6 +73,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,6 +93,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /** Fallback for older computers that report a platform but no hostname. */
 fun osName(platform: String?): String = when (platform) {
@@ -117,6 +129,8 @@ class ComputersRepository(
     private val summariesDebounceMs: Long = 600,
     /** One provider's model list may take this long, like the desktop picker (MODEL_LIST_TIMEOUT_MS). */
     private val modelListTimeoutMs: Long = 6_000,
+    /** One provider's limits are asked for at most this often, however many views show them. */
+    private val limitsIntervalMs: Long = 10_000,
     /** A computer was forgotten: drop what the phone kept about it elsewhere (New chat defaults). */
     private val onForget: (id: String) -> Unit = {},
     /** How long a safety exit waits for the computer's answer before counting on the next connection. */
@@ -149,12 +163,17 @@ class ComputersRepository(
     private val accountIdentity: (suspend () -> AccountIdentity?)? = null,
     /** Read the account again (a sync catch-up): a computer said `fleet-device` or `fleet-epoch`, which one more try can fix. */
     private val refreshAccount: (suspend () -> Unit)? = null,
+    /** The bytes Nekko Cloud synced here of a computer's file, by its path there; null when there is no copy. */
+    private val syncedFile: suspend (computerId: String, computerName: String, path: String) -> ByteArray? = { _, _, _ -> null },
 ) {
     /** The active computer's composers, kept until their prompt is sent (offline mode, the iPhone's drafts). */
     val drafts = DraftStore(offlineFiles, scope, draftDebounceMs)
 
     /** The last chats opened, to read while the computer is out of reach (OF-5); kept only while the setting is on. */
     val transcripts = SavedTranscripts(io = io, now = now)
+
+    /** What each chat's last turn began with, for a stopped reply's "Continue with changes". */
+    val begunTurns = com.nekko.protocol.BegunTurns()
 
     /** Hand the saves still waiting to the background queue now: the app is going to the background and may end. */
     fun flushSaves() {
@@ -188,6 +207,9 @@ class ComputersRepository(
         scope = scope,
         newId = newId,
         now = now,
+        modelEffort = { remote, pick ->
+            if (client === remote) _state.value.models.catalogEffort(pick.providerId, pick.modelId) else null
+        },
     )
 
     /**
@@ -203,6 +225,7 @@ class ComputersRepository(
     init {
         // A chat started offline now exists, and a delivered prompt changed its chat: read the list again.
         outbox.onDelivered = { _, _ -> scheduleSummaries() }
+        if (changeSigner != null) outbox.sign = { channel, args -> callChange(channel, args) }
     }
 
     /** *Sign out this phone* not yet heard by the computer (SK-8). */
@@ -307,6 +330,19 @@ class ComputersRepository(
     /** Every `agent:event` from the active computer. Chat screens filter by session. */
     val events: SharedFlow<AgentEvent> = _events.asSharedFlow()
 
+    private val _notebook = MutableSharedFlow<com.nekko.protocol.Notebook>(extraBufferCapacity = 8)
+    /** Next up's notebook from the active computer, each time it changes there (`notebook:changed`). */
+    val notebookChanges: SharedFlow<com.nekko.protocol.Notebook> = _notebook.asSharedFlow()
+
+    private val _automationChanges = MutableSharedFlow<Pair<String, Boolean>>(extraBufferCapacity = 64)
+    /** An automation or a run changed on a connected computer: its id, and whether one waits for the owner's yes there. */
+    val automationChanges: SharedFlow<Pair<String, Boolean>> = _automationChanges.asSharedFlow()
+
+    private suspend fun automationsChanged(id: String, payload: JsonElement) {
+        val list = com.nekko.protocol.AutomationWorkflow.list((payload as? kotlinx.serialization.json.JsonObject)?.get("workflows"))
+        _automationChanges.emit(id to list.any { it.waits })
+    }
+
     private val _runnerAlerts = MutableSharedFlow<Pair<String, RunnerAlert>>(extraBufferCapacity = 16)
     /** Fleet CI runner alerts (decision 0064) from any connected computer, with its id. */
     val runnerAlerts: SharedFlow<Pair<String, RunnerAlert>> = _runnerAlerts.asSharedFlow()
@@ -326,12 +362,27 @@ class ComputersRepository(
 
     /** Work that outlives a screen (leaving a terminal after its page is gone). */
     val appScope: CoroutineScope get() = scope
+    private val allocationSession = com.nekko.android.beyond.AllocationSession()
+
+    @androidx.annotation.MainThread
+    fun allocationFor(id: String?) = allocationSession.forLink(id, linkEpoch) {
+        com.nekko.android.beyond.FleetAllocationController(
+            com.nekko.android.beyond.RepoMapHost(this, id),
+            { state.value.active?.name.orEmpty() },
+            CoroutineScope(scope.coroutineContext + Dispatchers.Main.immediate),
+        )
+    }
 
     private val _terminalEvents = MutableSharedFlow<TerminalEvent>(extraBufferCapacity = 512)
     /** The output of the terminals this phone opened on the active computer (AN-31). */
     val terminalEvents: SharedFlow<TerminalEvent> = _terminalEvents.asSharedFlow()
 
     private val lock = Mutex()
+    private val connectionSequence = AtomicLong()
+    val linkEpoch: Long get() = connectionSequence.get()
+    private val refreshSequence = AtomicLong()
+    private val folderSequence = AtomicLong()
+    private val modelSequence = ConcurrentHashMap<String, AtomicLong>()
     @Volatile private var client: Remote? = null
     private var connJob: Job? = null
     private var summariesJob: Job? = null
@@ -354,14 +405,30 @@ class ComputersRepository(
         }
 
     /** Calls the active computer at call time; throws when none is connected. */
-    val caller: Caller = object : Caller {
+    val caller: Caller = callerUsing { remote() }
+
+    /** A chat route never makes calls on whichever computer happens to be active later. */
+    fun chatCaller(computerId: String?): Caller = callerUsing {
+        check(computerId != null && _state.value.activeId == computerId) { "This chat belongs to another computer." }
+        remote()
+    }
+
+    /** A signed change for [computerId] only: refused once another computer is the active one. */
+    suspend fun changeOn(computerId: String, channel: String, args: List<JsonElement>, stepUp: StepUpProof? = null): JsonElement {
+        val here = { check(_state.value.activeId == computerId) { "This belongs to another computer. Open it again." } }
+        here()
+        return callChange(channel, args, stepUp, authorize = here)
+    }
+
+    private fun callerUsing(connection: () -> Remote): Caller = object : Caller {
+        override val sessionPages get() = connection().sessionPages
         override suspend fun call(channel: String, vararg args: JsonElement): JsonElement {
-            val c = remote()
+            val c = connection()
             return c.call(channel, *args).also { if (client === c) answered(channel, args) }
         }
 
         override suspend fun callWithTimeout(timeoutMs: Long, channel: String, vararg args: JsonElement): JsonElement {
-            val c = remote()
+            val c = connection()
             return c.callWithTimeout(timeoutMs, channel, *args).also { if (client === c) answered(channel, args) }
         }
     }
@@ -376,7 +443,12 @@ class ComputersRepository(
     fun remote(): Remote = client ?: throw RelayException("Not connected to a computer.")
 
     /** Files and loopback pages the agent linked, read for the preview window and cards (AN-35), cached per chat. */
-    val previews: PreviewLoader by lazy { PreviewLoader(read = { r -> caller.call(r.channel, *r.args.toTypedArray()) }) }
+    val previews: PreviewLoader by lazy {
+        PreviewLoader(
+            read = { r -> caller.call(r.channel, *r.args.toTypedArray()) },
+            synced = { path -> _state.value.active?.let { syncedFile(it.id, it.name, path) } },
+        )
+    }
 
     /**
      * A Change action on the active computer (IO-33, AN-32): signed with this
@@ -404,11 +476,14 @@ class ComputersRepository(
      * the mode never asks. A `step-up-required` refusal is thrown for the
      * step-up sheet, which sends it again through [callChange] with its answer.
      */
-    suspend fun callRaising(channel: String, args: List<JsonElement>): JsonElement = try {
-        remote().call(channel, *args.toTypedArray())
+    suspend fun callRaising(channel: String, args: List<JsonElement>): JsonElement = callRaising(remote(), channel, args)
+
+    private suspend fun callRaising(r: Remote, channel: String, args: List<JsonElement>): JsonElement = try {
+        r.call(channel, *args.toTypedArray())
     } catch (e: RelayException) {
         if (e.refusal?.code != "proof-required" || changeSigner == null) throw e
-        callChange(channel, args)
+        check(client === r) { "The computer connection changed. Start the action again." }
+        callChange(channel, args, authorize = { check(client === r) { "The computer connection changed." } })
     }
 
     /**
@@ -501,7 +576,7 @@ class ComputersRepository(
             _state.update {
                 it.copy(
                     computers = next, activeId = activeId, summaries = emptyList(), providers = emptyList(),
-                    models = emptyMap(), modelErrors = emptyMap(), workspaces = emptyList(), denied = if (wasActive) null else it.denied,
+                    models = emptyMap(), modelErrors = emptyMap(), limits = emptyMap(), workspaces = emptyList(), denied = if (wasActive) null else it.denied,
                 )
             }
             if (wasActive) activeId else null
@@ -511,11 +586,21 @@ class ComputersRepository(
         applyReach()
     }
 
+    /** Focus a known chat on the computer that actually has it; unknown ids keep the active route. */
+    suspend fun focusChat(sessionId: String): Boolean = lock.withLock {
+        val s = _state.value
+        val owner = s.chatOwner(sessionId) ?: return@withLock true
+        if (s.activeId != owner) connectLocked(owner)
+        _state.value.activeId == owner
+    }
+
     /** Make [id] the active computer and (re)connect to it. */
-    suspend fun connect(id: String) = lock.withLock {
+    suspend fun connect(id: String) = lock.withLock { connectLocked(id) }
+
+    private suspend fun connectLocked(id: String) {
+        val computer = _state.value.computers.firstOrNull { it.id == id } ?: return
+        val secret = secretOf(computer) ?: return
         release(id)
-        val computer = _state.value.computers.firstOrNull { it.id == id } ?: return@withLock
-        val secret = secretOf(computer) ?: return@withLock
         // Already reached by the fleet: carry on with its open link and what it knows.
         val taken = links.remove(id)?.also { it.stop() }
         val peer = _state.value.peers[id]
@@ -534,8 +619,8 @@ class ComputersRepository(
         logStatus(RelayState.CONNECTING)
         _state.update {
             it.copy(
-                activeId = id, conn = RelayState.CONNECTING, denied = null, connDetail = null,
-                summaries = emptyList(), subagents = emptyMap(), summariesLoaded = false, providers = emptyList(), models = emptyMap(), modelErrors = emptyMap(), activity = emptyMap(), attention = AttentionState(),
+                activeId = id, conn = RelayState.CONNECTING, route = null, denied = null, connDetail = null,
+                summaries = emptyList(), subagents = emptyMap(), summariesLoaded = false, providers = emptyList(), models = emptyMap(), modelErrors = emptyMap(), limits = emptyMap(), activity = emptyMap(), attention = AttentionState(),
                 // Another computer, or the same one later: its settings are unknown until it answers.
                 pcSettings = PcSettings(),
                 quitFromPhone = false,
@@ -549,9 +634,10 @@ class ComputersRepository(
             )
         }
         if (taken != null && peer != null) {
+            val status = taken.client.status.value
             _state.update {
                 it.copy(
-                    conn = taken.client.status.value.state, summaries = peer.summaries, subagents = peer.subagents, workspaces = peer.workspaces,
+                    conn = status.state, route = status.route, summaries = peer.summaries, subagents = peer.subagents, workspaces = peer.workspaces,
                     activity = peer.activity, savedListAt = peer.savedAt,
                 )
             }
@@ -563,7 +649,7 @@ class ComputersRepository(
             // host key (decision 0041): say so and ask for a fresh QR instead of dialing.
             logStatus(RelayState.DENIED, denied = DenyReason.BAD_KEY)
             _state.update { it.copy(conn = RelayState.DENIED, denied = DenyReason.BAD_KEY) }
-            return@withLock
+            return
         }
         // Opening the app away from the computer: the list as it was, marked as saved.
         if (taken == null) chatListCache?.load(id)?.let { saved ->
@@ -576,7 +662,7 @@ class ComputersRepository(
             logStatus(RelayState.IDLE)
             _state.update { it.copy(conn = RelayState.IDLE) }
             syncFleet()
-            return@withLock
+            return
         }
         val c = taken?.client ?: dial(computer, secret, hostKey)
         client = c
@@ -584,7 +670,10 @@ class ComputersRepository(
             launch {
                 c.status.collect { s ->
                     if (client !== c) return@collect
-                    if (s.state != RelayState.ONLINE) cancelAttention()
+                    if (s.state != RelayState.ONLINE) {
+                        if (_state.value.conn == RelayState.ONLINE) connectionSequence.incrementAndGet()
+                        cancelAttention()
+                    }
                     _state.update { it.copy(conn = s.state, connDetail = s.detail, denied = s.denied ?: it.denied, route = s.route,
                         attention = if (s.state == RelayState.ONLINE) it.attention else it.attention.invalidate()) }
                     logStatus(s.state, s.detail, s.denied)
@@ -621,8 +710,20 @@ class ComputersRepository(
                         RunnerAlert.from(payload)?.let { _runnerAlerts.emit(id to it) }
                         return@collect
                     }
+                    if (channel == Events.WORKFLOWS_UPDATED) {
+                        automationsChanged(id, payload)
+                        return@collect
+                    }
                     if (channel == TerminalChannels.EVENT) {
                         TerminalEvent.from(payload)?.let { _terminalEvents.emit(it) }
+                        return@collect
+                    }
+                    if (channel == Events.NOTEBOOK_CHANGED) {
+                        _notebook.emit(com.nekko.protocol.Notebook.from(payload))
+                        return@collect
+                    }
+                    if (channel == Events.LIMITS_UPDATED) {
+                        limitsChanged()
                         return@collect
                     }
                     if (channel != Events.AGENT_EVENT) return@collect
@@ -632,7 +733,7 @@ class ComputersRepository(
                     if (e is AgentEvent.ToolResultReady || e is AgentEvent.QuestionResolved || e is AgentEvent.Done || e is AgentEvent.Error) scheduleAttention()
                     _events.emit(e)
                     // Keep the list fresh when a turn ends anywhere (another device, a task).
-                    if (e is AgentEvent.Done || e is AgentEvent.SessionMeta) scheduleSummaries()
+                    if (e.changesList) scheduleSummaries()
                 }
             }
         }
@@ -672,6 +773,9 @@ class ComputersRepository(
      * or reconnecting the same computer, it is closed as before.
      */
     private fun release(next: String) {
+        connectionSequence.incrementAndGet()
+        limitsJob?.cancel(); limitsJob = null
+        limitsReadAt.clear()
         val c = client
         val s = _state.value
         val previous = s.activeId
@@ -685,7 +789,7 @@ class ComputersRepository(
         client = null
         changeCalls = null
         val peer = Peer(
-            conn = s.conn, detail = s.connDetail, denied = s.denied, summaries = s.summaries, subagents = s.subagents, activity = s.activity,
+            conn = s.conn, route = s.route, detail = s.connDetail, denied = s.denied, summaries = s.summaries, subagents = s.subagents, activity = s.activity,
             workspaces = s.workspaces, loaded = liveList, savedAt = s.savedListAt,
         )
         _state.update { it.copy(conn = RelayState.IDLE, route = null) }
@@ -769,7 +873,7 @@ class ComputersRepository(
                 c.status.collect { s ->
                     if (links[id] !== link) return@collect
                     updatePeer(id) { p ->
-                        p.copy(conn = s.state, detail = s.detail, denied = s.denied ?: p.denied.takeIf { s.state != RelayState.ONLINE })
+                        p.copy(conn = s.state, route = s.route, detail = s.detail, denied = s.denied ?: p.denied.takeIf { s.state != RelayState.ONLINE })
                     }
                     if (s.state == RelayState.ONLINE) accountRetried.remove(id)
                     if (s.state == RelayState.DENIED && computer != null) retryAccount(computer, s.denied, active = false)
@@ -785,11 +889,15 @@ class ComputersRepository(
                         RunnerAlert.from(payload)?.let { _runnerAlerts.emit(id to it) }
                         return@collect
                     }
+                    if (channel == Events.WORKFLOWS_UPDATED) {
+                        automationsChanged(id, payload)
+                        return@collect
+                    }
                     if (channel != Events.AGENT_EVENT) return@collect
                     val e = AgentEvent.from(payload) ?: return@collect
                     updatePeer(id) { p -> p.copy(activity = ActivityTracker.next(p.activity, e), attention = p.attention.next(e)) }
                     // The list stays fresh when a turn ends there, as the active computer's does.
-                    if (e is AgentEvent.Done || e is AgentEvent.SessionMeta) schedulePeerSummaries(id, link)
+                    if (e.changesList) schedulePeerSummaries(id, link)
                 }
             }
         }
@@ -965,6 +1073,7 @@ class ComputersRepository(
 
     /** Drop the live connection (the pairing stays). */
     fun disconnect() {
+        connectionSequence.incrementAndGet()
         connJob?.cancel(); connJob = null
         summariesJob?.cancel(); summariesJob = null
         summariesDirty = false
@@ -997,7 +1106,16 @@ class ComputersRepository(
     suspend fun updatePcSettings(patch: JsonObject, stepUp: StepUpProof? = null) {
         // A step-up only follows a raise, which is signed too.
         val reply = if (stepUp == null) callRaising(Channels.SETTINGS_UPDATE, listOf(patch)) else callChange(Channels.SETTINGS_UPDATE, listOf(patch), stepUp)
-        _state.update { it.copy(pcSettings = PcSettings.from(reply)) }
+        // The reduced reply may carry no saved modes: keep the list this phone already read.
+        _state.update { st -> st.copy(pcSettings = PcSettings.from(reply).let { n -> (if (n.savedModes != null) n else n.copy(savedModes = st.pcSettings.savedModes, defaultSavedModeId = st.pcSettings.defaultSavedModeId)).let { m -> if (m.mediaConfigurations.isNotEmpty() || m.defaultMediaConfigurations.isNotEmpty()) m else m.copy(mediaConfigurations = st.pcSettings.mediaConfigurations, defaultMediaConfigurations = st.pcSettings.defaultMediaConfigurations) } }) }
+    }
+
+    /** Star or unstar a saved folder: every new chat on this computer starts with the starred ones. Open chats keep theirs. */
+    suspend fun setDefaultWorkspace(id: String, included: Boolean) {
+        val st = _state.value
+        if (st.conn != RelayState.ONLINE || st.workspaces.none { it.id == id }) throw RelayException("Connect to the computer and choose a saved folder.")
+        val kept = st.pcSettings.defaultWorkspaceIds.filter { d -> d != id && st.workspaces.any { it.id == d } }
+        updatePcSettings(PcSettings.patch(defaultFolders = if (included) kept + id else kept))
     }
 
     /** Set the active computer's icon, there, so every device shows the same one: a name from `COMPUTER_ICONS`, or "" for none. */
@@ -1178,6 +1296,23 @@ class ComputersRepository(
         _state.update { s -> s.copy(summaries = s.summaries.map { if (it.id == sessionId) it.copy(pinned = pinned) else it }) }
     }
 
+    /** What a chat is watching, for the list's Cancel watchers. */
+    suspend fun activeWatches(sessionId: String): List<AgentWatch> =
+        Watchers.active(AgentWatch.list(remote().call(Channels.SESSION_WATCHES, JsonPrimitive(sessionId))))
+
+    /**
+     * Cancel a chat's watchers ([ids] null: all of them, Mark as done) without stopping or archiving
+     * it, and wait until they are gone. The list moves the chat once the computer's count is read again.
+     */
+    suspend fun cancelWatches(sessionId: String, ids: List<String>? = null): List<AgentWatch> {
+        val r = remote()
+        val chat = JsonPrimitive(sessionId)
+        return Watchers.cancel(
+            ids, list = { AgentWatch.list(r.call(Channels.SESSION_WATCHES, chat)) },
+            cancel = { callRaising(r, Channels.SESSION_CANCEL_WATCH, listOf(chat, JsonPrimitive(it))) },
+        ).also { scheduleSummaries() }
+    }
+
     /**
      * Change one chat's tool policy. A raise is signed ([callRaising]); a
      * `step-up-required` refusal is thrown for the step-up sheet, which calls
@@ -1186,6 +1321,78 @@ class ComputersRepository(
     suspend fun setChatMode(sessionId: String, mode: PcSettings.ChatMode, stepUp: StepUpProof? = null) {
         val args = listOf(JsonPrimitive(sessionId), buildJsonObject { put("mode", mode.wire) })
         if (stepUp == null) callRaising(Channels.SESSION_SET_OPTIONS, args) else callChange(Channels.SESSION_SET_OPTIONS, args, stepUp)
+    }
+
+    /**
+     * Put a chat in a saved mode (#5135): sent plain first, signed when the computer answers `proof-required`
+     * (the mode raises approvals), and with the step-up when the computer asked for one. Throws what the
+     * computer refused, e.g. `channel-denied` from a computer that has no saved modes.
+     */
+    suspend fun applySavedMode(sessionId: String, modeId: String, stepUp: StepUpProof? = null): ApplyResult {
+        val args = SavedModes.applyArgs(sessionId, modeId)
+        val reply = if (stepUp == null) callRaising(Channels.SAVED_MODES_APPLY, args) else callChange(Channels.SAVED_MODES_APPLY, args, stepUp)
+        return ApplyResult.from(reply)
+    }
+
+    /**
+     * Change the computer's saved list or its star (save, update, rename, duplicate, delete, star): always a
+     * signed Change, because the star decides what new chats may do. The reply is the list as it is now, which
+     * every chat's mode line reads from.
+     */
+    suspend fun editSavedModes(op: JsonObject, stepUp: StepUpProof? = null): SavedModeList? {
+        val reply = callChange(Channels.SAVED_MODES_EDIT, listOf(op), stepUp)
+        val list = SavedModeList.from(reply)
+        if (list != null) _state.update { it.copy(pcSettings = it.pcSettings.copy(savedModes = list.modes, defaultSavedModeId = list.defaultId)) }
+        return list
+    }
+
+    /**
+     * Start a chat as New chat set it up, and answer with its id. The computer starts it in its starred configuration;
+     * [spec]'s picked one goes on first, so what was set over it still wins. The settings the chat doesn't already have
+     * ([NewChatStart.missing]) go in the same call as the model, so the fingerprint is asked for once and the chat never
+     * runs without them. All of it belongs to this exact connection: [stillHere] throws when the person moved on. [ask] runs
+     * a call again with the step-up when the computer wants one.
+     */
+    suspend fun createChat(
+        spec: NewChatSpec,
+        chatType: String? = null,
+        notCreated: String = "Your computer didn’t create the chat.",
+        stillHere: () -> Unit = {},
+        ask: suspend (suspend (StepUpProof?) -> JsonElement) -> JsonElement = { it(null) },
+    ): String {
+        val r = remote()
+        fun checkRoute() {
+            stillHere()
+            check(client === r) { "The computer connection changed." }
+        }
+        suspend fun guarded(channel: String, args: List<JsonElement>, always: Boolean = false) = ask { proof ->
+            checkRoute()
+            if (proof == null && !always) callRaising(r, channel, args) else callChange(channel, args, proof, authorize = ::checkRoute)
+        }.also { checkRoute() }
+        var session = Session.from(r.call(Channels.SESSION_CREATE, *listOfNotNull(spec.workspaceId?.let(::JsonPrimitive)).toTypedArray()))
+            ?: throw RelayException(notCreated)
+        checkRoute()
+        val id = session.id
+        try {
+            spec.savedModeId?.takeIf { it != session.savedModeId }?.let {
+                session = ApplyResult.from(guarded(Channels.SAVED_MODES_APPLY, SavedModes.applyArgs(id, it))).session ?: session
+            }
+            guarded(Channels.SESSION_SET_OPTIONS, listOf(JsonPrimitive(id), buildJsonObject {
+                NewChatStart.missing(spec.options, session).forEach { (key, value) -> put(key, value) }
+                put("providerId", spec.providerId)
+                put("modelId", spec.modelId)
+                spec.mode?.let { put("mode", it) }
+                spec.effort?.let { put("effort", it) }
+                chatType?.let { put("chatType", it) }
+            }))
+            if (spec.supportingWorkspaceIds.isNotEmpty()) {
+                guarded(Channels.SESSION_SET_SUPPORTING_WORKSPACES, listOf(JsonPrimitive(id), JsonArray(spec.supportingWorkspaceIds.map(::JsonPrimitive))), always = true)
+            }
+        } finally {
+            // The chat exists either way: the list shows it.
+            scheduleSummaries()
+        }
+        return id
     }
 
     /** Set one run setting on the computer running a chat; one that loosens an agent is signed ([callRaising]). */
@@ -1238,53 +1445,61 @@ class ComputersRepository(
         links.values.forEach { it.client.setNetworkPath(path) }
     }
 
-    suspend fun refresh() {
-        val c = client ?: return
+    suspend fun refresh(): Unit = coroutineScope {
+        val c = client ?: return@coroutineScope
+        val computerId = _state.value.activeId
+        val generation = refreshSequence.incrementAndGet()
+        val connection = connectionSequence.get()
+        val folderGeneration = folderSequence.incrementAndGet()
+        fun current() = client === c && _state.value.activeId == computerId && connectionSequence.get() == connection && refreshSequence.get() == generation
         val link = attentionLink
-        _state.update { it.copy(summariesLoading = true, lastError = null) }
-        // Each read lands on its own: a chat list the computer can't send must not
-        // leave the model picker empty and the phone unable to send (#3913).
-        val r = coroutineScope {
-            val chats = async { settle { c.call(Channels.SESSIONS_SUMMARIES) } }
-            // Only the public projections: providers and settings carry secrets.
-            val providers = async { settle { PublicProvider.list(c.call(Channels.PROVIDERS_LIST)) } }
-            val settings = async { settle { c.call(Channels.SETTINGS_GET).let { RemoteDefaults.from(it) to PcSettings.from(it) } } }
-            val workspaces = async { orNull { WorkspaceFolder.list(c.call(Channels.WORKSPACE_LIST)) } ?: emptyList() }
-            val info = async { orNull { AppInfo.from(c.call(Channels.APP_INFO)) } }
-            // Apply pending independently of slower metadata reads.
-            val pending = async { refreshAttention(c, link) }
-            pending.await()
-            Reads(chats.await(), providers.await(), settings.await(), workspaces.await(), info.await())
+        _state.update { if (current()) it.copy(summariesLoading = true, lastError = null) else it }
+        val chats = async { settle { c.call(Channels.SESSIONS_SUMMARIES) } }
+        // Publish picker data as soon as each read answers, even if other reads stall.
+        val providers = async {
+            settle { PublicProvider.list(requireList(c.call(Channels.PROVIDERS_LIST))) }.also { result ->
+                result.getOrNull()?.let { list -> _state.update { if (current()) it.copy(providers = list) else it } }
+            }
         }
-        if (client !== c) return
-        val raw = r.chats.getOrNull()
-        val error = listOf(r.chats, r.providers, r.settings).firstNotNullOfOrNull { it.exceptionOrNull() }
+        launch {
+            val reply = orNull { c.call(Channels.WORKSPACE_LIST) } as? JsonArray ?: return@launch
+            val list = WorkspaceFolder.list(reply)
+            fun currentFolders() = current() && folderSequence.get() == folderGeneration
+            _state.update { if (currentFolders()) it.copy(workspaces = list) else it }
+            if (currentFolders()) saveList()
+        }
+        val settings = async { settle { c.call(Channels.SETTINGS_GET).let { RemoteDefaults.from(it) to PcSettings.from(it) } } }
+        val info = async { orNull { AppInfo.from(c.call(Channels.APP_INFO)) } }
+        val pending = async { refreshAttention(c, link) }
+        val chatResult = chats.await()
+        val providerResult = providers.await()
+        val settingResult = settings.await()
+        val appInfo = info.await()
+        pending.await()
+        if (!current()) return@coroutineScope
+        val raw = chatResult.getOrNull()
+        val error = listOf(chatResult, providerResult, settingResult).firstNotNullOfOrNull { it.exceptionOrNull() }
         _state.update { s ->
-            var n = s.copy(workspaces = r.workspaces, summariesLoading = false, imageGeneration = r.info?.imageGeneration == true, quitFromPhone = r.info?.quitFromPhone == true,
-                lastError = error?.let { it.message ?: "Could not refresh." })
-            r.providers.getOrNull()?.let { n = n.copy(providers = it) }
-            r.settings.getOrNull()?.let { (defaults, pcSettings) -> n = n.copy(defaults = defaults, pcSettings = pcSettings) }
-            raw?.let { n = n.copy(summaries = SessionSummary.visible(it), subagents = SessionSummary.subagents(it), summariesLoaded = true, savedListAt = null) }
-            n
+            if (!current()) s else {
+                var n = s.copy(summariesLoading = false, imageGeneration = appInfo?.imageGeneration == true, quitFromPhone = appInfo?.quitFromPhone == true,
+                    lastError = error?.let { it.message ?: "Could not refresh." })
+                settingResult.getOrNull()?.let { (defaults, pcSettings) -> n = n.copy(defaults = defaults, pcSettings = pcSettings) }
+                raw?.let { n = n.copy(summaries = SessionSummary.visible(it), subagents = SessionSummary.subagents(it), summariesLoaded = true, savedListAt = null) }
+                n
+            }
         }
+        if (!current()) return@coroutineScope
         if (raw != null) {
-            // The computer's whole list: a saved chat it no longer has goes too.
             transcripts.keepOnly(SessionSummary.visible(raw).map { it.id }.toSet())
             liveList = true
             saveList()
         }
-        _state.value.activeId?.let { learnPlatform(it, r.info?.platform, r.info?.computerName ?: r.info?.hostname) }
-        // A failed read says nothing about the icon; an answer without one clears it.
-        if (r.info != null) _state.value.activeId?.let { learnIcon(it, r.info.machineIcon) }
+        computerId?.let { learnPlatform(it, appInfo?.platform, appInfo?.computerName ?: appInfo?.hostname) }
+        if (appInfo != null) computerId?.let { learnIcon(it, appInfo.machineIcon) }
     }
 
-    private class Reads(
-        val chats: Result<kotlinx.serialization.json.JsonElement>,
-        val providers: Result<List<PublicProvider>>,
-        val settings: Result<Pair<RemoteDefaults, PcSettings>>,
-        val workspaces: List<WorkspaceFolder>,
-        val info: AppInfo?,
-    )
+    private fun requireList(reply: JsonElement): JsonArray = reply as? JsonArray
+        ?: throw RelayException("The computer’s answer wasn’t what was expected.")
 
     /** A read's answer or its error; cancellation still cancels. */
     private suspend fun <T> settle(block: suspend () -> T): Result<T> = try {
@@ -1316,11 +1531,92 @@ class ComputersRepository(
         return session.id
     }
 
+    /** The voices a Voice chat may pick and which tasks are ready (names and ids only). */
+    suspend fun voiceOptions(): com.nekko.protocol.VoiceOptions {
+        if (_state.value.conn != RelayState.ONLINE) throw RelayException("Reconnect to read this computer's voices.")
+        return com.nekko.protocol.VoiceOptions.from(caller.call(Channels.VOICE_PHONE_OPTIONS))
+            ?: throw RelayException("This computer did not answer with its voices. Update Nekko Agent on the computer.")
+    }
+
+    /** One file of a voice reply, read in pieces (`voice:resultFetch`) into [sink]; the computer decides what a reply may serve. */
+    suspend fun downloadVoiceFile(chat: String, message: String, file: com.nekko.protocol.VoiceFile, sink: (ByteArray) -> Unit): com.nekko.protocol.VoiceResults.Piece {
+        if (_state.value.conn != RelayState.ONLINE) throw RelayException("Reconnect to download this.")
+        return com.nekko.protocol.VoiceResults.download(chat, message, file, { args -> caller.call(Channels.VOICE_RESULT_FETCH, *args.toTypedArray()) }, sink)
+    }
+
+    /**
+     * The computer's saved Voice, Photo and Video configurations, read again (the list may have changed on the computer
+     * since this phone connected). Read only; an older computer that sends none leaves the list empty.
+     */
+    suspend fun refreshMediaConfigurations(): com.nekko.protocol.PcSettings {
+        if (_state.value.conn != RelayState.ONLINE) return _state.value.pcSettings
+        val n = com.nekko.protocol.PcSettings.from(caller.call(Channels.SETTINGS_GET))
+        _state.update { st -> st.copy(pcSettings = st.pcSettings.copy(mediaConfigurations = n.mediaConfigurations, defaultMediaConfigurations = n.defaultMediaConfigurations)) }
+        return _state.value.pcSettings
+    }
+
+    /** Signed writes replace only the saved configurations and their defaults. */
+    suspend fun writeMediaConfigurations(channel: String, args: List<JsonElement>) {
+        require(channel in setOf("mediaConfigurations:save", "mediaConfigurations:setDefault", "mediaConfigurations:delete"))
+        check(_state.value.conn == RelayState.ONLINE) { "Reconnect to change saved configurations." }
+        val connection = remote()
+        val reply = callChange(channel, args, authorize = { check(client === connection) { "The computer connection changed." } })
+        if (client !== connection) return
+        val obj = reply as? kotlinx.serialization.json.JsonObject
+        check(obj?.containsKey("mediaConfigurations") == true) { "The computer did not save that. Update Nekko Agent on the computer." }
+        val n = com.nekko.protocol.PcSettings.from(reply)
+        _state.update { st -> st.copy(pcSettings = st.pcSettings.copy(mediaConfigurations = n.mediaConfigurations, defaultMediaConfigurations = n.defaultMediaConfigurations)) }
+    }
+
+    /** A Voice chat has the computer's voices and no model: it needs this phone to be connected, as an image chat does. */
+    suspend fun createVoiceChat(workspaceId: String? = null): String {
+        if (_state.value.conn != RelayState.ONLINE) throw RelayException("Reconnect to start a Voice chat. Voice work runs on your computer.")
+        val options = buildJsonObject { put("chatType", "voice") }
+        val c = remote()
+        val session = com.nekko.protocol.Session.from(c.call(Channels.SESSION_CREATE, *listOfNotNull(workspaceId?.let(::JsonPrimitive)).toTypedArray()))
+            ?: throw RelayException("Your computer didn’t create the chat.")
+        c.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(session.id), options)
+        return session.id
+    }
+
+    suspend fun modelSetup(computer: String, model: String, patch: Map<String, String>?): JsonElement {
+        val connection = client ?: error("Not connected")
+        val args = listOf(JsonPrimitive(model)) + listOfNotNull(patch?.let { JsonObject(it.mapValues { entry -> JsonPrimitive(entry.value) }) })
+        val here = { check(client === connection && state.value.activeId == computer) { "The computer connection changed." } }
+        here()
+        val result = callChange(Channels.ENGINE_MODEL_SETUP, args, authorize = here)
+        here()
+        if (patch != null) loadPicker(true)
+        return result
+    }
+
     suspend fun loadModels(providerId: String): List<ModelInfo> {
         _state.value.models[providerId]?.let { return it }
-        val list = ModelInfo.list(remote().callWithTimeout(modelListTimeoutMs, Channels.MODELS_LIST, JsonPrimitive(providerId)))
-        _state.update { it.copy(models = it.models + (providerId to list), modelErrors = it.modelErrors - providerId) }
-        return list
+        val connection = connectionSequence.get()
+        return readModels(providerId, remote(), connection, force = false)
+    }
+
+    private suspend fun readModels(providerId: String, c: Remote, connection: Long, force: Boolean): List<ModelInfo> {
+        currentCoroutineContext().ensureActive()
+        if (client !== c || connectionSequence.get() != connection) throw CancellationException("The computer connection changed.")
+        if (!force) _state.value.models[providerId]?.let { return it }
+        val computerId = _state.value.activeId
+        val sequence = modelSequence.getOrPut(providerId) { AtomicLong() }
+        val generation = sequence.incrementAndGet()
+        fun current() = client === c && _state.value.activeId == computerId && connectionSequence.get() == connection && sequence.get() == generation
+        return try {
+            val list = ModelInfo.list(requireList(c.callWithTimeout(modelListTimeoutMs, Channels.MODELS_LIST, JsonPrimitive(providerId))))
+            currentCoroutineContext().ensureActive()
+            _state.update { if (current()) it.copy(models = it.models + (providerId to list), modelErrors = it.modelErrors - providerId) else it }
+            if (current()) list else throw CancellationException("The model request was superseded.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            val why = if (e.message?.endsWith("timed out") == true) "Didn’t answer in time." else (e.message ?: "Couldn’t list its models.")
+            _state.update { if (current()) it.copy(modelErrors = it.modelErrors + (providerId to why)) else it }
+            throw e
+        }
     }
 
     /**
@@ -1330,24 +1626,88 @@ class ComputersRepository(
      * up the others. [force] asks again for lists already loaded (Retry).
      */
     suspend fun loadAllModels(force: Boolean = false): List<ModelGroup> = coroutineScope {
+        val c = client ?: return@coroutineScope modelGroups(_state.value)
+        val connection = connectionSequence.get()
         val enabled = _state.value.providers.filter { it.enabled }
-        if (force) {
-            val ids = enabled.map { it.id }.toSet()
-            _state.update { it.copy(models = it.models - ids, modelErrors = it.modelErrors - ids) }
-        }
         enabled.map { pr ->
             async {
                 try {
-                    loadModels(pr.id)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    val why = if (e.message?.endsWith("timed out") == true) "Didn’t answer in time." else (e.message ?: "Couldn’t list its models.")
-                    _state.update { it.copy(modelErrors = it.modelErrors + (pr.id to why)) }
+                    readModels(pr.id, c, connection, force)
+                } catch (_: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                } catch (_: Exception) {
+                    // The provider's error is published by readModels when the request is still current.
                 }
             }
         }.awaitAll()
-        modelGroups(_state.value)
+        if (client === c && connectionSequence.get() == connection) modelGroups(_state.value) else emptyList()
+    }
+
+    /** How many views show each provider's limits, and when each was last asked for. */
+    private val limitWatchers = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val limitsReadAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private var limitsJob: Job? = null
+
+    /**
+     * Keep one provider's models and plan limits current for as long as a view shows them. Every view shares the one
+     * reading: the computer says when limits change (`limits:updated`), and a slow look every five minutes covers what
+     * it did not say. Start it again when the computer or its connection changes.
+     */
+    suspend fun watchProvider(id: String) {
+        limitWatchers.merge(id, 1, Int::plus)
+        try {
+            coroutineScope {
+                while (client != null) {
+                    launch { try { loadModels(id) } catch (e: CancellationException) { currentCoroutineContext().ensureActive() } catch (_: Exception) { } }
+                    readLimits(id)
+                    // A model list that didn't come is asked for again soon: the chip needs its name and effort.
+                    delay(LIST_RETRY_MS)
+                    if (_state.value.models[id] != null) delay(LIMITS_LOOK_MS - LIST_RETRY_MS)
+                }
+            }
+        } finally {
+            limitWatchers.computeIfPresent(id) { _, n -> if (n > 1) n - 1 else null }
+        }
+    }
+
+    /** Every enabled provider's limits, once: the model picker blocks what a spent limit blocks. */
+    suspend fun loadAllLimits() = coroutineScope {
+        _state.value.providers.filter { it.enabled }.forEach { pr -> launch { readLimits(pr.id) } }
+    }
+
+    /** What the model picker shows: every enabled provider's models and limits. A provider that failed says so in its own row. */
+    suspend fun loadPicker(force: Boolean) = coroutineScope {
+        launch { loadAllLimits() }
+        try { loadAllModels(force) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+    }
+
+    /** Ask once per [limitsIntervalMs] at most, however many views want it. A failed read keeps the last answer. */
+    private suspend fun readLimits(id: String) {
+        val c = client ?: return
+        val at = now()
+        if (at - (limitsReadAt[id] ?: Long.MIN_VALUE / 2) < limitsIntervalMs) return
+        limitsReadAt[id] = at
+        val reading = try {
+            com.nekko.protocol.ProviderLimits.from(c.call(Channels.LIMITS_GET, JsonPrimitive(id)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        _state.update { s ->
+            if (client !== c || s.limits[id] == reading) s
+            else s.copy(limits = if (reading == null) s.limits - id else s.limits + (id to reading))
+        }
+    }
+
+    /** The event names a sign-in, not a provider, so it only prompts a read of what is on screen. The computer answers from its own cache. */
+    private fun limitsChanged() {
+        if (limitWatchers.isEmpty() || limitsJob?.isActive == true) return
+        val c = client
+        limitsJob = scope.launch {
+            delay(limitsIntervalMs)
+            if (client === c) limitWatchers.keys.forEach { readLimits(it) }
+        }
     }
 
     /** The live list, as the phone's saved copy (only when the user keeps one). */
@@ -1367,7 +1727,10 @@ class ComputersRepository(
     }
 
     /** The saved folders after a change made elsewhere (a repository added to a chat). */
-    fun setWorkspaces(list: List<WorkspaceFolder>) = _state.update { it.copy(workspaces = list) }
+    fun setWorkspaces(list: List<WorkspaceFolder>) {
+        folderSequence.incrementAndGet()
+        _state.update { it.copy(workspaces = list) }
+    }
 
     /** Forget a saved folder (a signed Change). The computer never deletes the folder on disk. */
     suspend fun removeWorkspace(id: String) {
@@ -1378,8 +1741,11 @@ class ComputersRepository(
     private suspend fun changeWorkspace(channel: String, value: String) {
         if (_state.value.conn != RelayState.ONLINE) throw RelayException("Connect to the computer to manage folders.")
         val c = remote()
-        val list = WorkspaceFolder.list(callChange(channel, listOf(JsonPrimitive(value))))
-        if (client === c) _state.update { it.copy(workspaces = list) }
+        val connection = connectionSequence.get()
+        val list = WorkspaceFolder.list(requireList(callChange(channel, listOf(JsonPrimitive(value)))))
+        if (client !== c || connectionSequence.get() != connection) return
+        val request = folderSequence.incrementAndGet()
+        _state.update { if (client === c && connectionSequence.get() == connection && folderSequence.get() == request) it.copy(workspaces = list) else it }
     }
 
     /** Read the chat list again soon (a chat was forked or created from here). */
@@ -1654,6 +2020,9 @@ class ComputersRepository(
         /** The service section's reads, and its changes (an install may take a while to be accepted), as on the iPhone. */
         const val SERVICE_READ_TIMEOUT_MS = 10_000L
         const val SERVICE_CHANGE_TIMEOUT_MS = 60_000L
+        /** [watchProvider]: how soon a model list that didn't come is asked for again, and the slow look at the limits. */
+        private const val LIST_RETRY_MS = 30_000L
+        private const val LIMITS_LOOK_MS = 300_000L
         /** The id of a computer shown from the account (decision 0128): never a pairing's id. */
         const val ACCOUNT_PREFIX = "account:"
         fun secretKey(id: String) = "nekko.computer.$id"
@@ -1662,4 +2031,7 @@ class ComputersRepository(
 
 /** The picker's groups: every enabled provider on the computer, with its models once listed. */
 fun modelGroups(s: ComputersState): List<ModelGroup> =
-    s.providers.filter { it.enabled }.map { pr -> ModelGroup(pr, s.models[pr.id], s.modelErrors[pr.id]) }
+    s.providers.filter { it.enabled }.map { pr ->
+        val list = s.models[pr.id]
+        ModelGroup(pr, list, if (list == null) s.modelErrors[pr.id] else null)
+    }

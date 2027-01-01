@@ -3,18 +3,17 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through chat-search-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Launch through chat-search-integration.cjs');
 const before = !!process.env.NEKKO_TEST_REVISION;
 const dir = path.join(out, before ? 'before' : 'after');
 fs.mkdirSync(dir, { recursive: true });
-app.setPath('userData', path.join(dir, 'profile'));
-app.setPath('sessionData', path.join(dir, 'profile'));
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+useProfile(app, dir, { sessionData: true });
 
+// Each window is destroyed before the next opens: stay up until the report is written.
+app.on('window-all-closed', () => {});
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((request, done) => done({ cancel: !/^(file:|data:|blob:)/.test(request.url) }));
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, done) => done(false));
+  isolate(session);
   const left = Math.min(...screen.getAllDisplays().map(d => d.bounds.x));
   const report = { checks: [], errors: [], windows: [] };
   const check = (name, ok) => report.checks.push({ name, passed: !!ok });
@@ -46,8 +45,8 @@ app.whenReady().then(async () => {
       })()`);
       check(label + ': no horizontal overflow', layout.noOverflow);
       check(label + ': both turns retain their own model and provider', JSON.stringify(layout.provenance) === JSON.stringify(['Model: opus (cc)', 'Model: qwen3-8b (local)']));
-      check(label + ': expected first elements', layout.first.length === 2 && layout.first[0] === !before && layout.first[1]);
-      check(label + ': only baseline has a speaker badge', JSON.stringify(layout.marks) === JSON.stringify(before ? ['CCClaude Code'] : []));
+      check(label + ': expected first elements', layout.first.length === 2 && layout.first[0] === before && layout.first[1]);
+      check(label + (before ? ': baseline has no speaker header' : ': only the Claude Code reply has the speaker header'), JSON.stringify(layout.marks) === JSON.stringify(before ? [] : ['CCClaude Code']));
       fs.writeFileSync(path.join(dir, 'reply-' + (before ? 'before-' : 'after-') + label + '.png'), (await win.capturePage(undefined, { stayHidden: true, stayAwake: false })).toPNG());
     } catch (e) {
       report.errors.push(String(e && e.stack || e));

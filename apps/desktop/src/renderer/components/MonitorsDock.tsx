@@ -1,12 +1,14 @@
 import { useVisibleInterval } from '../visibleInterval.js';
+import { PluginSlot } from '../mods/PluginSlot.js';
 import { monitorPickup } from './monitorPickup.js';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AutomationTask, EngineStatus, GpuStats, LocalModel, MonitorKind, ProviderConfig, RuntimeStatus, SessionSummary, SubscriptionLimits, SystemStats, UsageSlice, UsageSummary } from '@nekko-agent/shared';
 import { formatTemperature, temperatureTone, RUNTIME_CAPABILITIES, MODEL_PRICING, MODEL_COMPARISON_TIERS, MODEL_PRICING_SOURCE, MODEL_PRICING_CHECKED_AT, getModelPrice, DEFAULT_LOCAL_COST_BENCHMARK, describeLimitsProblem, formatUSD, gpuMemoryLabel, isLocalProvider, MODALITY_LABELS, limitsKeyFor, oauthProviderOffered } from '@nekko-agent/shared';
-import { MONITORS, normalizeMonitorOrder, placeMonitor, reorderMonitor, type CommandWallState, type MonitorKey } from '../commandWall.js';
+import { MONITORS, monitorsShown, normalizeMonitorOrder, placeMonitor, reorderMonitor, setMonitorsShown, type CommandWallState, type MonitorKey } from '../commandWall.js';
 import { useStore } from '../store.js';
 import { stableSelector } from '../selectStable.js';
 import { useProviderLimitsPortfolio } from '../useLimits.js';
+import { accountIdentity, identityLine } from '../providerAccounts.js';
 import { accountEmailOf, useAccountEmails } from '../accountEmails.js';
 import { BUDGET_RANGE_LABEL, attributionRange, budgetRange, localRuntimeMetrics, utilizationProviders } from './monitorMetrics.js';
 import { RunningMonitor } from './RunningMonitor.js';
@@ -14,7 +16,9 @@ import { RangeToggles } from './RangeToggles.js';
 import type { InsightRange } from '../insightRanges.js';
 import { MonitorComputerSwitch, useMonitors, useResourceSample, useWatchedComputer } from './ResourceMonitor.js';
 import { BackgroundChip, useBackgroundState } from './BackgroundChip.js';
-import { ServerIcon, MoneyIcon, SlidersIcon, PanelIcon } from '../icons.js';
+import { ServerIcon, MoneyIcon, SlidersIcon, PanelIcon, BranchIcon } from '../icons.js';
+/** Off the entry chunk: the Agents page paints before the Git monitor is fetched. */
+const GitMonitor = React.lazy(() => import('./git/GitMonitor.js').then((m) => ({ default: m.GitMonitor })));
 import { ENGINE_PROVIDER_ID, loadLocalModel, localModelShortcuts, noteLocalModelsUsed, readRecentLocalModels } from './engine/localModelShortcuts.js';
 import { GfBarChartHorizontalIcon, GfBeachIcon, GfBoltIcon, GfCloseIcon, GfMinusIcon, GfPlayCircleIcon, SettingsIcon } from '../gentleface-icons.js';
 import { ProviderMark, providerMarkKind } from './providers/ProviderMark.js';
@@ -28,8 +32,9 @@ import { usePanelPresence } from '../usePanelPresence.js';
 import { dockMinimizeTransition } from './dockMinimize.js';
 import { useWasDetailed } from '../simpleMode.js';
 import { EASE_OUT } from '../easing.js';
+import { reducedMotionQuery } from '../motion.js';
 
-const MONITOR_ICONS: Record<MonitorKey, (p: { className?: string }) => React.ReactElement> = { running: GfBoltIcon, utilization: GfBarChartHorizontalIcon, budget: MoneyIcon, hardware: ServerIcon };
+const MONITOR_ICONS: Record<MonitorKey, (p: { className?: string }) => React.ReactElement> = { running: GfBoltIcon, utilization: GfBarChartHorizontalIcon, budget: MoneyIcon, hardware: ServerIcon, git: BranchIcon };
 
 export interface MonitorsDockProps {
   state: CommandWallState;
@@ -53,9 +58,9 @@ const MIN_DOCK_HEIGHT = 120;
 const WALL_MIN_HEIGHT = 240;
 
 /**
- * The dock's show/hide button: an icon (the agent panel's pill, mirrored), with
- * what it does in a hover tooltip. It sits at the top right of the dock's
- * header, and stays in the dock's place when the dock is hidden.
+ * The dock's hide button, at the top right of its header. Showing it again is
+ * the Monitors toggle beside View in the toolbar (`PanelToggles`), which also
+ * holds Next up's: the dock no longer leaves a button on the wall when hidden.
  */
 export function MonitorsToggle({ show, side, onToggle }: { show: boolean; side: CommandWallState['dock']['side']; onToggle: () => void }) {
   const tipSide = side === 'left' ? 'right' : side === 'right' && !show ? 'left' : 'bottom';
@@ -78,11 +83,9 @@ export function MonitorsToggle({ show, side, onToggle }: { show: boolean; side: 
 export function MonitorsDock(props: MonitorsDockProps) {
   const { state, setState } = props;
   const detailedSide = useWasDetailed();
-  const dock = { ...state.dock, show: detailedSide ? state.dock.show : !!state.dock.simpleShow };
+  const dock = { ...state.dock, show: monitorsShown(state.dock, detailedSide) };
   const background = useBackgroundState();
   const present = usePanelPresence(dock.show);
-  // The show control stays for its own exit, shrinking away as the dock slides back.
-  const controlPresent = usePanelPresence(!dock.show);
   const reorderDrag = useRef<MonitorKey | null>(null);
   const pickup = useRef(monitorPickup()).current;
   useEffect(() => {
@@ -144,7 +147,7 @@ export function MonitorsDock(props: MonitorsDockProps) {
     if (!flight || lift) return;
     landed.current = null;
     const node = monitorsRef.current?.querySelector<HTMLElement>(`[data-monitor="${flight.key}"]`);
-    if (!node || typeof node.animate !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!node || typeof node.animate !== 'function' || reducedMotionQuery().matches) return;
     const r = node.getBoundingClientRect();
     const dx = flight.x - grab.current.x - r.left;
     const dy = flight.y - grab.current.y - r.top;
@@ -242,23 +245,15 @@ export function MonitorsDock(props: MonitorsDockProps) {
       setState((s) => ({ ...s, dock: { ...s.dock, minimized: { ...s.dock.minimized, [key]: value } } }));
       setCollapsing(null);
     };
-    minimizeTransition.current.start(!value || window.matchMedia('(prefers-reduced-motion: reduce)').matches, () => setCollapsing(key), commit);
+    minimizeTransition.current.start(!value || reducedMotionQuery().matches, () => setCollapsing(key), commit);
   };
 
-  const setShow = (show: boolean) => setState((s) => ({ ...s, dock: { ...s.dock, show, simpleShow: show } }));
-  // Hidden, the dock leaves only its own show button where it was, the way the
-  // agent panel leaves its controls, so the way back is where it went.
-  const collapsed = controlPresent && (
-    <div className="monitors-dock-collapsed" data-dock-side={dock.side} data-panel-open={!dock.show} inert={dock.show} aria-hidden={dock.show || undefined}>
-      <MonitorsToggle show={false} side={dock.side} onToggle={() => setShow(true)} />
-    </div>
-  );
-  if (!present) return collapsed;
+  const setShow = (show: boolean) => setState((s) => setMonitorsShown(s, show));
+  if (!present) return null;
   const selectedMonitors = normalizeMonitorOrder(dock.monitorOrder).map(key => MONITORS.find(p => p.key === key)!).filter((p) => dock.monitors[p.key]);
   const expandedMonitors = selectedMonitors.filter((p) => !dock.minimized[p.key]);
   return (
     <>
-    {collapsed}
     <aside data-panel-open={dock.show} inert={!dock.show} aria-hidden={!dock.show} ref={dockRef} className="monitors-dock" style={{ '--dock-width': `${width}px`, '--dock-height': `${height}px` } as React.CSSProperties} data-dock-side={dock.side} aria-label="Monitors">
       {(dock.side === 'left' || dock.side === 'right') && <div className="monitors-dock__resize" role="separator" tabIndex={0} aria-label="Resize monitors" aria-orientation="vertical" aria-valuemin={MIN_DOCK_WIDTH} aria-valuemax={600} aria-valuenow={width} title="Drag to resize monitors; double-click to reset"
         onPointerDown={(e) => { drag.current = { x: e.clientX, width, room: (e.currentTarget.parentElement?.parentElement?.clientWidth ?? 1000) - 240 }; e.currentTarget.setPointerCapture(e.pointerId); }}
@@ -387,12 +382,15 @@ export function MonitorsDock(props: MonitorsDockProps) {
             {p.key === 'utilization' && <Utilization providers={props.providers} usage={props.usage} now={props.now} onOpenModels={props.onOpenModels} />}
             {p.key === 'budget' && <Budget usage={props.usage} sessions={props.sessions} onOpenChat={props.onOpenChat} now={props.now} />}
             {p.key === 'hardware' && <Hardware providers={props.providers} />}
+            {p.key === 'git' && <React.Suspense fallback={null}><GitMonitor /></React.Suspense>}
           </ResizableMonitorBody>
         </section>
           </React.Fragment>;
         })}
         {lift && <LandingZone open={slot === expandedMonitors.length - 1} height={lift.height} />}
         {selectedMonitors.length === 0 && <p className="monitors-dock__empty">No monitors selected. Use Configure to restore them.</p>}
+        {/* Plugins' monitors, and panels moved here (#4336), each in its sandboxed frame. */}
+        <PluginSlot slot="dock.monitors" height={220} />
       </div>
     </aside>
     </>
@@ -523,15 +521,17 @@ function Utilization({ providers, usage: localUsage, now, onOpenModels }: Pick<M
       // A Claude plan card from an older build: no sign-in to fix it with here.
       const retiredClaudePlan = provider.kind === 'anthropic' && provider.auth === 'subscription' && !oauthProviderOffered('claude');
       const status = retiredClaudePlan ? 'Claude plan sign-in is no longer available. Add an Anthropic API key in Models.'
-        : provider.auth === 'subscription' && !provider.tokenKey ? 'Not signed in.'
+        : provider.kind === 'claude-code' && provider.account?.signedIn === false ? 'Not signed in.'
+        : provider.kind !== 'claude-code' && provider.auth === 'subscription' && !provider.tokenKey ? 'Not signed in.'
         : !key ? 'Usage API unavailable.'
         : problem ? describeLimitsProblem(problem, now)
-        : !limits ? (answered.has(key) ? 'Quota unavailable.' : 'Reading provider quota…')
+        : !limits ? (answered.has(key) ? provider.kind === 'claude-code' && provider.account?.plan ? 'No usage reported yet.' : 'Quota unavailable.' : 'Reading provider quota…')
         : windows.length === 0 ? 'No quota windows reported.' : null;
       const needsSignIn = problem?.kind === 'auth_expired' || problem?.kind === 'signed_out';
-      const email = accountEmailOf(provider, accountEmails);
-      // Shorten the billing descriptor, not the account name after the dot.
-      const label = provider.auth === 'subscription' || provider.kind === 'claude-code'
+      const claude = provider.kind === 'claude-code' && provider.account?.plan ? accountIdentity(provider) : null;
+      const email = claude?.email ?? accountEmailOf(provider, accountEmails);
+      // Use the actual personal/organization identity, not a shared email or generic label.
+      const label = claude ? identityLine(claude) : provider.auth === 'subscription' || provider.kind === 'claude-code'
         ? provider.label.replace(/^([^·]*?)(?:\s+subscription|\s*\(subscription\))(?=\s*(?:·|$))/i, '$1 (sub)')
         : provider.label;
       return <div key={provider.id} className="monitors-dock__provider" data-limits-problem={problem?.kind}>
@@ -543,16 +543,24 @@ function Utilization({ providers, usage: localUsage, now, onOpenModels }: Pick<M
         {/* An expired or missing sign-in is fixed right here, with the same
             sign-in the provider card uses, not by a trip to Settings. */}
         {needsSignIn && <DockSignIn provider={provider} onSignedIn={() => { void refresh(); }} />}
-        {windows.map((w, i) => {
+        {/* One line per window: label, bar, percent, reset. The full reset sentence is the row's tooltip. */}
+        {windows.length > 0 && <div className="monitors-dock__quotas">{windows.map((w, i) => {
           const used = Math.max(0, Math.min(100, w.usedPercent));
           const percent = showRemaining ? 100 - used : used;
           const meaning = showRemaining ? 'left' : 'used';
-          return <div className="monitors-dock__quota" key={`${w.label}-${i}`}>
-          <div className="monitors-dock__metric-row"><span>{w.label}</span><strong>{Number.isFinite(percent) ? `${Math.round(percent)}% ${meaning}` : 'Unavailable'}</strong></div>
-          {Number.isFinite(percent) && <div className="monitors-dock__bar" role="meter" aria-label={`${label} ${w.label} ${meaning}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%`, background: used >= 80 ? 'var(--danger)' : used > 60 ? 'var(--warning)' : 'var(--success)' }} /></div>}
-          <p className="monitors-dock__note">{w.resetAt ? w.resetAt <= now ? 'Reset due · awaiting refresh' : `Resets in ${resetPeriod(w.resetAt - now)} · ${new Date(w.resetAt).toLocaleString()}` : 'Reset time unavailable'}</p>
-        </div>;
-        })}
+          const due = !!w.resetAt && w.resetAt <= now;
+          const reset = !w.resetAt ? (used === 0 ? 'Idle' : '') : due ? 'Due' : resetPeriod(w.resetAt - now);
+          const resetFull = !w.resetAt ? 'Reset time unavailable' : due ? 'Reset due · awaiting refresh' : `Resets in ${resetPeriod(w.resetAt - now, true)} · ${new Date(w.resetAt).toLocaleString()}`;
+          const tone = used >= 80 ? 'var(--danger)' : used > 60 ? 'var(--warning)' : 'var(--success)';
+          return <div className="monitors-dock__quota" key={`${w.label}-${i}`} title={`${w.label} · ${Number.isFinite(percent) ? `${Math.round(percent)}% ${meaning}` : 'Unavailable'}\n${resetFull}`}>
+            {/* "Current session" reads as "Session" here; the tooltip and meter keep the full name. */}
+            <span>{w.label.replace(/^(?:current|this)\s+(\w)/i, (_, c: string) => c.toUpperCase())}</span>
+            {Number.isFinite(percent) ? <div className="monitors-dock__bar" role="meter" aria-label={`${label} ${w.label} ${meaning}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ transform: `scaleX(${percent / 100})`, background: tone }} /></div> : <span />}
+            {/* "used" is the default reading, so only "left" spends row width on a word. */}
+            <strong style={used > 60 ? { color: tone } : undefined}>{Number.isFinite(percent) ? <>{Math.round(percent)}%{showRemaining ? ' left' : <span className="sr-only"> used</span>}</> : 'Unavailable'}</strong>
+            <small className="monitors-dock__reset">{reset}<span className="sr-only">. {resetFull}</span></small>
+          </div>;
+        })}</div>}
         {limits?.creditsState === 'balance' && limits.creditsBalance != null && <div className="monitors-dock__metric-row"><span>API usage credits</span><strong>{formatUSD(limits.creditsBalance)}</strong></div>}
         {limits?.creditsState === 'disabled' && <p className="monitors-dock__note">Extra usage credits disabled</p>}
       </div>;
@@ -573,7 +581,7 @@ export function signInStatus(kind: string): string {
  * one line tall until asked; then the same sign-in flow the provider card runs,
  * and the new token is folded onto this provider exactly as the card does.
  */
-export function DockSignIn({ provider, onSignedIn }: { provider: ProviderConfig; onSignedIn: () => void }) {
+export function DockSignIn({ provider, onSignedIn, label = 'Sign in again' }: { provider: ProviderConfig; onSignedIn: () => void; label?: string }) {
   const oauth = SUBSCRIPTION_KINDS[provider.kind];
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -595,7 +603,7 @@ export function DockSignIn({ provider, onSignedIn }: { provider: ProviderConfig;
   };
   return <div className="monitors-dock__signin" data-dock-signin>
     {!open
-      ? <button type="button" className="btn btn-primary py-1 text-xs" onClick={() => { setError(null); setOpen(true); }}>Sign in again</button>
+      ? <button type="button" className="btn btn-primary py-1 text-xs" onClick={() => { setError(null); setOpen(true); }}>{label}</button>
       : <>
           <SubscriptionSignIn oauthProvider={oauth} label={`Sign in with ${name}`} onConnected={connected} />
           <button type="button" className="monitors-dock__text-button" onClick={() => setOpen(false)}>Cancel</button>
@@ -604,11 +612,13 @@ export function DockSignIn({ provider, onSignedIn }: { provider: ProviderConfig;
   </div>;
 }
 
-function resetPeriod(ms: number): string {
+/** `1h 26m` for the quota row, or the spelled-out `1 hr 26 min` for its tooltip. */
+function resetPeriod(ms: number, long = false): string {
   const minutes = Math.max(1, Math.ceil(ms / 60000));
-  if (minutes < 60) return `${minutes} min`;
-  if (minutes < 1440) return `${Math.floor(minutes / 60)} hr ${minutes % 60} min`;
-  return `${Math.floor(minutes / 1440)} days ${Math.floor(minutes % 1440 / 60)} hr`;
+  const [m, h, d] = long ? [' min', ' hr', ' days'] : ['m', 'h', 'd'];
+  if (minutes < 60) return `${minutes}${m}`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)}${h} ${minutes % 60}${m}`;
+  return `${Math.floor(minutes / 1440)}${d} ${Math.floor(minutes % 1440 / 60)}${h}`;
 }
 
 /**
@@ -678,8 +688,7 @@ function Budget({ usage, now, sessions, onOpenChat }: Pick<MonitorsDockProps, 'u
     </div>
     {meteredShare != null && <div className="monitors-dock__split">
       <div className="monitors-dock__split-bar" role="img" aria-label={`${Math.round(meteredShare)}% metered out of ${formatUSD(atApiPrices!)} total at API prices`}>
-        {meteredShare > 0 && <span data-part="actual" style={{ width: `${meteredShare}%` }} />}
-        {meteredShare < 100 && <span data-part="theoretical" style={{ width: `${100 - meteredShare}%` }} />}
+        <span data-part="actual" style={{ transform: `scaleX(${meteredShare / 100})` }} />
       </div>
       <p className="monitors-dock__note">{formatUSD(atApiPrices!)} at API prices · {Math.round(meteredShare)}% metered</p>
     </div>}
@@ -859,7 +868,7 @@ export function LocalModels({ initial }: { initial?: { status: EngineStatus | nu
 }
 
 /** What a connected computer's `engine:status` carries of its Model Server settings (`PHONE_MODEL_SERVER_VIEW`). */
-interface ComputerModelServerSettings { maxLoaded?: number; idleTtlSeconds?: number; jitLoad?: boolean; clientModelSettings?: boolean }
+export interface ComputerModelServerSettings { maxLoaded?: number; idleTtlSeconds?: number; jitLoad?: boolean; clientModelSettings?: boolean }
 
 const IDLE_CHOICES: Array<[number, string]> = [[300, '5 minutes'], [900, '15 minutes'], [3600, '1 hour'], [0, 'Never']];
 
@@ -877,7 +886,7 @@ export function ComputerModelServer({ id, server, resident, change }: { id: stri
   }, [id]);
   const locked = server.clientModelSettings === false;
   const loadable = library.filter((m) => !resident.includes(m.id));
-  return <div className="monitors-dock__model-server" data-computer-model-server>
+  return <div className="monitors-dock__model-server space-y-2" data-computer-model-server>
     <div className="monitors-dock__metric-row">
       <select className="input py-0.5 text-2xs" aria-label="Load a model" disabled={locked || loadable.length === 0} value="" onChange={(e) => { if (e.target.value) change('model:load', [ENGINE_PROVIDER_ID, e.target.value]); }}>
         <option value="">Load a model…</option>
@@ -907,7 +916,7 @@ function Hardware({ providers }: { providers: ProviderConfig[] }) {
     {rows.map((row) => <div className="monitors-dock__meter" key={row.label}>
       <div className="monitors-dock__meter-head"><strong>{row.label}</strong>{formatTemperature(row.temp) && <span className="monitors-dock__temp" data-temp-tone={temperatureTone(row.temp!)} style={{ color: TEMP_COLOR[temperatureTone(row.temp!)] }} aria-label={`${row.label} temperature ${formatTemperature(row.temp)}`} title="Sensor temperature"><ThermometerGlyph />{formatTemperature(row.temp)}</span>}</div>
       <div className="monitors-dock__bar" role={row.value == null ? undefined : 'meter'} aria-label={row.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={row.value == null ? undefined : Math.max(0, Math.min(100, row.value))}>
-        {row.value != null && <span style={{ width: `${Math.max(0, Math.min(100, row.value))}%`, background: row.color }} />}
+        {row.value != null && <span style={{ transform: `scaleX(${Math.max(0, Math.min(100, row.value)) / 100})`, background: row.color }} />}
       </div><span className="monitors-dock__reading">{row.text}</span>
     </div>)}
   </div>;

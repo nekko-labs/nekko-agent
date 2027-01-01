@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GLYPHS, ICONS, SPEC, block, build, declarations, gentlefaceIcons, renderPage, resolveValue, rules, shown, statusGlyphs, themes, tokensCss } from './build-design-system.mjs';
 
-const THEME_CSS = "@layer utilities {\n  :root {\n    --paper: #fff; --ink: #000; --accent: #5a2352; --info: #1f6680; --success-text: #226f49; --ease-out: ease; --q-group: 20px;\n    --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);\n    --dur-med: 0.2s;\n  }\n  [data-theme='dark'] {\n    --paper: #0b0c14; /* Dusk */\n  }\n  [data-theme='dark'][data-preset='nord'] {\n    --paper: #1e222a;\n  }\n}";
+const THEME_CSS = "@layer utilities {\n  :root, [data-theme='light'] {\n    --paper: #fff; --ink: #000; --accent: #5a2352; --info: #1f6680; --success-text: #226f49; --ease-out: ease; --q-group: 20px;\n    --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);\n    --dur-med: 0.2s;\n  }\n  [data-theme='dark'] {\n    --paper: #0b0c14; /* Dusk */\n  }\n  [data-theme='dark'][data-preset='nord'] {\n    --paper: #1e222a;\n  }\n}";
 
 test('block matches nested braces', () => {
   assert.equal(block('a { b { c: 1; } d: 2; } e { }', 'a').trim(), 'b { c: 1; } d: 2;');
@@ -30,7 +30,7 @@ test('tokensCss scopes both colourways, with an invert for the footer', () => {
   assert.match(out, /:root, \.ds-light \{\n[^}]*--paper: #fff;/);
   assert.match(out, /:root\[data-ds-theme='dusk'\], \.ds-dusk, :root:not\(\[data-ds-theme='dusk'\]\) \.ds-invert \{/);
   assert.match(out, /:root\[data-ds-theme='dusk'\] \.ds-invert \{\n[^}]*--paper: #fff;/);
-  assert.throws(() => tokensCss("@layer utilities {\n  :root {\n    --paper: #fff;\n  }\n  [data-theme='dark'] { }\n}"), /lost --ink/);
+  assert.throws(() => tokensCss("@layer utilities {\n  :root, [data-theme='light'] {\n    --paper: #fff;\n  }\n  [data-theme='dark'] { }\n}"), /lost --ink/);
 });
 
 test('rules come from docs/design-system.md: six principles and the checklist', () => {
@@ -53,13 +53,13 @@ test('the real build: a static page an agent can read, plus Markdown and JSON', 
   const html = files.get('design-system.html');
   assert.doesNotMatch(html, /\{\{|<!-- ds:/, 'every placeholder is filled');
   for (const href of ['/ds/tokens.css', '/design-system.md', '/design-system.json', '/design-system.css', '/design-system.js']) assert.ok(html.includes(href), href);
-  assert.match(html, /<h1[^>]*>Quiet surfaces<\/h1>/);
+  assert.match(html, /<h1[^>]*>Agent theme<\/h1>/);
   // Every value is in the HTML itself, so a reader without script sees the spec sheet.
   for (const [, rows] of SPEC) for (const [name] of rows) assert.ok(html.includes(`<code>${name}</code>`), name);
   assert.match(html, /<td><span class="chip" style="background: #0b0c14"><\/span><span class="v">#0b0c14<\/span><\/td>/, 'Dusk paper in the table');
   for (const s of Object.keys(GLYPHS)) assert.ok(html.includes(`data-status="${s}"`), `${s} glyph rendered`);
   const md = files.get('design-system.md');
-  assert.match(md, /^# Nekko Agent design system: quiet surfaces/);
+  assert.match(md, /^# Nekko Agent design system: Agent theme/);
   assert.match(md, /\| `--paper` \| Page \| `#fbfbfd` \| `#0b0c14` \|/);
   assert.doesNotMatch(md, /\]\((?!https?:|#)/, 'every link in the Markdown is absolute');
   const json = JSON.parse(files.get('design-system.json'));

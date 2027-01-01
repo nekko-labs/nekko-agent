@@ -1,5 +1,6 @@
 import type { HardwareMatch, LocalModel, RecommendedOption, Recommendations, Speed, SpeedBasis, TaskRecommendation } from '@nekko-agent/shared';
 import { formatBytes, formatTokens } from '../runtimes/verdict.js';
+import { tx } from '../../texts.js';
 
 /**
  * The words for a recommendation. Every number says where it came from, and
@@ -30,7 +31,9 @@ const backendName = (b: string) => BACKENDS[b] ?? b;
 /** `vulkan:nvidia` (a calibration measured only on NVIDIA cards) reads "Vulkan on NVIDIA". */
 const calibrationName = (b: string) => {
   const [backend, vendors] = b.split(':');
-  return vendors ? `${backendName(backend)} on ${vendors.split('+').map(v => VENDORS[v] ?? v).join(' and ')}` : backendName(backend);
+  if (!vendors) return backendName(backend);
+  const names = vendors.split('+').map(v => VENDORS[v] ?? v);
+  return tx('{backend} on {vendors}', { backend: backendName(backend), vendors: names.reduce((all, last) => tx('{names} and {last}', { names: all, last })) });
 };
 const whole = (n: number) => Math.round(n).toLocaleString('en-US');
 const rate = (n: number) => (n >= 10 ? whole(n) : n.toFixed(1));
@@ -39,13 +42,13 @@ const seconds = (s: number) => (s < 1 ? `${s.toFixed(2)} s` : s < 10 ? `${s.toFi
 function basisWords(basis: SpeedBasis, samples?: number): string {
   switch (basis) {
     case 'measuredHere':
-      return `measured here, the median of your last ${samples ?? 'few'} replies`;
+      return tx('measured here, the median of your last {n} replies', { n: samples ?? tx('few') });
     case 'measured':
-      return 'measured with this file on this kind of hardware';
+      return tx('measured with this file on this kind of hardware');
     case 'estimated':
-      return 'estimated';
+      return tx('estimated');
     case 'estimatedBorrowed':
-      return 'estimated, rough';
+      return tx('estimated, rough');
   }
 }
 
@@ -61,49 +64,49 @@ export function speedFigure(s: Speed, hardware?: Pick<HardwareMatch, 'device'>):
   const measured = (b?: SpeedBasis) => b === 'measuredHere' || b === 'measured';
   const exact = measured(s.basis) && (s.averageTokensPerSecond == null || measured(d?.prefill?.basis));
   const rough = s.basis === 'estimatedBorrowed' || d?.prefill?.basis === 'estimatedBorrowed' || d?.build === 'name';
-  const text = `${exact ? '' : '~'}${n} tok/s${s.basis === 'measuredHere' ? ' here' : ''}${rough ? ', rough' : ''}`;
+  const text = `${exact ? '' : '~'}${n} tok/s${s.basis === 'measuredHere' ? ` ${tx('here')}` : ''}${rough ? `, ${tx('rough')}` : ''}`;
   if (!d) return { text, title: legacyTitle(s) };
 
   const r = d.reply;
   const rows: SpeedTip['rows'] = [];
   if (s.averageTokensPerSecond != null && d.replySeconds != null) {
-    rows.push({ label: 'Whole reply', value: `${seconds(d.replySeconds)}, ${n} tok/s on average` });
+    rows.push({ label: tx('Whole reply'), value: tx('{time}, {n} tok/s on average', { time: seconds(d.replySeconds), n }) });
   }
   if (d.prefill && d.firstTokenSeconds != null) {
     rows.push({
-      label: 'Reading the prompt',
-      value: `${rate(d.prefill.tokensPerSecond)} tok/s, ${seconds(d.firstTokenSeconds)} to the first word`,
+      label: tx('Reading the prompt'),
+      value: tx('{n} tok/s, {time} to the first word', { n: rate(d.prefill.tokensPerSecond), time: seconds(d.firstTokenSeconds) }),
       basis: basisWords(d.prefill.basis, d.prefill.samples),
     });
   } else {
-    rows.push({ label: 'Reading the prompt', value: 'unknown for this device, so not counted' });
+    rows.push({ label: tx('Reading the prompt'), value: tx('unknown for this device, so not counted') });
   }
   const start = rate(s.tokensPerSecond), deep = rate(d.decodeAtContext);
   rows.push({
-    label: 'Writing',
+    label: tx('Writing'),
     value: s.basis === 'measuredHere' || start === deep
       ? `${start} tok/s`
-      : `${start} tok/s at the start, ${deep} at ${formatTokens(r.contextTokens + r.promptTokens)} of conversation`,
+      : tx('{start} tok/s at the start, {deep} at {tokens} of conversation', { start, deep, tokens: formatTokens(r.contextTokens + r.promptTokens) }),
     basis: basisWords(s.basis, s.samples),
   });
 
   const notes: string[] = [];
-  const device = d.placement === 'cpu' ? 'System RAM' : hardware?.device ?? d.hardware ?? 'This GPU';
+  const device = d.placement === 'cpu' ? tx('System RAM') : hardware?.device ?? d.hardware ?? tx('This GPU');
   const facts = [
     backendName(d.backend),
-    d.bandwidthGBps ? `${whole(d.bandwidthGBps)} GB/s of memory bandwidth${d.bandwidthProbed ? ' (read from this machine)' : d.placement === 'cpu' ? ' (assumed)' : ''}` : '',
+    d.bandwidthGBps ? `${tx('{n} GB/s of memory bandwidth', { n: whole(d.bandwidthGBps) })}${d.bandwidthProbed ? ` ${tx('(read from this machine)')}` : d.placement === 'cpu' ? ` ${tx('(assumed)')}` : ''}` : '',
     d.tflops ? `${d.tflops} TFLOPS` : '',
   ].filter(Boolean);
-  notes.push(`${device}: ${facts.join(', ')}. Writing is bound by memory bandwidth, reading by compute; both are calibrated on our llama.cpp benchmarks.`);
-  if (d.cpuShare) notes.push(`Does not all fit on the graphics card: about ${Math.round(d.cpuShare * 100)}% of it runs from system RAM, which is what slows it.`);
-  else if (d.placement === 'cpu' && hardware?.device) notes.push('Too big for the graphics card, so this is the speed from system RAM.');
-  if (d.borrowedFrom) notes.push(`Not measured on hardware like this yet: calibrated on ${calibrationName(d.borrowedFrom)}.`);
-  if (d.build === 'name') notes.push('A mixture of experts sized from its name: the experts each word uses are read from it, not from the file.');
-  if (d.build === 'size') notes.push('Sized from the file: the model is not in our list, so the conversation\'s own memory reads are not counted.');
-  notes.push('Without speculative decoding, which Nekko turns on by default: replies that repeat text (code edits) write several times faster.');
+  notes.push(`${device}: ${facts.join(', ')}. ${tx('Writing is bound by memory bandwidth, reading by compute; both are calibrated on our llama.cpp benchmarks.')}`);
+  if (d.cpuShare) notes.push(tx('Does not all fit on the graphics card: about {n}% of it runs from system RAM, which is what slows it.', { n: Math.round(d.cpuShare * 100) }));
+  else if (d.placement === 'cpu' && hardware?.device) notes.push(tx('Too big for the graphics card, so this is the speed from system RAM.'));
+  if (d.borrowedFrom) notes.push(tx('Not measured on hardware like this yet: calibrated on {hardware}.', { hardware: calibrationName(d.borrowedFrom) }));
+  if (d.build === 'name') notes.push(tx('A mixture of experts sized from its name: the experts each word uses are read from it, not from the file.'));
+  if (d.build === 'size') notes.push(tx("Sized from the file: the model is not in our list, so the conversation's own memory reads are not counted."));
+  notes.push(tx('Without speculative decoding, which Nekko turns on by default: replies that repeat text (code edits) write several times faster.'));
 
-  const heading = `${exact ? '' : 'About '}${n} tokens a second`;
-  const lead = `A typical reply: reading ${whole(r.promptTokens)} new tokens, then writing ${whole(r.replyTokens)}, ${formatTokens(r.contextTokens)} into a conversation.`;
+  const heading = exact ? tx('{n} tokens a second', { n }) : tx('About {n} tokens a second', { n });
+  const lead = tx('A typical reply: reading {read} new tokens, then writing {write}, {context} into a conversation.', { read: whole(r.promptTokens), write: whole(r.replyTokens), context: formatTokens(r.contextTokens) });
   const title = [heading, lead, ...rows.map(x => `${x.label}: ${x.value}${x.basis ? ` (${x.basis})` : ''}`), ...notes].join('\n');
   return { text, title, tip: { heading, lead, rows, notes } };
 }
@@ -112,13 +115,13 @@ export function speedFigure(s: Speed, hardware?: Pick<HardwareMatch, 'device'>):
 function legacyTitle(s: Speed): string {
   switch (s.basis) {
     case 'measuredHere':
-      return `The median of your last ${s.samples ?? 'few'} replies with this file on this machine.`;
+      return tx('The median of your last {n} replies with this file on this machine.', { n: s.samples ?? tx('few') });
     case 'measured':
-      return 'Measured with this exact file on this kind of hardware.';
+      return tx('Measured with this exact file on this kind of hardware.');
     case 'estimated':
-      return "Estimated from this hardware's memory bandwidth, calibrated on measurements with the same engine backend.";
+      return tx("Estimated from this hardware's memory bandwidth, calibrated on measurements with the same engine backend.");
     case 'estimatedBorrowed':
-      return "Estimated from this hardware's memory bandwidth, calibrated on a different kind of GPU. Not yet measured on hardware like this.";
+      return tx("Estimated from this hardware's memory bandwidth, calibrated on a different kind of GPU. Not yet measured on hardware like this.");
   }
 }
 
@@ -133,43 +136,44 @@ export function speedText(
   if (!s) {
     return hardware.classId
       ? null
-      : { text: 'speed unknown', title: `${hardware.device ?? 'This GPU'} is not in the speed table yet, so no figure is guessed.` };
+      : { text: tx('speed unknown'), title: tx('{device} is not in the speed table yet, so no figure is guessed.', { device: hardware.device ?? tx('This GPU') }) };
   }
   if (s.detail) return speedFigure(s, hardware);
   const n = Math.round(s.tokensPerSecond);
   switch (s.basis) {
     case 'measuredHere':
-      return { text: `${n} tok/s here`, title: `The median of your last ${s.samples ?? 'few'} replies with this file on this machine.` };
+      return { text: tx('{n} tok/s here', { n }), title: tx('The median of your last {n} replies with this file on this machine.', { n: s.samples ?? tx('few') }) };
     case 'measured':
-      return { text: `${n} tok/s`, title: 'Measured with this exact file on this kind of hardware.' };
+      return { text: `${n} tok/s`, title: tx('Measured with this exact file on this kind of hardware.') };
     case 'estimated':
-      return { text: `~${n} tok/s`, title: "Estimated from this hardware's memory bandwidth, calibrated on measurements with the same engine backend." };
+      return { text: `~${n} tok/s`, title: tx("Estimated from this hardware's memory bandwidth, calibrated on measurements with the same engine backend.") };
     case 'estimatedBorrowed':
-      return { text: `~${n} tok/s, rough`, title: "Estimated from this hardware's memory bandwidth, calibrated on a different kind of GPU. Not yet measured on hardware like this." };
+      return { text: tx('~{n} tok/s, rough', { n }), title: tx("Estimated from this hardware's memory bandwidth, calibrated on a different kind of GPU. Not yet measured on hardware like this.") };
   }
 }
 
 /** "4.2 GB of 31 GB" with the placement the budget is measured in. */
 export function memoryText(option: RecommendedOption, budget: Recommendations['budget']): string {
-  return `${formatBytes(option.memoryBytes)} of ${formatBytes(budget.bytes)}`;
+  return tx('{used} of {total}', { used: formatBytes(option.memoryBytes), total: formatBytes(budget.bytes) });
 }
 
 export function fitText(option: RecommendedOption): { text: string; title: string } {
   return option.fit === 'fits'
-    ? { text: 'Fits', title: `Leaves ${formatBytes(option.headroomBytes)} for longer conversations and other programs.` }
-    : { text: 'Tight fit', title: `Leaves ${formatBytes(option.headroomBytes)}: it runs, with little to spare.` };
+    ? { text: tx('Fits'), title: tx('Leaves {size} for longer conversations and other programs.', { size: formatBytes(option.headroomBytes) }) }
+    : { text: tx('Tight fit'), title: tx('Leaves {size}: it runs, with little to spare.', { size: formatBytes(option.headroomBytes) }) };
 }
 
 /** One line on what the picks were made for. */
 export function hardwareText(recs: Recommendations): string {
-  const where =
+  const size = formatBytes(recs.budget.bytes);
+  const room =
     recs.budget.placement === 'unified'
-      ? 'of unified memory'
+      ? tx('{size} of unified memory for models', { size })
       : recs.budget.placement === 'gpu'
-        ? 'of GPU memory'
-        : 'of RAM';
-  const backend = { cuda: 'CUDA', vulkan: 'Vulkan', metal: 'Metal', hip: 'ROCm', cpu: 'CPU only' }[recs.hardware.backend] ?? recs.hardware.backend;
-  return [recs.hardware.device ?? 'No GPU found', backend, `${formatBytes(recs.budget.bytes)} ${where} for models`].join(' · ');
+        ? tx('{size} of GPU memory for models', { size })
+        : tx('{size} of RAM for models', { size });
+  const backend = { cuda: 'CUDA', vulkan: 'Vulkan', metal: 'Metal', hip: 'ROCm', cpu: tx('CPU only') }[recs.hardware.backend] ?? recs.hardware.backend;
+  return [recs.hardware.device ?? tx('No GPU found'), backend, room].join(' · ');
 }
 
 const base = (p: string) => p.split(/[\\/]/).pop()?.toLowerCase() ?? '';
@@ -183,7 +187,7 @@ export function isDownloaded(option: Pick<RecommendedOption, 'files'>, models: P
 /** "16 GB GPU", "96 GB of unified memory", "64 GB of RAM": the machine as a nudge names it. */
 export function deviceText(recs: Recommendations): string {
   const gb = `${Math.round(recs.hardware.memoryBytes / 1024 ** 3)} GB`;
-  return recs.budget.placement === 'gpu' ? `${gb} GPU` : recs.budget.placement === 'unified' ? `${gb} of unified memory` : `${gb} of RAM`;
+  return recs.budget.placement === 'gpu' ? tx('{size} GPU', { size: gb }) : recs.budget.placement === 'unified' ? tx('{size} of unified memory', { size: gb }) : tx('{size} of RAM', { size: gb });
 }
 
 /** The nudge card's title: one task names it, several are "better models". */
@@ -191,8 +195,9 @@ export function nudgeTitle(recs: Recommendations): string {
   const n = recs.nudges;
   const hardware = n.some(x => x.reason === 'hardware');
   if (n.length === 1) {
-    const what = `A better ${n[0].label.toLowerCase()} model`;
-    return hardware ? `${what} now fits your ${deviceText(recs)}` : `${what} is in this version's list for your ${deviceText(recs)}`;
+    const vars = { task: n[0].label.toLowerCase(), device: deviceText(recs) };
+    return hardware ? tx('A better {task} model now fits your {device}', vars) : tx("A better {task} model is in this version's list for your {device}", vars);
   }
-  return hardware ? `Better models now fit your ${deviceText(recs)}` : `Better models in this version's list for your ${deviceText(recs)}`;
+  const vars = { device: deviceText(recs) };
+  return hardware ? tx('Better models now fit your {device}', vars) : tx("Better models in this version's list for your {device}", vars);
 }

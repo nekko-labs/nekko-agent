@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fleet_setup_title">Fleet</string>
+    <string name="fleet_setup_heading">Faites travailler tous vos ordinateurs</string>
+    <string name="fleet_setup_intro">Fleet envoie chaque chat vers un ordinateur libre.</string>
+    <string name="fleet_setup_now">Configurer maintenant sur mon ordinateur</string>
+    <string name="fleet_setup_pick_title">Sur quel ordinateur ?</string>
+    <string name="fleet_setup_pick_text">La configuration de Fleet s’ouvre sur son écran.</string>
+    <string name="fleet_setup_row_free">Personne ne l’utilise</string>
+    <string name="fleet_setup_row_in_use">Utilisé. Il recevra une notification</string>
+    <string name="fleet_setup_row_away">Non connecté. Réveillez-le pour l’utiliser</string>
+    <string name="fleet_setup_row_old">Mettez d’abord Nekko Agent à jour dessus</string>
+    <string name="fleet_setup_other">Utiliser un ordinateur absent de la liste</string>
+    <string name="fleet_setup_open_title">Ouvert sur %1$s</string>
+    <string name="fleet_setup_open_text">Allez-y et continuez sur place.</string>
+    <string name="fleet_setup_notice_title">%1$s a reçu une notification</string>
+    <string name="fleet_setup_notice_text">Quelqu’un l’utilise peut-être, il demande donc d’abord. Cliquez sur la notification là-bas pour ouvrir la configuration.</string>
+    <string name="fleet_setup_done">Terminé</string>
+    <string name="fleet_setup_again">Ouvrir à nouveau</string>
+    <string name="fleet_setup_another">Choisir un autre ordinateur</string>
+    <string name="fleet_setup_none_title">D’abord, un ordinateur</string>
+    <string name="fleet_setup_none_text">Fleet fonctionne sur vos ordinateurs. Votre téléphone leur envoie du travail.</string>
+    <string name="fleet_setup_step_1">Installez Nekko Agent sur un Mac, un PC Windows ou un PC Linux.</string>
+    <string name="fleet_setup_step_2">Connectez-vous-y avec le même compte, ou associez-le à ce téléphone.</string>
+    <string name="fleet_setup_step_3">Ouvrez-y Fleet et choisissez Configurer.</string>
+    <string name="fleet_setup_looking">Recherche d’un ordinateur</string>
+    <string name="fleet_setup_share">Partager le lien de téléchargement</string>
+</resources>

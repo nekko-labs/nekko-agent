@@ -121,7 +121,7 @@ class FoldablePanesTest {
             ChatColumns(
                 top = HEADER,
                 tabletop = slot.tabletop,
-                transcript = { m ->
+                transcript = { m, _ ->
                     LazyColumn(m) {
                         items((1..40).toList()) { i ->
                             Text("Message $i in ${slot.content.key}", Modifier.fillMaxWidth().clickable {}.padding(12.dp))

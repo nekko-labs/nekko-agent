@@ -35,6 +35,20 @@ class LimitLineTest {
         assertEquals(LimitLine.Level.REACHED, line?.level)
     }
 
+    @Test fun `only the selected model windows compete with account windows`() {
+        val account = ProviderLimits.Window("week", "7-day", 30.0, 123, "allowed")
+        val astra = ProviderLimits.Window("astra", "5-hour", 61.0, 456, "allowed", "model", "Astra")
+        val sol = ProviderLimits.Window("sol", "30-day", 0.0, 789, "rate_limited", "model", "sol")
+        val unknown = ProviderLimits.Window("unknown", "Unknown", 100.0, null, "rate_limited", "model", "")
+        val limits = ProviderLimits(null, listOf(account, astra, sol, unknown), null)
+        assertEquals(astra, LimitLine.tightest(limits, "gpt-6.2-astra")?.window)
+        assertEquals(sol, LimitLine.tightest(limits, "gpt-6.2-sol")?.window)
+        assertEquals(account, LimitLine.tightest(limits, "other")?.window)
+        assertEquals(account, LimitLine.tightest(limits, AUTO_MODEL_ID)?.window)
+        assertEquals(account, LimitLine.tightest(limits)?.window)
+        assertNull(LimitLine.tightest(limits.copy(windows = listOf(sol)), "gpt-6.2-astra"))
+    }
+
     @Test fun levels() {
         assertEquals(LimitLine.Level.QUIET, LimitLine.tightest(limits(Triple("a", 74.4, "allowed")))?.level)
         assertEquals(LimitLine.Level.NEAR, LimitLine.tightest(limits(Triple("a", 75.0, "allowed")))?.level)

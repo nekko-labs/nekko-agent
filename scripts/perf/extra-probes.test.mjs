@@ -16,7 +16,7 @@ test('report-only probes carry no budget, so they cannot gate a run', () => {
     assert.ok(!gated.has(p.id), `${p.id} is also a budget`);
     for (const k of ['budget', 'ci', 'target']) assert.ok(!(k in p), `${p.id} has a ${k}`);
     assert.equal(typeof p.measure, 'function');
-    assert.ok(['long', 'concurrent', 'startup', 'idle'].includes(p.probe));
+    assert.ok(['long', 'concurrent', 'startup', 'idle', 'scroll'].includes(p.probe));
   }
   assert.equal(new Set(REPORT_ONLY_PROBES.map((p) => p.id)).size, REPORT_ONLY_PROBES.length);
 });

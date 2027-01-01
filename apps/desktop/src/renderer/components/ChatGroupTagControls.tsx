@@ -1,12 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { chatWithHeld, dropFromHeld, heldReadyToApply, heldVersion, holdChoice, isUnsent, subscribeHeld, takeHeld } from './chatGroupHold.js';
-import { createPortal } from 'react-dom';
-import type { SessionSummary } from '@nekko-agent/shared';
+import React, { useMemo } from 'react';
 import { useStore } from '../store.js';
 import { ChatGroupTagPicker, type PickerCreate } from './ChatGroupTagPicker.js';
-import { useFloatingMenu } from './floatingMenu.js';
 import { confirmDeletion } from './DeleteConfirmation.js';
-import { assignChatGroupPlan, chatGroupColorValue, chatGroupLabel, createChatGroup, deleteChatGroupPlan, type ChatGroup } from '../views/chatGroups.js';
+import { assignChatGroupPlan, createChatGroup, deleteChatGroupPlan, type ChatGroup } from '../views/chatGroups.js';
 import { addStoredChatTag, normalizeChatTags, toggleChatTag, chatTagKey } from '../views/chatTags.js';
 import { chatGroupTagCatalog, useChatGroupPrefs } from '../views/useChatGroupPrefs.js';
 
@@ -26,25 +22,16 @@ export async function saveChatPatches(entries: ReadonlyArray<[string, Patch]>): 
 }
 
 /** What the picker reads and does for some chats: their group and tags, the known ones, and the saves. */
-export function useChatGroupTagActions(ids: ReadonlyArray<string>, hold = false) {
+export function useChatGroupTagActions(ids: ReadonlyArray<string>) {
   const sessions = useStore((s) => s.sessions);
   const prefs = useChatGroupPrefs();
-  // Re-read when a held choice changes, from any control.
-  useSyncExternalStore(subscribeHeld, heldVersion, heldVersion);
   const catalog = useMemo(() => chatGroupTagCatalog(sessions, prefs.defined, prefs.storedTags), [sessions, prefs.defined, prefs.storedTags]);
   const chats = ids.map((id) => {
     const s = sessions.find((x) => x.id === id);
-    return chatWithHeld(id, s, hold && isUnsent(s));
+    return { id, chatGroup: s?.chatGroup, tags: s?.tags };
   });
-  /** Save now, or hold: for a chat that does not exist yet, and (with `hold`) for one with no messages. */
   const apply = (entries: Array<[string, Patch]>) => {
-    const now: Array<[string, Patch]> = [];
-    for (const [id, patch] of entries) {
-      const c = chats.find((x) => x.id === id);
-      if (c?.exists && !(hold && isUnsent(sessions.find((x) => x.id === id)))) now.push([id, patch]);
-      else holdChoice(id, patch);
-    }
-    if (now.length > 0) void saveChatPatches(now);
+    if (entries.length > 0) void saveChatPatches(entries);
   };
   const pickGroup = (group: ChatGroup | null) => {
     const plan = assignChatGroupPlan(prefs.defined, group);
@@ -74,8 +61,6 @@ export function useChatGroupTagActions(ids: ReadonlyArray<string>, hold = false)
     const plan = deleteChatGroupPlan(prefs.defined, sessions, group);
     const n = plan.ids.length;
     if (n > 0 && !await confirmDeletion(`Delete the group "${group.name ?? 'Untitled group'}"? Its ${n} chat${n === 1 ? '' : 's'} stay where they are.`)) return;
-    // Resolve held values before the group's entry goes, while they still point at it.
-    dropFromHeld({ group: (value) => catalog.index.resolve(value)?.key === group.key });
     prefs.updateDefined(plan.defined);
     if (n > 0) void saveChatPatches(plan.ids.map((id): [string, Patch] => [id, { chatGroup: null }]));
   };
@@ -85,36 +70,15 @@ export function useChatGroupTagActions(ids: ReadonlyArray<string>, hold = false)
     const carrying = sessions.filter((s) => (s.tags ?? []).some((t) => chatTagKey(t) === key));
     const n = carrying.length;
     if (n > 0 && !await confirmDeletion(`Delete the tag "#${tag}"? It comes off ${n} chat${n === 1 ? '' : 's'}.`)) return;
-    dropFromHeld({ tag: (t) => chatTagKey(t) === key });
     prefs.updateStoredTags(prefs.storedTags.filter((t) => chatTagKey(t) !== key));
     if (n > 0) void saveChatPatches(carrying.map((s): [string, Patch] => [s.id, { tags: normalizeChatTags(s.tags).filter((t) => chatTagKey(t) !== key) }]));
   };
   return { chats, catalog, pickGroup, toggleTag, create, deleteGroup, deleteTag };
 }
 
-/**
- * Save what was chosen for new chats once their first message is sent (the
- * chat has a message), and drop it if the chat is discarded first. Mount it
- * where the choice can be made.
- */
-export function useApplyHeldChatGroupTags(ids: ReadonlyArray<string>): void {
-  const sessions = useStore((s) => s.sessions);
-  const seen = useRef(new Set<string>());
-  useEffect(() => {
-    const ready = heldReadyToApply(ids, sessions);
-    ids.forEach((id) => {
-      if (sessions.some((s) => s.id === id)) seen.current.add(id);
-      else if (seen.current.has(id)) { seen.current.delete(id); takeHeld(id); }
-    });
-    if (ready.length === 0) return;
-    const entries = ready.map((id): [string, Patch] => [id, takeHeld(id)!]);
-    void saveChatPatches(entries);
-  }, [ids.join('\0'), sessions]);
-}
-
 /** The picker for these chats, wired to the saves. Picking a group, toggling a tag or creating keeps it open; clicking outside or Escape closes it. */
-export function ChatGroupTagPickerFor({ ids, onClose, hold = false }: { ids: ReadonlyArray<string>; onClose: () => void; hold?: boolean }) {
-  const { chats, catalog, pickGroup, toggleTag, create, deleteGroup, deleteTag } = useChatGroupTagActions(ids, hold);
+export function ChatGroupTagPickerFor({ ids, onClose }: { ids: ReadonlyArray<string>; onClose: () => void }) {
+  const { chats, catalog, pickGroup, toggleTag, create, deleteGroup, deleteTag } = useChatGroupTagActions(ids);
   return (
     <ChatGroupTagPicker
       groups={catalog.groups}
@@ -128,68 +92,5 @@ export function ChatGroupTagPickerFor({ ids, onClose, hold = false }: { ids: Rea
       onDeleteTag={(t) => void deleteTag(t)}
       onClose={onClose}
     />
-  );
-}
-
-/** The picker as a popover anchored to a button. */
-export function ChatGroupTagPopover({ ids, anchor, onClose, hold = false }: { ids: ReadonlyArray<string>; anchor: React.RefObject<HTMLElement | null>; onClose: () => void; hold?: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const style = useFloatingMenu(true, anchor, 300, 420);
-  useEffect(() => {
-    const outside = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (!ref.current?.contains(target) && !anchor.current?.contains(target)) onClose();
-    };
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
-  }, [anchor, onClose]);
-  return createPortal(
-    <div ref={ref} className="card fixed z-[1000] overflow-y-auto p-2 shadow-(--shadow-float)" style={style} data-chat-group-tag-popover>
-      <ChatGroupTagPickerFor ids={ids} onClose={onClose} hold={hold} />
-    </div>,
-    document.body,
-  );
-}
-
-const FolderTagIcon = () => (
-  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></svg>
-);
-
-/**
- * A new chat's group and tags: a compact button in the composer's bar, next to
- * the model, that opens the picker. Only a chat with no messages offers it (after
- * that the header's breadcrumb and the Agents panel's menu do). A choice made
- * before the chat exists is held and saved once it does.
- */
-export function ChatGroupTagButton({ sessionId }: { sessionId: string }) {
-  const summary = useStore((s) => s.sessions.find((x) => x.id === sessionId)) as SessionSummary | undefined;
-  const ids = useMemo(() => [sessionId], [sessionId]);
-  useApplyHeldChatGroupTags(ids);
-  const { chats, catalog } = useChatGroupTagActions(ids, true);
-  const [open, setOpen] = useState(false);
-  const anchor = useRef<HTMLButtonElement>(null);
-  if (summary && summary.messageCount > 0) return null;
-  const group = catalog.index.resolve(chats[0].chatGroup);
-  const tagCount = normalizeChatTags(chats[0].tags).length;
-  const label = group ? `Group: ${chatGroupLabel(group)}` : 'Group and tags';
-  return (
-    <>
-      <button
-        ref={anchor}
-        type="button"
-        className="btn btn-ghost shrink-0 gap-1 px-2 py-1 text-2xs"
-        title={label + (tagCount > 0 ? `, ${tagCount} tag${tagCount === 1 ? '' : 's'}` : '')}
-        aria-label="Group and tags"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        data-chat-group-tag-button
-        onClick={() => setOpen((o) => !o)}
-      >
-        {group ? <span aria-hidden className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: chatGroupColorValue(group.color) }} /> : <FolderTagIcon />}
-        {group?.name && <span className="max-w-24 truncate" dir="auto">{group.name}</span>}
-        {tagCount > 0 && <span className="text-ink-faint">#{tagCount}</span>}
-      </button>
-      {open && <ChatGroupTagPopover ids={ids} anchor={anchor} onClose={() => setOpen(false)} hold />}
-    </>
   );
 }

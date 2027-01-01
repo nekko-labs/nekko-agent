@@ -29,9 +29,20 @@ export interface ToolResult {
    */
   images?: string[];
   isError?: boolean;
+  /** `output` was cut to load a chat of another computer; `outputChars` is its whole length. Never stored. */
+  truncated?: boolean;
+  outputChars?: number;
   /** Claude Code denied the call itself (a Claude Agent chat), with its reason. */
   denied?: boolean;
   deniedReason?: string;
+  /**
+   * The call reached another profile's folder and was refused (the deny set,
+   * spec/platform/profiles.md "When a model reaches across"). For the app's
+   * row only: `output`, which the model reads, never names the profile.
+   */
+  otherProfile?: { profileId: string; root: string };
+  /** `propose_automation`: the draft the chat shows as a card. For the app only: the model reads `output`. */
+  automation?: import('./workflows.js').AutomationProposal;
 }
 
 /**
@@ -41,8 +52,16 @@ export interface ToolResult {
  */
 export interface AgentWatchView {
   id: string;
-  /** `clip`: a clip an agent started (`generate_video`); it wakes the chat when the clip ends. */
-  kind: 'timer' | 'pr' | 'clip';
+  /**
+   * `clip`: a clip an agent started (`generate_video`); it wakes the chat when the clip ends.
+   * `background`: a background task of the chat's Claude Code that watches something. It has no
+   * deadline (0), only a name and a start, and lives as long as Claude Code does.
+   */
+  kind: 'timer' | 'pr' | 'clip' | 'background';
+  /** Background watcher: what Claude Code calls it; empty when it gave no description. */
+  name?: string;
+  /** Background watcher: when it was started, ms since the epoch. */
+  startedAt?: number;
   url?: string;
   status: 'active' | 'done' | 'cancelled' | 'error';
   /** Timer: when it wakes. PR: the latest it waits before waking anyway. */
@@ -65,6 +84,11 @@ export interface AgentWatchView {
 /** The daemon's admitted strategy, not a claim that any tool or worker ran. */
 export interface TurnStrategy {
   tools: 'code' | 'list' | 'none' | 'claude-code' | 'acp-agent';
+  /**
+   * Code mode the chat did not choose: on by default (`default`). Turns from
+   * before code mode was on for every model say `local-model` (#4764).
+   */
+  toolsDefault?: 'default' | 'local-model';
   orchestration: 'direct' | 'coordinator' | 'worker' | 'external';
   reason?: 'not-needed' | 'requested' | 'separable' | 'unavailable' | 'off';
   modelId?: string;
@@ -102,6 +126,371 @@ export interface ChatAttachment {
   text: string;
 }
 
+/** A recording held in a message, as a data URL. */
+export interface MessageAudio {
+  src: string;
+  mime: string;
+  name: string;
+}
+
+/** One reading of a part, kept so a part can be switched between versions (voice_redo.rs). */
+export interface PartVersion {
+  /** 1, 2, ... in the order made; never reused, so it can stay after older ones are dropped for size. */
+  n: number;
+  text: string;
+  voiceId?: string | null;
+  speed: number;
+  engine: 'system' | 'kokoro';
+  /** The part's own recording, a data URL. */
+  src: string;
+  mime: string;
+  at: number;
+}
+
+/** A part of a narration: its words, where it starts in the recording (seconds), and its kept versions. */
+export interface SpokenPart {
+  title: string | null;
+  text: string;
+  start?: number;
+  /** The version the joined recording uses. */
+  version?: number;
+  /** Absent on a reply made before parts kept their own recordings: such a part cannot be redone. */
+  versions?: PartVersion[];
+}
+
+/** How a narration was read (voice_turns.rs `narration_reply`). */
+export interface SpokenMeta {
+  task: VoiceTask;
+  /** `system`: the computer's own voices; `kokoro`: the Kokoro voice pack; `openvoice`: a conversion. */
+  engine: 'system' | 'kokoro' | 'openvoice';
+  voiceId?: string | null;
+  speed: number;
+  /** The file written; `askedFormat` differs when the voice cannot write the one asked for. */
+  format: 'mp3' | 'wav' | 'm4a' | 'mp4' | 'm4v' | 'mov' | 'mkv';
+  askedFormat: 'mp3' | 'wav' | 'm4a';
+  /** Each part's words, and where it starts in the recording (seconds) when known. */
+  parts: SpokenPart[];
+  ms: number;
+  /** A Convert reply: what was converted and to whom (voice_convert.rs `convert_reply`). */
+  convert?: {
+    source: string;
+    /** The voice it became, as named to the person (`Emma (Kokoro)` or a voice they made). */
+    voice: string;
+    kind: 'audio' | 'video';
+    /** Where the result was saved, beside the source, when it is not inside the chat (every video, and very long recordings). */
+    path?: string | null;
+    seconds?: number | null;
+    chunks?: number;
+    device?: string;
+  };
+}
+
+/** `chat:convert`: change the voice in a recording or video; the voice to convert to is `params.voiceId`. */
+export interface ConvertTurnOptions {
+  sessionId: string;
+  /** The attached recording or video on this computer. */
+  path: string;
+  params: Partial<VoiceChatParams>;
+}
+
+/** What a person confirms before a voice is made: the words are the daemon's, shown as they will be stored. */
+export interface VoiceConsentStatement {
+  basis: 'own' | 'permission';
+  statement: string;
+}
+
+/** A voice a person made to convert to (`voice:convertVoices`). Its clip and embedding stay on the computer. */
+export interface MadeVoice {
+  id: string;
+  name: string;
+  createdAt: number;
+  engine: 'mine';
+  speechSeconds?: number;
+  consent: { basis: 'own' | 'permission'; speaker: string | null; at: number; statement: string };
+}
+
+export interface ConvertVoices {
+  voices: MadeVoice[];
+  consent: VoiceConsentStatement[];
+  /** The OpenVoice download is installed. */
+  openvoice: boolean;
+  /** There is an ffmpeg to read recordings with. */
+  ffmpeg: boolean;
+}
+
+/** `voice:voiceMake`: a clip chosen on this computer, or recorded in the app. */
+export interface MakeVoiceOptions {
+  name: string;
+  clip: { path: string } | { base64: string; name?: string };
+  /** What was confirmed; `speaker` is required for `permission`. */
+  consent: { basis: 'own' | 'permission'; speaker?: string };
+}
+
+/** One stretch of a transcript (voice_transcribe.rs): times in seconds, the speaker when they were named. */
+export interface TranscriptSegment {
+  start: number;
+  end: number;
+  text: string;
+  speaker?: string;
+  /** Each word with its time. `filler` marks an "um" or "uh" (Whisper leaves them out of `text`); `approx` a time spread between neighbours rather than heard. */
+  words?: TranscriptWord[];
+}
+
+/** One word of a transcript segment, in seconds on the recording's clock. */
+export interface TranscriptWord {
+  start: number;
+  end: number;
+  text: string;
+  filler?: boolean;
+  approx?: boolean;
+}
+
+/** A transcript on an assistant message: what Transcribe read, by segment and by paragraph, with its downloads. */
+export interface TranscriptMeta {
+  task: 'transcribe';
+  engine: string;
+  /** The recording or video's file name. */
+  source: string;
+  /** The language asked for; null when it was detected. */
+  language: string | null;
+  /** Seconds. */
+  duration: number;
+  /** How many speakers were told apart; 0 when they were not named. */
+  speakers: number;
+  timestamps: boolean;
+  /** Whether word times were heard in the sound (English) or all spread within their stretch. */
+  wordTiming?: 'heard' | 'estimated';
+  /** As recognized (speaker changes split a stretch), for Voice over and Edit. */
+  segments: TranscriptSegment[];
+  /** Segments joined into readable paragraphs. */
+  paragraphs: TranscriptSegment[];
+  /** Downloads as data URLs. */
+  files: { format: 'txt' | 'srt'; name: string; mime: string; src: string }[];
+  ms: number;
+}
+
+/** `chat:transcribe`: turn a recording or video into a transcript in a voice chat. */
+export interface TranscribeTurnOptions {
+  sessionId: string;
+  /** Absolute path of the recording or video on this computer. */
+  path: string;
+  params: Partial<VoiceChatParams>;
+}
+
+/** How an edit changed a recording (voice_edit.rs `edited_reply`). */
+export interface EditedMeta {
+  task: VoiceTask;
+  source: string;
+  /** What ran: cuts, highpass, denoise, pauses, loudness. */
+  steps: ('fillers' | 'cuts' | 'highpass' | 'denoise' | 'pauses' | 'loudness')[];
+  noise: 'light' | 'medium' | 'strong' | null;
+  maxPause: number | null;
+  format: string;
+  askedFormat: string;
+  video: boolean;
+  /** How many ums and uhs were cut; null when they were not looked for. */
+  fillers?: number | null;
+  /** The H.264 encoder that re-wrote the picture of a video that lost parts. */
+  encoder?: string | null;
+  beforeSeconds: number;
+  afterSeconds: number;
+  beforeLufs: number | null;
+  afterLufs: number | null;
+  targetLufs: number | null;
+  ms: number;
+}
+
+/** `chat:editRecording`: clean up an attached recording in a voice chat. */
+export interface EditRecordingOptions {
+  sessionId: string;
+  path: string;
+  prompt?: string;
+  params: Partial<VoiceChatParams>;
+  /** Ranges (seconds) to drop, for audio files. */
+  cuts?: [number, number][];
+}
+
+/** One spoken line of a voice over, where it landed in the result (seconds) and the pace it was spoken at (1 is natural). */
+export interface VoiceOverLine {
+  start: number;
+  end: number;
+  text: string;
+  tempo: number;
+  /** Seconds after its own time that it began, when an earlier line ran over. */
+  late?: number;
+  /** Where its speech was in the video, when the line is timed. */
+  want?: [number, number];
+  /** The version in the mix; `versions` are absent on a voice over made before lines kept their own takes (no Redo). */
+  version?: number;
+  versions?: PartVersion[];
+}
+
+/** A line that did not fit its room: it runs `over` seconds past it, or past the end of the video (`cut`). */
+export interface VoiceOverMisfit {
+  line: number;
+  start: number;
+  text: string;
+  over: number;
+  cut: boolean;
+}
+
+/** How a voice over was made (voice_over.rs `reply`). */
+export interface VoiceOverMeta {
+  task: 'voiceover';
+  source: string;
+  /** The video's path on this computer, kept so a line can be redone against it. */
+  sourcePath?: string;
+  engine: 'system' | 'kokoro';
+  voiceId?: string | null;
+  words: 'mine' | 'write' | 'translate';
+  /** What Runs long was set to; the reply offers fixes for `didNotFit` only on `ask`. Older replies have none. */
+  runsLong?: RunsLongChoice;
+  /** Said when Runs long could not do what was asked. */
+  runsLongNote?: string | null;
+  /** Lines (0-based) the person chose to let run over. */
+  accepted?: number[];
+  fastLines?: number[];
+  /** The language the voice over speaks, when one was picked. */
+  language?: string | null;
+  /** The typed message, the video's own speech read again, or the chat's model. */
+  from: 'typed' | 'speech' | 'model';
+  /** Each line at its own time, or read in a row. */
+  timing: 'matched' | 'continuous';
+  original: 'lower' | 'mute' | 'keep';
+  /** A `.srt` file came with it. */
+  subtitles: boolean;
+  /** What was done with them; a burn an ffmpeg could not do is `soft`, with `subtitleNote` saying why. Older replies have neither. */
+  subtitleMode?: SubtitleMode;
+  subtitleNote?: string | null;
+  speed: number;
+  format: string;
+  video: boolean;
+  /** The H.264 encoder used when the picture had to be converted; null when it was copied. */
+  encoder: string | null;
+  seconds: number;
+  targetLufs: number;
+  afterLufs: number | null;
+  lines: VoiceOverLine[];
+  didNotFit: VoiceOverMisfit[];
+  files: { format: 'srt'; name: string; mime: string; src: string }[];
+  /** Where the result was saved, beside the source, when it is too big to live in the chat. */
+  path: string | null;
+  ms: number;
+}
+
+/** `chat:voiceOver`: put a voice over on an attached video or recording in a voice chat. */
+export interface VoiceOverOptions {
+  sessionId: string;
+  path: string;
+  /** The typed message: the script (My words), a brief (Write it) or the language (Translate). */
+  prompt?: string;
+  params: Partial<VoiceChatParams>;
+}
+
+/** `chat:narrate`: read a script aloud in a voice chat. */
+export interface NarrateTurnOptions {
+  sessionId: string;
+  script: string;
+  params: Partial<VoiceChatParams>;
+}
+
+/**
+ * `chat:narrateRedo`: read one part of a narration reply again and make it the
+ * active version. A voice key that is present (null for the default) is a choice;
+ * absent keeps the part's own. Answers with the updated message.
+ */
+export interface NarrateRedoOptions {
+  sessionId: string;
+  messageId: string;
+  /** Index in `spoken.parts`. */
+  part: number;
+  voiceId?: string | null;
+  speed?: number;
+  /** Edited words for the part. */
+  text?: string;
+}
+
+/** `chat:narrateRedoAll`: read every part again with one voice and speed (absent keeps each part's own). */
+export interface NarrateRedoAllOptions {
+  sessionId: string;
+  messageId: string;
+  voiceId?: string | null;
+  speed?: number;
+}
+
+/** `chat:voiceOverRedo`: speak one line of a voice over again, fit it at its start and mix again. */
+export interface VoiceOverRedoOptions {
+  sessionId: string;
+  messageId: string;
+  /** Index in `voiceOver.lines`. */
+  line: number;
+  voiceId?: string | null;
+  speed?: number;
+  text?: string;
+}
+
+/** `chat:voiceOverRedoAll`: speak every line again with one voice and speed. */
+export type VoiceOverRedoAllOptions = NarrateRedoAllOptions;
+
+/** `chat:voiceOverVersion`: make an earlier version of a line the one in the mix. */
+export interface VoiceOverVersionOptions {
+  sessionId: string;
+  messageId: string;
+  line: number;
+  version: number;
+}
+
+/** `chat:voiceOverFit`: fix lines of a voice over that run long (those it lists, or just `lines`, 0-based). */
+export interface VoiceOverFitOptions {
+  sessionId: string;
+  messageId: string;
+  fix: 'trim' | 'speed' | 'over';
+  lines?: number[];
+}
+
+/** `chat:narrateVersion`: make an earlier version of a part the active one. */
+export interface NarrateVersionOptions {
+  sessionId: string;
+  messageId: string;
+  part: number;
+  version: number;
+}
+
+/** A voice the computer has (`voice:systemVoices`). */
+export interface SystemVoice {
+  /** `kokoro:<key>` for a Kokoro voice, else the computer's voice name. */
+  id: string;
+  name: string;
+  locale: string;
+  /** A Kokoro voice's feel (Warm, Bright…) or the computer's sample line. */
+  sample?: string;
+  engine?: 'kokoro' | 'system';
+}
+
+/** A voice download (`voice:packs`): Kokoro, and later ffmpeg and OpenVoice. */
+/** The ffmpeg Voice runs as a separate program, and where it came from. */
+export interface VoiceFfmpeg {
+  path: string;
+  /** `setting`: chosen in Settings; `system`: found on this computer; `pack`: the downloaded LGPL build. */
+  source: 'setting' | 'system' | 'pack';
+}
+
+export interface VoicePackStatus {
+  id: string;
+  label: string;
+  version: string;
+  licence: string;
+  notice: string;
+  bytes: number;
+  installed: boolean;
+  installing: boolean;
+  /** 0 to 1 while it downloads. */
+  progress: number;
+  /** Downloaded and being set up (OpenVoice installs its libraries). */
+  finishing?: boolean;
+  error: string | null;
+}
+
 export interface ChatMessage {
   turnStrategy?: TurnStrategy;
   id: string;
@@ -128,12 +517,22 @@ export interface ChatMessage {
   videos?: string[];
   /** How an assistant message's images were made, so they can be reproduced. */
   generated?: GeneratedImageMeta;
+  /** Recordings on an assistant message in a voice chat (a narration). */
+  audio?: MessageAudio[];
+  /** How an assistant message's recording was read: the script by part and the settings used. */
+  spoken?: SpokenMeta;
+  /** A Transcribe reply: the transcript, its segments and its TXT and SRT files. `content` holds the text. */
+  transcript?: TranscriptMeta;
+  /** How an assistant message's recording was edited: the steps, length and loudness before and after. */
+  edited?: EditedMeta;
+  /** A Voice over reply: how the voice was put on the video (voice_over.rs `reply`). */
+  voiceOver?: VoiceOverMeta;
   /** Model chain-of-thought text, when the provider streams it. */
   reasoning?: string;
   /** Whole seconds spent streaming the reasoning text. */
   reasoningSeconds?: number;
-  /** Skill invoked for this user turn and the user's own input. */
-  skill?: { name: string; input: string };
+  /** Skill invoked for this user turn and the user's own input. `names` lists every skill when several ran. */
+  skill?: SkillInvocation;
   /** Tool calls requested by the assistant in this message. */
   toolCalls?: ToolCall[];
   /** Tool results (for role === 'tool'). */
@@ -161,6 +560,10 @@ export interface ChatMessage {
     trigger?: 'auto' | 'manual';
     tokensBefore?: number;
     tokensAfter?: number;
+    /** Transcript estimates rather than provider measurements. */
+    estimated?: boolean;
+    /** Epoch ms. createdAt may instead be the cut point in history. */
+    completedAt?: number;
   };
   /**
    * Measurements for the reply this message ends, recorded by the host when the
@@ -196,6 +599,8 @@ export interface TurnStats {
   stop?: ReplyStop;
   /** A code-mode reply's estimated savings over offering the tools as a list. */
   codeMode?: CodeModeSavings;
+  /** The reply changed a phone screen and used no device after it; the kind this computer could have tested it on. */
+  untested?: 'ios' | 'android';
 }
 
 /** Per-session Context Inspector preferences (which provenance items the user
@@ -223,8 +628,78 @@ export const CHAT_MODE_LABEL: Record<ChatMode, string> = { ask: 'Always ask', gu
  * every reply is a picture.
  * `video` is a dedicated creative workspace using the normal model/tool loop;
  * it does not imply an available video-generation backend.
+ * `voice` makes audio: narration, voice-overs, edits and conversions
+ * (spec/chat/chat-modes-and-configurations.md). Experimental: it has no voice
+ * engine yet, so a voice chat holds its configuration and does not send.
+ * The composer calls these the chat's mode: Chat, Photo, Video and Voice.
  */
-export type ChatType = 'multimodal' | 'image' | 'video';
+export type ChatType = 'multimodal' | 'image' | 'video' | 'voice';
+
+/** What a voice chat does with the next prompt. The attachment suggests one; the user's choice sticks. */
+export type VoiceTask = 'narrate' | 'voiceover' | 'edit' | 'convert' | 'transcribe';
+
+/** A voice chat's settings, kept per chat and shown in its Configurations panel. */
+/** Voice over's subtitles: none, a .srt file, the file plus a track in the video, or drawn into the picture. */
+export type SubtitleMode = 'off' | 'file' | 'soft' | 'burned';
+
+/** The mode saved in a chat; chats from before the choice kept a switch (true was the soft track). */
+export function subtitleModeOf(v: unknown): SubtitleMode {
+  if (v === false) return 'off';
+  return v === 'off' || v === 'file' || v === 'burned' ? v : 'soft';
+}
+
+/** Voice over's "Runs long" choices (voice_over.rs `RunsLong`). */
+export type RunsLongChoice = 'ask' | 'speed' | 'trim' | 'over';
+
+export interface VoiceChatParams {
+  task: VoiceTask;
+  /** A voice, once a voice engine lists them. */
+  voiceId?: string;
+  /** Narrate and Voice over: 0.5 to 2. */
+  speed: number;
+  style: 'neutral' | 'warm' | 'bright' | 'calm';
+  format: 'mp3' | 'wav' | 'm4a';
+  /** Narrate a file: read code blocks as one summarising sentence instead of aloud. */
+  skipCode: boolean;
+  pauseAtHeadings: boolean;
+  /** Voice over. */
+  script: 'write' | 'mine' | 'translate';
+  originalSound: 'lower' | 'mute' | 'keep';
+  subtitles: SubtitleMode;
+  /** What to do with a line that runs past its room: ask in the reply, speed it up, shorten its words, or let it run over. */
+  runsLong: RunsLongChoice;
+  /** Narrate and Voice over: the language the voice speaks (a Whisper-style code), or `auto` to follow the text. Voice over's Translate target. */
+  voiceLanguage: string;
+  /** Edit. */
+  denoise: boolean;
+  removeFillers: boolean;
+  shortenPauses: boolean;
+  loudness: 'podcast' | 'video' | 'none';
+  /** Edit: how hard background noise is reduced, the longest pause kept (seconds), and a high-pass for rumble. */
+  noiseStrength: 'light' | 'medium' | 'strong';
+  maxPause: number;
+  highPass: boolean;
+  /** Convert. */
+  keepPitch: boolean;
+  /** Transcribe. */
+  speakers: boolean;
+  timestamps: boolean;
+  /** A Whisper language code (`en`, `de`), or `auto` to detect it. */
+  transcribeLanguage: string;
+  /** 2 to 6 speakers, or 0 to find out. */
+  speakerCount: number;
+  /** Which files the transcript comes with. */
+  transcriptFiles: 'both' | 'txt' | 'srt';
+}
+
+export const DEFAULT_VOICE_CHAT_PARAMS: VoiceChatParams = {
+  task: 'narrate', speed: 1, style: 'neutral', format: 'mp3', skipCode: true, pauseAtHeadings: true,
+  script: 'write', originalSound: 'lower', subtitles: 'soft', runsLong: 'ask', voiceLanguage: 'auto',
+  denoise: true, removeFillers: true, shortenPauses: true, loudness: 'podcast',
+  noiseStrength: 'medium', maxPause: 1, highPass: false,
+  keepPitch: true, speakers: true, timestamps: true,
+  transcribeLanguage: 'auto', speakerCount: 0, transcriptFiles: 'both',
+};
 
 /** An image-generation chat's settings, kept per chat. */
 export interface ImageChatParams {
@@ -283,7 +758,9 @@ export type GuidanceLevel = 'rules' | 'root' | 'off';
  * every tool to the model as its own definition. `code` offers `search_tools`
  * and `run_code` instead: the model writes JavaScript that calls the tools in
  * a sandbox, so definitions are looked up only when needed and intermediate
- * results stay out of the context. Unset is `list`.
+ * results stay out of the context. Unset (the chat never chose) is `code` on
+ * every model; only an explicit `list` turns it off. Claude Code, agent apps
+ * and sandboxes never run it whatever this says.
  */
 export type ToolApproach = 'list' | 'code';
 
@@ -330,9 +807,18 @@ export function chatCodeModeSavings(messages: readonly { turnStats?: TurnStats }
 /** Display-only engine notices. Never included in model history. */
 export interface ConnectivityNotice {
   id: string;
-  kind: 'lost' | 'restored' | 'resuming';
+  /** `folderSettings`: a folder's own Claude Code settings were left out. */
+  kind: 'lost' | 'restored' | 'resuming' | 'folderSettings';
   createdAt: number;
   content: string;
+}
+
+/** What `claude:folderTrust` answers: whose own Claude Code settings may run. */
+export interface ClaudeFolderTrust {
+  /** Folders with settings that were left out, and the files that could run programs. Null when the chat's folders can't be read here. */
+  waiting: { folder: string; files: string[] }[] | null;
+  /** Every folder the profile trusts. */
+  trusted: string[];
 }
 
 /** The origin of an imported chat. Identifiers and times only, never credentials. */
@@ -466,7 +952,7 @@ export interface Session {
   gitIsolation?: boolean;
   /** Explicit dependent work, pinned when Continue as stacked PR is selected. */
   gitStackParent?: { workspaceId: string; url: string; branch: string; sha: string };
-  gitWorktrees?: Record<string, { sourceRoot: string; root: string; path: string; branch: string; notice: string }>;
+  gitWorktrees?: Record<string, { sourceRoot: string; root: string; path: string; branch: string; notice: string; managedProjectId?: string; followUpFrom?: unknown }>;
   /** The repository nekkod found this chat working in (`workspace:chatProject`), kept so lists and synced copies can draw it without asking. */
   chatProject?: import('./workspace.js').ChatProject;
   /** Additional context folders for this chat; workspaceId remains primary. */
@@ -566,18 +1052,33 @@ export interface Session {
    * downgrades capability, and the reason is shown on the turn.
    */
   autoProviderSwitch?: boolean;
+  /** Explicit first choice for Fusion, separate from the last model that ran. */
+  fusionPrimary?: { providerId: string; modelId: string } | null;
   /** Tool-execution policy for this chat. */
   mode?: ChatMode;
   /**
-   * How the agent works in this chat (see WORK_MODES): Better review, Design,
-   * Best output. Separate from `mode`, the permission policy, which it never
-   * changes. Absent means the default.
+   * Names of the user's saved skills this chat always has (Mode panel, Approach
+   * > Skills). The daemon adds each one's template to the system prompt on every
+   * turn, in this order (a name the skill library lacks adds nothing, and a
+   * Sandbox chat gets none). A skill attached to a single prompt goes only with
+   * that message.
    */
-  workMode?: import('./work-modes.js').WorkModeId;
+  approachSkills?: string[];
+  /** Ids of the saved prompts (`AppSettings.prompts`) added to this chat's system prompt (Mode panel, Approach > Saved prompt). */
+  savedPromptIds?: string[];
   /** Chat or image generation; absent means `multimodal`. */
   chatType?: ChatType;
   /** Settings for an image-generation chat. */
   imageParams?: ImageChatParams;
+  /** Settings for a voice chat (`chatType: 'voice'`). */
+  voiceParams?: Partial<VoiceChatParams>;
+  /**
+   * Live translation: while set, every message is what one of two people said, in either language, and
+   * each reply is only its translation into the other. Stays on until it is turned off (null).
+   */
+  interpret?: import('./voice.js').Interpret | null;
+  /** Whether the Configurations panel is unfolded in the message box (Voice, Photo and Video chats). Absent: open, unless the window is short. */
+  configurationsOpen?: boolean;
   /**
    * Legacy per-chat reasoning preference, retained for saved-session compatibility.
    * Ignored by the engine. Thinking is on, with local model overrides under Expert.
@@ -608,6 +1109,10 @@ export interface Session {
    * approval; the user can take one back from the Permissions menu.
    */
   knownRecipients?: string[];
+  /** What the person did with each automation this chat proposed, by the proposing call's id. */
+  automationAnswers?: Record<string, import('./workflows.js').AutomationAnswer>;
+  /** This chat looks into why a run stopped (`workflow:look`): it only reads, and proposes changes to this automation alone. */
+  automationFix?: { workflowId: string; runId: string };
   /** Connector kinds whose context this chat's turns do not fetch. */
   disabledConnectors?: string[];
   /**
@@ -623,10 +1128,26 @@ export interface Session {
    * files only) or `off`. Unset is `rules`.
    */
   guidance?: GuidanceLevel;
-  /** How this chat's turns reach their tools: a tool list, or code mode. Unset is `list`. */
+  /**
+   * Whether this chat's agent may search and read the person's other saved
+   * chats (`search_chats`, `read_chat`). Unset is on. An incognito chat reads
+   * none whatever this says, and incognito never changes it, so turning
+   * incognito off brings the choice back.
+   */
+  readOtherChats?: boolean;
+  /** How this chat's turns reach their tools: a tool list, or code mode. Unset is code mode (`ToolApproach`). */
   toolApproach?: ToolApproach;
+  /**
+   * The saved mode this chat was put in (applied, saved from, or started in as
+   * the starred mode). The Mode panel names the chat by it, and once the chat's
+   * settings move away offers Update and Revert, rather than naming whichever
+   * mode happens to match. Unset on chats from before it was recorded.
+   */
+  savedModeId?: string;
   /** Opt this chat into coordinating work across agents. Only true enables it. */
   orchestrate?: boolean;
+  /** Overrides the delegation default for native turns. Global solo still wins. */
+  orchestrationMode?: import('./orchestration.js').OrchestrationStrategy;
   /** Offline: no tool calls, no connectors/internet (local models only). */
   offline?: boolean;
   /**
@@ -651,6 +1172,18 @@ export interface Session {
    * Unset on this computer's own chats.
    */
   home?: import('./computers.js').ChatHome;
+  /**
+   * Set when this is the saved copy of a connected computer's chat, read while that computer is
+   * away (#5097): when it was saved (ms), and how many older messages it left out. Never stored.
+   */
+  savedCopy?: { at: number; earlier?: number };
+  /**
+   * How many older messages the computer this chat was read from left out: a chat of a connected
+   * computer arrives with its newest messages only. Unset when `messages` is all of them. Never stored.
+   */
+  omittedMessages?: number;
+  /** The older messages can be read a page at a time (`session:page`). Never stored. */
+  earlierPages?: boolean;
   /** Privacy Shield: what this chat hides from a cloud model (see privacy.ts). */
   privacy?: import('./privacy.js').SessionPrivacy;
   /** Pinned to the top of the chat list. */
@@ -685,8 +1218,10 @@ export interface Session {
    * `continueAt` (epoch ms): the user asked to carry on by themselves when the
    * usage limit behind this failure resets; nekkod resumes the chat then
    * (`limit_resume.rs`). Going with the failure, it is dropped the same ways.
+   * `providerId`: whose reply a Stop stopped, so Continue on the same agent app
+   * carries on in its session instead of sending the prompt again.
    */
-  turnFailure?: { message: string; afterMessageId?: string; continueAt?: number } | null;
+  turnFailure?: { message: string; afterMessageId?: string; continueAt?: number; providerId?: string } | null;
   /**
    * The plan the agent itself wrote for this chat, via the `update_plan` tool:
    * what it decided to do after reading the request, kept live as it works.
@@ -706,6 +1241,8 @@ export interface Session {
    * once restored) means the chat is live.
    */
   archivedAt?: number | null;
+  /** Last archive or restore decision (epoch ms), independent of transcript updates. */
+  archiveChangedAt?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -756,7 +1293,7 @@ export type AgentEvent =
   | { type: 'text'; sessionId: string; delta: string }
   | { type: 'reasoning'; sessionId: string; delta: string }
   | { type: 'tool_call'; sessionId: string; call: ToolCall }
-  | { type: 'tool_approval_required'; sessionId: string; call: ToolCall; reason: string; severity: 'low' | 'medium' | 'high' }
+  | { type: 'tool_approval_required'; sessionId: string; call: ToolCall; reason: string; severity: 'low' | 'medium' | 'high'; /** What a web task's prompt is about (`web-task.ts`); check it with `parseWebTaskAsk`. */ webTask?: unknown; /** The Mac app a prompt is about (`system-permission.ts`); check it with `parseSystemPermissionAsk`. */ systemPermission?: unknown }
   | { type: 'tool_result'; sessionId: string; result: ToolResult }
   /** The agent stopped to ask before carrying on. See `ask.ts`. */
   | { type: 'question'; sessionId: string; request: import('./ask.js').AskRequest }
@@ -784,6 +1321,13 @@ export type AgentEvent =
        */
       outputMs?: number;
     }
+  /**
+   * One model call's tokens, as the call streams: the live token rate in the
+   * chat's activity row sums these. Every engine sends them (Claude Code only
+   * reports `usage` once its turn ends), a call may arrive in parts, and none
+   * is recorded: `usage` stays the turn's record.
+   */
+  | { type: 'call_usage'; sessionId: string; inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; outputTokens: number }
   /** An image-generation turn moved on: loading the model, then generating. */
   | { type: 'image_status'; sessionId: string; stage: 'loading' | 'generating'; label: string }
   | {
@@ -799,7 +1343,11 @@ export type AgentEvent =
       /** Tool round trips the reply took. */
       steps?: number;
     }
-  | { type: 'error'; sessionId: string; message: string }
+  /**
+   * `providerId`: the provider that handled the failed turn, when known. Older engines omit it.
+   * `interruptedByMessage`: the user's new message stopped the turn, so nothing failed.
+   */
+  | { type: 'error'; sessionId: string; message: string; providerId?: string; interruptedByMessage?: boolean }
   /**
    * A model call failed in a way worth trying again (the provider was
    * overloaded, a stream went quiet, the network dropped) and the loop is about
@@ -836,7 +1384,7 @@ export type AgentEvent =
    * (then re-read it), and never sent to a phone. A listener may apply it to a
    * summary it already has instead of reading the list again.
    */
-  | { type: 'session_meta'; sessionId: string; connectivityNotice?: ConnectivityNotice; summary?: Record<string, unknown> }
+  | { type: 'session_meta'; sessionId: string; turnStarted?: boolean; connectivityNotice?: ConnectivityNotice; summary?: Record<string, unknown> }
   /**
    * A Claude Agent chat's Claude Code now runs `tasks` background tasks (shell
    * commands, sub-agents). It keeps working after the turn's `done` and wakes
@@ -880,12 +1428,20 @@ export type AgentEvent =
  */
 export interface PendingInput {
   sessionId: string;
+  /** Another program started this chat (the API server), so no chat list has it: the Automations page asks instead. */
+  apiCreated?: boolean;
+  /** That chat's name, for the app's window and the Local Web UI. */
+  title?: string;
   /** A tool call waiting on approve/deny. */
   approval?: {
     call: ToolCall;
     reason: string;
     severity: 'low' | 'medium' | 'high';
     requestedAt: number;
+    /** What a web task's prompt is about (`web-task.ts`). */
+    webTask?: unknown;
+    /** The Mac app a prompt is about (`system-permission.ts`). */
+    systemPermission?: unknown;
   };
   /** An `ask_user` call waiting on answers. */
   question?: import('./ask.js').AskRequest;
@@ -909,6 +1465,71 @@ export interface SecretRequest {
   reason: string;
   requestedAt: number;
 }
+
+/** One thing a secure run card asks for (spec/chat/secure-run-card.md). */
+export interface SecureRunField {
+  kind: 'file' | 'secret' | 'text';
+  name: string;
+  label: string;
+  /** Where to get it, always https. */
+  link?: string;
+  /** Fill this text field from that file field's name; `*` in the pattern is the value. */
+  from?: { field: string; pattern: string };
+}
+
+/** A `secure-run` block the engine will run, with its blanks. */
+export interface SecureRunCard {
+  title: string;
+  fields: SecureRunField[];
+  command: string;
+  program: string;
+  input?: string;
+  /** Fields the command gets as environment variables. */
+  env: string[];
+  /** Keys Hypergate holds for it, by service or credential id. */
+  uses?: string[];
+  /** Where a web tool sends the values. */
+  host?: string;
+}
+
+export interface SecureRunState {
+  status: 'open' | 'running' | 'worked' | 'failed' | 'stopped' | 'skipped';
+  startedAt?: number;
+  endedAt?: number | null;
+  exitCode?: number | null;
+  /** Redacted by the engine. */
+  output?: string;
+  /** Values a failed run left for another try, by field: never the value. */
+  kept?: Record<string, { fileName?: string | null; bytes: number }>;
+  /** Values are on their way to Hypergate, which may be asking for Touch ID. */
+  saving?: boolean;
+  /** What became of each value the person asked Hypergate to keep. */
+  saved?: { label: string; error?: string | null }[];
+  /** The files a run that worked used, which can go to the Trash. */
+  files?: { field: string; fileName?: string | null; trashed: boolean; error?: string | null }[];
+}
+
+/** A key the card takes from Hypergate. `ask`: stored, not allowed for Nekko Agent yet. */
+export interface SecureRunKey {
+  use: string;
+  name: string;
+  state: 'ready' | 'ask' | 'missing' | 'several' | 'stopped' | 'unpaired';
+}
+
+export type SecureRunView = {
+  refused: string;
+  /** What to tell the agent, while the block is the agent's to fix and the person has said nothing since. */
+  fix?: string | null;
+} | {
+  card: SecureRunCard;
+  run: SecureRunState;
+  keys?: SecureRunKey[];
+  /** Secret fields Hypergate could keep. */
+  canSave?: string[];
+};
+
+/** `path`: where the chosen file is on this computer, when the window can tell. */
+export type SecureRunValue = { text: string } | { base64: string; fileName: string; path?: string };
 
 /** A secret's request tool, as the transcript shows it. */
 export const REQUEST_SECRET_TOOL = 'request_secret';
@@ -986,14 +1607,25 @@ export function hasResumableProgress(history: ChatMessage[]): boolean {
   return false;
 }
 
+/**
+ * A skill turn's record on a message or queued prompt. `name` is the first
+ * skill and `input` the user's own words, which is all an older build wrote and
+ * reads. `names` is every skill that ran, in order, when there was more than one.
+ */
+export interface SkillInvocation {
+  name: string;
+  input: string;
+  names?: string[];
+}
+
 export interface QueuePayload {
   text: string;
   /** Image data URLs attached to this queued user turn. */
   images?: string[];
   /** Video data URLs attached to this queued user turn. */
   videos?: string[];
-  /** Skill invoked for this queued user turn and the user's own input. */
-  skill?: { name: string; input: string };
+  /** Skill invoked for this queued user turn and the user's own input. `names` lists every skill when several ran. */
+  skill?: SkillInvocation;
   /**
    * The sender's id for this prompt (a phone's outbox), so a resend after a
    * dropped connection is answered without queueing it twice. Never stored in
@@ -1027,8 +1659,8 @@ export interface SendOptions {
   images?: string[];
   /** Video data URLs attached to this user turn. */
   videos?: string[];
-  /** Skill invoked for this user turn and the user's own input. */
-  skill?: { name: string; input: string };
+  /** Skill invoked for this user turn and the user's own input. `names` lists every skill when several ran. */
+  skill?: SkillInvocation;
   /** File paths the user explicitly attached as context. */
   attachedPaths?: string[];
   /**
@@ -1048,6 +1680,8 @@ export interface SendOptions {
    * ignored. See `regenerate` for the destructive alternative.
    */
   resume?: boolean;
+  /** With `resume: true`, send at most 32,000 characters of prior history text, with omissions marked. Does not rewrite history or cap instructions, tool definitions, or new turn output. Native model chats only. */
+  lightweightRecovery?: boolean;
   /**
    * Only send the last N user-turn groups to the model (the full transcript is
    * still persisted). Used by long-running run-driven turns (Goals/Training) so

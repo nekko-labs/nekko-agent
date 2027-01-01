@@ -1,4 +1,5 @@
 import type { DownloadJob, DownloadState } from '@nekko-agent/shared';
+import { tx, msg } from '../../texts.js';
 
 /**
  * Folds the per-file download jobs of one model into one download.
@@ -44,49 +45,51 @@ export function isActive(state: DownloadState): boolean {
 /** What a model's file is for, from its name. */
 export function fileRole(file: string, known?: string): FileRole {
   const name = (file.split('/').pop() ?? file).toLowerCase();
-  if (known) return { title: known, purpose: KNOWN_ROLE_PURPOSE[known.toLowerCase()] ?? 'Needed alongside the model to run it.', order: 1 };
+  if (known) return { title: known, purpose: tx(KNOWN_ROLE_PURPOSE[known.toLowerCase()] ?? msg('Needed alongside the model to run it.')), order: 1 };
 
   if (/mmproj/.test(name)) {
-    return { title: 'Vision projector', purpose: 'Lets the model see images. Text works without it.', order: 2 };
+    return { title: tx('Vision projector'), purpose: tx('Lets the model see images. Text works without it.'), order: 2 };
   }
   const shard = /-(\d{5})-of-(\d{5})\.(gguf|safetensors)$/.exec(name);
   if (shard) {
     const part = Number(shard[1]);
     const of = Number(shard[2]);
     return {
-      title: `Model weights, part ${part} of ${of}`,
-      purpose: `The model is split into ${of} files; ${of === 2 ? 'both' : `all ${of}`} are needed to load it.`,
+      title: tx('Model weights, part {part} of {total}', { part, total: of }),
+      purpose: of === 2
+        ? tx('The model is split into 2 files; both are needed to load it.')
+        : tx('The model is split into {n} files; all {n} are needed to load it.', { n: of }),
       order: 0 + part / 1000,
     };
   }
   if (/\.(gguf|safetensors|bin)$/.test(name)) {
-    return { title: 'Model weights', purpose: 'The model itself: everything it has learned.', order: 0 };
+    return { title: tx('Model weights'), purpose: tx('The model itself: everything it has learned.'), order: 0 };
   }
   if (/^chat[_-]template\.(jinja|json)$/.test(name)) {
-    return { title: 'Chat template', purpose: 'How a conversation is laid out for the model (roles, turns, tool calls).', order: 3 };
+    return { title: tx('Chat template'), purpose: tx('How a conversation is laid out for the model (roles, turns, tool calls).'), order: 3 };
   }
   if (name === 'tokenizer_config.json') {
-    return { title: 'Tokenizer settings', purpose: 'Special tokens and the chat template the tokenizer uses.', order: 4 };
+    return { title: tx('Tokenizer settings'), purpose: tx('Special tokens and the chat template the tokenizer uses.'), order: 4 };
   }
   if (['tokenizer.json', 'tokenizer.model', 'vocab.json', 'merges.txt', 'added_tokens.json', 'special_tokens_map.json'].includes(name)) {
-    return { title: 'Tokenizer', purpose: 'How text is split into the tokens the model reads and writes.', order: 4 };
+    return { title: tx('Tokenizer'), purpose: tx('How text is split into the tokens the model reads and writes.'), order: 4 };
   }
   if (name === 'generation_config.json') {
-    return { title: 'Generation defaults', purpose: "The publisher's recommended sampling settings (temperature, top-p).", order: 5 };
+    return { title: tx('Generation defaults'), purpose: tx("The publisher's recommended sampling settings (temperature, top-p)."), order: 5 };
   }
   if (name === 'config.json') {
-    return { title: 'Model config', purpose: "The model's architecture description, read by tools that load it.", order: 5 };
+    return { title: tx('Model config'), purpose: tx("The model's architecture description, read by tools that load it."), order: 5 };
   }
   if (name === 'preprocessor_config.json' || name === 'processor_config.json') {
-    return { title: 'Image preprocessing', purpose: 'How pictures are resized and normalised before the model sees them.', order: 5 };
+    return { title: tx('Image preprocessing'), purpose: tx('How pictures are resized and normalised before the model sees them.'), order: 5 };
   }
-  return { title: 'Supporting file', purpose: 'Shipped with the model and needed by some tools that load it.', order: 6 };
+  return { title: tx('Supporting file'), purpose: tx('Shipped with the model and needed by some tools that load it.'), order: 6 };
 }
 
 const KNOWN_ROLE_PURPOSE: Record<string, string> = {
-  vae: 'Turns the generated picture from its compressed form into pixels.',
-  'text encoder': 'Reads the prompt and turns it into what the image model follows.',
-  'engine update': "This engine can't read the model's tokenizer, so a newer engine build installs with it.",
+  vae: msg('Turns the generated picture from its compressed form into pixels.'),
+  'text encoder': msg('Reads the prompt and turns it into what the image model follows.'),
+  'engine update': msg("This engine can't read the model's tokenizer, so a newer engine build installs with it."),
 };
 
 /** Groups jobs by `group`, newest group first, files in role order. */
@@ -146,7 +149,7 @@ export function eta(job: { totalBytes?: number; receivedBytes: number; bytesPerS
   if (!job.totalBytes || !job.bytesPerSecond || job.bytesPerSecond < 1) return null;
   const seconds = (job.totalBytes - job.receivedBytes) / job.bytesPerSecond;
   if (seconds <= 0 || !Number.isFinite(seconds)) return null;
-  if (seconds < 90) return `${Math.round(seconds)}s left`;
-  if (seconds < 5400) return `${Math.round(seconds / 60)}m left`;
-  return `${(seconds / 3600).toFixed(1)}h left`;
+  if (seconds < 90) return tx('{n}s left', { n: Math.round(seconds) });
+  if (seconds < 5400) return tx('{n}m left', { n: Math.round(seconds / 60) });
+  return tx('{n}h left', { n: (seconds / 3600).toFixed(1) });
 }

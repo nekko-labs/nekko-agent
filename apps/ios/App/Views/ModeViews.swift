@@ -4,10 +4,10 @@ import SwiftUI
 
 // MARK: - Simple and Expert
 
-/// Simple or Detailed, at the top of the chat list's view menu and a chat's More
+/// Simple or Advanced, at the top of the chat list's view menu and a chat's More
 /// menu (2026-11-05; before, a switch in the floating pill): a chat bubble for
-/// Simple and code brackets for Detailed. Simple hides the controls
-/// Settings > Simple mode keeps to Detailed.
+/// Simple and code brackets for Advanced. Simple hides the controls
+/// Settings > Simple mode keeps to Advanced.
 struct ModeMenuPicker: View {
     @Environment(Prefs.self) private var prefs
 
@@ -16,13 +16,13 @@ struct ModeMenuPicker: View {
         Picker(selection: $prefs.expertMode) {
             Label("Simple", systemImage: Self.icon(expert: false)).tag(false)
                 .accessibilityIdentifier("mode.simple")
-            Label("Detailed", systemImage: Self.icon(expert: true)).tag(true)
+            Label("Advanced", systemImage: Self.icon(expert: true)).tag(true)
                 .accessibilityIdentifier("mode.detailed")
         } label: {
-            Text("Mode")
+            Text("Agent output")
         }
         .pickerStyle(.inline)
-        .accessibilityIdentifier("chat.mode")
+        .accessibilityIdentifier("chat.detail")
     }
 
     static func icon(expert: Bool) -> String {
@@ -46,26 +46,6 @@ struct GaugeArc: Shape {
         var p = Path()
         p.addArc(center: CGPoint(x: rect.midX, y: rect.midY), radius: r, startAngle: .degrees(150),
                  endAngle: .degrees(150 + 240 * max(0, min(1, fraction))), clockwise: false)
-        return p
-    }
-}
-
-/// A gauge's needle, pointing at `fraction` of the sweep.
-struct GaugeNeedle: Shape {
-    var fraction: Double
-
-    var animatableData: Double {
-        get { fraction }
-        set { fraction = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        let c = CGPoint(x: rect.midX, y: rect.midY)
-        let r = min(rect.width, rect.height) / 2 * 0.72
-        let a = CGFloat(Angle.degrees(150 + 240 * max(0, min(1, fraction))).radians)
-        var p = Path()
-        p.move(to: c)
-        p.addLine(to: CGPoint(x: c.x + r * cos(a), y: c.y + r * sin(a)))
         return p
     }
 }
@@ -122,30 +102,101 @@ struct RingGauge: View {
     }
 }
 
-/// How hard the model works, as a dial: one notch per level the model takes.
-/// No level (the computer's own setting) leaves the arc empty, the needle centred.
-struct EffortGauge: View {
+/// Effort runs cool to hot: sky, indigo, violet, pink, amber. The desktop
+/// Effort slider's ramp (`EFFORT_RAMP` in ChatMetrics.tsx).
+let effortRamp: [Color] = [Color(hex: 0x38BDF8), Color(hex: 0x818CF8), Color(hex: 0xA855F7), Color(hex: 0xEC4899), Color(hex: 0xF97316)]
+
+/// Lit segments take the ramp colour at their own place on it; the rest are
+/// nil. No level (the computer's own setting) lights none.
+func effortBarColors(level: Int?, count: Int) -> [Color?] {
+    (0..<max(0, count)).map { i in
+        guard let level, i <= level else { return nil }
+        let f = count > 1 ? Double(i) / Double(count - 1) : 0
+        return effortRamp[Int((f * Double(effortRamp.count - 1)).rounded())]
+    }
+}
+
+/// How hard the model works, as a thin bar: one segment per level the model
+/// takes, lit in the Effort slider's colours. Under the model chip's name it
+/// costs no width (`modelBars`); with no name it stands alone. Thin and
+/// softened so it doesn't pull the eye.
+struct EffortBar: View {
     let level: Int?
     let count: Int
-    var size: CGFloat = 24
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
 
     var body: some View {
-        let f = level.map { Double($0 + 1) / Double(max(1, count)) }
-        let width = max(2, size * 0.12)
-        ZStack {
-            GaugeArc(fraction: 1).stroke(palette.surface2, style: StrokeStyle(lineWidth: width, lineCap: .round))
-            if let f {
-                GaugeArc(fraction: f).stroke(palette.accent, style: StrokeStyle(lineWidth: width, lineCap: .round))
+        HStack(spacing: 2) {
+            ForEach(Array(effortBarColors(level: level, count: count).enumerated()), id: \.offset) { _, c in
+                RoundedRectangle(cornerRadius: 1).fill(c?.opacity(0.6) ?? palette.inkFaint.opacity(0.2))
             }
-            GaugeNeedle(fraction: f ?? 0.5)
-                .stroke(f == nil ? palette.inkFaint : palette.ink, style: StrokeStyle(lineWidth: max(1.5, size * 0.07), lineCap: .round))
-            Circle().fill(f == nil ? palette.inkFaint : palette.ink).frame(width: size * 0.16, height: size * 0.16)
         }
-        .frame(width: size, height: size)
-        .animation(reduceMotion ? nil : .snappy, value: level)
+        .frame(height: 1.5)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.15), value: level)
         .accessibilityHidden(true)
+    }
+}
+
+/// A thin continuous bar: `fraction` of it filled. The context meter, and usage limits.
+struct ThinBar: View {
+    let fraction: Double?
+    let tint: Color
+    var height: CGFloat = 2
+    var animated = true
+    @Environment(\.palette) private var palette
+    @Environment(\.reduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(palette.inkFaint.opacity(0.25))
+                if let fraction {
+                    Capsule().fill(tint).frame(width: g.size.width * min(1, max(0, fraction)))
+                        .animation(animated && !reduceMotion ? .easeOut(duration: 0.3) : nil, value: fraction)
+                }
+            }
+        }
+        .frame(height: height)
+    }
+}
+
+/// The model chip's two thin bars (#5571): effort in steps, then how much of the tightest usage limit is
+/// spent, continuous and coloured by how close it is. Either is left out when there is nothing to show.
+struct ModelBars: View {
+    let level: Int?
+    let count: Int
+    let usage: LimitLine?
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        VStack(spacing: 2) {
+            if count > 0 { EffortBar(level: level, count: count) }
+            if let usage { ThinBar(fraction: Double(usage.percent) / 100, tint: palette.limitTone(usage.level), height: 1.5) }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// The bars hang under this content (the model chip's name) and cost it no space.
+    func modelBars(_ bars: ModelBars?) -> some View {
+        overlay(alignment: .bottom) { bars.alignmentGuide(.bottom) { $0[.top] - 1.5 } }
+    }
+
+    /// Keep a provider of the active computer current while this shows (`ComputersStore.watchProvider`).
+    func watchingProvider(_ id: String?) -> some View { modifier(ProviderWatch(id: id)) }
+}
+
+private struct ProviderWatch: ViewModifier {
+    let id: String?
+    @Environment(ComputersStore.self) private var store
+
+    func body(content: Content) -> some View {
+        let online = store.conn == .online
+        content.task(id: [id, store.activeId, online ? "online" : nil]) {
+            if let id, online { await store.watchProvider(id) }
+        }
     }
 }
 
@@ -160,41 +211,20 @@ func effortLabel(_ e: Effort) -> String {
     }
 }
 
-// MARK: - Asks first
-
-/// Simple's view of the tool policy: one plain choice beside the model. Same
-/// values and behaviour as More > Tool policy in Expert.
-struct AsksFirstMenu: View {
-    let chat: ChatModel
-    /// Simple puts it in the composer's bottom row as just its icon, as the desktop does (#2448).
-    var iconOnly = false
-    @Environment(AppModel.self) private var app
-    @Environment(ComputersStore.self) private var store
-    @Environment(\.palette) private var palette
-    @State private var failed: String?
-
-    private var mode: PcSettings.ChatMode {
-        chat.session?.mode.flatMap(PcSettings.ChatMode.init(rawValue:)) ?? app.prefs.newChatTools(computer: store.activeId, settings: store.pcSettings)
-    }
-
-    var body: some View {
-        ToolPolicyPicker(selection: Binding(get: { mode }, set: { m in
-            Task { do { try await chat.setOptions(mode: m) } catch { failed = error.localizedDescription } }
-        }), iconOnly: iconOnly)
-        .disabled(chat.savedAt != nil)
-        .accessibilityIdentifier("chat.asksFirst")
-        .alert("Couldn’t change it", isPresented: Binding(get: { failed != nil }, set: { if !$0 { failed = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(failed ?? "") }
-    }
-}
-
 // MARK: - Model and effort
 
-/// The composer's one control for the chat's model and effort: a small effort
-/// dial and the model's name. Opens the dropdown that changes both.
+/// Provider identity matters: the same id can have a different ladder on another account.
+@MainActor
+func catalogEffort(_ store: ComputersStore, _ providerId: String?, _ modelId: String?) -> ModelEffort? {
+    guard let providerId, let modelId else { return nil }
+    return store.models[providerId]?.first { $0.id == modelId }?.effort
+}
+
+/// The chat's model, with its effort as a thin bar under the name: a chip that opens the model picker,
+/// which holds the effort slider too.
 struct ModelEffortButton: View {
     let chat: ChatModel
+    @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
     @Environment(Prefs.self) private var prefs
     @State private var open = false
@@ -205,29 +235,34 @@ struct ModelEffortButton: View {
     }
 
     var body: some View {
-        let levels = Effort.levels(for: chat.modelId ?? "")
+        let levels = catalogEffort(store, chat.providerId, chat.modelId)?.levels ?? []
         let level = chat.effort.flatMap { levels.firstIndex(of: $0) }
-        let name = chat.modelName ?? String(localized: "Choose a model")
+        let name = !chat.isImageChat && chat.session?.modelId == autoModelId ? String(localized: "Auto") : chat.modelName ?? String(localized: "Choose a model")
         let parts = Self.parts(prefs, chat)
-        Button { open = true } label: {
-            HStack(spacing: 6) {
-                // The dial stays visible in either mode when effort is enabled.
-                if parts.effort { EffortGauge(level: level, count: levels.count, size: 16) }
-                if parts.model { Text(name).font(.footnote.weight(.medium)).foregroundStyle(palette.ink).lineLimit(1).truncationMode(.middle) }
-                Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(palette.inkFaint)
+        let showEffort = parts.effort && !levels.isEmpty
+        let usage = chat.isImageChat ? nil : LimitLine.tightest(chat.providerId.flatMap { store.limits[$0] }, modelId: chat.modelId)
+        let effort = showEffort ? level.map { effortLabel(levels[$0]) } ?? String(localized: "Computer default") : nil
+        let bars = ModelBars(level: level, count: showEffort ? levels.count : 0, usage: usage)
+        if parts.model || showEffort {
+            Button { open = true } label: {
+                HStack(spacing: 5) {
+                    if parts.model {
+                        Text(name).foregroundStyle(palette.ink).lineLimit(1).truncationMode(.middle)
+                    } else {
+                        bars.frame(width: 28)
+                    }
+                    ChipCaret()
+                }
+                .modelBars(parts.model ? bars : nil)
+                .font(.footnote.weight(.medium))
+                .liftedChip(open: open)
             }
-            .padding(.leading, 4).padding(.trailing, 8)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(chat.savedAt != nil)
-        .accessibilityLabel(chat.isImageChat ? "Image settings" : "Model and effort")
-        .accessibilityValue(chat.isImageChat ? name : "\(name), \(chat.effort.map(effortLabel) ?? String(localized: "Computer default"))")
-        .accessibilityIdentifier("chat.modelEffort")
-        .popover(isPresented: $open, arrowEdge: .bottom) {
-            if chat.isImageChat { ImageChatSettingsSheet(chat: chat) }
-            else { ModelEffortPanel(chat: chat).presentationCompactAdaptation(.popover) }
+            .buttonStyle(.plain)
+            .disabled(chat.savedAt != nil)
+            .accessibilityLabel(showEffort ? "Model and effort" : "Model")
+            .accessibilityValue([name, effort, usage?.spoken].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityIdentifier("chat.modelEffort")
+            .sheet(isPresented: $open) { ChatModelPicker(chat: chat) }
         }
     }
 }
@@ -424,272 +459,169 @@ struct ChatGrantsList: View {
     }
 }
 
-/// The chat's model, and its effort on a slider with one stop per level: a
-/// small dropdown under the composer's control.
-struct ModelEffortPanel: View {
+/// Keep the model and its effort in sync with the acknowledged session options.
+struct ChatModelPicker: View {
     let chat: ChatModel
-    @Environment(ComputersStore.self) private var store
     @Environment(Prefs.self) private var prefs
-    @Environment(\.palette) private var palette
-    @State private var picking = false
-    @State private var choosingTools = false
-    @State private var choosingGrants = false
+    @State private var saving = false
     @State private var error: String?
-    @State private var busy: Effort?
-
-    private func runOption(_ option: RunOption) -> some View {
-        RunOptionRow(option: option, value: chat.runOptions[option.key]) { value in
-            error = nil
-            Task {
-                do { try await chat.setRunOption(option.key, value) } catch { self.error = error.localizedDescription }
-            }
-        }
-    }
 
     var body: some View {
-        let levels = Effort.levels(for: chat.modelId ?? "")
-        let level = chat.effort.flatMap { levels.firstIndex(of: $0) }
-        let computer = store.active?.name ?? String(localized: "your computer")
-        let parts = ModelEffortButton.parts(prefs, chat)
-        VStack(alignment: .leading, spacing: 14) {
-            if parts.model {
-                Button { picking = true } label: {
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Model").font(.caption2.weight(.semibold)).foregroundStyle(palette.inkFaint)
-                            Text(chat.modelName ?? String(localized: "Choose a model")).font(.subheadline.weight(.medium))
-                                .foregroundStyle(palette.ink).lineLimit(1).truncationMode(.middle)
-                        }
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(palette.inkFaint)
-                    }
-                    .frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("modelEffort.model")
-            }
-            if parts.model && parts.effort { Divider() }
-            if parts.effort {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("Effort").font(.caption2.weight(.semibold)).foregroundStyle(palette.inkFaint)
-                        Spacer()
-                        Text(chat.effort.map(effortLabel) ?? String(localized: "Computer default"))
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(level == nil ? palette.inkSoft : palette.ink)
-                    }
-                    EffortSlider(levels: levels, level: level, busy: busy, set: set)
-                    Text(chat.effort == nil
-                         ? "Following \(computer)’s effort setting. Higher effort thinks longer and spends more tokens."
-                         : "Higher effort thinks longer and spends more tokens.")
-                        .font(.caption2).foregroundStyle(palette.inkSoft).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            if prefs.shows("run-settings") {
-                Divider()
-                Text("Run settings").font(.caption2.weight(.semibold)).foregroundStyle(palette.inkFaint)
-                ForEach(RunOption.all.filter { !$0.isApproach }, content: runOption)
-                Text("Approach").font(.caption2.weight(.semibold)).foregroundStyle(palette.inkFaint)
-                ForEach(RunOption.all.filter(\.isApproach), content: runOption)
-                Button { choosingTools = true } label: {
-                    HStack {
-                        Text("Tools").foregroundStyle(palette.ink)
-                        Spacer(minLength: 8)
-                        if !chat.disabledTools.isEmpty {
-                            Text("\(chat.disabledTools.count) off").font(.subheadline).foregroundStyle(palette.inkSoft)
-                        }
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(palette.inkFaint)
-                    }
-                    .frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("run.disabledTools")
-            }
-            // What this chat stopped asking about (decisions 0054, 0063), whatever the
-            // controls shown: taking one back is a safety action, not a run setting.
-            if chat.hasGrants {
-                Divider()
-                Button { choosingGrants = true } label: {
-                    HStack {
-                        Text("Allowed without asking").foregroundStyle(palette.ink)
-                        Spacer(minLength: 8)
-                        Text("\(chat.allowedMcpTools.count + chat.knownRecipients.count)").font(.subheadline).foregroundStyle(palette.inkSoft)
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(palette.inkFaint)
-                    }
-                    .frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("run.grants")
-            }
-            if let error {
-                Label(error, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(palette.danger)
-            }
-        }
-        .padding(16)
-        .frame(width: 300)
-        .sheet(isPresented: $picking) {
-            ModelPicker(selected: (chat.providerId, chat.modelId)) { p, m in
-                Task {
-                    do { try await chat.setOptions(providerId: p, modelId: m) } catch { self.error = error.localizedDescription }
-                }
-            }
-        }
-        .sheet(isPresented: $choosingTools) {
-            ToolsList(load: { try await chat.tools() }, disabled: { chat.disabledTools }, set: { try await chat.setTool($0, on: $1) })
-        }
-        .sheet(isPresented: $choosingGrants) {
-            ChatGrantsList(tools: { chat.allowedMcpTools }, recipients: { chat.knownRecipients },
-                           revokeTool: { try await chat.revokeAlwaysAllowed($0) },
-                           forgetRecipient: { try await chat.forgetRecipient($0) })
-        }
-        .task { await store.loadAllModels() }
+        let setEffort: ((Effort) -> Void)? = prefs.shows("effort") ? { chooseEffort($0) } : nil
+        let failed = Binding<Bool>(get: { error != nil }, set: { if !$0 { error = nil } })
+        ModelPicker(selected: (chat.providerId, chat.modelId), effort: chat.effort,
+                    setEffort: setEffort, pick: choose)
+            .disabled(saving)
+            .alert("Could not change chat options", isPresented: failed) {
+                Button("OK") { error = nil }
+            } message: { Text(error ?? "") }
     }
 
-    private func set(_ e: Effort) {
-        guard e != chat.effort else { return }
-        busy = e
-        error = nil
+    private func choose(_ provider: String, _ model: String) {
+        save { try await chat.setOptions(providerId: provider, modelId: model) }
+    }
+
+    private func chooseEffort(_ value: Effort) {
+        guard value != chat.effort else { return }
+        save { try await chat.setOptions(effort: value) }
+    }
+
+    private func save(_ action: @escaping @MainActor () async throws -> Void) {
+        guard !saving else { return }
+        saving = true
         Task {
-            do { try await chat.setOptions(effort: e) } catch { self.error = error.localizedDescription }
-            busy = nil
+            defer { saving = false }
+            do { try await action() } catch { self.error = error.localizedDescription }
         }
     }
 }
 
-/// Effort as a bar that snaps to the model's levels: the part left of the
-/// thumb fills with a gradient that deepens toward it and with each level,
-/// with faint speed lines drifting through it. No level (the computer's own
-/// setting) leaves the bar empty and the thumb faint in the middle.
+/// Effort in the foot of the model picker, after the desktop's `EffortSection`: the label, then the slider
+/// with the level under it.
+struct PickerEffort: View {
+    let modelEffort: ModelEffort
+    let effort: Effort?
+    var set: (Effort) -> Void
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let levels = modelEffort.levels
+        HStack(alignment: .top, spacing: 16) {
+            Text("Effort").font(.subheadline.weight(.semibold)).foregroundStyle(palette.inkSoft).frame(height: 44)
+            EffortSlider(levels: levels, level: effort.flatMap { levels.firstIndex(of: $0) }, recommended: modelEffort.default, set: set)
+                .id(levels)
+        }
+    }
+}
+
+/// Effort as the desktop's stepped track (`.effort-track`): the part left of a thin pill handle fills with
+/// the ramp up to the level's own colour, the rest is quiet, every other level is a dot on either side of it, and hot
+/// levels glow. The level reads right under it. No level (the computer's own setting) shows an empty track.
 struct EffortSlider: View {
     let levels: [Effort]
     let level: Int?
-    var busy: Effort?
+    var recommended: Effort? = nil
     var set: (Effort) -> Void
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     /// The stop under a finger mid-drag.
     @State private var dragged: Int?
 
+    private static let handle: CGFloat = 4
+    private static let gap: CGFloat = 4
+
     var body: some View {
-        let count = max(1, levels.count)
+        let count = levels.count
         let shown = dragged ?? level
-        VStack(spacing: 6) {
-            GeometryReader { geo in
-                let w = geo.size.width
-                let x = Self.x(shown, count: count, width: w)
-                let t = shown.map { Double($0 + 1) / Double(count) } ?? 0
-                ZStack(alignment: .leading) {
-                    Capsule().fill(palette.surface2).frame(height: 8)
-                    if shown != nil {
-                        ZStack {
-                            LinearGradient(colors: [palette.accent.opacity(0.12 + 0.18 * t), palette.accent.opacity(0.45 + 0.55 * t)],
-                                           startPoint: .leading, endPoint: .trailing)
-                            if !reduceMotion { SpeedLines(intensity: t) }
-                        }
-                        .frame(width: x, height: 8)
-                        .clipShape(Capsule())
-                    }
-                    ForEach(0..<count, id: \.self) { i in
-                        Circle().fill(i <= (shown ?? -1) ? palette.onAccent.opacity(0.7) : palette.inkFaint.opacity(0.5))
-                            .frame(width: 3, height: 3)
-                            .position(x: Self.x(i, count: count, width: w), y: 12)
-                    }
-                    Circle().fill(.white)
-                        .overlay(Circle().stroke(shown == nil ? palette.line : palette.accent, lineWidth: 2))
-                        .overlay { if busy != nil { ProgressView().controlSize(.mini) } }
-                        .frame(width: 20, height: 20)
-                        .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
-                        .position(x: x, y: 12)
+        let color = shown.flatMap { effortBarColors(level: $0, count: count)[$0] } ?? palette.inkFaint
+        VStack(alignment: .leading, spacing: 0) {
+            GeometryReader { geo in track(shown, count: count, color: color, width: geo.size.width) }
+                .frame(height: 44)
+                .accessibilityElement()
+                .accessibilityLabel("Effort")
+                .accessibilityValue(name(level))
+                .accessibilityAdjustableAction { dir in
+                    let next = level.map { dir == .increment ? min(count - 1, $0 + 1) : max(0, $0 - 1) } ?? 0
+                    if levels.indices.contains(next) { set(levels[next]) }
                 }
-                .frame(height: 24)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0)
-                    .onChanged { v in dragged = Self.index(at: v.location.x, count: count, width: w) }
-                    .onEnded { v in
-                        let i = Self.index(at: v.location.x, count: count, width: w)
-                        dragged = nil
-                        if levels.indices.contains(i) { set(levels[i]) }
-                    })
-                .animation(.snappy(duration: 0.2), value: shown)
-            }
-            .frame(height: 24)
-            .accessibilityElement()
-            .accessibilityLabel("Effort")
-            .accessibilityValue(level.map { effortLabel(levels[$0]) } ?? String(localized: "Computer default"))
-            .accessibilityAdjustableAction { dir in
-                let now = level ?? (count - 1) / 2
-                let next = dir == .increment ? min(count - 1, now + 1) : max(0, now - 1)
-                if levels.indices.contains(next) { set(levels[next]) }
-            }
-            .accessibilityIdentifier("modelEffort.slider")
-            HStack(spacing: 0) {
-                ForEach(Array(levels.enumerated()), id: \.element) { i, e in
-                    Button { set(e) } label: {
-                        Text(effortLabel(e)).font(.caption2.weight(i == level ? .semibold : .regular))
-                            .foregroundStyle(i == level ? palette.accent : palette.inkSoft)
-                            .lineLimit(1).minimumScaleFactor(0.6)
-                            .frame(maxWidth: .infinity, minHeight: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(busy != nil)
-                    .accessibilityAddTraits(i == level ? .isSelected : [])
-                    .accessibilityIdentifier("modelEffort.\(e.rawValue)")
+                .accessibilityIdentifier("modelEffort.slider")
+            HStack(spacing: 8) {
+                // The ramp colour over the text's own, so a light sky or amber still reads.
+                Text(name(shown)).foregroundStyle(shown == nil ? palette.inkSoft : palette.ink)
+                    .overlay { if shown != nil { Text(name(shown)).foregroundStyle(color.opacity(0.75)).accessibilityHidden(true) } }
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("modelEffort.level")
+                Spacer(minLength: 0)
+                if let recommended {
+                    Text("\(effortLabel(recommended)) (Recommended)").font(.caption).foregroundStyle(palette.inkSoft)
                 }
             }
+            .lineLimit(1).minimumScaleFactor(0.8)
         }
     }
 
-    /// Stop `i` sits over the middle of its label's column; nil sits in the middle of the bar.
-    static func x(_ i: Int?, count: Int, width: CGFloat) -> CGFloat {
-        guard let i else { return width / 2 }
-        return (CGFloat(i) + 0.5) * width / CGFloat(max(1, count))
+    private func name(_ i: Int?) -> String { i.map { effortLabel(levels[$0]) } ?? String(localized: "Computer default") }
+
+    private func track(_ shown: Int?, count: Int, color: Color, width w: CGFloat) -> some View {
+        let x = Self.x(shown ?? 0, count: count, width: w)
+        let edge = Self.handle / 2 + Self.gap
+        let restFrom = shown == nil ? 0 : min(w, x + edge)
+        let hot = Double(shown ?? 0) / Double(max(1, count - 1))
+        return ZStack(alignment: .topLeading) {
+            if shown != nil {
+                if hot >= 0.75, count >= 4 {
+                    Capsule().fill(color).frame(width: x, height: 14).blur(radius: 8).opacity(hot == 1 ? 0.45 : 0.25).offset(y: 15)
+                }
+                Capsule().fill(LinearGradient(colors: [effortRamp[0], color], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(0, x - edge), height: 6).offset(y: 19)
+            }
+            Capsule().fill(palette.surface2).frame(width: w - restFrom, height: 6).offset(x: restFrom, y: 19)
+            // Every level but the handle's: the ones behind it show where to go back to.
+            ForEach(Self.dots(shown: shown, count: count), id: \.self) { i in
+                Circle().fill(i < (shown ?? 0) ? Self.filledDot : palette.inkFaint.opacity(0.6))
+                    .frame(width: 3, height: 3).position(x: Self.x(i, count: count, width: w), y: 22)
+            }
+            if shown != nil {
+                Capsule().fill(color).frame(width: Self.handle, height: dragged == nil ? 20 : 24).position(x: x, y: 22)
+            }
+        }
+        .frame(width: w, height: 44, alignment: .topLeading)
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { v in dragged = Self.index(at: v.location.x, count: count, width: w) }
+            .onEnded { v in
+                let i = Self.index(at: v.location.x, count: count, width: w)
+                dragged = nil
+                if levels.indices.contains(i) { set(levels[i]) }
+            })
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: shown)
+    }
+
+    /// Dark on the fill in both themes: the ramp runs from sky to orange, where white would disappear.
+    private static let filledDot = Color(hex: 0x17171D).opacity(0.8)
+
+    /// The levels that show a dot: all of them, less the one under the handle.
+    static func dots(shown: Int?, count: Int) -> [Int] { (0..<max(0, count)).filter { $0 != shown } }
+
+    /// A stop's centre: the first and last sit half the handle in from the track's ends.
+    static func x(_ i: Int, count: Int, width: CGFloat) -> CGFloat {
+        handle / 2 + (width - handle) * CGFloat(i) / CGFloat(max(1, count - 1))
     }
 
     /// The stop nearest `x`.
     static func index(at x: CGFloat, count: Int, width: CGFloat) -> Int {
-        guard width > 0 else { return 0 }
-        return min(count - 1, max(0, Int(x / (width / CGFloat(max(1, count))))))
-    }
-}
-
-/// Thin light streaks drifting left to right, faster and brighter as `intensity` (0...1) rises.
-struct SpeedLines: View {
-    let intensity: Double
-
-    var body: some View {
-        TimelineView(.animation) { tl in
-            Canvas { ctx, size in
-                let now = tl.date.timeIntervalSinceReferenceDate
-                let speed = 18 + 70 * intensity
-                for i in 0..<7 {
-                    let seed = Double(i) * 0.6180339887
-                    let length = 5 + 9 * (seed.truncatingRemainder(dividingBy: 1))
-                    let span = size.width + length
-                    let x = (now * speed * (0.7 + 0.6 * seed.truncatingRemainder(dividingBy: 1)) + seed * span)
-                        .truncatingRemainder(dividingBy: span) - length
-                    let y = size.height * (0.25 + 0.5 * (Double(i * 3 % 7) / 6))
-                    var p = Path()
-                    p.move(to: CGPoint(x: x, y: y))
-                    p.addLine(to: CGPoint(x: x + length, y: y))
-                    ctx.stroke(p, with: .color(.white.opacity(0.25 + 0.35 * intensity)), style: StrokeStyle(lineWidth: 1, lineCap: .round))
-                }
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        guard width > handle, count > 1 else { return 0 }
+        return min(count - 1, max(0, Int(((x - handle / 2) / (width - handle) * CGFloat(count - 1)).rounded())))
     }
 }
 
 // MARK: - Context
 
-/// The context window in the composer's details row, in a chat and in New chat, as the
-/// desktop's `ContextGauge`: a ring that fills as the window does and, in Expert, the count.
-/// Tap for the breakdown.
+/// The context window at the end of the composer's row, in a chat and in New chat, as the desktop's
+/// `ContextGauge`: the count, with a thin bar under it that fills as the window does. Tap for the breakdown.
 struct ContextGauge: View {
     let reading: ContextReading?
-    /// Expert shows the count beside the ring; Simple keeps it in the breakdown.
-    var countShown = true
-    /// Off while a reply streams, so the ring doesn't animate per step.
+    /// Off while a reply streams, so the bar doesn't animate per step.
     var animated = true
     @Environment(\.palette) private var palette
     @State private var open = false
@@ -697,22 +629,11 @@ struct ContextGauge: View {
     var body: some View {
         let tone = reading?.tone ?? .ok
         Button { open = true } label: {
-            HStack(spacing: 6) {
-                ZStack {
-                    Circle().stroke(palette.surface2, lineWidth: 3)
-                    if let fraction = reading?.fraction {
-                        Circle().trim(from: 0, to: fraction)
-                            .stroke(palette.contextTone(tone), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                            .animation(animated ? .easeOut(duration: 0.3) : nil, value: fraction)
-                    }
+            Text(reading?.count ?? "–").font(.caption.monospacedDigit()).lineLimit(1).fixedSize()
+                .foregroundStyle(tone == .ok ? palette.inkSoft : palette.contextTone(tone))
+                .overlay(alignment: .bottom) {
+                    ThinBar(fraction: reading?.fraction, tint: palette.contextTone(tone), animated: animated).offset(y: 4)
                 }
-                .frame(width: 14, height: 14)
-                if countShown {
-                    Text(reading?.count ?? "–").font(.caption.monospacedDigit())
-                        .foregroundStyle(tone == .ok ? palette.inkSoft : palette.contextTone(tone))
-                }
-            }
             .padding(.horizontal, 8)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
@@ -733,8 +654,17 @@ struct ContextGauge: View {
 }
 
 extension Palette {
-    /// The ring's colours (`fillTone`): success, then warning from 60%, danger from 85%.
+    /// The bar's colours (`fillTone`): success, then warning from 60%, danger from 85%.
     func contextTone(_ t: MonitorTone) -> Color { t == .ok ? success : tone(t) }
+
+    /// A usage limit's bar: plenty left, close to it, reached.
+    func limitTone(_ level: LimitLine.Level) -> Color {
+        switch level {
+        case .quiet: success
+        case .near: warning
+        case .reached: danger
+        }
+    }
 
     /// A context source's colour, as the desktop's `SOURCE_META` gives it.
     func contextSource(_ s: String) -> Color {

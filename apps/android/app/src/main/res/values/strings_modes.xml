@@ -4,7 +4,7 @@
     <!-- Renamed permission copy is temporarily English-only (#2095). Remove translatable=false when retranslated; old localized keys are not used. -->
     <string name="your_computer">your computer</string>
     <string name="mode_simple">Simple</string>
-    <string name="mode_expert">Detailed</string>
+    <string name="mode_expert">Advanced</string>
     <string name="effort_low">Low</string>
     <string name="effort_medium">Medium</string>
     <string name="effort_normal">Normal</string>

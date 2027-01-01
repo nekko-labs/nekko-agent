@@ -224,6 +224,7 @@ final class BeyondTests: XCTestCase {
         XCTAssertEqual(id, "s_fork")
         XCTAssertEqual(c.callsTo(Channels.sessionFork).last, [.string("s1"), .string("u1")])
         XCTAssertEqual(s.drafts.draft("s_fork").text, "Find the bug", "the forked prompt waits in the new chat's message box")
+        XCTAssertEqual(s.drafts.draft("s_fork").images, ["data:image/jpeg;base64,AAAA"], "its photos come along; one the computer kept back stays out")
         _ = try await chat.fork(from: last)
         XCTAssertEqual(c.callsTo(Channels.sessionFork).last, [.string("s1")])
     }
@@ -248,7 +249,7 @@ final class BeyondTests: XCTestCase {
         XCTAssertTrue(ChatSearch.matches(s.summaries, "nothing like it").isEmpty)
     }
 
-    func testAutomationsListAndRunNowOnly() async throws {
+    func testAutomationsListOnlyReads() async throws {
         let (s, c) = try await makeStore()
         let a = AutomationsModel(store: s)
         await a.load()
@@ -258,20 +259,8 @@ final class BeyondTests: XCTestCase {
         XCTAssertEqual(a.tasks[0].lastResult, "All 40 passed.")
         XCTAssertEqual(a.workflows.map(\.name), ["Review PRs"])
         XCTAssertTrue(a.paused)
-        try await a.run(task: "t1")
-        try await a.run(workflow: "w1")
-        XCTAssertEqual(c.callsTo(Channels.taskRunNow), [[.string("t1")]])
-        XCTAssertEqual(c.callsTo(Channels.workflowRun), [[.string("w1")]])
-        XCTAssertEqual(a.started, ["t1", "w1"])
-        // Only reads and Run now: nothing that makes or changes an automation.
-        XCTAssertFalse(c.calls.contains { ["task:create", "task:update", "task:delete", "workflow:update", "workflow:delete"].contains($0.0) })
-        c.status(RelayStatus(.offline))
-        await settle()
-        do {
-            try await a.run(task: "t1")
-            XCTFail("Run now is never sent later")
-        } catch {}
-        XCTAssertEqual(c.callsTo(Channels.taskRunNow).count, 1)
+        // Only reads: nothing that makes, changes or runs an automation.
+        XCTAssertFalse(c.calls.contains { ["task:create", "task:update", "task:delete", "task:runNow", "workflow:update", "workflow:delete", "workflow:run"].contains($0.0) })
     }
 
     func testPullRequestsAreReadAndGitGoesThroughTheAgent() async throws {
@@ -298,6 +287,11 @@ final class BeyondTests: XCTestCase {
         // None to send (a photo it can't read): the viewer keeps the small copy.
         let none = try await chat.fullPhoto("u1", 1)
         XCTAssertNil(none)
+    }
+
+    func testAnIncognitoChatSaysSoInTheList() throws {
+        XCTAssertTrue(try XCTUnwrap(SessionSummary.from(["id": "s1", "incognito": true])).incognito)
+        XCTAssertFalse(try XCTUnwrap(SessionSummary.from(["id": "s2"])).incognito)
     }
 
     func testRowsLookUpTheirPullRequestsOnce() async throws {

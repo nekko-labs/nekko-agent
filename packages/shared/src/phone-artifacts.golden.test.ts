@@ -37,6 +37,17 @@ const links: Array<[unknown, string | null]> = [
   [[say('Not loopback: http://localhosté/ http://localhost%2Eevil/ http://localhost:80.evil/ http://localhost\\evil/')], null],
   ['not a list', '/p'],
   [[say('[label [nested](/tmp/n.md) x](/tmp/outer.md) [multi\nline](/tmp/m.md) [empty]() [sp](< /tmp/angle.md >)')], null],
+  [[say('Wrote `reports/strip-design.html` and `./shots/a.png`, plus `/tmp/out/b.pdf`, `C:\\out\\c.svg`, `file:///tmp/d%20e.webp`.')], '/home/me/p'],
+  [[say('Saved to reports/strip.html. Also see ../img/pic.JPG, then /tmp/x/y.gif; and C:/out/z.png!')], '/home/me/p'],
+  [[say('Bare names and prose only: index.html and `index.html` and `npm run a/b.html` and `src/app.ts` and `docs/readme.md` and `a/b.html.bak`.')], '/home/me/p'],
+  [[say('Continued: reports/a.html.bak reports/b.htmlx reports/c.html-old reports/d.html/more reports/e.html.v2 ok/f.html.')], '/home/me/p'],
+  [[say('```\nreports/fenced.html\n`reports/fenced-span.html`\n```\nafter `reports/real.html`')], '/home/me/p'],
+  [[say('Fetch https://example.com/reports/u.html or http://localhost:5173/a/b.html or file:///tmp/in-url.html then see:reports/v.html and x:/a/b.png')], '/home/me/p'],
+  [[say('Saved to reports/strip.html and `reports/code.html`; [link](reports/linked.md) ![i](img/i.png)')], null],
+  [[say('Saved to /tmp/abs/named.html and `/tmp/abs/code.svg`')], null],
+  [[say('`../../../etc/x.html` `reports/a b.html` `reports/..html` `reports//a.html` `reports/a.txt` `reports/a.md` ` reports/trim.html `')], '/home/me/p'],
+  [[say('`file://server/share/a.html` `file:///tmp/ok.svg?x=1` `C:\\Users\\me\\o.htm`')], '/home/me/p'],
+  [[{ role: 'user', content: 'see `reports/user.html`' }, { role: 'assistant', content: 'see `reports/ok.html`' }], '/home/me/p'],
 ];
 
 const paths: string[] = [

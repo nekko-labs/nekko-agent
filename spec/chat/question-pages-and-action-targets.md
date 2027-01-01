@@ -9,11 +9,11 @@ Tracked by #2079 (CTA sizing) and #2082 (questions and visible replies).
 
 ## Slim buttons for a pointer (2026-11-10)
 
-`[implemented in source; unit-tested; before/after screenshots in the PR]` Philip asked for slimmer buttons across the app. `.btn` is now 28px tall with a mouse or trackpad and keeps the 44 × 44 target only under a coarse pointer (a finger), so the Local Web UI on a phone or a touch laptop is unchanged ([decision 0079](../../docs/decisions/0079-buttons-are-slim-for-a-pointer-and-44px-for-a-finger.md)). This supersedes the first point below for `.btn` on pointer devices. Composer attachment, dictation and send/stop, and question options and Back, use the 44px target directly and are unchanged. The native iOS and Android apps keep their platforms' own target sizes.
+`[implemented in source; unit-tested; before/after screenshots in the PR]` Philip asked for slimmer buttons across the app. `.btn` is now 28px tall with a mouse or trackpad and keeps the 44 × 44 target only under a coarse pointer (a finger), so the Local Web UI on a phone or a touch laptop is unchanged ([decision 0079](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0079-buttons-are-slim-for-a-pointer-and-44px-for-a-finger.md)). This supersedes the first point below for `.btn` on pointer devices. Composer attachment, dictation and send/stop, and question options and Back, use the 44px target directly and are unchanged. The native iOS and Android apps keep their platforms' own target sizes.
 
 ## Composer bar icon buttons match the model chip (2026-11-23)
 
-`[implemented in source; unit-tested]` The composer bar's attach, dictation and send/stop buttons now follow `.btn`: 28 × 28 with a mouse or trackpad and 44 × 44 under a coarse pointer, so they match the 28px model chip beside them ([decision 0117](../../docs/decisions/0117-composer-bar-icon-buttons-are-slim-for-a-pointer.md), amending 0079). Closed, the dictation island is as wide as its button. This supersedes the previous section's "unchanged" for these three controls on pointer devices; question options and Back keep the 44px target on every device.
+`[implemented in source; unit-tested]` The composer bar's attach, dictation and send/stop buttons now follow `.btn`: 28 × 28 with a mouse or trackpad and 44 × 44 under a coarse pointer, so they match the 28px model chip beside them ([decision 0117](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0117-composer-bar-icon-buttons-are-slim-for-a-pointer.md), amending 0079). Closed, the dictation island is as wide as its button. This supersedes the previous section's "unchanged" for these three controls on pointer devices; question options and Back keep the 44px target on every device.
 
 ## Implemented in this change
 
@@ -29,6 +29,12 @@ Tracked by #2079 (CTA sizing) and #2082 (questions and visible replies).
 ## Optional photo on the first page (#3923)
 
 Desktop and Local Web UI display a reason and **Attach photo** only for an explicit photo request. The picker opens only on click. One PNG or JPEG can be staged with a preview and removed before submitting. There is no upload on selection. Answer without a photo, or use Skip to clear both the first page and its staged photo. Back preserves a staged photo; the final button says when a photo will be sent. Blank photo reasons do not change the card, and the engine does not forward unsolicited photos or external photo URLs. Native phone cards still accept their existing no-photo answers.
+
+## Optional folder requests (#4244)
+
+Ordinary questions never need folder access. The host accepts environment actions only on a question that explicitly explains why a missing folder or repository is needed. Otherwise, option labels and descriptions remain ordinary answers, even if a model filled in action fields. The ChatGPT subscription request keeps optional tool arguments optional.
+
+On desktop and Local Web UI, an offered folder is identified in the card. Selecting an option or pressing Enter on the card does not open the picker. Activate **Choose folder…** (or **Add folder** for a known location) to grant access, or choose another answer or **Skip** to continue without adding anything. Cancelling keeps the question open and adds nothing. The agent only gets an addition note on success. The shared host validation also applies to native phone clients, which retain their existing folder sheet.
 
 ## Answer visibility
 

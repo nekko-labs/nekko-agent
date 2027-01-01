@@ -1,5 +1,8 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { issueToken } from "./auth.js";
@@ -20,7 +23,7 @@ beforeEach(async () => {
 });
 afterEach(() => db.close());
 
-const app = () => buildServer({ db, allowedOrigins: [], donationRateLimit: { max: 3, windowMs: 60_000 } });
+const app = (database = db) => buildServer({ db: database, allowedOrigins: [], donationRateLimit: { max: 3, windowMs: 60_000 } });
 type App = ReturnType<typeof app>;
 
 async function user(plan: "free" | "pro" | "team" = "pro", email = `${randomBytes(4).toString("hex")}@example.com`) {
@@ -105,7 +108,7 @@ describe("storage by kind", () => {
     );
     await db.query("insert into library_shares (id, user_id, blob) values ($1, $2, $3)", ["A".repeat(22), u.id, Buffer.alloc(9)]);
     const usage = (await call(a, u.token, "GET", "/v1/sync/state")).json().usage;
-    expect(usage.parts).toEqual({ chats: 140, library: 70, revisions: 30, shares: 9 });
+    expect(usage.parts).toMatchObject({ chats: 140, library: 70, revisions: 30, shares: 9 });
   });
 });
 
@@ -336,6 +339,111 @@ describe("only a device holding the keys changes them", () => {
     const other = await user();
     expect((await call(a, other.token, "GET", `/v1/sync/objects/account/${id}`)).statusCode).toBe(404);
   });
+
+  it("returns JSON null only for an opted-in, valid, missing reach object", async () => {
+    const a = app();
+    const u = await user();
+    await setup(a, u.token);
+    const id = oid();
+    const url = `/v1/sync/objects/reach/${id}`;
+    const lookup = `${url}?missing=null`;
+    const missing = await call(a, u.token, "GET", lookup);
+    expect(missing.statusCode).toBe(200);
+    expect(missing.headers["content-type"]).toMatch(/^application\/json\b/);
+    expect(missing.body).toBe("null");
+    expect(missing.json()).toBeNull();
+
+    for (const path of [
+      url,
+      `${url}?missing=false`,
+      `/v1/sync/objects/reach/short?missing=null`,
+      `/v1/sync/objects/account/${id}?missing=null`,
+    ]) {
+      const res = await call(a, u.token, "GET", path);
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toEqual({ error: "not-found" });
+    }
+    expect((await a.inject({ method: "GET", url: lookup })).statusCode).toBe(401);
+
+    const object = { collection: "reach", objectId: id, revision: 1, keyId: 1, blob: vectors.records[1].blob };
+    const saved = await call(a, u.token, "POST", "/v1/sync/push", { objects: [object] });
+    expect(saved.json().results[0].status).toBe("ok");
+    const found = await call(a, u.token, "GET", lookup);
+    expect(found.statusCode).toBe(200);
+    expect(found.json()).toMatchObject(object);
+    expect((await call(a, u.token, "GET", url)).json()).toEqual(found.json());
+
+    const other = await user();
+    const hidden = await call(a, other.token, "GET", lookup);
+    expect(hidden.statusCode).toBe(200);
+    expect(hidden.json()).toBeNull();
+  });
+
+  it("does not turn a failed reach lookup into a missing record", async () => {
+    const u = await user();
+    const failing = app({ ...db, query: async (text, params) => {
+      if (text.includes("select octet_length(blob) as size from sync_objects")) {
+        throw new Error("timeout exceeded when trying to connect");
+      }
+      return db.query(text, params);
+    } });
+    const res = await call(failing, u.token, "GET", `/v1/sync/objects/reach/${oid()}?missing=null`);
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: "unavailable" });
+  });
+});
+
+describe("independent Library previews", () => {
+  it("defers preview bytes, isolates accounts, and replaces only the still until the file changes", async () => {
+    const a = app();
+    const u = await user();
+    await setup(a, u.token);
+    const file = { collection: "library", objectId: oid(), revision: 1, keyId: 1, blob: b64(4096) };
+    const preview = { ...file, collection: "library-preview", fileRevision: 1, blob: b64(500) };
+    const push = (...objects: object[]) => call(a, u.token, "POST", "/v1/sync/push", { objects });
+    const get = (objectIds: string[], token = u.token) => call(a, token, "POST", "/v1/sync/previews", { objectIds });
+    expect((await push(preview)).statusCode).toBe(409);
+    expect((await push(file)).statusCode).toBe(200);
+    expect((await push(preview)).statusCode).toBe(200);
+    const page = (await call(a, u.token, "GET", "/v1/sync/pull?previews=defer")).json();
+    expect(page.previewBatches).toBe(true);
+    expect(page.objects[0].blob).toBe(file.blob);
+    expect(page.objects[1]).not.toHaveProperty("blob");
+    expect(page.objects[1]).toMatchObject({ objectId: file.objectId, collection: "library-preview", revision: 1 });
+    expect((await call(a, u.token, "GET", "/v1/sync/pull")).json().objects[1].blob).toBe(preview.blob);
+    expect((await get([file.objectId], (await user()).token)).json().objects).toEqual([]);
+    expect((await get([file.objectId], "bad")).statusCode).toBe(401);
+    expect((await get([file.objectId, oid(), file.objectId])).json().objects).toMatchObject([{ blob: preview.blob }]);
+    expect((await push({ ...preview, revision: 2, blob: b64(600) })).statusCode).toBe(200);
+    const delta = (await call(a, u.token, "GET", `/v1/sync/pull?since=${page.next}&previews=defer`)).json();
+    expect(delta.objects).toMatchObject([{ collection: "library-preview", revision: 2 }]);
+    expect((await call(a, u.token, "GET", "/v1/sync/state")).json().usage).toMatchObject({ bytes: 4696, parts: { library: 4696, revisions: 0 } });
+    expect((await push(file)).json().results[0].status).toBe("conflict");
+    expect((await get([file.objectId])).json().objects[0].revision).toBe(2);
+    expect((await push({ ...file, revision: 2 })).statusCode).toBe(200);
+    expect((await get([file.objectId])).json().objects).toEqual([]);
+    expect((await push(preview)).statusCode).toBe(409);
+    expect((await call(a, u.token, "GET", "/v1/sync/state")).json().usage.bytes).toBe(8192);
+  });
+
+  it("bounds both directions and refuses mixed batches", async () => {
+    const a = app();
+    const u = await user();
+    await setup(a, u.token);
+    const files = Array.from({ length: 32 }, () => ({ collection: "library", objectId: oid(), revision: 1, keyId: 1, blob: b64(500) }));
+    const previews = files.map(f => ({ ...f, collection: "library-preview", fileRevision: 1, blob: b64(16384) }));
+    const push = (objects: object[]) => call(a, u.token, "POST", "/v1/sync/push", { objects });
+    expect((await push(files)).statusCode).toBe(200);
+    for (const bad of [[...previews, previews[0]], [files[0], previews[0]], [previews[0], previews[0]], [{ ...previews[0], blob: b64(16385) }]]) {
+      expect((await push(bad)).statusCode).toBe(400);
+    }
+    expect((await push(previews)).statusCode).toBe(200);
+    const ids = files.map(f => f.objectId);
+    for (const objectIds of [[], ["invalid"], [...ids, oid()]]) {
+      expect((await call(a, u.token, "POST", "/v1/sync/previews", { objectIds })).statusCode).toBe(400);
+    }
+    expect((await call(a, u.token, "POST", "/v1/sync/previews", { objectIds: ids })).json().objects).toHaveLength(32);
+  });
 });
 
 describe("push and pull", () => {
@@ -454,6 +562,80 @@ describe("push and pull", () => {
     }
     expect((await call(a, u.token, "GET", "/v1/sync/state")).json()).toMatchObject({ currentKeyId: null, devices: [], device: null });
     await setup(a, u.token);
+  });
+});
+
+describe("push with per-object blobs", () => {
+  it("links blobs to their revision when pushed inside the object entry", async () => {
+    const blobDir = await mkdtemp(join(tmpdir(), "nekko-sync-blobs-test-"));
+    try {
+      const a = buildServer({ db, allowedOrigins: [], donationRateLimit: { max: 3, windowMs: 60_000 }, blobStoreDir: blobDir });
+      const u = await user("pro");
+      await setup(a, u.token);
+      await db.query("insert into feature_flags (key, state) values ('library-cloud', 'on') on conflict (key) do update set state = 'on'", []);
+
+      const objId = oid();
+      const blobSize = 1000;
+      const blobData = randomBytes(blobSize);
+      const md5 = createHash("md5").update(blobData).digest("hex");
+
+      // Start, upload and complete a blob.
+      const startResp = await a.inject({
+        method: "POST", url: "/v1/sync/blobs",
+        headers: { authorization: `Bearer ${u.token}` },
+        payload: { collection: "library", objectId: objId, size: blobSize },
+      });
+      expect(startResp.statusCode).toBe(201);
+      const { id: blobId } = startResp.json() as { id: string };
+
+      const linksResp = await a.inject({
+        method: "POST", url: `/v1/sync/blobs/${blobId}/parts`,
+        headers: { authorization: `Bearer ${u.token}` },
+        payload: { parts: [{ n: 1, md5 }] },
+      });
+      const partUrl = (linksResp.json() as { links: { url: string }[] }).links[0].url;
+      await a.inject({ method: "PUT", url: partUrl, payload: blobData, headers: { "content-type": "application/octet-stream" } });
+      await a.inject({
+        method: "POST", url: `/v1/sync/blobs/${blobId}/complete`,
+        headers: { authorization: `Bearer ${u.token}` },
+        payload: { parts: [{ n: 1, etag: md5 }] },
+      });
+
+      // Push a library object with the blob id inside the object entry (per-object blobs).
+      const pushResp = await a.inject({
+        method: "POST", url: "/v1/sync/push",
+        headers: { authorization: `Bearer ${u.token}` },
+        payload: {
+          objects: [{
+            collection: "library",
+            objectId: objId,
+            revision: 1,
+            keyId: 1,
+            blob: vectors.records[1].blob,
+            blobs: [blobId],
+          }],
+        },
+      });
+      expect(pushResp.statusCode).toBe(200);
+      expect((pushResp.json() as { results: { status: string }[] }).results[0].status).toBe("ok");
+
+      // The blob must be linked to the revision.
+      const { rows } = await db.query<{ blob_id: string }>(
+        "select blob_id from sync_blob_refs where user_id = $1 and object_id = $2 and revision = 1",
+        [u.id, objId],
+      );
+      expect(rows.map(r => r.blob_id)).toContain(blobId);
+
+      // The download link must now be grantable (linked to a current revision).
+      const dlResp = await a.inject({
+        method: "POST", url: `/v1/sync/blobs/${blobId}/download`,
+        headers: { authorization: `Bearer ${u.token}` },
+        payload: {},
+      });
+      expect(dlResp.statusCode).toBe(200);
+    } finally {
+      await rm(blobDir, { recursive: true, force: true });
+    }
   });
 });
 

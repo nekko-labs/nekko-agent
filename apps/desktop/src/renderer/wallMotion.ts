@@ -1,4 +1,5 @@
 import type { Direction } from './layout.js';
+import { reducedMotionQuery } from './motion.js';
 
 /**
  * Opening and closing a wall window is one push. The windows beside it slide
@@ -56,7 +57,7 @@ export function edgeClip(side: Direction, radius: string): string {
   return `inset(${inset} round ${radius})`;
 }
 
-const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const reducedMotion = () => typeof window !== 'undefined' && !!reducedMotionQuery().matches;
 
 /**
  * A window whose box moved from `from` to where it is now slides there on a

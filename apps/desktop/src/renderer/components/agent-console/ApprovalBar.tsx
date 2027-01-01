@@ -1,15 +1,24 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 
-import type { ToolCall } from '@nekko-agent/shared';
+import type { SystemPermissionAsk, ToolCall, WebTaskAsk } from '@nekko-agent/shared';
 import { ShieldQuestionIcon } from '../../gentleface-icons.js';
 import { offersToolScope, type ApprovalScope } from './approval-decision.js';
 import { confirmYolo } from '../YoloWarning.js';
 import { StatusDot } from '../primitives/Badge.js';
+import { WebTaskCard, type WebTaskChoice } from './WebTaskCard.js';
+import { SystemPermissionCard } from './SystemPermissionCard.js';
+import { handleApprovalKey } from './approvalKeys.js';
+
+export { handleApprovalKey };
 
 export interface PendingApproval {
   call: ToolCall;
   reason: string;
   severity: 'low' | 'medium' | 'high';
+  /** A web task's prompt: drawn as a `WebTaskCard` instead of this bar. */
+  webTask?: WebTaskAsk;
+  /** Controlling another Mac app: drawn as a `SystemPermissionCard`. */
+  systemPermission?: SystemPermissionAsk;
 }
 
 /** A tool-only MCP grant does not change the chat's approval mode. */
@@ -31,8 +40,22 @@ export function needsFullTextToggle(text: string, overflowing: boolean, expanded
   return expanded || overflowing || /[\r\n]/.test(text);
 }
 
+type ApprovalBarProps = { approval: PendingApproval; computerName?: string; docked?: boolean; onDecide: (ok: boolean, scope?: ApprovalScope) => Promise<void> };
+
+/**
+ * The prompt for a call that waits on the person. A web task's prompt is
+ * drawn as its card when the surface can answer one; everything else, and
+ * every surface that cannot, gets the plain bar.
+ */
+export function ApprovalBar({ onChooseWebTask, ...props }: ApprovalBarProps & { /** Answers a web task's card; without it the plain bar shows. */ onChooseWebTask?: (choice: WebTaskChoice) => Promise<void> }) {
+  const { approval } = props;
+  if (approval.webTask && onChooseWebTask) return <WebTaskCard key={approval.call.id} ask={approval.webTask} reason={approval.reason} docked={props.docked} computerName={props.computerName} onChoose={onChooseWebTask} />;
+  if (approval.systemPermission) return <SystemPermissionCard key={approval.call.id} ask={approval.systemPermission} call={approval.call} docked={props.docked} onDecide={(ok) => props.onDecide(ok)} />;
+  return <PlainApprovalBar {...props} />;
+}
+
 /** Keyboard decisions stay scoped to this approval surface; Y approves once. */
-export function ApprovalBar({ approval, onDecide, computerName, docked = false }: { approval: PendingApproval; computerName?: string; /** In the composer column, as a card the floating plan rises above. */ docked?: boolean; onDecide: (ok: boolean, scope?: ApprovalScope) => Promise<void> }) {
+function PlainApprovalBar({ approval, onDecide, computerName, docked = false }: { approval: PendingApproval; computerName?: string; /** In the composer column, as a card the floating plan rises above. */ docked?: boolean; onDecide: (ok: boolean, scope?: ApprovalScope) => Promise<void> }) {
   const denyRef = useRef<HTMLButtonElement>(null);
   const deciding = useRef(false);
   const codeRef = useRef<HTMLElement>(null);
@@ -133,9 +156,4 @@ export function ApprovalBar({ approval, onDecide, computerName, docked = false }
       {error && <p role="alert" className="mx-auto mt-2 max-w-5xl text-xs text-(--danger)">{error}</p>}
     </div>
   );
-}
-
-export function handleApprovalKey(e: Pick<React.KeyboardEvent, 'key' | 'preventDefault'>, decide: (ok: boolean) => void) {
-  if (e.key === 'y' || e.key === 'Y') { e.preventDefault(); decide(true); }
-  else if (e.key === 'n' || e.key === 'N' || e.key === 'Escape') { e.preventDefault(); decide(false); }
 }

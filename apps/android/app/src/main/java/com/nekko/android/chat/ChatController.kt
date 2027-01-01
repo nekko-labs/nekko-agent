@@ -5,11 +5,18 @@ import com.nekko.android.data.Outbox
 import com.nekko.android.data.Caller
 import com.nekko.android.util.plainText
 import com.nekko.protocol.AUTO_MODEL_ID
+import com.nekko.protocol.ModeState
+import com.nekko.protocol.SavedMode
+import com.nekko.protocol.SavedModes
+import com.nekko.protocol.catalogEffort
+import com.nekko.protocol.supportedOverride
 import com.nekko.protocol.AgentEvent
 import com.nekko.protocol.Approval
 import com.nekko.protocol.AskAnswer
 import com.nekko.protocol.AskRequest
+import com.nekko.protocol.BegunTurns
 import com.nekko.protocol.Block
+import com.nekko.protocol.ChatMessage
 import com.nekko.protocol.Channels
 import com.nekko.protocol.ContextUsage
 import com.nekko.protocol.DenyReason
@@ -22,9 +29,12 @@ import com.nekko.protocol.RemoteDefaults
 import com.nekko.protocol.Session
 import com.nekko.protocol.SkillSummary
 import com.nekko.protocol.StepUpProof
+import com.nekko.protocol.StoppedReply
 import com.nekko.protocol.Transcript
+import com.nekko.protocol.promptToEdit
 import com.nekko.protocol.queuePrompt
 import com.nekko.protocol.sendOptions
+import com.nekko.protocol.stoppedReply
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
@@ -49,10 +59,23 @@ import com.nekko.protocol.PcSettings
 import com.nekko.protocol.SavedTranscripts
 
 /** A turn can run for hours (long agent runs); don't time the request out. */
+/** One read of older messages. The computer sends fewer when they are large. */
+private const val EARLIER_PAGE = 100
+
+/**
+ * One load reads on until it has this many prompts: a turn's tool steps are messages too, and
+ * fold to a line, so a page alone can add nothing to read.
+ */
+private const val EARLIER_PROMPTS = 5
+private const val EARLIER_READS = 4
+
 const val TURN_TIMEOUT_MS: Long = 12L * 60 * 60 * 1000
 
 /** What [ChatController] owns: the saved session plus the live overlay. */
 data class ChatState(
+    val paged: Boolean = false,
+    val loadingEarlier: Boolean = false,
+    val earlierFailed: Boolean = false,
     val session: Session? = null,
     val turn: LiveTurn = LiveTurn(),
     val loadError: String? = null,
@@ -64,6 +87,8 @@ data class ChatState(
     val privacyMarks: List<com.nekko.protocol.PrivacyMark> = emptyList(),
     /** When the transcript on screen is the phone's saved copy (the computer hasn't answered yet), when it was saved. */
     val savedAt: Long? = null,
+    /** The earlier upload the person picked for the next Voice turn (a bare file name); null uses the newest. */
+    val voiceUpload: String? = null,
 )
 
 /** Connection facts the chat screen reads from the computers store. */
@@ -79,6 +104,10 @@ data class ChatEnv(
     /** How the computer's agents delegate ([PcSettings.orchestrationStrategy]). */
     val strategy: String? = null,
     val imageGeneration: Boolean = false,
+    /** The computer's saved modes (null from a computer that sends none) and its default tool policy and effort, for naming the chat's mode (#5135). */
+    val savedModes: List<SavedMode>? = null,
+    val defaultMode: PcSettings.ChatMode = PcSettings.ChatMode.GUARDRAILS,
+    val defaultEffort: Effort? = null,
 )
 
 /** The composer's context gauge, with [draftTokens] of unsent message counted as the desktop's does. */
@@ -107,10 +136,14 @@ data class ChatUi(
     val skills: List<SkillSummary> = emptyList(),
     /** Older messages the computer kept back from the phone; they stay on the computer. */
     val omittedMessages: Int = 0,
+    val paged: Boolean = false,
+    val loadingEarlier: Boolean = false,
+    val earlierFailed: Boolean = false,
     val providerId: String? = null,
     val modelId: String? = null,
     /** The model's name from the computer's list, else its id. */
     val modelName: String? = null,
+    val automaticModel: Boolean = false,
     /** The chat's own effort; null follows the computer's setting. */
     val effort: Effort? = null,
     /** The chat's run settings ([RunOption]). */
@@ -127,6 +160,8 @@ data class ChatUi(
     val savedAt: Long? = null,
     /** The computer is out of reach and what is sent waits on the phone: says so under the box, without blocking it. */
     val sendsLater: String? = null,
+    /** The computer may run a reply's `secure-run` card: not in a sandbox or from a sub-agent's own transcript. */
+    val takesSecureRuns: Boolean = false,
     /** A typed follow-up can run here or in a sub-agent: only while the computer can say delegation will run. */
     val offersSubagent: Boolean = false,
     val context: ContextUsage? = null,
@@ -145,14 +180,44 @@ data class ChatUi(
     /** About one token per four characters the running reply has streamed; 0 between turns. */
     val contextStreamed: Long = 0,
     val chatType: String? = null,
+    /** The two languages this chat translates between while it is on. */
+    val interpret: com.nekko.protocol.Interpret? = null,
     val imageParams: com.nekko.protocol.ImageChatParams? = null,
+    /** A Voice chat's saved settings; null until they are first saved (the settings sheet then opens by itself). */
+    val voiceParams: com.nekko.protocol.VoiceChatParams? = null,
+    /** Files attached to the chat on the computer (names are all the phone shows), and the earlier one picked for the next Voice turn. */
+    val attachedPaths: List<String> = emptyList(),
+    val voiceUpload: String? = null,
+    /** Whether the Configurations panel was left open on this chat; null when it never chose. */
+    val configurationsOpen: Boolean? = null,
     /** The chat's folder on the computer, shown after + in the composer; null for none. */
     val workspaceId: String? = null,
+    /** The chat's other folders, beside [workspaceId]. */
+    val supportingWorkspaceIds: List<String> = emptyList(),
+    /** Advanced Configurations' other rows (#5707): the chat's skills, saved prompts, MCP servers and connectors off, delegation, reading other chats. */
+    val approachSkills: List<String> = emptyList(),
+    val savedPromptIds: List<String> = emptyList(),
+    val disabledMcpServers: List<String> = emptyList(),
+    val disabledConnectors: List<String> = emptyList(),
+    val orchestrationMode: String? = null,
+    val readOtherChats: Boolean? = null,
+    /** The chat has messages: where it runs is fixed. */
+    val started: Boolean = false,
     /** Each finished reply's measurements, by the id of the block they follow (#2112, the iPhone's #1911). */
     val footers: Map<String, com.nekko.protocol.TurnDetails> = emptyMap(),
     val strategies: Map<String, com.nekko.protocol.TurnStrategy> = emptyMap(),
     /** Changes whenever [blocks] changed anywhere but its last block (see [ChatProjector]). */
     val layout: Int = 0,
+    /** The saved mode this chat is in, edited or Custom: the mode line's name and icons (#5135). Null before the chat loads. */
+    val modeState: ModeState? = null,
+    /** Why the chat's last reply ended early, once nothing runs or waits on the person. */
+    val stopped: StoppedReply? = null,
+    /** Retry, Continue and Edit message would reach the computer. */
+    val canCarryOn: Boolean = false,
+    /** The chat's settings were changed since the stopped turn began: Continue runs with them. */
+    val optionsChanged: Boolean = false,
+    /** The prompt the stopped reply answered, for Edit message; null when there is none to edit. */
+    val promptToEdit: ChatMessage? = null,
 )
 
 /**
@@ -182,12 +247,20 @@ class ChatController(
     private val guarded: (suspend (channel: String, args: List<JsonElement>, stepUp: StepUpProof?) -> JsonElement)? = null,
     /** Generation always uses the existing authorized Change path, never an unsigned fallback. */
     private val generateImage: (suspend (JsonElement) -> JsonElement)? = null,
+    /** A Voice turn: the same signed Change path as [generateImage]. */
+    private val voiceTurn: (suspend (JsonElement) -> JsonElement)? = null,
+    /** Reading a part or line again, or switching its take: signed like [voiceTurn], with the channel named. */
+    private val voiceRedo: (suspend (channel: String, request: JsonElement) -> JsonElement)? = null,
     /**
      * A prompt sent from this phone got its finished reply (`done`), for the GitHub star ask.
      * Never for a reply that failed or was stopped, nor for turns this phone did not start here:
      * queued prompts, the outbox, automations, the computer's own sends.
      */
     private val onPromptReplied: () -> Unit = {},
+    /** What each chat's last turn began with; outlives this screen, so leaving the chat keeps "Continue with changes". */
+    private val begun: BegunTurns = BegunTurns(),
+    /** The computer turned an edited prompt down after the old one was cut: its words go back to the message box. */
+    private val onEditRefused: (text: String, skill: SkillSummary?, images: List<String>) -> Unit = { _, _, _ -> },
 ) {
     private val _state = MutableStateFlow(ChatState())
 
@@ -203,6 +276,72 @@ class ChatController(
     private var imageSend: ImageSend? = null
     private var imageRevision = 0L
 
+    // Only join across a matching message at the same absolute position.
+    private fun Session.join(held: Session?): Session {
+        if (held == null || held.id != id || messages.isEmpty()) return this
+        val at = omittedMessages - held.omittedMessages
+        if (at <= 0 || held.messages.getOrNull(at)?.id != messages.first().id) return this
+        return copy(messages = held.messages.take(at) + messages, omittedMessages = held.omittedMessages)
+    }
+
+    private suspend fun older(chat: Session): Session {
+        val before = chat.messages.first().id
+        val page = checkNotNull(Session.from(caller.call(Channels.SESSION_PAGE, JsonPrimitive(sessionId), JsonPrimitive(before), JsonPrimitive(EARLIER_PAGE))))
+        check(page.id == chat.id && page.messages.isNotEmpty() && page.omittedMessages + page.messages.size == chat.omittedMessages)
+        return chat.copy(messages = page.messages + chat.messages, omittedMessages = page.omittedMessages)
+    }
+
+    private suspend fun newest(paged: Boolean): Session? {
+        val held = state.value.takeIf { it.savedAt == null && it.paged }?.session
+        var chat = Session.from(caller.call(if (paged) Channels.SESSION_PAGE else Channels.SESSION_GET, JsonPrimitive(sessionId))) ?: return null
+        if (!paged || held == null || held.messages.isEmpty()) return chat
+        while (chat.omittedMessages >= held.omittedMessages + held.messages.size && chat.messages.size in 1..299) {
+            try {
+                chat = older(chat)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                break // Keep the newest contiguous window if history changed.
+            }
+        }
+        return chat
+    }
+
+    suspend fun loadEarlier() {
+        val initial = state.value
+        val chat = initial.session ?: return
+        if (!initial.paged || initial.loadingEarlier || initial.savedAt != null || chat.omittedMessages == 0) return
+        if (!_state.compareAndSet(initial, initial.copy(loadingEarlier = true, earlierFailed = false))) return
+        try {
+            var read = chat
+            var failure: Exception? = null
+            for (i in 0 until EARLIER_READS) {
+                try {
+                    read = older(read)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failure = e
+                    break
+                }
+                val added = read.messages.dropLast(chat.messages.size)
+                if (read.omittedMessages == 0 || added.count { it.role == "user" } >= EARLIER_PROMPTS) break
+            }
+            // A running turn may have re-read the chat meanwhile: the older messages still go before the same first one.
+            _state.update {
+                val now = it.session
+                val joins = now != null && it.savedAt == null && now.omittedMessages == chat.omittedMessages && now.messages.firstOrNull()?.id == chat.messages.first().id
+                it.copy(
+                    session = if (joins) now!!.copy(messages = read.messages.dropLast(chat.messages.size) + now.messages, omittedMessages = read.omittedMessages) else now,
+                    earlierFailed = failure != null,
+                )
+            }
+            if (failure?.message?.contains("message-gone") == true) reload()
+        } finally {
+            _state.update { it.copy(loadingEarlier = false) }
+        }
+    }
+
     /**
      * Re-read the chat. The computer's runnable skills are read only on the first read, when the
      * connection came back ([refreshSkills]) and when no earlier read of them succeeded: a turn
@@ -211,8 +350,9 @@ class ChatController(
     suspend fun reload(refreshSkills: Boolean = false) {
         val revision = imageRevision
         try {
-            val (raw, pending) = coroutineScope {
-                val s = async { caller.call(Channels.SESSION_GET, JsonPrimitive(sessionId)) }
+            val paged = caller.sessionPages
+            val (session, pending) = coroutineScope {
+                val s = async { newest(paged) }
                 val p = async {
                     try {
                         PendingInput.map(caller.call(Channels.CHAT_PENDING))
@@ -226,7 +366,6 @@ class ChatController(
             }
             if (refreshSkills || !skillsRead) scope.launch { loadSkills() }
             scope.launch { loadContext() }
-            val session = Session.from(raw)
             if (session == null) {
                 saved?.remove(sessionId)
                 _state.update { st ->
@@ -237,7 +376,7 @@ class ChatController(
             }
             // Rust image turns are separate from activeRun. Only the phone-safe monitor
             // exposes them on reopen; its capped list can prove running, never idle.
-            val imageRunning = if (session.chatType == "image") {
+            val imageRunning = if (session.chatType == "image" || session.chatType == "voice") {
                 try {
                     com.nekko.protocol.MonitorSummary.from(caller.call(Channels.MONITOR_SUMMARY)).running.any { it.id == sessionId }
                 } catch (e: CancellationException) {
@@ -250,10 +389,13 @@ class ChatController(
             val mine = pending[sessionId]
             // The computer lists these prompts: whatever the outbox still held of them was delivered.
             if (session.clientMessageIds.isNotEmpty()) outbox?.confirm(sessionId, session.clientMessageIds)
+            // Before the state that shows it: the notice says "with changes" from its first frame.
+            begun.read(sessionId, session, optionsOf(session), live = _state.value.turn.running || session.running || session.stoppedReply(now = now()) != null)
             _state.update { st ->
                 val t = st.turn
                 st.copy(
-                    session = session,
+                    session = if (paged && st.savedAt == null) session.join(st.session) else session,
+                    paged = paged, earlierFailed = false,
                     savedAt = null,
                     loadError = null,
                     // Mid-turn the overlay keeps streaming; mergeLive hides what the re-read
@@ -326,7 +468,7 @@ class ChatController(
      */
     suspend fun previewPrivacy(draft: String) {
         val session = _state.value.session
-        if (session?.chatType == "image" || draft.isBlank() || draft.length > com.nekko.protocol.PrivacyChannels.DRAFT_CHARS) {
+        if (session?.chatType == "image" || session?.chatType == "voice" || draft.isBlank() || draft.length > com.nekko.protocol.PrivacyChannels.DRAFT_CHARS) {
             clearPrivacyMarks()
             return
         }
@@ -369,11 +511,23 @@ class ChatController(
         val patch = buildJsonObject {
             providerId?.let { put("providerId", it) }
             modelId?.let { put("modelId", it) }
-            effort?.let { put("effort", it.wire) }
+            val session = _state.value.session
+            val env = env()
+            val (currentProvider, currentModel) = resolveModel(session, env.defaults)
+            val target = env.models.catalogEffort(providerId ?: currentProvider, modelId ?: currentModel)
+            val switching = providerId != null || modelId != null
+            val candidate = effort ?: Effort.parse(session?.effort).takeIf { switching }
+            target.supportedOverride(candidate)?.let { put("effort", it.wire) }
         }
         if (patch.isEmpty()) return
         caller.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(sessionId), patch)
         reload()
+    }
+
+    /** Turns live translation on for this chat, or off for null: the same option call as the chat's other settings. */
+    suspend fun setInterpret(pair: com.nekko.protocol.Interpret?) {
+        caller.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(sessionId), com.nekko.protocol.Interpret.patch(pair))
+        _state.update { it.copy(session = it.session?.copy(interpret = pair)) }
     }
 
     private var voiceFailure: kotlinx.coroutines.CompletableDeferred<Nothing>? = null
@@ -451,12 +605,8 @@ class ChatController(
         if (e.sessionId != sessionId) return false
         if (e is AgentEvent.Done || e is AgentEvent.Error || (e is AgentEvent.Other && e.type == "image_status")) imageRevision++
         if (e is AgentEvent.Error) imageSend?.error = e.message
-        val voiceProblem = when (e) {
-            is AgentEvent.Error -> e.message
-            is AgentEvent.Question, is AgentEvent.ApprovalRequired -> "This chat needs your answer or approval. Voice stopped."
-            else -> null
-        }
-        if (voiceProblem != null) voiceFailure?.completeExceptionally(IllegalStateException(voiceProblem))
+        // An approval or question is no failure: it is answered by a tap in the chat, and the voice turn goes on after it.
+        if (e is AgentEvent.Error) voiceFailure?.completeExceptionally(IllegalStateException(e.message))
         _state.update { it.copy(turn = Transcript.apply(it.turn, e)) }
         when (e) {
             is AgentEvent.Done -> if (prompted) {
@@ -478,9 +628,13 @@ class ChatController(
      * chat, it waits there; a send that gets no answer is handed to it and
      * sent again with the same id, which the computer runs once.
      */
-    suspend fun send(text: String, skill: SkillSummary? = null, images: List<String> = emptyList()) {
+    suspend fun send(text: String, skill: SkillSummary? = null, images: List<String> = emptyList(), onRefused: () -> Unit = {}) {
         if (_state.value.session?.chatType == "image") {
             sendImage(text, skill, images)
+            return
+        }
+        if (_state.value.session?.chatType == "voice") {
+            sendVoice(text, skill, images)
             return
         }
         val ob = outbox
@@ -502,7 +656,7 @@ class ChatController(
             // Same as the desktop: a prompt sent mid-run waits its turn.
             try {
                 val s = Session.from(callWithId(Channels.CHAT_QUEUE, id) { cid -> listOf(JsonPrimitive(sessionId), queuePrompt(text, skill, images, cid)) })
-                if (s != null) _state.update { it.copy(session = s) }
+                if (s != null) _state.update { it.copy(session = s.join(it.session)) }
                 ob?.drop(id)
             } catch (e: CancellationException) {
                 throw e
@@ -527,6 +681,7 @@ class ChatController(
             it.copy(turn = LiveTurn(running = true, blocks = listOf(Block.User("pending-$at", shown, at, images))))
         }
         prompted = true
+        _state.value.session.let { s -> if (s != null) begun.sending(sessionId, s, optionsOf(s)) }
         // Resolves only when the whole turn ends; the events carry the progress.
         scope.launch {
             try {
@@ -543,6 +698,7 @@ class ChatController(
                 throw e
             } catch (e: Exception) {
                 prompted = false
+                begun.notSent(sessionId)
                 if (ob != null && !(e is RelayException && e.fromComputer)) {
                     // No answer (the connection dropped): it may or may not have arrived. The outbox
                     // sends it again with the same id once the computer is back, and it runs once.
@@ -554,8 +710,73 @@ class ChatController(
                 }
                 ob?.drop(id)
                 _state.update { it.copy(turn = it.turn.copy(running = false, error = e.message ?: "Couldn’t send that.")) }
+                onRefused()
             }
         }
+    }
+
+    // ---- a reply that stopped early (#5593, the iPhone's ChatModel.resume and editPrompt) ----
+
+    /** The way on must reach the computer now: it never waits in the outbox, where it would restart work later unasked. */
+    private fun requireOnline() {
+        if (env().conn != RelayState.ONLINE || _state.value.savedAt != null) throw RelayException(RECONNECT_TO_CARRY_ON)
+    }
+
+    private fun optionsOf(session: Session): List<Any?> = resolveModel(session, env().defaults).let { (p, m) -> BegunTurns.options(session, p, m) }
+
+    /** Carry on the reply that stopped early (Retry, Continue) from the work it saved: no new message. */
+    fun resume() {
+        if (_state.value.turn.running) return
+        requireOnline()
+        val (providerId, modelId) = model()
+        if (providerId == null || modelId == null) throw IllegalStateException(NO_MODEL)
+        _state.value.session?.let { begun.resuming(sessionId, it, optionsOf(it)) }
+        _state.update { it.copy(turn = LiveTurn(running = true)) }
+        scope.launch {
+            try {
+                caller.callWithTimeout(TURN_TIMEOUT_MS, Channels.CHAT_SEND, sendOptions(sessionId, providerId, modelId, "", resume = true))
+                reload()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // No answer (the connection dropped): the re-read on reconnect says how it went.
+                val said = if (e is RelayException && e.fromComputer) e.message else null
+                _state.update { it.copy(turn = it.turn.copy(running = false, error = said ?: it.turn.error)) }
+            }
+        }
+    }
+
+    /**
+     * Edit message: the chat is cut back to before [prompt] on the computer, then [text] is sent in its
+     * place with the prompt's own photos and skill. Everything that can be refused is checked before the cut.
+     */
+    suspend fun editPrompt(prompt: ChatMessage, text: String) {
+        check(!_state.value.turn.running) { "Wait for this to finish." }
+        requireOnline()
+        val (providerId, modelId) = model()
+        check(providerId != null && modelId != null) { NO_MODEL }
+        check(outbox?.state?.value?.waitingFor(sessionId).isNullOrEmpty()) { "Send or delete the prompts waiting on this phone first." }
+        val images = photosOf(prompt)
+        val skill = prompt.skill?.let { (name, _) -> SkillSummary(name, "", "", "") }
+        caller.call(Channels.SESSION_TRUNCATE, JsonPrimitive(sessionId), JsonPrimitive(prompt.id))
+        // Cut: from here the words must not be lost, whatever happens to this screen's own work.
+        withContext(NonCancellable) {
+            reload()
+            try {
+                send(text, skill, images) { onEditRefused(text, skill, images) }
+            } catch (e: Exception) {
+                onEditRefused(text, skill, images)
+                throw e
+            }
+        }
+    }
+
+    /** A saved prompt's photos, full size where the computer sends them, else the copy shown here. */
+    private suspend fun photosOf(prompt: ChatMessage): List<String> = prompt.images.mapIndexedNotNull { i, thumb ->
+        val full = try {
+            (caller.call(Channels.SESSION_PHOTO, JsonPrimitive(sessionId), JsonPrimitive(prompt.id), JsonPrimitive(i)) as? JsonPrimitive)?.takeIf { it.isString }?.content
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        full ?: thumb.ifEmpty { null }
     }
 
     private suspend fun sendImage(text: String, skill: SkillSummary?, images: List<String>) {
@@ -603,6 +824,133 @@ class ChatController(
                 _state.update { it.copy(turn = it.turn.copy(running = false)) }
             }
         }
+    }
+
+    /**
+     * Run the chat's task on the computer. Narrate reads [text]; the other tasks work on the
+     * recording this phone uploaded (the computer picks the chat's own upload, never a path). The
+     * request carries no settings: the chat's saved ones are used (the computer says so when no
+     * recording was uploaded). Never queued as text.
+     */
+    private suspend fun sendVoice(text: String, skill: SkillSummary?, images: List<String>) {
+        val session = _state.value.session ?: throw RelayException("Wait for this chat to load.")
+        require(skill == null && images.isEmpty()) { "Voice chats take words and a recording, not skills or photos." }
+        val params = session.voiceParams ?: com.nekko.protocol.VoiceChatParams()
+        require(!params.task.needsRecording || params.task != com.nekko.protocol.VoiceTask.CONVERT || params.voiceId != null) { "Choose the voice to convert to first." }
+        val files = com.nekko.protocol.Uploads.candidates(session.attachedPaths, params.task)
+        val chosen = _state.value.voiceUpload?.takeIf { it in files }
+        // Narrate with no words reads a text or Markdown file already attached (the chosen one, else the newest).
+        val script = if (params.task == com.nekko.protocol.VoiceTask.NARRATE && text.isBlank()) chosen ?: files.firstOrNull() else null
+        require(params.task.needsRecording || text.isNotBlank() || script != null) { "Write or paste something to read aloud, or attach a text or Markdown file." }
+        // Recordings use the newest upload unless the person picked an earlier one.
+        val attachment = if (params.task.needsRecording) chosen else script
+        check(env().conn == RelayState.ONLINE) { "Reconnect to run this on your computer. Voice work is never queued as text." }
+        check(imageSend == null && !_state.value.turn.running && !session.running) { "Wait for this to finish or stop it first." }
+        val request = params.turn(sessionId, text, attachment)
+        val run = voiceTurn ?: throw RelayException("This phone cannot authorize voice work.")
+        val attempt = ImageSend()
+        imageSend = attempt
+        imageRevision++
+        val shown = text.ifBlank { script ?: params.task.wire }
+        _state.update { it.copy(turn = LiveTurn(running = true, blocks = listOf(Block.User("pending-voice-${now()}", shown, now())))) }
+        try {
+            coroutineScope {
+                val pending = async(start = kotlinx.coroutines.CoroutineStart.LAZY) { run(request) }
+                attempt.job = pending
+                pending.await()
+            }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            attempt.error?.let { throw RelayException(it) }
+            reload()
+            attempt.error?.let { throw RelayException(it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _state.update { it.copy(turn = it.turn.copy(running = false, error = e.message ?: "That didn’t finish. Check the chat before trying again.")) }
+            throw e
+        } finally {
+            if (imageSend === attempt) {
+                imageSend = null
+                imageRevision++
+                _state.update { it.copy(turn = it.turn.copy(running = false)) }
+            }
+        }
+    }
+
+    /** The earlier upload the person picked for the next turn (a bare file name); null uses the newest. */
+    fun chooseUpload(name: String?) = _state.update { it.copy(voiceUpload = name) }
+
+    /**
+     * Read a narration part or a voice over line again, or make an earlier take the one in the recording. Signed;
+     * the reply is the chat read again, so the card shows the new takes (its audio is fetched again when played).
+     */
+    suspend fun redoVoice(request: Pair<String, kotlinx.serialization.json.JsonObject>) {
+        check(_state.value.session?.chatType == "voice") { "Not a Voice chat." }
+        check(env().conn == RelayState.ONLINE) { "Reconnect to run this on your computer. Voice work is never queued as text." }
+        check(!_state.value.turn.running && imageSend == null && _state.value.session?.running != true) { "Wait for this to finish or stop it first." }
+        val run = voiceRedo ?: throw RelayException("This phone cannot authorize voice work.")
+        val attempt = ImageSend()
+        imageSend = attempt
+        imageRevision++
+        try {
+            run(request.first, request.second)
+            reload()
+        } finally {
+            if (imageSend === attempt) { imageSend = null; imageRevision++ }
+        }
+    }
+
+    /** Put this Voice, Photo or Video chat in a saved configuration; the computer writes the settings and the chat is read again. */
+    suspend fun applyConfiguration(configId: String) {
+        val type = _state.value.session?.chatType
+        check(com.nekko.protocol.MediaMode.ofChatType(type) != null) { "This chat has no Configurations." }
+        check(env().conn == RelayState.ONLINE) { "Reconnect to use a saved configuration." }
+        check(!_state.value.turn.running) { "Wait for this to finish." }
+        caller.call(Channels.MEDIA_CONFIGURATIONS_APPLY, *com.nekko.protocol.MediaConfiguration.applyArgs(sessionId, configId).toTypedArray())
+        reload()
+    }
+
+    /**
+     * Make this chat a Photo, Video, Voice or ordinary chat, as the desktop's mode picker does; [type] is the
+     * computer's name for it (`multimodal` for an ordinary one). A kind never set up starts in its starred configuration.
+     */
+    suspend fun setChatType(type: String, configurations: com.nekko.protocol.PcSettings) {
+        check(_state.value.savedAt == null && !_state.value.turn.running && env().conn == RelayState.ONLINE) { "Reconnect and wait for this to finish before changing the mode." }
+        val saved = Session.from(caller.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(sessionId), buildJsonObject {
+            put("chatType", type)
+            put("configurationsOpen", type != "multimodal")
+        }))
+        check(saved != null && (saved.chatType ?: "multimodal") == type) { "The computer did not change the mode. Update Nekko Agent on the computer." }
+        reload()
+        val mode = com.nekko.protocol.MediaMode.ofChatType(type) ?: return
+        val session = _state.value.session ?: return
+        if (if (mode == com.nekko.protocol.MediaMode.VOICE) session.voiceParams != null else session.imageParams != null) return
+        val starred = configurations.defaultMediaConfigurations[mode] ?: return
+        if (configurations.mediaConfigurations.any { it.id == starred }) applyConfiguration(starred)
+    }
+
+    /** Remember on the computer whether this chat's Configurations panel is open, as the desktop does. A failure only loses that. */
+    suspend fun setConfigurationsOpen(open: Boolean) {
+        if (env().conn != RelayState.ONLINE || com.nekko.protocol.MediaMode.ofChatType(_state.value.session?.chatType) == null) return
+        _state.update { st -> st.copy(session = st.session?.copy(configurationsOpen = open)) }
+        runCatching { caller.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(sessionId), kotlinx.serialization.json.buildJsonObject { put("configurationsOpen", open) }) }
+    }
+
+    /** A Video chat's model and shape (Photo's whole set goes through [setImageParams]). */
+    suspend fun setVideoParams(params: com.nekko.protocol.ImageChatParams) {
+        check(_state.value.session?.chatType == "video") { "Not a video chat." }
+        check(env().conn == RelayState.ONLINE) { "Reconnect to change video settings." }
+        check(!_state.value.turn.running) { "Wait for this to finish." }
+        caller.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(sessionId), params.videoSessionOptions())
+        reload()
+    }
+
+    suspend fun setVoiceParams(params: com.nekko.protocol.VoiceChatParams) {
+        check(_state.value.session?.chatType == "voice") { "Not a Voice chat." }
+        check(env().conn == RelayState.ONLINE) { "Reconnect to change voice settings." }
+        check(!_state.value.turn.running) { "Wait for this to finish." }
+        caller.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(sessionId), params.sessionOptions())
+        reload()
     }
 
     suspend fun setImageParams(params: com.nekko.protocol.ImageChatParams) {
@@ -761,18 +1109,27 @@ class ChatController(
         return block.id in savedIds.second
     }
 
+    /** A fork: the new chat's id, and the prompt and its photos for its message box. */
+    data class Forked(val id: String, val seed: String?, val images: List<String> = emptyList())
+
     /** Fork this chat on the computer from [block]: the new chat's id and the prompt for its message box. */
-    suspend fun fork(block: Block): Pair<String, String?> {
+    suspend fun fork(block: Block): Forked {
         val point = forkPoint(block) ?: throw RelayException("Wait for this reply to finish, then fork.")
         val args = listOfNotNull(JsonPrimitive(sessionId), point.before?.let(::JsonPrimitive))
         val made = caller.call(Channels.SESSION_FORK, *args.toTypedArray()) as? kotlinx.serialization.json.JsonObject
         val id = made?.get("id")?.let { (it as? JsonPrimitive)?.contentOrNull } ?: throw RelayException("Your computer didn’t fork the chat.")
-        return id to point.seed?.takeIf { it.isNotEmpty() }
+        // A prompt's photos come along, full size where the computer sends them, else the copy shown here.
+        val prompt = point.before.takeIf { point.seed != null }
+        val images = _state.value.session?.messages?.firstOrNull { it.id == prompt }?.let { photosOf(it) }.orEmpty()
+        return Forked(id, point.seed?.takeIf { it.isNotEmpty() }, images)
     }
 
     private fun model(): Pair<String?, String?> = resolveModel(_state.value.session, env().defaults)
 
     companion object {
+        const val RECONNECT_TO_CARRY_ON = "Reconnect to carry on this reply."
+        private const val NO_MODEL = "Choose a default model on your computer first."
+
         /** Editing the computer's queue needs the computer. */
         const val RECONNECT_TO_EDIT_QUEUE = "Reconnect to change the queue. The computer may start the prompt meanwhile."
 
@@ -806,6 +1163,7 @@ class ChatController(
             val chars = turn.blocks.sumOf { b ->
                 when (b) {
                     is Block.User -> b.text.length
+                    is Block.Compaction -> b.summary.length
                     is Block.Assistant -> b.text.length + (b.reasoning?.length ?: 0)
                     is Block.Tool -> b.label.length + (b.output?.length ?: 0)
                 }
@@ -814,24 +1172,27 @@ class ChatController(
         }
 
         /** [projector] keeps the parsed saved transcript between calls; a new one (the default) parses it afresh. */
-        fun project(state: ChatState, env: ChatEnv, projector: ChatProjector = ChatProjector()): ChatUi {
+        fun project(state: ChatState, env: ChatEnv, projector: ChatProjector = ChatProjector(), begun: BegunTurns = BegunTurns(), now: Long = System.currentTimeMillis()): ChatUi {
             val (providerId, modelId) = resolveModel(state.session, env.defaults)
             val unpaired = env.conn == RelayState.DENIED || env.denied != null
             val away = !unpaired && env.conn != RelayState.ONLINE
             val image = state.session?.chatType == "image"
+            val voice = state.session?.chatType == "voice"
             val blocked = when {
                 unpaired -> "This phone is no longer paired."
                 image && away -> "Reconnect to generate an image. Image prompts are never queued as text."
                 image && !env.imageGeneration -> "This computer does not advertise image generation. Update Nekko Agent on the computer."
                 image && (state.session?.imageParams?.valid != true) -> com.nekko.protocol.ImageChatParams.INVALID
                 image -> null
+                voice && away -> "Reconnect to run this on your computer. Voice work is never queued as text."
+                voice -> null
                 // Offline mode: the prompt waits in the outbox; the model is settled when it is delivered.
                 away && env.canQueue -> null
                 away -> "${env.computerName} is ${if (env.conn == RelayState.OFFLINE) "offline" else "reconnecting"}."
                 providerId == null || modelId == null -> "No model chosen for this chat. Set a default model on your computer."
                 else -> null
             }
-            val sendsLater = if (!image && away && env.canQueue) {
+            val sendsLater = if (!image && !voice && away && env.canQueue) {
                 "${env.computerName} is ${if (env.conn == RelayState.OFFLINE) "offline" else "reconnecting"}.\nPrompts you send wait on this phone."
             } else {
                 null
@@ -844,6 +1205,8 @@ class ChatController(
             } else {
                 null
             }
+            // Once nothing runs or waits on the person.
+            val stopped = if (turn.running || turn.approval != null || turn.question != null) null else state.session?.stoppedReply(now = now)
             return ChatUi(
                 ready = state.session != null || state.loadError != null || notSaved != null,
                 title = plainText(state.session?.title ?: "").ifEmpty { "Chat" },
@@ -852,39 +1215,62 @@ class ChatController(
                 layout = projector.layout,
                 footers = projector.footers,
                 strategies = projector.strategies,
-                running = turn.running || (image && state.session.running),
+                running = turn.running || ((image || voice) && state.session.running),
                 compacting = turn.running && turn.compacting,
                 compactionError = turn.compactionError,
                 approval = turn.approval,
                 question = turn.question,
-                error = state.loadError ?: turn.error ?: notSaved,
+                // The stopped-reply notice says a saved failure itself, so the live error doesn't say it twice.
+                error = state.loadError ?: turn.error?.takeUnless { stopped != null && (it == stopped.message || (stopped.kind == StoppedReply.Kind.PAUSED && it == "Stopped")) } ?: notSaved,
                 blocked = blocked,
                 sendsLater = sendsLater,
                 offersSubagent = blocked == null && sendsLater == null && state.session?.canOfferSubagent(env.strategy) == true,
+                takesSecureRuns = state.session?.let { it.parentSessionId == null && it.executionMode != "sandbox" } == true,
                 savedAt = state.savedAt,
                 queued = state.session?.queue ?: emptyList(),
                 queuedPrompts = state.session?.queued ?: emptyList(),
                 rate = turn.rate,
-                skills = if (image) emptyList() else state.skills,
+                skills = if (image || voice) emptyList() else state.skills,
+                paged = state.paged && state.savedAt == null && env.conn == RelayState.ONLINE,
+                loadingEarlier = state.loadingEarlier, earlierFailed = state.earlierFailed,
                 omittedMessages = state.session?.omittedMessages ?: 0,
                 providerId = providerId,
                 modelId = modelId,
                 chatType = state.session?.chatType,
+                interpret = state.session?.interpret,
                 workspaceId = state.session?.workspaceId,
+                supportingWorkspaceIds = state.session?.supportingWorkspaceIds.orEmpty(),
+                approachSkills = state.session?.approachSkills.orEmpty(),
+                savedPromptIds = state.session?.savedPromptIds.orEmpty(),
+                disabledMcpServers = state.session?.disabledMcpServers.orEmpty(),
+                disabledConnectors = state.session?.disabledConnectors.orEmpty(),
+                orchestrationMode = state.session?.orchestrationMode,
+                readOtherChats = state.session?.readOtherChats,
+                started = state.session?.messages?.isNotEmpty() == true,
                 imageParams = state.session?.imageParams,
-                modelName = if (image) state.session?.imageParams?.modelId ?: "Image model" else modelId?.let { id -> env.models[providerId]?.firstOrNull { it.id == id }?.name ?: id },
+                voiceParams = state.session?.voiceParams,
+                attachedPaths = state.session?.attachedPaths ?: emptyList(),
+                voiceUpload = state.voiceUpload,
+                configurationsOpen = state.session?.configurationsOpen,
+                automaticModel = !voice && !image && state.session?.modelId == AUTO_MODEL_ID,
+                modelName = if (voice) "Voice" else if (image) state.session?.imageParams?.modelId ?: "Image model" else modelId?.let { id -> env.models[providerId]?.firstOrNull { it.id == id }?.name ?: id },
                 effort = Effort.parse(state.session?.effort),
                 runOptions = state.session?.runOptions ?: emptyMap(),
                 disabledTools = state.session?.disabledTools ?: emptyList(),
                 allowedMcpTools = state.session?.allowedMcpTools ?: emptyList(),
                 knownRecipients = state.session?.knownRecipients ?: emptyList(),
                 mode = state.session?.mode,
+                modeState = state.session?.let { SavedModes.state(it, env.savedModes, env.defaultMode, env.defaultEffort) },
                 context = state.context,
                 privacyMarks = state.privacyMarks,
                 contextTokens = liveTokens(state.context, turn),
                 contextReported = state.session?.claudeCodeContext,
                 contextCatalogWindow = modelId?.let { id -> env.models[providerId]?.firstOrNull { it.id == id }?.contextLength },
                 contextStreamed = streamedTokens(turn),
+                stopped = stopped,
+                canCarryOn = stopped != null && env.conn == RelayState.ONLINE && state.savedAt == null && state.session?.parentSessionId == null,
+                optionsChanged = stopped != null && state.session?.let { begun.changed(it.id, it, BegunTurns.options(it, providerId, modelId)) } == true,
+                promptToEdit = if (stopped?.continues == true) state.session?.promptToEdit else null,
             )
         }
     }

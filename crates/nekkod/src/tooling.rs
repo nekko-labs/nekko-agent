@@ -26,7 +26,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
                 .iter()
                 .map(|t| json!({ "name": t["name"], "description": t["description"] }))
                 .collect();
-            if let Some(specs) = ctx.mcp.snapshot()["specs"].as_array() {
+            if let Some(specs) = crate::routes::active_mcp(ctx).snapshot()["specs"].as_array() {
                 out.extend(specs.iter().map(|t| {
                     json!({ "name": t["name"], "description": t.get("description").filter(|d| !d.is_null()).cloned().unwrap_or(json!("")) })
                 }));

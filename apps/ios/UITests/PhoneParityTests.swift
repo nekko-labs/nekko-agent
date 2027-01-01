@@ -2,12 +2,13 @@ import XCTest
 
 @MainActor
 final class PhoneParityTests: XCTestCase {
-    func testStarredSupportingFoldersStayInDraftWhileOffline() {
+    func testAChatWithSeveralFoldersCanWaitForItsComputer() {
         let app = launch("-uiTestNewChat", extra: ["-uiTestStarredDraft"])
         let start = app.buttons["newChat.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        XCTAssertFalse(start.isEnabled)
-        XCTAssertEqual(start.label, "Connect to start")
+        // Its folders wait with it and are confirmed when the computer is back (#5724).
+        XCTAssertTrue(start.isEnabled)
+        XCTAssertEqual(start.label, "Start when online")
         XCTAssertEqual(app.textViews["newChat.prompt"].value as? String, "Review both folders")
         attach(app, "offline-starred-folders")
     }
@@ -24,50 +25,103 @@ final class PhoneParityTests: XCTestCase {
         XCTAssertTrue((field.value as? String)?.contains("**Bold**") == true)
         XCTAssertTrue(app.buttons["composer.bold"].exists)
         attach(app, "new-chat-markdown-keyboard")
-        app.buttons["newChat.tools"].tap()
-        XCTAssertTrue(app.buttons["tools.guardrails"].waitForExistence(timeout: 3))
+        app.openNewChatConfigurations()
+        XCTAssertTrue(app.buttons["configurations.approvals.guardrails"].waitForExistence(timeout: 3))
         attach(app, "policy-keyboard-after")
-        app.buttons["tools.yolo"].tap()
+        app.buttons["configurations.approvals.yolo"].tap()
         // Turning No restrictions on warns first (decision 0054).
         XCTAssertTrue(app.buttons["yoloWarning.confirm"].waitForExistence(timeout: 5))
         app.buttons["yoloWarning.confirm"].tap()
-        XCTAssertEqual(app.buttons["newChat.tools"].value as? String, "No restrictions")
+        app.buttons["Done"].tap()
+        XCTAssertEqual(app.buttons["newChat.configurations"].value as? String, "No restrictions")
         XCTAssertTrue((field.value as? String)?.contains("**Bold**") == true)
     }
 
-    func testHandsFreeCycleAndEndWithSilentFixture() {
-        let app = launch("-uiTestVoiceConversation")
-        XCTAssertTrue(app.staticTexts["Thinking"].waitForExistence(timeout: 8))
-        attach(app, "hands-free-thinking-fixture")
-        XCTAssertTrue(app.staticTexts["Speaking"].waitForExistence(timeout: 5))
-        attach(app, "hands-free-speaking-fixture")
-        app.buttons["voiceConversation.stop"].tap()
-        XCTAssertTrue(app.staticTexts["Stopped"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["voiceConversation.start"].exists)
-        attach(app, "hands-free-stopped-fixture")
+    func testTalkRunsInTheMessageBoxUntilEnd() {
+        for dark in [false, true] {
+            let name = dark ? "dark" : "light"
+            let app = launch("-uiTestVoiceConversation", extra: ["-uiTestReduceMotion", "-uiTestTalkSlow", "YES", "-theme", name])
+            XCTAssertTrue(app.staticTexts["Your turn"].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.descendants(matching: .any)["talk.live"].waitForExistence(timeout: 5), "the words show as they are said")
+            attach(app, "talk-listening-\(name)")
+            XCTAssertTrue(app.staticTexts["Nekko is thinking"].waitForExistence(timeout: 15))
+            XCTAssertTrue(app.staticTexts["Mic on"].exists)
+            attach(app, "talk-thinking-\(name)")
+            XCTAssertTrue(app.staticTexts["Nekko is speaking"].waitForExistence(timeout: 15))
+            XCTAssertTrue(app.staticTexts["Talk to interrupt"].exists)
+            attach(app, "talk-speaking-\(name)")
+            app.buttons["talk.end"].tap()
+            XCTAssertTrue(app.textViews["phoneChat.prompt"].waitForExistence(timeout: 3), "the message box is back")
+            XCTAssertFalse(app.buttons["talk.end"].exists)
+        }
     }
 
-    func testHandsFreeBackgroundStopsSilentFixture() {
-        let app = launch("-uiTestVoiceConversation")
-        XCTAssertTrue(app.staticTexts["Speaking"].waitForExistence(timeout: 10))
+    func testTalkingOverAReplyStopsIt() {
+        let app = launch("-uiTestVoiceConversation", extra: ["-uiTestTalkInterrupt", "YES"])
+        XCTAssertTrue(app.staticTexts["Nekko is speaking"].waitForExistence(timeout: 40))
+        XCTAssertTrue(app.staticTexts["Your turn"].waitForExistence(timeout: 12), "the reply stopped without a tap")
+        XCTAssertTrue(app.descendants(matching: .any)["talk.live"].exists, "what is said over it shows as it is said")
+        attach(app, "talk-interrupted")
+        XCTAssertTrue(app.staticTexts["Nekko is thinking"].waitForExistence(timeout: 12), "what was said over it is the next message")
+        app.buttons["talk.end"].tap()
+    }
+
+    func testPauseTurnsTheMicrophoneOffAndKeepsTheReply() {
+        for dark in [false, true] {
+            let name = dark ? "dark" : "light"
+            let app = launch("-uiTestVoiceConversation", extra: ["-uiTestReduceMotion", "-theme", name])
+            XCTAssertTrue(app.staticTexts["Nekko is speaking"].waitForExistence(timeout: 20))
+            app.buttons["talk.pause"].tap()
+            XCTAssertTrue(app.staticTexts["Paused"].waitForExistence(timeout: 3))
+            XCTAssertTrue(app.staticTexts["The microphone is off."].exists)
+            attach(app, "talk-paused-\(name)")
+            app.buttons["Keep talking"].tap()
+            XCTAssertTrue(app.staticTexts["Nekko is speaking"].waitForExistence(timeout: 3), "it goes on where it was")
+            app.buttons["talk.end"].tap()
+        }
+    }
+
+    func testTalkTranslatesBothWaysAndGoesOnAfterEnd() {
+        for dark in [false, true] {
+            let name = dark ? "dark" : "light"
+            let app = launch("-uiTestVoiceConversation", extra: ["-uiTestReduceMotion", "-uiTestTalkTranslate", "YES", "-theme", name])
+            XCTAssertTrue(app.staticTexts["Speak English or Japanese"].waitForExistence(timeout: 8))
+            attach(app, "translate-listening-\(name)")
+            XCTAssertTrue(app.staticTexts["Speaking English"].waitForExistence(timeout: 18))
+            attach(app, "translate-speaking-\(name)")
+            XCTAssertTrue(app.staticTexts["Speaking Japanese"].waitForExistence(timeout: 25), "it keeps translating")
+            app.buttons["talk.end"].tap()
+            let chip = app.buttons["composer.translating"]
+            XCTAssertTrue(chip.waitForExistence(timeout: 3))
+            attach(app, "translate-after-end-\(name)")
+            chip.tap()
+            XCTAssertTrue(chip.waitForNonExistence(timeout: 3))
+        }
+    }
+
+    func testTalkStopsInTheBackground() {
+        let app = launch("-uiTestVoiceConversation", extra: ["-uiTestReduceMotion"])
+        XCTAssertTrue(app.staticTexts["Nekko is speaking"].waitForExistence(timeout: 15))
         XCUIDevice.shared.press(.home)
         app.activate()
         XCTAssertTrue(app.staticTexts["Stopped"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["voiceConversation.start"].exists)
-        attach(app, "hands-free-after-background-fixture")
+        XCTAssertTrue(app.buttons["talk.again"].exists)
+        attach(app, "talk-after-background")
     }
 
-    func testHandsFreeOpensWithoutListeningOrSending() {
-        let app = launch("-uiTestPhoneComposer")
-        let voice = app.buttons["composer.voiceConversation"]
-        XCTAssertTrue(voice.waitForExistence(timeout: 10))
-        voice.tap()
-        XCTAssertTrue(app.buttons["voiceConversation.start"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Ready"].exists)
-        XCTAssertFalse(app.buttons["voiceConversation.stop"].exists)
-        attach(app, "hands-free-ready")
-        app.buttons["Done"].tap()
-        XCTAssertTrue(voice.waitForExistence(timeout: 3))
+    func testTheFirstDoubleTapExplainsVoiceBeforeListening() {
+        for (stage, theme) in [("ready", "light"), ("ready", "dark"), ("download", "light")] {
+            let app = launch("-uiTestPhoneComposer", extra: ["-voiceSheetSeen", "NO", "-uiTestVoiceSheet", stage, "-theme", theme])
+            let mic = app.buttons["composer.voiceConversation"]
+            XCTAssertTrue(mic.waitForExistence(timeout: 10))
+            mic.doubleTap()
+            XCTAssertTrue(app.buttons["voiceIntro.turnOn"].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["talk.end"].exists)
+            attach(app, "voice-sheet-\(stage)-\(theme)")
+            app.buttons["voiceIntro.notNow"].tap()
+            XCTAssertTrue(app.buttons["voiceIntro.turnOn"].waitForNonExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["talk.end"].exists, "Not now starts nothing")
+        }
     }
 
     func testPhoneOnlyMarkdownAndVoice() {

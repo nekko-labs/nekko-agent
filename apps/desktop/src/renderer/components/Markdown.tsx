@@ -1,24 +1,38 @@
 import React, { useState } from 'react';
+import { fadeLeaf, useLiveTextBatches } from './LiveTextFade.js';
+type Batches = ReturnType<typeof useLiveTextBatches>;
 import { verificationPairs, type EvidencePair } from '../verificationEvidence.js';
 import { VerificationEvidence } from './VerificationEvidence.js';
 import { LocalImageCard } from './LocalImageCard.js';
 import { localImagePath } from '../localImages.js';
+import { computerIdOf } from '@nekko-agent/shared';
+import { RemoteOutput } from './RemoteOutput.js';
+import { useAwayChat } from '../chatPlace.js';
 import { fileUrlPath, namedOutputPath } from '../chatArtifacts.js';
 import { FILE_REF, ISSUE_REF_EXACT, parseFileRef } from '../replyRefs.js';
 import { FileRefChip, IssueRefChip } from './ReplyRefChips.js';
 import { PreviewImageAutoload, remoteImageUrl } from '../remoteImages.js';
 import { RemoteImageCard, RemoteImageGallery } from './RemoteImageCard.js';
 import { HighlightedCode } from './HighlightedCode.js';
-import { MermaidDiagram } from './ArtifactPreview.js';
+import { FLEET_SETUP_FENCE } from '@nekko-agent/shared';
+import { FleetSetupCard } from './FleetSetup.js';
+import { parseProposal } from '../fleetSetup.js';
+import { isolatedDocument, MermaidDiagram } from './ArtifactPreview.js';
+import { isChoicesFence, parseChoices } from '../replyChoices.js';
+import { ReplyChoicesCard } from './ReplyChoices.js';
+import { isSecureRunFence } from '../secureRun.js';
+import { SecureRunCard } from './SecureRunCard.js';
 
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { IssueLinkChip, isIssueUrl, isPrUrl, PrLinkChip } from './PrLinkChip.js';
 import { useStore } from '../store.js';
 import { BranchIcon, CheckIcon, CompassIcon, CopyIcon, ListIcon, QuestionIcon, TerminalIcon } from '../icons.js';
 import { GfGlobeIcon } from '../gentleface-icons.js';
-import { commandToRun } from '../suggestedCommands.js';
-import { ChatCodeRun, InlineChatTerminal, RunCommandButton, useInlineTerminals } from './ChatCodeRun.js';
+import { commandToRun, isShellLang, loginService } from '../suggestedCommands.js';
+import { ChatCodeRun, HypergateLoginButton, InlineChatTerminal, RunCommandButton, useInlineTerminals } from './ChatCodeRun.js';
 import { endsOnUnlabelledQuestion, topicLine, type Topic } from '../replyTopics.js';
+import { cardsBySegment, ReplyArtifactCards, type ReplyCards } from '../replyCards.js';
+import { tx } from '../texts.js';
 
 
 /**
@@ -52,14 +66,14 @@ export const MarkdownSession = React.createContext<string | undefined>(undefined
 
 export const MarkdownSandbox = React.createContext(false);
 
-export function Markdown({ text, doc = false, basePath, topics, askTail, runnable, autoLoadImages }: MarkdownProps) {
+export function Markdown({ text, doc = false, basePath, topics, askTail, runnable, autoLoadImages, appendFrom }: MarkdownProps) {
   const sandbox = React.useContext(MarkdownSandbox);
   if (doc) return (
     <PreviewImageAutoload.Provider value={!sandbox && autoLoadImages === true}>
       <DocMarkdown text={text} basePath={basePath} />
     </PreviewImageAutoload.Provider>
   );
-  return <ChatMarkdown text={text} basePath={basePath} topics={topics} askTail={askTail} runnable={runnable} />;
+  return <ChatMarkdown appendFrom={appendFrom} text={text} basePath={basePath} topics={topics} askTail={askTail} runnable={runnable} />;
 }
 
 /** A document is parsed whole: it is read, not streamed, and its HTML stripping works line by line. */
@@ -68,35 +82,63 @@ function DocMarkdown({ text, basePath }: { text: string; basePath?: string }) {
   return <div className="md-doc text-sm leading-[1.6]">{blocks}</div>;
 }
 
-function ChatMarkdown({ text, basePath, topics, askTail, runnable }: { text: string; basePath?: string; topics?: boolean; askTail?: boolean; runnable?: boolean }) {
+function ChatMarkdown({ text, basePath, topics, askTail, runnable, appendFrom }: MarkdownProps) {
   const sessionId = React.useContext(MarkdownSession);
   const sandbox = React.useContext(MarkdownSandbox);
   // Memoized by value, not by `text`: a new ctx object on every streamed delta would defeat the
   // memo on every finished TextSegment. `evidence` only changes when a pair itself changes.
   const evidence = useStableEvidence(topics ? verificationPairs(text, basePath) : NO_EVIDENCE);
   const ctx = React.useMemo<Ctx>(() => ({ doc: false, basePath, topics, sessionId, sandbox, evidence }), [basePath, topics, sessionId, sandbox, evidence]);
+  const batches = useLiveTextBatches(text, appendFrom);
   const segments = markdownSegments(text);
   // A closing question gets the header the model did not write.
   const question = askTail && endsOnUnlabelledQuestion(text) ? segments.filter((s) => s.kind === 'text').at(-1) : undefined;
   // A fence still being written (an odd number of ```) is not a command yet.
   const open = (text.match(/```/g)?.length ?? 0) % 2 === 1 ? segments.filter((s) => s.kind === 'code').at(-1) : undefined;
+  const cards = React.useContext(ReplyArtifactCards);
+  // Transcript replies have artifact context; LiveTurn, user messages and tool output do not.
+  const previewHtml = !!cards && !sandbox && appendFrom === undefined;
+  const texts = segments.filter((s) => s.kind === 'text');
+  const found = useSegmentFinder(cards);
+  const perText = cards ? cardsBySegment(texts.map((s) => s.src), found) : [];
   return (
     <div className="space-y-1 text-sm leading-[1.6]">
-      {segments.map((s) =>
-        s.kind === 'code'
-          ? <MemoCodeBlock key={s.key} compact lang={s.lang} code={s.code} runnable={runnable && s !== open} streaming={s === open} />
-          : (
-            <React.Fragment key={s.key}>
-              {s === question && <TopicHeader topic="question" label="Question" />}
-              <TextSegment src={s.src} blockKey={s.key} ctx={ctx} />
-            </React.Fragment>
-          ),
-      )}
+      {segments.map((s) => {
+        if (s.kind === 'code' && previewHtml && s.closedHtmlFence && isHtmlDocument(s.code)) return <HtmlDocumentPreview key={s.key} lang={s.lang} source={s.code} />;
+        if (s.kind === 'code') return <MemoCodeBlock key={s.key} compact lang={s.lang} code={s.code} runnable={runnable && s !== open} streaming={s === open} fade={s === open && batches.some(b => b.end > s.offset) ? (value) => fadeLeaf(value, s.offset + s.code.indexOf(value), batches) : undefined} />;
+        const own = cards ? perText[texts.indexOf(s)] : undefined;
+        return (
+          <React.Fragment key={s.key}>
+            {s === question && <TopicHeader topic="question" label="Question" />}
+            <TextSegment src={s.src} blockKey={s.key} ctx={ctx} offset={s.offset} batches={batches.some(b => b.end > s.offset && b.start < s.offset + s.src.length) ? batches : undefined} />
+            {own?.length ? cards!.render(own) : null}
+          </React.Fragment>
+        );
+      })}
     </div>
   );
 }
 
 const NO_EVIDENCE: EvidencePair[] = [];
+
+/**
+ * The chat's `find`, remembered per block source: a streamed reply only re-reads
+ * the block being written. Forgotten when the chat's finder changes.
+ */
+function useSegmentFinder(cards: ReplyCards | null): (src: string) => Array<{ path: string; inlineImage?: boolean }> {
+  const memo = React.useRef<{ find: ReplyCards['find'] | null; bySrc: Map<string, Array<{ path: string; inlineImage?: boolean }>> }>({ find: null, bySrc: new Map() });
+  if (memo.current.find !== (cards?.find ?? null)) memo.current = { find: cards?.find ?? null, bySrc: new Map() };
+  return (src) => {
+    const { bySrc, find } = memo.current;
+    let hit = bySrc.get(src);
+    if (!hit) {
+      hit = find ? find(src) : [];
+      if (bySrc.size > 200) bySrc.clear();
+      bySrc.set(src, hit);
+    }
+    return hit;
+  };
+}
 
 /** Keeps the previous array while the pairs are equal by value, so an unchanged result is the same object. */
 function useStableEvidence(next: EvidencePair[]): EvidencePair[] {
@@ -124,8 +166,17 @@ function TopicHeader({ topic, label }: { topic: Topic; label: string }) {
 }
 
 /** One run of non-code blocks, re-parsed only when its own source changes. */
-const TextSegment = React.memo(function TextSegment({ src, blockKey, ctx }: { src: string; blockKey: string; ctx: Ctx }) {
-  return <>{renderBlocks(src, blockKey, ctx)}</>;
+const TextSegment = React.memo(function TextSegment({ src, blockKey, ctx, offset, batches }: { src: string; blockKey: string; ctx: Ctx; offset: number; batches?: Batches }) {
+  // The parser visits inline source strings in reading order. Locate each once;
+  // nested emphasis uses offsets within its parent, not a new search.
+  let cursor = 0;
+  const fadeCtx = batches && { ...ctx, locate(value: string) {
+    const at = src.indexOf(value, cursor);
+    if (at < 0) return undefined;
+    cursor = at + value.length;
+    return (leaf: string, pos: number) => fadeLeaf(leaf, offset + at + pos, batches);
+  } };
+  return <>{renderBlocks(src, blockKey, fadeCtx || ctx)}</>;
 });
 
 /**
@@ -155,8 +206,8 @@ function fence(part: string): { lang: string; code: string } {
 }
 
 export type MarkdownSegment =
-  | { kind: 'code'; key: string; lang: string; code: string }
-  | { kind: 'text'; key: string; src: string };
+  | { kind: 'code'; key: string; offset: number; lang: string; code: string; closedHtmlFence: boolean }
+  | { kind: 'text'; key: string; offset: number; src: string };
 
 /**
  * Split chat markdown into top-level segments that can be rendered, and
@@ -174,18 +225,33 @@ export type MarkdownSegment =
  */
 export function markdownSegments(text: string): MarkdownSegment[] {
   const out: MarkdownSegment[] = [];
-  text.split(/```/).forEach((part, i) => {
+  let next = 0;
+  text.split(/```/).forEach((part, i, parts) => {
+    const offset = next;
+    next += part.length + 3;
     if (i % 2 === 1) {
-      out.push({ kind: 'code', key: `code-${i}`, ...fence(part) });
+      // Ordinary code also accepts inline and partial delimiters. Preview only a closed fence on its own lines.
+      const closedHtmlFence = /^html[ \t]*\r?\n/i.test(part)
+        && (i === 1 ? /(?:^|\n) {0,3}$/ : /\n {0,3}$/).test(parts[i - 1]) && /\n {0,3}$/.test(part)
+        && i + 1 < parts.length && (i + 2 === parts.length ? /^[ \t]*(?:\r?\n|$)/ : /^[ \t]*\r?\n/).test(parts[i + 1]);
+      out.push({ kind: 'code', key: `code-${i}`, offset: offset + (part.indexOf('\n') > 0 ? part.indexOf('\n') + 1 : 0), ...fence(part), closedHtmlFence });
       return;
     }
     const lines = part.split('\n');
+    let lineOffset = offset, startOffset = offset;
     let start = -1;
     for (let j = 0; j <= lines.length; j++) {
       const blank = j === lines.length || !lines[j].trim();
-      if (!blank && start < 0) start = j;
+      if (!blank && start < 0) { start = j; startOffset = lineOffset; }
+      lineOffset += (lines[j]?.length ?? 0) + 1;
       if (blank && start >= 0 && !continuesList(lines, start, j)) {
-        out.push({ kind: 'text', key: `b${i}-${start}`, src: lines.slice(start, j).join('\n') });
+        // Keep adjacent photo paragraphs together for the gallery pass.
+        if (IMAGE_ONLY_RE.test(lines[j - 1])) {
+          let next = j + 1;
+          while (next < lines.length && !lines[next].trim()) next++;
+          if (next < lines.length && IMAGE_ONLY_RE.test(lines[next])) { for (; j + 1 < next; j++) lineOffset += lines[j + 1].length + 1; continue; }
+        }
+        out.push({ kind: 'text', key: `b${i}-${start}`, offset: startOffset, src: lines.slice(start, j).join('\n') });
         start = -1;
       }
     }
@@ -194,6 +260,7 @@ export function markdownSegments(text: string): MarkdownSegment[] {
 }
 
 export interface MarkdownProps {
+  appendFrom?: number;
   /** Allow the file preview to auto-load external images. Does not apply to chat. */
   autoLoadImages?: boolean;
   text: string;
@@ -213,8 +280,11 @@ export interface MarkdownProps {
 }
 
 /** Rendering options threaded through the block/inline walk. */
+type PaintLeaf = (text: string, offset: number) => React.ReactNode;
 export interface Ctx {
+  locate?: (line: string) => PaintLeaf | undefined;
   doc: boolean;
+  compactLinks?: boolean;
   basePath?: string;
   topics?: boolean;
   evidence?: EvidencePair[];
@@ -222,6 +292,23 @@ export interface Ctx {
   sessionId?: string;
   /** Sandbox chats read nothing on the host: file references stay text. */
   sandbox?: boolean;
+}
+
+/** Require an explicit document root, not the implicit one an HTML parser gives fragments. */
+function isHtmlDocument(source: string): boolean {
+  return /^\s*(?:<!doctype\s+html\s*>\s*)?<html(?=\s|>)(?:[^<>"']|"[^"]*"|'[^']*')*>[\s\S]*<\/html\s*>\s*$/i.test(source);
+}
+
+function HtmlDocumentPreview({ lang, source }: { lang: string; source: string }) {
+  return <div className="my-2 space-y-2">
+    {/* Same isolation as ArtifactPreview's static frame, without interactive launch or file serving. */}
+    <iframe title="HTML preview" sandbox="" referrerPolicy="no-referrer" tabIndex={-1} inert loading="lazy"
+      srcDoc={isolatedDocument(source)} className="pointer-events-none block h-96 w-full border-0" />
+    <details>
+      <summary className="cursor-pointer text-xs">HTML source</summary>
+      <MemoCodeBlock compact lang={lang} code={source} />
+    </details>
+  </div>;
 }
 
 /** Hide only blank edge rows; keep indentation, interior gaps and the original Copy/Run payload. */
@@ -232,12 +319,15 @@ function trimCodeEdges(code: string): string {
   return code.slice(code.lastIndexOf('\n', first) + 1, end === -1 ? undefined : end);
 }
 
+/** A fence with no language, or one that says it is plain text. */
+const PLAIN_TEXT_FENCE = /^(?:text|txt|plain|plaintext)?$/i;
+
 /**
  * A fenced block. In an agent's reply in a chat that may run commands
  * (`runnable` and a `ChatCodeRun` target), a shell block also offers Run,
  * and shows the chat's terminal under it once run (#2595).
  */
-function CodeBlock({ lang, code, compact = false, runnable = false, streaming = false }: { lang: string; code: string; compact?: boolean; runnable?: boolean; streaming?: boolean }) {
+function CodeBlock({ lang, code, compact = false, runnable = false, streaming = false, plain = false, fade }: { plain?: boolean; fade?: (value: string) => React.ReactNode; lang: string; code: string; compact?: boolean; runnable?: boolean; streaming?: boolean }) {
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const codeId = React.useId();
@@ -248,6 +338,13 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
   const sandbox = React.useContext(MarkdownSandbox);
   const command = runnable && target && !sandbox ? commandToRun(lang, code) : null;
   const block = `${lang}\n${code}`;
+  // A CLI sign-in while Hypergate runs: keep the login there instead (#5299).
+  const hypergate = useStore((s) => s.hypergate);
+  const login = command && hypergate ? loginService(command) : null;
+  // A terminal command is a line or two: capped, it reads as a command card, not a pane-wide bar.
+  const shell = isShellLang(lang);
+  // A prompt or note reads as prose, so it wraps; code keeps its lines and scrolls sideways.
+  const wraps = PLAIN_TEXT_FENCE.test(lang.trim());
   const inline = useInlineTerminals((s) => (command && target ? s.open[target.sessionId] : undefined));
   const copy = () => {
     navigator.clipboard?.writeText(code).then(() => {
@@ -257,19 +354,29 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
   };
   // A diagram still being written is shown as code: re-rendering it on every delta is wasted work and flickers.
   if (lang.toLowerCase() === 'mermaid' && !streaming) return <MermaidDiagram code={code} />;
+  // A fleet-setup skill's reply ends in its setup card (#5225); a sandboxed reply, or one that isn't valid, stays code.
+  const setup = lang.toLowerCase() === FLEET_SETUP_FENCE && !streaming && !sandbox ? parseProposal(code) : null;
+  if (setup) return <FleetSetupCard proposal={setup} />;
+  // A reply's ```choices list becomes checkboxes once its fence closes (#5403); a document, or a list that isn't one, stays code.
+  const choices = compact && !streaming && isChoicesFence(lang) ? parseChoices(code) : null;
+  if (choices) return <ReplyChoicesCard choices={choices} inline={choiceInline} />;
+  // A reply's ```secure-run block asks for a key and runs one command with it; anywhere it can't run, it stays code.
+  if (compact && !streaming && !plain && runnable && isSecureRunFence(lang)) {
+    return <SecureRunCard key={code} body={code} code={<CodeBlock lang={lang} code={code} compact plain />} />;
+  }
   const copyButton = (
-    <button type="button" onClick={copy} title="Copy code" className="quiet-tab code-action items-center!">
+    <button type="button" onClick={copy} title={tx('Copy code')} className="quiet-tab code-action items-center!">
       {copied ? <CheckIcon className="h-3.5 w-3.5" /> : <CopyIcon className="h-3.5 w-3.5" />}
-      {copied ? 'Copied' : 'Copy'}
+      {copied ? tx('Copied') : tx('Copy')}
     </button>
   );
   return (
-    <div data-code-block className="group relative my-2 overflow-hidden rounded-xl border border-line" style={{ background: 'var(--surface-2)' }}>
+    <div data-code-block data-shell={shell || undefined} className={`group relative my-2 overflow-hidden rounded-xl border border-line ${shell ? 'max-w-3xl' : ''}`} style={{ background: 'var(--surface-2)' }}>
       {lang ? (
         <div className="flex min-w-0 items-center gap-2 pl-3 pr-1.5 pt-1.5">
           <span className="min-w-0 truncate text-xs text-ink-soft">{lang}</span>
           <span className="ml-auto flex shrink-0 items-center gap-1">
-            {command && target && <RunCommandButton target={target} block={block} command={command} />}
+            {login ? <HypergateLoginButton {...login} /> : command && target && <RunCommandButton target={target} block={block} command={command} />}
             {copyButton}
           </span>
         </div>
@@ -279,12 +386,12 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
       <div className={`relative ${lang ? 'pt-1' : 'pt-3'} ${canExpand ? 'code-preview-disclosure' : 'pb-3'}`}>
         <pre
           id={canExpand ? codeId : undefined}
-          className={`overflow-x-auto px-3 font-mono text-sm leading-relaxed ${collapsed ? 'code-preview-scroll' : ''}`}
+          className={`${wraps ? 'whitespace-pre-wrap wrap-anywhere' : 'overflow-x-auto'} px-3 font-mono text-sm leading-relaxed ${collapsed ? 'code-preview-scroll' : ''}`}
           tabIndex={collapsed ? 0 : undefined}
           role={collapsed ? 'region' : undefined}
           aria-label={collapsed ? 'Scrollable code preview' : undefined}
         >
-          <HighlightedCode text={visibleCode} language={streaming ? '' : lang} />
+          {fade ? <code>{fade(visibleCode)}</code> : <HighlightedCode text={visibleCode} language={streaming ? '' : lang} />}
         </pre>
         {canExpand && (
           <button type="button" className="btn code-action code-preview-toggle" aria-expanded={expanded} aria-controls={codeId} onClick={() => setExpanded((value) => !value)}>
@@ -298,6 +405,10 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
 }
 
 const MemoCodeBlock = React.memo(CodeBlock);
+
+/** A choice's words: inline Markdown (code, emphasis, links) the way a reply's list item draws it. */
+const CHOICE_CTX: Ctx = { doc: false, compactLinks: true };
+const choiceInline = (text: string) => inline(text, CHOICE_CTX);
 
 const BULLET_RE = /^(\s*)[-*+]\s+(.*)$/;
 const ORDERED_RE = /^(\s*)(\d+)[.)]\s+(.*)$/;
@@ -466,16 +577,20 @@ function renderBlocks(src: string, key: string, ctx: Ctx): React.ReactNode[] {
     // Pipe table: a header row, a |---|---| divider, then body rows.
     if (line.trim().startsWith('|') && TABLE_DIVIDER_RE.test(lines[i + 1] ?? '')) {
       const header = tableCells(line);
+      const align = tableCells(lines[i + 1]).map((cell) =>
+        cell.endsWith(':') ? (cell.startsWith(':') ? 'text-center' : 'text-right') : 'text-start',
+      );
+      const cellCtx = { ...ctx, compactLinks: true };
       const body: string[][] = [];
       let j = i + 2;
       while (j < lines.length && lines[j].trim().startsWith('|')) { body.push(tableCells(lines[j])); j += 1; }
       out.push(
-        <div key={`${key}-t${i}`} className="my-3 overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
+        <div key={`${key}-t${i}`} className="my-3 min-w-0 max-w-full overflow-x-auto">
+          <table className="md-table w-full border-collapse text-sm">
             <thead>
               <tr>
                 {header.map((h, k) => (
-                  <th key={k} className="border-b border-line px-3 py-1 text-left font-semibold">{inline(h, ctx)}</th>
+                  <th key={k} scope="col" className={`border-b border-line px-2 py-2 align-top font-semibold ${align[k] ?? 'text-start'}`}>{inline(h, cellCtx)}</th>
                 ))}
               </tr>
             </thead>
@@ -483,7 +598,7 @@ function renderBlocks(src: string, key: string, ctx: Ctx): React.ReactNode[] {
               {body.map((row, r) => (
                 <tr key={r}>
                   {header.map((_, c) => (
-                    <td key={c} className="border-b border-line px-3 py-1 align-top text-ink-soft">{inline(row[c] ?? '', ctx)}</td>
+                    <td key={c} className={`px-2 py-2 align-top text-ink-soft ${align[c] ?? 'text-start'}`}>{inline(row[c] ?? '', cellCtx)}</td>
                   ))}
                 </tr>
               ))}
@@ -577,10 +692,26 @@ function renderBlocks(src: string, key: string, ctx: Ctx): React.ReactNode[] {
       i = j;
       continue;
     }
-    const gallery = remoteGallery(para);
+    // Blank lines between photo paragraphs should not split a chat gallery.
+    const photos = [...para];
+    let end = j;
+    if (!ctx.doc && para.every(l => IMAGE_ONLY_RE.test(l))) {
+      while (end < lines.length) {
+        let next = end;
+        while (next < lines.length && !lines[next].trim()) next++;
+        if (next === end || next >= lines.length || !IMAGE_ONLY_RE.test(lines[next])) break;
+        let stop = next + 1;
+        while (stop < lines.length && !startsBlock(lines[stop])) stop++;
+        const group = lines.slice(next, stop);
+        if (!group.every(l => IMAGE_ONLY_RE.test(l))) break;
+        photos.push(...group);
+        end = stop;
+      }
+    }
+    const gallery = remoteGallery(photos);
     if (gallery) {
       out.push(<div key={`${key}-g${i}`}><RemoteImageGallery images={gallery} /></div>);
-      i = j;
+      i = end;
       continue;
     }
     out.push(
@@ -628,7 +759,9 @@ const INLINE_RE = new RegExp(
   'g',
 );
 
-function inline(s: string, ctx: Ctx): React.ReactNode {
+function inline(s: string, ctx: Ctx, paint = ctx.locate?.(s), offset = 0): React.ReactNode {
+  const plainLinks = ctx.doc || ctx.compactLinks;
+  const leaf = (value: string, pos: number) => paint ? paint(value, offset + pos) : value;
   const nodes: React.ReactNode[] = [];
   let last = 0;
   let m: RegExpExecArray | null;
@@ -637,21 +770,21 @@ function inline(s: string, ctx: Ctx): React.ReactNode {
   // parent's scan and repeat or skip later links.
   const pattern = new RegExp(INLINE_RE.source, INLINE_RE.flags);
   while ((m = pattern.exec(s))) {
-    if (m.index > last) nodes.push(s.slice(last, m.index));
+    if (m.index > last) nodes.push(leaf(s.slice(last, m.index), last));
     const [, imgAlt, imgSrc, bold, italic, strike, code, linkText, linkHref, bareUrl, issueRef, fileRef] = m;
     const where = { basePath: ctx.basePath, sessionId: ctx.sessionId, sandbox: !!ctx.sandbox };
     if (imgSrc !== undefined) {
       nodes.push(<ImageRef key={key++} alt={imgAlt ?? ''} src={imgSrc} basePath={ctx.basePath} />);
     } else if (bold !== undefined) {
-      nodes.push(<strong key={key++}>{inline(bold, ctx)}</strong>);
+      nodes.push(<strong key={key++}>{inline(bold, ctx, paint, offset + m.index + 2)}</strong>);
     } else if (italic !== undefined) {
-      nodes.push(<em key={key++}>{inline(italic, ctx)}</em>);
+      nodes.push(<em key={key++}>{inline(italic, ctx, paint, offset + m.index + 1)}</em>);
     } else if (strike !== undefined) {
-      nodes.push(<s key={key++} className="text-ink-faint">{inline(strike, ctx)}</s>);
+      nodes.push(<s key={key++} className="text-ink-faint">{inline(strike, ctx, paint, offset + m.index + 2)}</s>);
     } else if (code !== undefined) {
       const span = (
         <code key={key++} className="rounded-sm px-1 py-0.5 font-mono text-sm [overflow-wrap:anywhere]" style={{ background: 'var(--surface-2)' }}>
-          {code}
+          {leaf(code, m.index + 1)}
         </code>
       );
       // A code span that is exactly a file (`src/App.tsx:12`, `reports/a.html`) or `#123` is a chip.
@@ -662,9 +795,9 @@ function inline(s: string, ctx: Ctx): React.ReactNode {
       else if (ref) nodes.push(<IssueRefChip key={key++} number={ref[2]} slug={ref[1]} issue={/\bissues?\s*$/i.test(s.slice(0, m.index))} bare={false}>{span}</IssueRefChip>);
       else nodes.push(span);
     } else if (linkText !== undefined) {
-      nodes.push(<Ref key={key++} href={linkHref} basePath={ctx.basePath} doc={ctx.doc}>{linkText}</Ref>);
+      nodes.push(<Ref key={key++} href={linkHref} basePath={ctx.basePath} doc={plainLinks}>{leaf(linkText, m.index + 1)}</Ref>);
     } else if (bareUrl !== undefined) {
-      nodes.push(<Link key={key++} href={bareUrl} doc={ctx.doc}>{bareUrl}</Link>);
+      nodes.push(<Link key={key++} href={bareUrl} doc={plainLinks}>{bareUrl}</Link>);
     } else if (issueRef !== undefined) {
       const ref = ISSUE_REF_EXACT.exec(issueRef)!;
       const before = s.slice(0, m.index);
@@ -676,7 +809,7 @@ function inline(s: string, ctx: Ctx): React.ReactNode {
     }
     last = m.index + m[0].length;
   }
-  if (last < s.length) nodes.push(s.slice(last));
+  if (last < s.length) nodes.push(leaf(s.slice(last), last));
   return nodes;
 }
 
@@ -705,7 +838,7 @@ function Ref({ href: raw, basePath, doc, children }: { href: string; basePath?: 
   // A `file://` URL names a local file like an absolute path does.
   const href = fileUrlPath(raw) ?? raw;
   const sandbox = React.useContext(MarkdownSandbox);
-  if (sandbox && !/^https?:\/\//i.test(href)) return <span title="Host file previews are unavailable in Sandbox">{children} (preview unavailable)</span>;
+  if (sandbox && !/^https?:\/\//i.test(href)) return <span title={tx('Host file previews are unavailable in Sandbox')}>{children} {tx('(preview unavailable)')}</span>;
   if (/^https?:\/\//i.test(href)) return <Link href={href} doc={doc}>{children}</Link>;
   if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^[a-z]:[\\/]/i.test(href)) return <span>{children}</span>;
   if (href.startsWith('//') || href.startsWith('\\\\')) return <span>{children}</span>;
@@ -731,10 +864,16 @@ function Ref({ href: raw, basePath, doc, children }: { href: string; basePath?: 
  */
 function ImageRef({ alt, src, basePath }: { alt: string; src: string; basePath?: string }) {
   const label = alt || src.split(/[\\/]/).pop() || 'image';
+  const sessionId = React.useContext(MarkdownSession);
+  const sandbox = React.useContext(MarkdownSandbox);
+  const away = useAwayChat(sessionId);
+  if (sessionId && away && localImagePath(src, basePath)) {
+    return sandbox ? <span>{label}</span> : <RemoteOutput key={sessionId + ':' + src} sessionId={sessionId} path={src} card={{ path: src, title: label, filename: src.split('/').pop() || label }} />;
+  }
   if (localImagePath(src, basePath)) return <LocalImageCard src={src} title={label} basePath={basePath} />;
   const remote = remoteImageUrl(src);
   if (remote) return <RemoteImageCard key={remote} url={remote} alt={alt} />;
-  return <span className="text-xs text-ink-soft">{label} (preview unavailable)</span>;
+  return <span className="text-xs text-ink-soft">{label} {tx('(preview unavailable)')}</span>;
 }
 
 const IMAGE_ONLY_RE = /^\s*(?:!\[[^\]]*\]\([^\s)]+\)\s*)+$/;
@@ -777,11 +916,11 @@ export function safeHref(href: string): string | null {
 export function linkContextActions(href: string): Array<{ label: string; run: () => void }> {
   const safe = safeHref(href);
   if (!safe) return [];
-  const actions = [{ label: 'Open in external browser', run: () => { void window.nekko.openPath(safe); } }];
+  const actions = [{ label: tx('Open in external browser'), run: () => { void window.nekko.openPath(safe); } }];
   if (/^https?:\/\//i.test(safe)) {
-    actions.push({ label: 'Open in in-app browser', run: () => { useStore.getState().openBrowserPane(safe); } });
+    actions.push({ label: tx('Open in in-app browser'), run: () => { useStore.getState().openBrowserPane(safe); } });
   }
-  actions.push({ label: 'Copy link', run: () => { void navigator.clipboard.writeText(safe); } });
+  actions.push({ label: tx('Copy link'), run: () => { void navigator.clipboard.writeText(safe); } });
   return actions;
 }
 

@@ -6,12 +6,16 @@ Local Web UI installs.
 
 ## Install and target
 
-Published package:
+Install [`nekko-agent`](https://www.npmjs.com/package/nekko-agent) from npm. It includes the engine and needs Node.js 22.12 or newer. [Install from npm](hub/npm.md) covers the supported computers, updating and removing it.
 
 ```bash
-npm install --global nekko-agent   # publishing with the next release
-npx nekko-agent status
+npm install --global nekko-agent
+nekko-agent setup
 ```
+
+`setup` recommends models for this computer, downloads the one you choose and makes it the default. Scripts use `setup --yes` or `setup --model owner/repo [--quant Q4_K_M]`; without a terminal and without either, it only prints the recommendations and exits with code 3. `chat` in a terminal offers the same setup when there is no model yet.
+
+Usage and crash reports are off in the CLI unless you turn them on: `nekko-agent reports [on|off]`.
 
 From a checkout:
 
@@ -34,6 +38,22 @@ nekko-agent --url http://127.0.0.1:1440 --token "$NEKKO_TOKEN" status --json
 
 `--url` can also be supplied as `NEKKO_URL`; `--token` can be supplied as
 `NEKKO_TOKEN`.
+
+### Profiles
+
+With more than one profile, the CLI works in one of them: it lists, reads and
+hears only that profile's chats, and uses that profile's settings and folders.
+Pick it with `--profile <name or id>` (or `NEKKO_PROFILE`):
+
+```bash
+nekko-agent sessions --profile Work
+```
+
+Without `--profile`, a CLI that started its own engine works in the active
+profile. Through the app, the token decides: the app's own token (the one the
+CLI finds by itself) opens the first profile, and a token minted for a profile
+opens that one (`--token`). Naming a different profile than the
+token's is refused.
 
 ### CLI commands from the Local Web UI package
 
@@ -75,6 +95,12 @@ nekko-agent computer revoke <device>   # remove one
 
 Connecting a computer is equivalent to being at this machine: see [REMOTE.md](REMOTE.md#from-another-computer).
 
+## Chat history
+
+A **new** `nekko-agent chat` using a local model server (the built-in engine, Ollama, LM Studio or vLLM) or a connected computer’s Model Server is temporary. This applies with `--new` and when there is no chat to resume. The CLI enables Incognito before sending, so the transcript stays in memory and the usual Incognito restrictions apply, including no saved memory or sub-agents. You can follow the turn while it runs. The CLI removes the chat when it finishes, including on errors and timeouts. A disconnected or killed CLI can leave an empty chat record on the server.
+
+The result still includes a `sessionId` for correlating events, not for resuming a temporary chat. `--session ID` or resuming the latest chat without `--new` keeps the existing chat’s settings and history. New hosted-provider chats, app chats and MCP calls are unchanged. This does not hide output from the calling program or undo file changes.
+
 ## Safety and approval
 
 Chat defaults to `--approve guardrails` (or `NEKKO_APPROVE=guardrails`).
@@ -86,6 +112,13 @@ override is intentional.
 `--approve yolo` explicitly opts into the previous unattended behavior. Deny
 rules remain a hard floor in every mode. `--approve ask` prompts on the TTY;
 it is an error when stdin is not a TTY.
+
+The session's own mode comes back after the turn, and only once the turn has
+ended. When the command stops early (`--timeout`, a lost connection) it stops
+the turn first and restores the mode when the turn reports its end; until then
+the session stays under the policy the command asked for. A turn may run for
+hours on a local model: the CLI puts no time limit of its own on it beyond
+`--timeout`.
 
 These policies govern the agent tool loop, not every process the host can
 launch. In particular, `bash` is not confined by `workspace-jail`; use the
@@ -99,6 +132,7 @@ status [--json]
 sessions [--json]
 chat "<prompt>" [--session ID] [--new] [--workspace ID] [--provider ID] [--model ID]
   [--approve guardrails|yolo|ask] [--json|--stream ndjson] [--timeout SECONDS] [--quiet]
+  [--in-place]
 workspace list|add PATH|remove ID|index ID|search ID QUERY [--json]
 prompts [--json]
 tasks list|add|run ID|delete ID [--json]
@@ -117,12 +151,23 @@ local unload MODEL_ID [--provider ID] | local start [--provider ID] | local stop
 train start NAME GOAL [--provider ID] [--model ID] [--workspace ID] [--json]
 train status|hint ID TEXT|stop ID [--json]
 watch [--session ID] [--json]
+monitor [--feed DIR]
 mcp
 ```
+
+`monitor` opens the Model Server Monitor: a live view of the app running on this
+computer, with its models, connections, agents and logs (see
+[Running models locally](local-models.md#watching-the-model-server-from-a-terminal)). It
+needs an interactive terminal and reads the folder the app fills while a monitor
+watches (`<data dir>/monitor`, or `--feed DIR`).
 
 Prompts may be positional, piped through stdin (`nekko-agent chat -`), or loaded
 from a file (`nekko-agent chat --file prompt.md`). `--quiet` suppresses human
 progress on stderr.
+
+For a new chat, `--in-place` uses the workspace checkout instead of a separate
+worktree or Sandbox. If the server cannot confirm that mode, the CLI stops
+without sending the prompt. Resumed chats keep their existing execution mode.
 
 ## Machine output
 
@@ -168,24 +213,37 @@ when it receives Ctrl-C. Watch events are `text`, `tool_call`, `tool_result`,
 | 6 | Chat timeout |
 | 7 | Cannot reach or unauthorized against `--url` |
 
+## Find a connector
+
+```bash
+nekko-agent connectors search "create dashboard"
+nekko-agent connectors search PostHog --json
+nekko-agent connectors search --offset 20
+nekko-agent connectors list
+```
+
+`search` looks up services and example actions offline. `list` shows configured servers instead. A native account is set up in Settings > Connectors. For a gateway ID, add the service in Hypergate and grant this agent only the actions it needs. A registry name such as `com.posthog/mcp` is for Hypergate's `server_resolve`. Directory-only suggestions have no reviewed setup route in this snapshot.
+
+In MCP, use `nekko-agent_connectors_search` with `query` and optional `offset`. Pass `nextOffset` for more. Hypergate's `hypergate__connectors_search` uses the same directory. Example actions do not confer permission. Add `live: true` to include current MCP tool names from the connected target, not server arguments or account data. Private servers stay in MCP settings. The [public submission form](https://github.com/nekko-labs/hypergate/issues/new?template=connector.yml) is for public documentation only and requires maintainer review.
+
 ## MCP
 
 Start the JSON-RPC stdio server:
 
 ```bash
-node apps/cli/dist/index.js mcp
+nekko-agent mcp
 ```
 
 Claude Code:
 
 ```bash
-claude mcp add nekko-agent -- node /abs/path/nekko-agent/apps/cli/dist/index.js mcp
+claude mcp add nekko-agent -- npx -y nekko-agent mcp
 ```
 
 Codex:
 
 ```bash
-codex mcp add nekko-agent -- node /abs/path/nekko-agent/apps/cli/dist/index.js mcp
+codex mcp add nekko-agent -- npx -y nekko-agent mcp
 ```
 
 Cursor and generic `mcpServers` configuration:
@@ -194,17 +252,29 @@ Cursor and generic `mcpServers` configuration:
 {
   "mcpServers": {
     "nekko-agent": {
-      "command": "node",
-      "args": ["/abs/path/nekko-agent/apps/cli/dist/index.js", "mcp"]
+      "command": "npx",
+      "args": ["-y", "nekko-agent", "mcp"]
     }
   }
 }
 ```
 
+From a checkout, use `node /abs/path/nekko-agent/apps/cli/dist/index.js mcp` in place of `npx -y nekko-agent mcp`.
+
 `nekko-agent_chat` accepts the same `approve` policy as the CLI and defaults to
-`guardrails`. `nekko-agent_train_start` also accepts an explicit `approve` argument;
-unattended training that intentionally permits ask-rules must pass
-`"approve": "yolo"`. The server negotiates MCP protocol versions, echoing a
+`guardrails`; unlike the CLI, `NEKKO_APPROVE` in the MCP server's environment
+does not change that default. A chat the call creates (no `sessionId`) keeps the
+policy as its mode, whatever new chats default to in the app. An existing chat
+runs the turn under the policy and gets its own mode back only once the turn has
+ended, never while it may still be running. `nekko-agent_train_start` also
+accepts an explicit `approve` argument (default `guardrails` too); unattended
+training that intentionally permits ask-rules must pass `"approve": "yolo"`.
+
+`nekko-agent_chat` waits for the whole turn, however long a local model takes,
+up to `timeoutSeconds` (default 3600, at most 86400). Past that, or when the
+client cancels the call (`notifications/cancelled`), the turn is stopped and the
+error names the session, so the caller can read what happened with
+`nekko-agent_get_session`. The server negotiates MCP protocol versions, echoing a
 supported client version and otherwise selecting its newest supported version.
 `nekko-agent_task_create` exposes `title`, `prompt`, `kind`, `runAt`, `intervalMs`,
 `workspaceId`, `providerId`, `modelId`, `condition`, and `keepAlive` directly;

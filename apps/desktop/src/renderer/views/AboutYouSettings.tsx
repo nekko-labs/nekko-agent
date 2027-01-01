@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import type { AppSettings, WorkProfile } from '@nekko-agent/shared';
+import { tx } from '../texts.js';
 import { useCloudAccountEmail } from '../components/cloud/useCloudAccountEmail.js';
 import { saveEmail } from '../components/onboarding/AboutYouSteps.js';
 import { PROFILES, validEmail } from '../components/onboarding/aboutYou.js';
+import { saveSetupAnswers, type SetupAnswers } from '../components/onboarding/setupAnswers.js';
 import { SettingRow, SettingsSection } from '../components/SettingsSection.js';
 
 /**
@@ -18,6 +20,15 @@ export function AboutYouSection({ settings, update }: { settings: AppSettings; u
   const email = emailDraft ?? defaultEmail;
   const [note, setNote] = useState('');
   const unsent = !!savedEmail && (settings.userEmailPending ?? '').trim().toLowerCase() === savedEmail.toLowerCase();
+  /** Saves one of setup's answers here and, when signed in, with the account (a new computer brings it back). */
+  const answer = async (patch: Pick<AppSettings, 'userName'> | Pick<AppSettings, 'workProfile'>, forget?: Partial<Record<keyof SetupAnswers, null>>) => {
+    await update(patch);
+    void saveSetupAnswers({ ...settings, ...patch }, forget);
+  };
+  const commitName = () => {
+    const userName = name.trim();
+    if (userName !== (settings.userName ?? '')) void answer({ userName }, userName ? undefined : { name: null });
+  };
   const commitEmail = async () => {
     if (emailDraft === undefined) return;
     const clean = emailDraft.trim();
@@ -35,10 +46,10 @@ export function AboutYouSection({ settings, update }: { settings: AppSettings; u
     || (unsent && emailDraft === undefined ? "Saved here, but it hasn't reached Nekko Cloud yet. Nekko will try again." : '')
     || (!savedEmail && cloudEmail && emailDraft === undefined ? 'From Nekko Cloud. Signing in doesn’t sign you up for updates.' : 'At most one email a month about new features and important fixes. Never sold or shared; unsubscribe from any email.');
   return (
-    <SettingsSection id="about-you" title="About you">
+    <SettingsSection id="about-you" title={tx('About you')}>
       <SettingRow title="What Nekko calls you" htmlFor="settings-user-name" className="mt-(--q-inline)" control={
         <input id="settings-user-name" className="quiet-field max-w-[220px] py-1.5" maxLength={60} placeholder="Your name" value={name}
-          onChange={(e) => setName(e.target.value)} onBlur={() => void update({ userName: name.trim() })} />
+          onChange={(e) => setName(e.target.value)} onBlur={commitName} />
       } />
       <SettingRow title="Email for updates" htmlFor="settings-user-email" detailId="settings-user-email-note"
         detail={<span aria-live="polite">{detail}</span>}
@@ -49,7 +60,7 @@ export function AboutYouSection({ settings, update }: { settings: AppSettings; u
         } />
       <SettingRow title="What you mostly do" htmlFor="settings-work-profile" control={
         <select id="settings-work-profile" className="quiet-field w-[220px] py-1" value={settings.workProfile ?? ''}
-          onChange={(e) => void update({ workProfile: (e.target.value || undefined) as WorkProfile | undefined })}>
+          onChange={(e) => void answer({ workProfile: (e.target.value || undefined) as WorkProfile | undefined }, e.target.value ? undefined : { workProfile: null })}>
           <option value="">Not chosen</option>
           {PROFILES.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
         </select>

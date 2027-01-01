@@ -75,4 +75,17 @@ describe('Settings > Nekko Cloud > Sync: what syncs (#3089)', () => {
     expect(syncSetKind.mock.calls).toEqual([['chats', false], ['library', true]]);
     vi.unstubAllGlobals();
   });
+
+  it('says a computer without saved prompts, modes and skills can catch up again', () => {
+    const on = html(status({ kinds: { chats: true, library: true, reusable: true } }));
+    expect(on).toContain('data-sync-kind="reusable"');
+    expect(on.match(/aria-checked="true"/g)).toHaveLength(3);
+    expect(html(status({ kinds: { chats: true, library: true, reusable: false } }))).toContain('These stay on this computer. Turn this back on to catch up.');
+  });
+
+  it('has no switch for settings and look: a profile is the same everywhere', () => {
+    const out = html(status());
+    expect(out).not.toContain('data-sync-kind="prefs"');
+    expect(out).toContain('Your settings and your look are the same on every computer that syncs.');
+  });
 });

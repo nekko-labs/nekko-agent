@@ -38,7 +38,7 @@ final class LiveRelayTests: XCTestCase {
         let app = XCUIApplication()
         // Settings persist across runs on one simulator: start each from the defaults it checks.
         // Live Activities stay off until the step that checks one (see there).
-        let defaults = ["-splash", "NO", "-appLock", "NO", "-expertMode", "YES", "-notifyFinished", "YES", "-dictationHold", "NO", "-theme", theme == "dark" ? "dark" : "light"]
+        let defaults = ["-splash", "NO", "-appLock", "NO", "-expertMode", "YES", "-workingSteps", "show", "-notifyFinished", "YES", "-dictationHold", "NO", "-theme", theme == "dark" ? "dark" : "light"]
         app.launchArguments = defaults + ["-onboarded", "NO", "-liveActivityLevel", "none", "-uiTestReset", "YES"]
         app.launch()
         allowSystemAlerts()
@@ -62,8 +62,7 @@ final class LiveRelayTests: XCTestCase {
         openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        field.typeText(link.absoluteString)
+        field.tapAndType(link.absoluteString)
         attach(app, "\(theme)-1-pair")
         app.buttons["Pair"].firstMatch.tap()
         passCelebration(app, attachAs: "\(theme)-1a-paired")
@@ -90,7 +89,7 @@ final class LiveRelayTests: XCTestCase {
         auditAccessibility(app, "\(theme)-chats")
 
         newChat.tap()
-        let prompt = app.input("What should your computer do?")
+        let prompt = app.newChatPrompt
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
         prompt.tap()
         prompt.typeText("Say hello")
@@ -101,22 +100,29 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Hello from your computer."].waitForExistence(timeout: computerWait), "the reply streamed in")
         attach(app, "\(theme)-4-reply")
 
-        // + sits inside the message box and starts with the desktop's create rows (Agent, Photo,
-        // Video, Terminal, #4030). A Menu's label has no hit point for XCTest (the tap failed
+        // + sits inside the message box: attachments, the chat's tools (Terminal, #4030), then
+        // New chat opening into Agent, Photo and Video. A Menu's label has no hit point for XCTest (the tap failed
         // scrolling it into view, run 40562362238), so tap its centre, as the chats view menu.
         let plus = app.buttons["composer.add"]
         XCTAssertTrue(waitForFrame(plus, in: app, 10), "the + button never got a frame")
-        let newAgent = app.buttons["composer.newAgent"]
-        for _ in 0..<3 where !newAgent.exists {
+        let plusNewChat = app.buttons["composer.newChat"]
+        for _ in 0..<3 where !plusNewChat.exists {
             plus.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            _ = newAgent.waitForExistence(timeout: 5)
+            _ = plusNewChat.waitForExistence(timeout: 5)
         }
-        XCTAssertTrue(newAgent.exists, "the + menu opens")
+        XCTAssertTrue(plusNewChat.exists, "the + menu opens")
+        XCTAssertTrue(app.buttons["composer.files"].exists, "the + menu offers files")
+        // New chat sits last and opens in place into the three kinds.
+        plusNewChat.tap()
+        let newAgent = app.buttons["composer.newAgent"]
+        XCTAssertTrue(newAgent.waitForExistence(timeout: 5), "New chat opens")
         XCTAssertTrue(app.buttons["composer.newPhoto"].exists, "the + menu offers a photo chat")
         XCTAssertTrue(app.buttons["composer.newVideo"].exists, "the + menu offers a video chat")
         XCTAssertTrue(app.buttons["composer.terminal"].exists, "the + menu offers a terminal")
         attach(app, "\(theme)-4b-plus-menu")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        // Beside the menu, not above it: opened out it reaches this high, and a tap at the screen's
+        // centre landed on Add repository and left its sheet over the message box (run 48341683961).
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.25)).tap()
         XCTAssertTrue(waitGone(app.buttons["composer.newAgent"], busyWait), "the + menu closes")
 
         let message = app.input("chat.message")
@@ -169,6 +175,7 @@ final class LiveRelayTests: XCTestCase {
         let step = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "nekko-itest-note.txt")).firstMatch
         XCTAssertTrue(step.waitForExistence(timeout: computerWait), "the write step shows in the chat")
         sleep(2)
+        waitForSystemBannersToClear()
         app.buttons["More"].tap()
         // It says how many files changed, and only shows once there are some.
         app.buttons["1 file changed"].tap()
@@ -327,6 +334,23 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertEqual(prefilled.value as? String, shared)
         XCTAssertTrue(app.navigationBars["New chat"].exists)
         attach(app, "\(theme)-8-shared")
+
+        // No Start or Send: leave the composer and resume the exact same
+        // local prompt from the list, first by its row and then by New chat.
+        let leaveNew = app.navigationBars["New chat"].buttons.element(boundBy: 0)
+        leaveNew.tap()
+        // The unsent text waits in the slim bar, which opens the composer in place.
+        let bar = app.buttons["agents.compose"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        XCTAssertTrue(bar.label.contains(shared))
+        bar.tap()
+        XCTAssertTrue(prefilled.waitForExistence(timeout: 5))
+        XCTAssertEqual(prefilled.value as? String, shared)
+        app.buttons["newChat.minimize"].tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        app.navigationBars["Agents"].buttons["New chat"].tap()
+        XCTAssertTrue(prefilled.waitForExistence(timeout: 5))
+        XCTAssertEqual(prefilled.value as? String, shared)
     }
 
     /// The computer's QR opens `nekko-agent-pair:` from the Camera app: iOS asks
@@ -350,15 +374,14 @@ final class LiveRelayTests: XCTestCase {
         openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        field.typeText(link.absoluteString)
+        field.tapAndType(link.absoluteString)
         app.buttons["Pair"].firstMatch.tap()
         tapSystemAlertIfShown()
         passCelebration(app)
         XCTAssertTrue(waitOnline(app, 30), "connected to the computer")
 
         app.navigationBars.buttons["New chat"].tap()
-        let prompt = app.input("What should your computer do?")
+        let prompt = app.newChatPrompt
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
         prompt.tap()
         prompt.typeText("Say hello")
@@ -387,18 +410,14 @@ final class LiveRelayTests: XCTestCase {
         // A user bubble reads as one element, "You: …".
         let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "You: written while offline"))
         XCTAssertTrue(sent.firstMatch.waitForExistence(timeout: computerWait))
-        // The transcript's replies only, the ones above the message box: after a reply the empty box's
-        // placeholder is the suggested next message (#4027), and the fake model suggests the same words.
-        let replies = app.staticTexts.matching(NSPredicate(format: "label == %@", "Hello from your computer."))
-        func transcriptReplies() -> Int {
-            let top = message.frame.minY
-            return replies.allElementsBoundByIndex.filter { $0.exists && $0.frame.midY < top }.count
-        }
+        // The replies only: the fake model's suggested follow-up, under the last one, is the same words.
+        let replies = app.staticTexts.matching(NSPredicate(format: "label == %@ AND identifier != %@",
+                                                           "Hello from your computer.", "chat.suggestionText"))
         let deadline = Date().addingTimeInterval(computerWait)
-        while transcriptReplies() < 2 && Date() < deadline { sleep(1) }
+        while replies.count < 2 && Date() < deadline { sleep(1) }
         sleep(2)
         XCTAssertEqual(sent.count, 1, "delivered exactly once")
-        XCTAssertEqual(transcriptReplies(), 2, "answered once")
+        XCTAssertEqual(replies.count, 2, "answered once")
         attach(app, "offline-2-delivered")
 
         // Read offline and instant paint (OF-5, OF-6, on by default): the relay
@@ -408,7 +427,11 @@ final class LiveRelayTests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-theme", "light", "-onboarded", "YES"]
         app.launch()
-        XCTAssertTrue(app.descendants(matching: .any)["chats.savedList"].waitForExistence(timeout: 10), "the saved list, at once")
+        XCTAssertTrue(app.buttons["chats.group.status:done"].firstMatch.waitForExistence(timeout: 10), "the saved list, at once")
+        // How old it is: the sync pill says so once the computer is late, and the list's own note after it gives up.
+        let age = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == %@ OR (identifier == %@ AND label CONTAINS %@)", "chats.savedList", "chats.sync", "as of")).firstMatch
+        XCTAssertTrue(age.waitForExistence(timeout: 45), "marked as saved")
         expandDoneGroup(in: app)
         let row = app.descendants(matching: .any).matching(identifier: "chats.row").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
@@ -435,15 +458,14 @@ final class LiveRelayTests: XCTestCase {
         openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        field.typeText(link.absoluteString)
+        field.tapAndType(link.absoluteString)
         app.buttons["Pair"].firstMatch.tap()
         tapSystemAlertIfShown()
         passCelebration(app)
         XCTAssertTrue(waitOnline(app, 30), "connected to the computer")
 
         app.navigationBars.buttons["New chat"].tap()
-        let prompt = app.input("What should your computer do?")
+        let prompt = app.newChatPrompt
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
         prompt.tap()
         prompt.typeText("Say hello")
@@ -537,8 +559,11 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertTrue(waitForFrame(menu, in: app, 10))
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["Automations"].firstMatch.tapUntil { app.navigationBars["Automations"].exists }, "the menu opens Automations")
-        let run = app.buttons["Run Say hello nightly now"]
-        XCTAssertTrue(run.waitForExistence(timeout: 15), "the task is listed with Run now")
+        let row = app.descendants(matching: .any).matching(identifier: "map.row").matching(NSPredicate(format: "label BEGINSWITH 'Say hello nightly'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "the task is on the map")
+        row.tap()
+        let run = app.buttons["automations.run"]
+        XCTAssertTrue(run.waitForExistence(timeout: 10), "opened, it has Run now")
         attach(app, "beyond-7-automations")
         auditAccessibility(app, "beyond-automations")
         run.tap()
@@ -564,6 +589,7 @@ final class LiveRelayTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(waitForFrame(menu, in: app, 10))
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.openPanelCode()
         XCTAssertTrue(app.buttons["computer.logs"].firstMatch.tapUntil { app.navigationBars["Logs"].exists }, "the menu opens Logs")
         XCTAssertTrue(app.navigationBars["Logs"].waitForExistence(timeout: 10))
         let log = app.buttons["logs.row"].firstMatch
@@ -590,8 +616,7 @@ final class LiveRelayTests: XCTestCase {
         openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        field.typeText(link.absoluteString)
+        field.tapAndType(link.absoluteString)
         app.buttons["Pair"].firstMatch.tap()
         tapSystemAlertIfShown()
         passCelebration(app)
@@ -611,6 +636,7 @@ final class LiveRelayTests: XCTestCase {
         // Logs: this phone's, then each computer's.
         XCTAssertTrue(waitForFrame(menu, in: app, 10))
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.openPanelCode()
         XCTAssertTrue(app.buttons["computer.logs"].firstMatch.tapUntil { app.navigationBars["Logs"].exists }, "the menu opens Logs")
         XCTAssertTrue(app.buttons["logs.phone"].waitForExistence(timeout: 10), "Logs leads with this phone's connection log")
         XCTAssertTrue(app.buttons["logs.row"].firstMatch.waitForExistence(timeout: 20), "then the computer's logs")
@@ -618,7 +644,7 @@ final class LiveRelayTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         app.navigationBars.buttons["New chat"].tap()
-        let prompt = app.input("What should your computer do?")
+        let prompt = app.newChatPrompt
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
         prompt.tap()
         prompt.typeText("Say hello")
@@ -634,28 +660,24 @@ final class LiveRelayTests: XCTestCase {
         attach(app, "modes-1-simple")
         auditAccessibility(app, "modes-simple")
 
-        // Detailed, from the chat's More menu: the context gauge. The hardware stays away here too until a local model runs.
-        chooseMode("Detailed", in: app)
+        // Advanced, from the chat's More menu: the context gauge. The hardware stays away here too until a local model runs.
+        chooseMode("Advanced", in: app)
         let panel = app.buttons["chat.monitor"]
-        XCTAssertFalse(panel.waitForExistence(timeout: 5), "Detailed has no monitor without a local model")
-        XCTAssertTrue(app.buttons["chat.context"].exists, "Detailed shows the context gauge")
+        XCTAssertFalse(panel.waitForExistence(timeout: 5), "Advanced has no monitor without a local model")
+        XCTAssertTrue(app.buttons["chat.context"].exists, "Advanced shows the context gauge")
 
-        // The effort dropdown: pick High on the slider, and it says so.
+        // The model picker. This computer's model publishes no effort levels, so none are offered (#5122);
+        // NewChatChoicesTests sets one with the slider.
         modelEffort.tap()
-        let high = app.buttons["modelEffort.high"]
-        XCTAssertTrue(high.waitForExistence(timeout: 10), "the dropdown offers the model's effort levels")
-        let slider = app.descendants(matching: .any)["modelEffort.slider"]
-        XCTAssertTrue(slider.exists, "effort is a slider")
-        high.tap()
-        wait(for: [expectation(for: NSPredicate(format: "value == %@", "High"), evaluatedWith: slider)], timeout: 10)
+        XCTAssertTrue(app.staticTexts["modelPicker.provider.fake"].waitForExistence(timeout: 10), "the picker lists the computer's models")
+        XCTAssertFalse(app.descendants(matching: .any)["modelEffort.slider"].exists, "no effort for a model without levels")
         attach(app, "modes-2-model-effort")
-        // A popover goes with a tap outside it.
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        app.buttons["Done"].tap()
         XCTAssertTrue(modelEffort.waitForExistence(timeout: 5))
 
         // A local model loads: the minimal monitor joins the row under the title.
         app.terminate()
-        app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-theme", "light", "-expertMode", "YES", "-uiTestLocalModel"]
+        app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-theme", "light", "-expertMode", "YES", "-workingSteps", "show", "-uiTestLocalModel"]
         app.launch()
         XCTAssertTrue(waitOnline(app, 30), "connected to the computer again")
         expandDoneGroup(in: app)
@@ -721,8 +743,8 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertTrue(panel.waitForExistence(timeout: 10), "the monitor stays in Simple while a local model runs")
     }
 
-    /// The plan sheet (#1474): the agent's `update_plan` shows behind the
-    /// composer folded to the step being worked, and opens to the whole plan.
+    /// The plan line: the agent's `update_plan` shows as a line at the end of the chat
+    /// (the word Plan and a line per step), and opens to the whole list.
     func testPlanSheetBehindTheComposer() throws {
         guard let raw = ProcessInfo.processInfo.environment["NEKKO_ITEST_LINK"], let link = URL(string: raw) else {
             throw XCTSkip("set NEKKO_ITEST_LINK (apps/ios/scripts/itest-stack.sh)")
@@ -736,15 +758,14 @@ final class LiveRelayTests: XCTestCase {
         openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        field.typeText(link.absoluteString)
+        field.tapAndType(link.absoluteString)
         app.buttons["Pair"].firstMatch.tap()
         tapSystemAlertIfShown()
         passCelebration(app)
         XCTAssertTrue(waitOnline(app, 30), "connected to the computer")
 
         app.navigationBars.buttons["New chat"].tap()
-        let prompt = app.input("What should your computer do?")
+        let prompt = app.newChatPrompt
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
         prompt.tap()
         // The fake model answers "make a plan" with update_plan; the task link lands on the first step.
@@ -752,42 +773,23 @@ final class LiveRelayTests: XCTestCase {
         app.buttons["Start"].tap()
         XCTAssertTrue(app.staticTexts["Hello from your computer."].firstMatch.waitForExistence(timeout: computerWait), "the reply after the plan streamed in")
 
-        let folded = app.buttons["chat.planFolded"]
-        XCTAssertTrue(folded.waitForExistence(timeout: busyWait), "the plan shows behind the composer")
-        XCTAssertTrue(app.staticTexts["Draw the plan sheet"].exists, "folded, it shows the step being worked")
-        XCTAssertTrue(app.staticTexts["2 of 4"].exists, "and where it is in the plan")
-        XCTAssertTrue(app.staticTexts["NEK-412"].exists, "the chat's task link, from the first step, says what the work is for")
+        let row = app.buttons["chat.planRow"]
+        XCTAssertTrue(row.waitForExistence(timeout: busyWait), "the plan is a line at the end of the chat")
+        XCTAssertTrue(row.label.hasPrefix("Plan, ") && row.label.hasSuffix(" of 4 steps done"), "the row says how many steps are done")
+        XCTAssertFalse(app.staticTexts["Draw the plan sheet"].exists, "folded, no step title shows")
         settle()
         attach(app, "plan-1-folded")
 
-        folded.tap()
-        XCTAssertTrue(app.buttons["chat.planOpen"].waitForExistence(timeout: 10), "tapping it opens the whole plan")
-        XCTAssertTrue(app.staticTexts["Open a pull request"].exists, "every step shows")
-        XCTAssertTrue(app.staticTexts["Tucked behind the composer"].exists, "the step being worked shows its note")
-        app.descendants(matching: .any)["chat.planCompleted"].firstMatch.tap()
-        // The finished first step has no results for the user (a task link says what the work is for),
-        // so it starts squeezed to its title; a tap opens its note and task link.
-        XCTAssertFalse(app.staticTexts["Found the message box"].exists, "a finished step without results is squeezed")
-        // A reported check is a mark on the step's bullet (the desktop's), never a chip beside it.
-        XCTAssertTrue(app.descendants(matching: .any)["Verified on macOS, agent-reported"].firstMatch.exists, "a passed check marks its bullet")
-        XCTAssertTrue(app.descendants(matching: .any)["Check failed, agent-reported"].firstMatch.exists, "a failed check marks its bullet")
-        XCTAssertFalse(app.staticTexts["Verified on macOS"].exists, "no verification chip")
-        XCTAssertFalse(app.staticTexts["Check failed"].exists, "no verification chip")
+        row.tap()
+        XCTAssertTrue(app.staticTexts["Open a pull request"].waitForExistence(timeout: 10), "tapping it opens every step")
+        XCTAssertTrue(app.staticTexts["Draw the plan sheet"].exists, "the step being worked is in the list")
+        XCTAssertTrue(app.staticTexts["Read the composer code"].exists, "so is the finished one")
         settle()
         attach(app, "plan-2-open")
-        // Its title, not the row's centre: open, the centre is the task link's chip.
-        let first = app.staticTexts["Read the composer code"].firstMatch
-        first.tap()
-        XCTAssertTrue(app.staticTexts["Found the message box"].waitForExistence(timeout: 5), "tapping a finished step opens it")
-        XCTAssertTrue(app.staticTexts["NEK-412"].exists, "the task link sits on the first step")
-        settle()
-        attach(app, "plan-3-step-open")
         auditAccessibility(app, "plan-open")
-        first.tap()
-        XCTAssertTrue(waitGone(app.staticTexts["Found the message box"], 5), "a second tap folds it again")
 
-        app.buttons["chat.planOpen"].tap()
-        XCTAssertTrue(folded.waitForExistence(timeout: 10), "the header folds it again")
+        row.tap()
+        XCTAssertTrue(waitGone(app.staticTexts["Open a pull request"], 5), "a second tap folds it again")
     }
 
     func testPairFromADeepLink() throws {
@@ -861,14 +863,14 @@ final class LiveRelayTests: XCTestCase {
 
         // Pair a computer from Settings → Paired computers, as a second place.
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.openPanelMore()
         app.buttons["Computers"].firstMatch.tap()
         let pair = app.buttons["Pair another computer"].firstMatch
         XCTAssertTrue(pair.waitForExistence(timeout: 5), "Pair another computer")
         pair.tap()
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        field.typeText(link.absoluteString)
+        field.tapAndType(link.absoluteString)
         app.buttons["Pair"].firstMatch.tap()
         tapSystemAlertIfShown()
         passCelebration(app)
@@ -876,7 +878,7 @@ final class LiveRelayTests: XCTestCase {
 
         // A chat on the computer.
         app.navigationBars.buttons["New chat"].tap()
-        let prompt = app.input("What should your computer do?")
+        let prompt = app.newChatPrompt
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
         prompt.tap()
         prompt.typeText("Say hello")
@@ -886,15 +888,17 @@ final class LiveRelayTests: XCTestCase {
 
         // A chat on this iPhone: New chat → Run on → This iPhone.
         app.navigationBars.buttons["New chat"].tap()
+        app.openNewChatConfigurations()
         let runOn = app.buttons["newChat.computer"].firstMatch
         XCTAssertTrue(runOn.waitForExistence(timeout: 5), "Run on, with this iPhone as a choice")
         runOn.tap()
         let here = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "This iPhone")).firstMatch
         XCTAssertTrue(here.waitForExistence(timeout: 5), "This iPhone in Run on")
         here.tap()
+        app.buttons["Done"].tap()
         let ask = app.input("Ask anything")
         XCTAssertTrue(ask.waitForExistence(timeout: 5), "New chat on this iPhone")
-        XCTAssertTrue(app.buttons["newChat.computer"].firstMatch.label.contains("This iPhone"), "model ⟶ This iPhone on one line")
+        XCTAssertEqual(app.buttons["newChat.configurations"].value as? String, "This iPhone")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Claude Opus 5.5")).firstMatch.waitForExistence(timeout: 10),
                       "the iPhone's model is chosen")
         attach(app, "fleet-2-new-chat-on-phone")
@@ -932,8 +936,12 @@ final class LiveRelayTests: XCTestCase {
         attach(app, "fleet-5-by-computer")
         auditAccessibility(app, "fleet-by-computer")
 
-        // Show chats from → This iPhone: only its chat.
-        menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // Show chats from → This iPhone: only its chat. It is in the filter menu now (2026-12-07).
+        let filters = app.buttons["chats.view"].firstMatch
+        XCTAssertTrue(waitForFrame(filters, in: app, 10))
+        filters.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let from = app.buttons["Show chats from"].firstMatch
+        XCTAssertTrue(from.tapUntil { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "This iPhone")).firstMatch.exists }, "the filter menu has Show chats from")
         let onlyHere = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "This iPhone")).firstMatch
         XCTAssertTrue(onlyHere.waitForExistence(timeout: 5), "This iPhone in Show chats from")
         onlyHere.tap()
@@ -964,6 +972,16 @@ final class LiveRelayTests: XCTestCase {
             }
             return false
         }
+    }
+
+    /// The attention notifications the run raises show as banners over the app for a few seconds. A tap that lands
+    /// while one is up makes XCTest look the banner up to get past it, and when the banner leaves in between, the
+    /// lookup fails the test ("No matches found for BannerNotification", pairing shard, run 48924538125).
+    private func waitForSystemBannersToClear(timeout: TimeInterval = 15) {
+        let banners = XCUIApplication(bundleIdentifier: "com.apple.springboard").descendants(matching: .any)
+            .matching(identifier: "NotificationShortLookView").firstMatch
+        let deadline = Date().addingTimeInterval(timeout)
+        while banners.exists, Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.5)) }
     }
 
     /// Notification permission is asked right after pairing.
@@ -1055,7 +1073,7 @@ final class LiveRelayTests: XCTestCase {
     /// A tap while a swipe is still decelerating only stops the scroll; let it finish.
     private func settle() { RunLoop.current.run(until: Date().addingTimeInterval(1.2)) }
 
-    /// Simple or Detailed, from the open chat's More menu (the floating pill's switch until 2026-11-05).
+    /// Simple or Advanced, from the open chat's More menu (the floating pill's switch until 2026-11-05).
     private func chooseMode(_ name: String, in app: XCUIApplication) {
         let more = app.buttons["chat.more"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5), "the chat has its More menu")

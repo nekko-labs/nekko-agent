@@ -41,6 +41,7 @@ function open(url: string): Promise<Sock> {
   const waiters: ((v: any) => void)[] = [];
   ws.addEventListener('message', (ev: any) => {
     const v = JSON.parse(String(ev.data));
+    if (v.type === 'relay') return; // Every agent hears what the relay can do.
     const w = waiters.shift();
     w ? w(v) : queue.push(v);
   });
@@ -96,7 +97,9 @@ describe('agents on Nekko Cloud Relay', () => {
     const twice = await open(`${url}/relay?room=${ROOM}&role=agent&key=k&access=${ticket({})}&access=${ticket({})}`);
     expect((await twice.closed).code).toBe(4003);
 
-    const ok = await agent(url, ticket({}));
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const ok = await agent(url, ticket({ exp }));
+    expect(await ok.next()).toEqual({ type: 'access-ok', expiresAt: new Date(exp * 1000).toISOString() });
     const phone = await open(`${url}/relay?${new URLSearchParams({ room: ROOM, role: 'client', key: 'k' })}`);
     expect(await phone.next()).toEqual({ type: 'agent-online' });
     expect((await ok.next()).type).toBe('client-open');
@@ -113,6 +116,7 @@ describe('agents on Nekko Cloud Relay', () => {
     const { url } = await start();
     const now = Math.floor(Date.now() / 1000);
     const a = await agent(url, ticket({ exp: now + 2 }));
+    expect(await a.next()).toEqual({ type: 'access-ok', expiresAt: new Date((now + 2) * 1000).toISOString() });
     a.send({ type: 'access', access: ticket({ acct: 'acct-2' }) });
     expect(await a.next()).toEqual({ type: 'access-denied' });
     a.send({ type: 'access', access: ticket({ room: 'ffffffffffffffff' }) });
@@ -126,10 +130,13 @@ describe('agents on Nekko Cloud Relay', () => {
 
   it('closes at expiry without a renewal', async () => {
     const { url } = await start();
-    const now = Math.floor(Date.now() / 1000);
-    const a = await agent(url, ticket({ exp: now + 1 }));
+    // Tickets expire on whole seconds: `now + 1` could be a few milliseconds away, and the
+    // relay then refused the ticket at the door. Three leaves at least two to connect in.
+    const exp = Math.floor(Date.now() / 1000) + 3;
+    const a = await agent(url, ticket({ exp }));
+    expect(await a.next()).toEqual({ type: 'access-ok', expiresAt: new Date(exp * 1000).toISOString() });
     expect(await a.closed).toEqual({ code: 4003, reason: 'Nekko Cloud Relay ticket expired' });
-  }, 5_000);
+  }, 10_000);
 });
 
 describe('the account channel', () => {
@@ -147,6 +154,20 @@ describe('the account channel', () => {
     const t = await open(`${url}/account`);
     t.send({ type: 'nudge', topic: 'sync' });
     expect((await t.closed).code).toBe(4003);
+  });
+
+  it('takes no large frame before the ticket, and does after', async () => {
+    const { url } = await start();
+    const big = { type: 'auth', access: 'x'.repeat(200_000) };
+    const stranger = await open(`${url}/account`);
+    stranger.send(big);
+    expect((await stranger.closed).code).toBe(1006);
+    const s = await open(`${url}/account`);
+    s.send({ type: 'auth', access: ticket({ scope: 'account' }), kind: 'computer' });
+    expect((await s.next()).type).toBe('ready');
+    s.send(big);
+    s.send({ type: 'access', access: 'nope' });
+    expect(await s.next()).toEqual({ type: 'access-denied' });
   });
 
   it("tells an account's devices who is online, as they come and go", async () => {

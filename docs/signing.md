@@ -14,7 +14,7 @@ worked.
 | Platform | Mechanism | Wired | Blocked on |
 | --- | --- | --- | --- |
 | macOS | Developer ID codesign + notarization + provisioning profile | ✅ live since v0.6.0; profile secret-required | nothing; the first signed release with the [profile](#provisioning-profile) is not verified yet |
-| Windows | Authenticode via Azure Artifact Signing | ✅ secret-gated | Azure identity validation + the secrets below |
+| Windows | Authenticode via Azure Artifact Signing | ✅ live since v0.10.1011; required on nekko-labs releases | nothing; the client secret expires 2028-11-22 ([rotate](#windows)) |
 | Linux | none (AppImage/deb are unsigned) | n/a | n/a |
 | Update feed (all) | Ed25519 signature beside each `latest*.yml` | ✅ secret-gated | Philip generating the release key ([below](#the-release-signing-key)) |
 
@@ -46,14 +46,15 @@ the check does not depend on `publisherName` in `app-update.yml`:
 ## The release signing key
 
 One Ed25519 key signs what a release says about itself: the update feed
-(`latest*.yml`, signed into `latest*.yml.sig`) and the
+(`latest*.yml`, signed into `latest*.yml.sig`), the highlights update prompts
+show (`whats-new.json`, signed the same way) and the
 [Claude policy override](../spec/product/claude-policy.md)
 (`claude-policy.json`) and for a newer model list (`model-feed.json`, signed by `scripts/sign-model-feed.mjs` in the release workflow and verified by `crates/nekkod/src/model_feed.rs`). Its public half is the `RELEASE_SIGNING_KEY` constant
 in `crates/nekko-native/src/release_key.rs`, which every verifier reads. Its
 private half is the `NEKKO_RELEASE_SIGNING_KEY` **repository** secret (not an
 organization secret: only this repo's release workflow signs with it), plus
 one offline copy. Decision:
-[0039](decisions/0039-one-release-signing-key-signs-the-update-feed.md).
+[0039](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0039-one-release-signing-key-signs-the-update-feed.md).
 
 **Today the constant is the all-zero placeholder.** Until it is replaced, the
 release workflow's "Sign the update feed" step warns and publishes the feed
@@ -86,7 +87,7 @@ first signed release still reaches every install.
 
 - The private key never goes into the repo, an issue, a PR, a log or a chat.
   CI reads it in one place: the release job's "Sign the update feed" step
-  (`scripts/sign-update-feed.mjs`), which only signs `latest*.yml`.
+  (`scripts/sign-update-feed.mjs`), which only signs `latest*.yml` and `whats-new.json`.
 - GitHub never shows a secret's value again; only repository admins can
   replace it.
 - The signature says the feed came from our release job. The SHA-512 in the
@@ -450,9 +451,25 @@ workflow passes the options as `-c` flags only when `AZURE_SIGNING_CLIENT_ID`
 is set, so a local `npm run dist` never tries to reach Azure. It signs the app
 `.exe`, the uninstaller and the NSIS installer, and then "Verify the signed
 installer" fails the job unless each one has a `Valid` signature from
-`CN=<AZURE_SIGNING_PUBLISHER>` with a timestamp. With no client id the build is
-unsigned (SmartScreen shows "unknown publisher") and the release still ships;
-a client id without the rest fails before packaging.
+`CN=<AZURE_SIGNING_PUBLISHER>` with a timestamp. That check covers both
+installers (NSIS and the Setup card) and every `.exe` under `win-unpacked`,
+including `resources/bin/nekkod.exe` and `agent-browser.exe`.
+
+The app's other program files are signed too, because the Microsoft Store
+refuses an app with any unsigned one (#6016). Electron's own libraries
+(`ffmpeg.dll`, `vulkan-1.dll` and others) and `pdfium.dll` arrive unsigned, so
+the afterPack hook signs every library that carries no signature
+(`apps/desktop/scripts/sign-windows-files.cjs`); Microsoft's (`msvcp140.dll`,
+`d3dcompiler_47.dll` and others) keep Microsoft's signature. The same release
+step fails if any installed program file is unsigned, or if a library's
+signature is not valid or has no timestamp.
+
+A release from `nekko-labs/nekko-agent` is never unsigned (#4352, decision 0158):
+with no client id, "Validate Windows signing configuration" fails before
+building, and a client id without the rest fails there too. Only a fork, which
+has no signing account, still builds unsigned (SmartScreen then shows "unknown
+publisher"). If a release stops at that step, restore the org secrets and
+variables below and re-run the job.
 
 `AZURE_SIGNING_PUBLISHER` is also written into `app-update.yml`, and
 electron-updater refuses an update not signed by that publisher. Set it to the
@@ -513,7 +530,7 @@ every short-lived certificate.
 ### The installer itself
 
 People download `NekkoAgent-Setup-<version>-x64.exe`, the **installer card**
-(`crates/nekko-setup`, [decision 0135](decisions/0135-one-click-installer-card-wraps-each-platforms-installer.md)):
+(`crates/nekko-setup`, [decision 0135](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0135-one-click-installer-card-wraps-each-platforms-installer.md)):
 nekko-setup with the NSIS installer appended. It runs NSIS silently, draws the
 progress, and offers Open. `scripts/setup-card.cjs` builds it after NSIS (the
 artifactBuildCompleted hook), signs it with the same `signIf` electron-builder
@@ -566,88 +583,28 @@ installs the Linux AppImage through the card it carries.
 
 ## npm publishing
 
-The `publish-cli` job uses npm Trusted Publishing as its primary authentication
-path. npm's documented requirements are Node `22.14.0` or newer and npm
-`11.5.1` or newer; the workflow uses Node 24 and installs npm 11.5.1
-explicitly. It prints both versions before publishing and disables
-`setup-node` dependency caching because npm's release guidance says not to use
-package-manager caching in release builds.
-
-Trusted Publishing uses the GitHub Actions OIDC token from
-`id-token: write`. npm automatically generates provenance attestations for
-trusted publishes, so the OIDC path does not need `--provenance`. While
-bootstrapping, `NPM_TOKEN` remains an optional fallback; that path explicitly
-adds `--provenance`. If neither credential works, the workflow prints a
-message directing the maintainer to configure the trusted publisher or add
-`NPM_TOKEN`.
+Both publish jobs use GitHub Actions OIDC only (Node 24, npm 11.5.1, id-token: write).
+There is no token fallback. The CLI, Local Web UI and four native packages each
+need their own trusted publisher. npm generates provenance for OIDC publishes.
 
 ### First publish bootstrap
 
-npm's documented setup is under an existing package's settings, and npm does
-not currently provide a PyPI-style pending publisher for a package name that
-has never been published. Publish `nekko-agent` once manually with account
-authentication and 2FA:
+For a new package, use an interactive maintainer login with 2FA on a trusted
+machine. Build from the reviewed tag, use a prerelease version for every new
+package and pin matching native dependencies. Inspect each npm pack tarball.
+Publish the native packages before the web bundle, without moving latest:
 
-```bash
-npm login
-npm publish --workspace=apps/cli --access public
-```
+    npm publish <tarball> --access public --tag bootstrap --ignore-scripts
+    npm trust github <package> --repo nekko-labs/nekko-agent --file release.yml --allow-publish
 
-Then open the `nekko-agent` package settings on npmjs.com and add a GitHub Actions
-trusted publisher with:
+Use a current npm CLI with trust support for these local commands. Alternatively
+configure GitHub Actions in the package settings, no environment, allow publish.
+Check existing connections first. Run the first OIDC publish within two days
+or recreate expired connections. Only run npm_only on a stable tag with the
+correct package names and workflow. Old tags retain their original workflow.
+Verify all six versions, provenance and a clean install before disabling token
+publishing on each package and revoking any remaining release token.
 
-| Field | Value |
-| --- | --- |
-| Organization or user | `nekko-labs` |
-| Repository | `nekko-agent` |
-| Workflow filename | `release.yml` |
-| Allowed action | `npm publish` |
-
-The workflow file is `.github/workflows/release.yml`; npm wants only the
-filename in this field. After confirming a tagged publish succeeds through
-OIDC, harden the package's Publishing access settings by requiring 2FA and
-disallowing token-based publishing, then revoke the temporary `NPM_TOKEN`
-secret. The release job will continue using OIDC after the token is removed.
-
-### The @nekko-agent scope
-
-`publish-web` publishes the engine as one package per platform
-(`@nekko-agent/nekkod-win32-x64`, `-linux-x64`, `-linux-arm64`,
-`-darwin-arm64`) before `nekko-agent-local-web-ui`, and `publish-cli` pins the
-same packages, so both jobs need the scope. v0.8.1 failed here with
-`404 Not Found - PUT .../@nekko-agent%2fnekkod-darwin-arm64`: npm answers 404,
-not 403, when the scope's organization does not exist or the token cannot
-write to it. Every tag from v0.8.1 to v0.10.1017 failed the same way (#2277),
-because the organization was never created: the registry answers
-`https://registry.npmjs.org/-/org/nekko-agent/package` with 404 "Scope not
-found". `publish-web` now checks that endpoint first and names the cause.
-`nekko-agent` on npm stays at 0.8.0 until this is done, since `publish-cli`
-waits for the engine packages it pins.
-
-One-time setup, on npmjs.com, signed in as the account that owns
-`nekko-agent`:
-
-1. Create the free organization `nekko-agent` (this is the `@nekko-agent` scope).
-2. Create a granular access token with **Read and write** on **All
-   packages**: `nekko-agent-local-web-ui` is a new unscoped package, and a
-   token limited to selected packages and scopes cannot create one. Replace
-   the existing `NPM_TOKEN` rather than trusting its old scopes: it has
-   never published to `@nekko-agent`. Store the new token as the
-   repository secret `NPM_TOKEN`. If the account or packages require 2FA,
-   tick **Bypass two-factor authentication**, or CI cannot publish with it.
-3. Re-run the failed jobs of the latest tagged release run. It publishes the
-   four `@nekko-agent/nekkod-*` packages, `nekko-agent-local-web-ui` and then
-   the CLI.
-4. Add the same trusted publisher as above to each `@nekko-agent/nekkod-*`
-   package and to `nekko-agent-local-web-ui` (and to `nekko-agent` if it has
-   none), then harden and revoke the token as above. A trusted publisher can
-   only be added once the package exists, and a new one must see a successful
-   publish within 2 days or it expires, so add them shortly before the next
-   tag.
-
-Do step 4 before January 2027: npm then removes direct publishing with
-granular access tokens, so after that date the token path can only stage a
-publish and only OIDC can publish from CI.
 
 Re-running a failed release is safe: each publish skips a version that is
 already on npm.

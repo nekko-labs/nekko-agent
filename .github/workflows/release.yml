@@ -13,12 +13,29 @@ on:
   # can't trigger the push event above), and usable by hand to re-run a release
   # for an existing tag. Use --ref v1.2.3 for tag-local tooling, or
   # --ref main -f release_tag=v1.2.3 for current tooling and immutable tag source.
+  #
+  # The release channels (docs/decisions/0178): nightly-release.yml dispatches
+  # this at each night's tag with channel=nightly, which publishes a signed
+  # GitHub prerelease (the nightly channel's update feed) and nothing on npm.
+  # promote-stable.yml promotes daily without rebuilding. On Mondays it
+  # dispatches this with npm_only=true at the stable tag.
   workflow_dispatch:
     inputs:
       release_tag:
         description: 'Existing immutable tag to rebuild with current tooling (desktop only)'
         required: false
         type: string
+      channel:
+        description: 'stable (a full release) or nightly (a prerelease, no npm)'
+        required: false
+        type: choice
+        options: [stable, nightly]
+        default: stable
+      npm_only:
+        description: 'Publish only the npm packages for this tag (a promoted nightly)'
+        required: false
+        type: boolean
+        default: false
 
 # Recovery runs use current workflow/tooling but check out application code from
 # the existing tag. They do not re-publish npm packages or reserve a new version.
@@ -30,6 +47,7 @@ permissions:
 
 jobs:
   release:
+    if: ${{ !inputs.npm_only }}
     strategy:
       fail-fast: false
       matrix:
@@ -49,6 +67,9 @@ jobs:
       # Signing). The service principal's client id is the gate, like the
       # macOS certificate above.
       AZURE_SIGNING_CLIENT_ID: ${{ secrets.AZURE_SIGNING_CLIENT_ID }}
+      # The Slack app's public client ID, compiled into the daemon (not a secret:
+      # the sign-in is PKCE). Unset, Slack keeps its key form.
+      NEKKO_SLACK_CLIENT_ID: ${{ vars.NEKKO_SLACK_CLIENT_ID }}
     steps:
       - name: Validate release tag
         shell: bash
@@ -175,13 +196,16 @@ jobs:
           rm -f "$key"
           echo 'Notary credentials accepted by App Store Connect.'
 
-      # Same rule as macOS: no service principal means an unsigned build (a
-      # supported outcome); a partial set fails here rather than producing an
-      # installer that SmartScreen flags while the release looks fine.
+      # A release from nekko-labs is always signed (#4352, decision 0158): an
+      # unsigned installer makes SmartScreen say "unknown publisher" and fails
+      # electron-updater's publisher check on every signed install, while the
+      # release looks fine. So a missing service principal fails here, before
+      # building. A fork has no signing account and still builds unsigned.
       - name: Validate Windows signing configuration
         if: runner.os == 'Windows'
         shell: bash
         env:
+          REQUIRE_WINDOWS_SIGNING: ${{ github.repository == 'nekko-labs/nekko-agent' }}
           AZURE_SIGNING_TENANT_ID: ${{ secrets.AZURE_SIGNING_TENANT_ID }}
           AZURE_SIGNING_CLIENT_SECRET: ${{ secrets.AZURE_SIGNING_CLIENT_SECRET }}
           AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
@@ -192,7 +216,12 @@ jobs:
           set -euo pipefail
           names=(AZURE_SIGNING_TENANT_ID AZURE_SIGNING_CLIENT_SECRET AZURE_SIGNING_ENDPOINT AZURE_SIGNING_ACCOUNT AZURE_SIGNING_PROFILE AZURE_SIGNING_PUBLISHER)
           if [ -z "${AZURE_SIGNING_CLIENT_ID:-}" ]; then
-            echo 'No Azure Artifact Signing configured, building unsigned.'
+            if [ "$REQUIRE_WINDOWS_SIGNING" = "true" ]; then
+              echo 'AZURE_SIGNING_CLIENT_ID is not set, so this release would ship an unsigned Windows installer. Refusing.' >&2
+              echo 'Restore the nekko-labs org secrets and variables listed in docs/signing.md, "Windows", then re-run this job.' >&2
+              exit 1
+            fi
+            echo 'No Azure Artifact Signing configured (not nekko-labs), building unsigned.'
             for name in "${names[@]}"; do
               if [ -n "${!name:-}" ]; then
                 echo "Note: $name is set but unused without AZURE_SIGNING_CLIENT_ID." >&2
@@ -217,8 +246,8 @@ jobs:
           cache: npm
       # The engine daemon ships inside the installer; `npm run release` builds
       # it (apps/desktop/scripts/stage-daemon.mjs) and fails without cargo.
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       # Electron and the tools electron-builder fetches from GitHub (NSIS,
       # signing helpers), kept in the Actions cache. The nightly on main saves
       # it and a tag build restores it, so a GitHub download outage cannot
@@ -326,6 +355,22 @@ jobs:
           fi
           npm run release -w @nekko-agent/desktop -- "-c.electronDist=$ELECTRON_DIST" ${EXTRA[@]+"${EXTRA[@]}"}
 
+      # What this release brought, beside the update feed: an installed app
+      # reads it on an update check to show people what they are missing
+      # (spec/desktop/update-prompts.md). One platform is enough, and the next
+      # step signs it with the feeds.
+      - name: Publish the highlights
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # A recovery run builds an older tag, which may predate the file.
+          [ -f docs/hub/whats-new.json ] || exit 0
+          cp docs/hub/whats-new.json apps/desktop/release/whats-new.json
+          gh release upload "$RELEASE_TAG" apps/desktop/release/whats-new.json --clobber
+
       # Sign the update feed electron-builder just published (latest*.yml) with
       # the release signing key and upload `<file>.sig` beside each one; the
       # updater checks it against the key built into the app before trusting
@@ -425,15 +470,31 @@ jobs:
           echo 'The signed app starts.'
 
       - name: Verify the signed installer
-        if: runner.os == 'Windows' && env.AZURE_SIGNING_CLIENT_ID != ''
+        # On nekko-labs the validation step above already guarantees signing
+        # is configured, so this always runs there.
+        if: runner.os == 'Windows' && (github.repository == 'nekko-labs/nekko-agent' || env.AZURE_SIGNING_CLIENT_ID != '')
         shell: pwsh
         env:
           AZURE_SIGNING_PUBLISHER: ${{ vars.AZURE_SIGNING_PUBLISHER }}
         run: |
           $ErrorActionPreference = 'Stop'
+          # The installers (NSIS and the Setup card) and every .exe the app
+          # installs, including resources/bin/nekkod.exe and agent-browser.exe.
           $files = @(Get-ChildItem apps/desktop/release -Filter '*.exe' -File) +
-                   @(Get-ChildItem apps/desktop/release/win-unpacked -Filter '*.exe' -File)
-          if ($files.Count -lt 2) { throw 'Expected the installer and the app .exe to verify.' }
+                   @(Get-ChildItem apps/desktop/release/win-unpacked -Filter '*.exe' -File -Recurse)
+          # Every other program file must carry a signature too, or the Microsoft
+          # Store refuses the app (#6016). Found by content, not extension. A tag
+          # from before that signs only its .exe files, so it is held to those.
+          $libraries = @()
+          if (Test-Path apps/desktop/scripts/sign-windows-files.cjs) {
+            node apps/desktop/scripts/sign-windows-files.cjs apps/desktop/release/win-unpacked
+            if ($LASTEXITCODE -ne 0) { throw 'The app contains program files with no signature (listed above).' }
+            $libraries = @(Get-ChildItem apps/desktop/release/win-unpacked -Include '*.dll', '*.node' -File -Recurse)
+          }
+          # Only names every rebuildable tag has; whatever else is there is checked too.
+          foreach ($want in 'NekkoAgent-*.exe', 'NekkoAgent.exe') {
+            if (-not ($files | Where-Object Name -like $want)) { throw "Expected $want among the files to verify." }
+          }
           foreach ($f in $files) {
             $sig = Get-AuthenticodeSignature $f.FullName
             "$($f.Name): $($sig.Status) $($sig.SignerCertificate.Subject)"
@@ -441,6 +502,14 @@ jobs:
             if ($sig.SignerCertificate.Subject -notlike "*CN=$env:AZURE_SIGNING_PUBLISHER*") {
               throw "$($f.Name) is signed by '$($sig.SignerCertificate.Subject)', expected publisher '$env:AZURE_SIGNING_PUBLISHER'."
             }
+            if (-not $sig.TimeStamperCertificate) { throw "$($f.Name) has no timestamp; it would stop verifying when the certificate expires." }
+          }
+          # Microsoft's own libraries keep Microsoft's signature, so any valid
+          # signer will do here.
+          foreach ($f in $libraries) {
+            $sig = Get-AuthenticodeSignature $f.FullName
+            "$($f.Name): $($sig.Status) $($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne 'Valid') { throw "$($f.Name) is not validly signed: $($sig.StatusMessage)" }
             if (-not $sig.TimeStamperCertificate) { throw "$($f.Name) has no timestamp; it would stop verifying when the certificate expires." }
           }
 
@@ -454,12 +523,17 @@ jobs:
       - name: Publish tagged release with generated notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHANNEL: ${{ inputs.channel || 'stable' }}
         shell: bash
         run: |
           set -euo pipefail
           prerelease=false
-          if [[ "$RELEASE_TAG" == *-* ]]; then
+          make_latest=true
+          # A nightly is a prerelease: the nightly channel reads it, and
+          # /releases/latest (the stable channel) never points at one.
+          if [[ "$RELEASE_TAG" == *-* || "$CHANNEL" == nightly ]]; then
             prerelease=true
+            make_latest=false
           fi
           # Look the release up by listing rather than via /releases/tags/{tag}.
           # That endpoint only resolves *published* releases and 404s on a
@@ -485,19 +559,23 @@ jobs:
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
             -F draft=false \
             -F prerelease="$prerelease" \
+            -f make_latest="$make_latest" \
             -F body="$body"
 
   publish-cli:
     name: Publish CLI package
-    if: ${{ !inputs.release_tag }}
-    # After publish-web: it publishes the @nekko-agent/nekkod-* packages this one pins.
+    # Not for a nightly (npm gets the weekly stable only) or a recovery run. An
+    # npm_only run skips the desktop build, so that skip is not a failure here.
+    if: >-
+      ${{ !cancelled() && !inputs.release_tag && inputs.channel != 'nightly' &&
+      (needs.release.result == 'success' || (inputs.npm_only && needs.release.result == 'skipped')) &&
+      needs.publish-web.result == 'success' }}
+    # After publish-web: it publishes the @nekko-labs/nekkod-* packages this one pins.
     needs: [release, publish-web]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
-    env:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -535,46 +613,30 @@ jobs:
           # The CLI's local mode runs nekkod: npm installs the one for this machine
           # (apps/cli/src/engine.ts finds it), at the same version.
           for key in win32-x64 linux-x64 linux-arm64 darwin-arm64; do
-            npm pkg set "optionalDependencies.@nekko-agent/nekkod-$key=$version" --workspace=apps/cli
+            npm pkg set "optionalDependencies.@nekko-labs/nekkod-$key=$version" --workspace=apps/cli
           done
-          publish_args=(npm publish --workspace=apps/cli --access public)
-          if [ -n "${NPM_TOKEN:-}" ]; then
-            publish_args+=(--provenance)
-            echo 'NPM_TOKEN is present; using token fallback for this publish.'
-          else
-            echo 'NPM_TOKEN is absent; attempting npm Trusted Publishing over OIDC.'
-          fi
-          set +e
-          "${publish_args[@]}" 2>&1 | tee /tmp/nekko-agent-npm-publish.log
-          publish_status=${PIPESTATUS[0]}
-          set -e
-          if [ "$publish_status" -ne 0 ]; then
-            echo 'npm publish failed. Configure the npm Trusted Publisher for nekko-labs/nekko-agent/release.yml, or provide NPM_TOKEN during bootstrap.' >&2
-            exit "$publish_status"
-          fi
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          npm publish --workspace=apps/cli --access public
 
   nekkod-npm:
     name: Build nekkod for npm
-    if: ${{ !inputs.release_tag }}
+    if: ${{ !inputs.release_tag && inputs.channel != 'nightly' }}
     uses: ./.github/workflows/nekkod-npm.yml
+    with:
+      version: ${{ github.ref_name }}
 
   # The self-hosted Local Web UI (`npx nekko-agent-local-web-ui`) and the per-platform
-  # engine daemons it installs as optional dependencies. Gated exactly like
-  # publish-cli: an NPM_TOKEN secret, or npm Trusted Publishing over OIDC. The
-  # owner must own the @nekko-agent scope on npm and register this workflow as
-  # a trusted publisher for nekko-agent-local-web-ui and each @nekko-agent/nekkod-* package.
+  # engine daemons use npm Trusted Publishing only. Register each package per docs/signing.md.
   publish-web:
     name: Publish Local Web UI package
-    if: ${{ !inputs.release_tag }}
+    if: >-
+      ${{ !cancelled() && !inputs.release_tag && inputs.channel != 'nightly' &&
+      (needs.release.result == 'success' || (inputs.npm_only && needs.release.result == 'skipped')) &&
+      needs.nekkod-npm.result == 'success' }}
     needs: [release, nekkod-npm]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
-    env:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -588,12 +650,12 @@ jobs:
       # bare 404 that reads like a token problem (v0.8.1 to v0.10.1017, #2277).
       # The registry answers this public endpoint with 404 only when the scope
       # itself is missing, so name that cause before building anything.
-      - name: Check the @nekko-agent scope exists on npm
+      - name: Check the @nekko-labs scope exists on npm
         run: |
           set -euo pipefail
-          status=$(curl -sS -o /dev/null -w '%{http_code}' https://registry.npmjs.org/-/org/nekko-agent/package || true)
+          status=$(curl -sS -o /dev/null -w '%{http_code}' https://registry.npmjs.org/-/org/nekko-labs/package || true)
           if [ "$status" = 404 ]; then
-            echo "::error title=npm scope missing::The @nekko-agent organization does not exist on npmjs.com, so no @nekko-agent/nekkod-* package can be published. Create it and give NPM_TOKEN write access to it: docs/signing.md, 'The @nekko-agent scope'."
+            echo "::error title=npm scope missing::Check the @nekko-labs organization on npm. See docs/signing.md."
             exit 1
           fi
           echo "npm scope check: HTTP $status"
@@ -610,24 +672,14 @@ jobs:
             echo "Tag $RELEASE_TAG does not contain a valid npm version." >&2
             exit 1
           fi
-          provenance=()
-          if [ -n "${NPM_TOKEN:-}" ]; then
-            provenance=(--provenance)
-            echo 'NPM_TOKEN is present; using token fallback for these publishes.'
-          else
-            echo 'NPM_TOKEN is absent; attempting npm Trusted Publishing over OIDC.'
-          fi
+
           publish() { # <dir> <name>
             if [ "$(npm view "$2@$version" version 2>/dev/null || true)" = "$version" ]; then
               echo "$2@$version is already published; skipping."
               return 0
             fi
-            (cd "$1" && npm publish --access public "${provenance[@]}") || {
-              if [[ "$2" == @nekko-agent/* ]]; then
-                echo "npm publish of $2 failed. A 404 here means the @nekko-agent npm organization does not exist or NPM_TOKEN cannot write to it; see docs/signing.md, 'The @nekko-agent scope'." >&2
-              else
-                echo "npm publish of $2 failed. Configure the npm Trusted Publisher for nekko-labs/nekko-agent/release.yml, or provide NPM_TOKEN." >&2
-              fi
+            (cd "$1" && npm publish --access public) || {
+              echo "Check the trusted publisher for $2: nekko-labs/nekko-agent, release.yml, allow publish. See docs/signing.md." >&2
               return 1
             }
           }
@@ -643,5 +695,5 @@ jobs:
           npm run bundle -w @nekko-agent/local-web-ui
           publish apps/local-web-ui/cli-dist nekko-agent-local-web-ui
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'

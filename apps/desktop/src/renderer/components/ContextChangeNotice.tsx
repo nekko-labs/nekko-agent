@@ -54,7 +54,7 @@ export function ContextChangeNotice({ tokens, change, hasAttachments, onClose, o
       <Toggle label="Don’t show me again" describedBy={helpId} value={dontShowAgain} onChange={setDontShowAgain} disabled={pending !== null} />
       <span>Don’t show me again</span>
     </div>
-    <p id={helpId} className="mt-0.5 text-xs text-ink-faint">Turn back on in Settings → System → Developer.</p>
+    <p id={helpId} className="mt-0.5 text-xs text-ink-faint">Turn back on in Settings → Developer.</p>
     {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
     <div className="mt-4 flex flex-wrap justify-end gap-2">
       <button className="btn" disabled={pending !== null} onClick={() => void acknowledge('move')}>{pending === 'move' ? 'Moving…' : 'Move to new chat'}</button>
