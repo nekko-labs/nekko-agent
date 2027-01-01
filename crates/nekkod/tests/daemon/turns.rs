@@ -1254,8 +1254,13 @@ async fn a_daemon_turn_asks_runs_tools_and_saves_every_step() {
     let (_, alive) = post(rig.d.port, "turn:alive", json!(["turn_q"]), Some(TOKEN)).await;
     assert_eq!(alive, json!(true));
     let answers = json!([{ "questionId": "q1", "labels": ["Login"] }]);
+    let reply = json!(["s_turn_q", "c_ask", answers, true]);
+    let (status, body) = post(rig.d.port, "chat:answer", reply.clone(), Some(TOKEN)).await;
+    assert_eq!((status, body), (200, json!(true)), "answered by the daemon");
+    let (status, body) = post(rig.d.port, "chat:answer", reply, Some(TOKEN)).await;
+    assert_eq!((status, body), (200, json!(false)), "another window already answered");
     let (status, body) = post(rig.d.port, "chat:answer", json!(["s_turn_q", "c_ask", answers]), Some(TOKEN)).await;
-    assert_eq!((status, body), (200, Value::Null), "answered by the daemon");
+    assert_eq!((status, body), (200, Value::Null), "legacy clients still receive null");
 
     let (events, end) = turn_record(&rig, "turn_q", "s_turn_q").await;
     assert_eq!(end["aborted"], false, "{end}");

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import type { AgentEvent, Session, SessionSummary } from '@nekko-agent/shared';
+import type { AgentEvent, SendOptions, Session, SessionSummary } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
 import { __resetSessionCache } from '../sessionCache.js';
 import { ChatPane } from './ChatPane.js';
@@ -20,6 +20,10 @@ window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListe
 (SVGElement.prototype as unknown as Record<string, unknown>).setCurrentTime ??= () => {};
 Element.prototype.scrollTo ??= () => {};
 Element.prototype.scrollIntoView ??= () => {};
+
+vi.mock('./DictationButton.js', () => ({
+  DictationButton: ({ onSend }: { onSend: () => void }) => <button data-test-voice-send onClick={onSend} />,
+}));
 
 const session = (extra: Partial<Session> = {}): Session => ({
   id: 'chat-1', title: 'Chat', createdAt: 0, updatedAt: 1, providerId: 'p', modelId: 'm',
@@ -65,13 +69,20 @@ describe('submitted suggested replies', () => {
   const initial = useStore.getState().settings;
   afterEach(() => { act(() => { useStore.setState({ settings: initial }); }); });
 
-  it.each(['sent', 'queued', 'refused', 'off', 'incognito'] as const)('reports only one accepted, eligible reply: %s', async (mode) => {
-    const stored = { current: session({ incognito: mode === 'incognito' }) };
+  it.each(['sent', 'completion', 'queued', 'refused', 'resolved refusal', 'off', 'incognito'] as const)('reports only one accepted, eligible reply: %s', async (mode) => {
+    const stored = { current: session({ incognito: mode === 'incognito', clientMessageIds: ['previous'] }) };
     const { bridge, emit, listeners } = await mountPane(stored, () => [summaryOf(stored.current)]);
     const capture = vi.fn(async () => null);
-    const send = vi.fn(async () => {
+    const send = vi.fn(async ({ clientMessageId }: SendOptions) => {
       if (mode === 'refused') throw new Error('refused');
-      for (const fn of listeners) fn({ type: 'session_meta', sessionId: 'chat-1', turnStarted: true } as AgentEvent);
+      if (mode === 'resolved refusal') {
+        for (const fn of listeners) fn({ type: 'error', sessionId: 'chat-1', message: 'Provider not configured or disabled.' });
+        return;
+      }
+      if (clientMessageId) stored.current = { ...stored.current, clientMessageIds: ['previous', clientMessageId] };
+      if (mode !== 'completion') {
+        for (const fn of listeners) fn({ type: 'session_meta', sessionId: 'chat-1', turnStarted: true });
+      }
     });
     const queue = vi.fn(async () => stored.current);
     Object.assign(bridge, { telemetryCapture: capture, sendChat: send, queuePrompt: queue, runningSessions: async () => mode === 'queued' ? ['chat-1'] : [] });
@@ -82,8 +93,72 @@ describe('submitted suggested replies', () => {
     expect(capture).not.toHaveBeenCalled();
     await act(async () => { choice!.click(); await new Promise(r => setTimeout(r, 100)); });
     expect(mode === 'queued' ? queue : send).toHaveBeenCalledOnce();
-    expect(capture.mock.calls).toEqual(mode === 'sent' || mode === 'queued'
+    expect(capture.mock.calls).toEqual(mode === 'sent' || mode === 'completion' || mode === 'queued'
       ? [['feature_used', { feature: 'prompt_reply', action: 'suggested', detail: 'chars_0' }]] : []);
+  });
+
+  it.each([true, false, null])('counts only a confirmed question answer: %s', async accepted => {
+    const stored = { current: session() };
+    const { bridge, emit } = await mountPane(stored, () => [summaryOf(stored.current)]);
+    const capture = vi.fn(async () => null);
+    const answerQuestion = vi.fn(async () => accepted);
+    Object.assign(bridge, { telemetryCapture: capture, answerQuestion });
+    await act(async () => { useStore.setState({ settings: { ...initial, telemetry: { enabled: true, installId: 'test' } } } as never); });
+    await emit({ type: 'question', sessionId: 'chat-1', request: { callId: 'c1', askedAt: 0, questions: [
+      { id: 'q1', header: 'Choice', question: 'Which?', options: [{ label: 'Private option' }, { label: 'Alternate' }] },
+    ] } });
+    act(() => host.querySelector<HTMLButtonElement>('[data-question-tone] [role=radio]')!.click());
+    await act(async () => { host.querySelector<HTMLButtonElement>('[data-question-next]')!.click(); });
+    expect(answerQuestion).toHaveBeenCalledOnce();
+    expect(capture.mock.calls).toEqual(accepted ? [['feature_used', { feature: 'prompt_question', action: 'suggested', detail: 'chars_0' }]] : []);
+  });
+
+  it('preserves a right-arrow suggestion when voice sends the draft', async () => {
+    const stored = { current: session() };
+    const { bridge, emit } = await mountPane(stored, () => [summaryOf(stored.current)]);
+    const capture = vi.fn(async () => null);
+    const sendChat = vi.fn(async ({ clientMessageId }: SendOptions) => {
+      stored.current = { ...stored.current, clientMessageIds: [clientMessageId!] };
+    });
+    Object.assign(bridge, { telemetryCapture: capture, sendChat });
+    await act(async () => { useStore.setState({ settings: { ...initial, telemetry: { enabled: true, installId: 'test' } } } as never); });
+    await emit({ type: 'done', sessionId: 'chat-1', messageId: 'a1' });
+    const box = host.querySelector<HTMLElement>('.composer [contenteditable]')!;
+    act(() => { box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+    await act(async () => { host.querySelector<HTMLButtonElement>('[data-test-voice-send]')!.click(); });
+    expect(sendChat).toHaveBeenCalledWith(expect.objectContaining({ text: 'Next' }));
+    expect(capture.mock.calls).toEqual([['feature_used', { feature: 'prompt_reply', action: 'suggested', detail: 'chars_0' }]]);
+  });
+
+  it.each(['draft', 'suggestion'] as const)('does not report a queued %s when Incognito changes during the running check', async (source) => {
+    const stored = { current: session() };
+    const { bridge, emit } = await mountPane(stored, () => [summaryOf(stored.current)]);
+    const capture = vi.fn(async () => null);
+    const queue = vi.fn(async () => stored.current);
+    let finishProbe!: (ids: string[]) => void;
+    const probe = new Promise<string[]>((resolve) => { finishProbe = resolve; });
+    const runningSessions = vi.fn(() => probe);
+    Object.assign(bridge, { telemetryCapture: capture, queuePrompt: queue });
+    await act(async () => { useStore.setState({ settings: { ...initial, telemetry: { enabled: true, installId: 'test' } } } as never); });
+    await emit({ type: 'done', sessionId: 'chat-1', messageId: 'a1' });
+    if (source === 'draft') {
+      const box = host.querySelector<HTMLElement>('.composer [contenteditable]')!;
+      act(() => {
+        box.textContent = 'A follow-up';
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+    Object.assign(bridge, { runningSessions });
+    const button = host.querySelector<HTMLButtonElement>(source === 'draft' ? '[data-composer-action="send"]' : '[data-follow-up-choices] button')!;
+    await act(async () => { button.click(); });
+    expect(runningSessions).toHaveBeenCalledOnce();
+    expect(queue).not.toHaveBeenCalled();
+    await act(async () => {
+      stored.current = { ...stored.current, incognito: true };
+      finishProbe(['chat-1']);
+    });
+    expect(queue).toHaveBeenCalledOnce();
+    expect(capture).not.toHaveBeenCalled();
   });
 });
 
