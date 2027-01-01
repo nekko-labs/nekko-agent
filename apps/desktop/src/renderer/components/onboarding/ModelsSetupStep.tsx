@@ -293,7 +293,7 @@ export async function applyStartOn(picked: Chosen, startOn: StartOn, providers: 
       modelId = (served.find((x) => want && (x.name.toLowerCase().includes(want) || x.id.toLowerCase().includes(want))) ?? served[0])?.id;
     }
   } else {
-    providerId = providers.find((p) => p.kind === c.servers[0]?.config.kind)?.id;
+    providerId = providers.find((p) => p.kind === c.servers[0]?.config.kind && p.baseUrl === c.servers[0]?.config.baseUrl)?.id;
   }
   if (!providerId) return;
   // New chats start in a mode that uses this choice: Fusion (the starter default) picks for itself
@@ -357,11 +357,12 @@ async function startSetup(c: Chosen, engineReady: boolean, installId: string | u
     } catch (e) { fail(`dl:${p.key}`, (e as Error).message); }
   }
   for (const v of c.servers) {
-    if (providers.some((p) => p.kind === v.config.kind && p.baseUrl === v.config.baseUrl)) continue;
+    const existing = providers.find((p) => p.kind === v.config.kind && p.baseUrl === v.config.baseUrl);
     attempt(`server:${v.id}`);
     try {
-      await window.nekko.saveProvider(v.config);
-      await window.nekko.testProvider(v.config.id).catch(() => undefined);
+      if (!existing) await window.nekko.saveProvider(v.config);
+      const probe = await window.nekko.testProvider(existing?.id ?? v.config.id);
+      if (!probe.ok) throw new Error(probe.message || 'Connection failed.');
     } catch (e) { fail(`server:${v.id}`, (e as Error).message); }
   }
   await useStore.getState().refreshProviders();
@@ -427,8 +428,25 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
     commitRef.current = async () => {
       if (phase === 'setting-up') { setPhase('ready'); return false; }
       // The account may have changed since the screen was drawn: ask about the new one.
-      if (startOn === 'cloud') await useStore.getState().refreshProviders().catch(() => undefined);
-      if (startOn === 'cloud' && accountKey(cloudAccount(c, useStore.getState().providers)) !== s.startOnCloud) return false;
+      if (startOn === 'cloud') {
+        try {
+          const listed = await window.nekko.listProviders();
+          const current = cloudAccount(c, listed);
+          if (!current || accountKey(current) !== s.startOnCloud) {
+            useStore.setState({ providers: listed });
+            return false;
+          }
+          if (current.kind === 'claude-code') {
+            const live = await window.nekko.getClaudeCodeStatus(current.id);
+            if (!live.installed || !live.loggedIn || !live.email || live.email !== current.account?.email ||
+              (live.orgId ?? '') !== (current.account?.orgId ?? '')) {
+              await useStore.getState().refreshProviders();
+              return false;
+            }
+          }
+          useStore.setState({ providers: listed });
+        } catch { return false; }
+      }
       // Never move someone to the cloud because their own model failed: that takes their say.
       if (c && onlyCloudLeft(c, failed, startOn)) {
         // Not saved, chats would still go to the cloud: the error stays on Ready, where Next tries again.

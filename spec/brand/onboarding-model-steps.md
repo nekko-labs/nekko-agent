@@ -26,3 +26,5 @@ Build 2 of the v8 onboarding ([design](https://github.com/nekko-labs/nekko-brain
 **Not yet.** Moving found models into Nekko (needs an engine operation); a real Auto routing default.
 
 Ready names the cloud account from the same provider record it checks before saving consent. An installed model takes precedence over an older failed download once the engine can use it.
+
+Setup checks the current Claude login before applying a cloud opt-in. An unavailable or mismatched identity keeps Ready open. A discovered server must pass its connection test, not merely be saved.

@@ -16,9 +16,11 @@ it.each([['left alone', false], ['ticked', true]])('asks before a failed local m
   const { useStore } = await import('../../store.js');
   const pick = { key: 'test/gguf:Q4', repo: 'test/gguf', quant: 'Q4', files: ['test.gguf'], name: 'Test model', job: 'Everyday help' } as LocalPick;
   const updateSettings = vi.fn(async () => ({}));
-  useStore.getState().providers.push({ id: 'c1', kind: 'claude-code' } as never);
+  useStore.getState().providers.push({ id: 'c1', kind: 'claude-code', account: { signedIn: true, email: 'a@example.com' } } as never);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('nekko', {
+    listProviders: async () => useStore.getState().providers,
+    getClaudeCodeStatus: vi.fn(async () => ({ installed: true, loggedIn: true, email: 'a@example.com' })),
     engineModels: async () => [], engineFolders: async () => null, machineRecommendations: async () => null, probeProviders: async () => [],
     engineStatus: async () => ({ install: { binPath: '/engine', recommended: { id: 'new' } } }),
     engineDownloads: async () => [], onDownloadsUpdated: () => () => {}, engineCatalogModel: async () => null,
@@ -36,6 +38,10 @@ it.each([['left alone', false], ['ticked', true]])('asks before a failed local m
     expect(cloud).not.toBeNull();
     if (tick) await act(async () => cloud!.click());
     if (tick) {
+      vi.mocked(window.nekko.getClaudeCodeStatus).mockRejectedValueOnce(new Error('offline'));
+      await act(async () => { expect(await commitRef.current?.()).toBe(false); });
+      vi.mocked(window.nekko.getClaudeCodeStatus).mockResolvedValueOnce({ installed: true, loggedIn: true, email: 'other@example.com' } as never);
+      await act(async () => { expect(await commitRef.current?.()).toBe(false); });
       // Someone else signed in under the same provider: the yes does not carry over.
       const [mine] = useStore.getState().providers.splice(0, 1, { id: 'c1', kind: 'claude-code', account: { signedIn: true, email: 'b@example.com', orgId: 'o2' } } as never);
       await act(async () => { expect(await commitRef.current?.()).toBe(false); });
@@ -74,9 +80,11 @@ it('stays on Ready when Local only could not be saved, and asks again for anothe
   const pick = { key: 'test/gguf:Q4', repo: 'test/gguf', quant: 'Q4', files: ['test.gguf'], name: 'Test model', job: 'Everyday help' } as LocalPick;
   const engineDownloadModel = vi.fn(async () => ({ ok: false, message: 'Not enough disk space.' }));
   const updateSettings = vi.fn(async () => { throw new Error('The disk is full.'); });
-  useStore.getState().providers.push({ id: 'c1', kind: 'claude-code' } as never);
+  useStore.getState().providers.push({ id: 'c1', kind: 'claude-code', account: { signedIn: true, email: 'a@example.com' } } as never);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('nekko', {
+    listProviders: async () => useStore.getState().providers,
+    getClaudeCodeStatus: vi.fn(async () => ({ installed: true, loggedIn: true, email: 'a@example.com' })),
     engineModels: async () => [], engineFolders: async () => null, machineRecommendations: async () => null, probeProviders: async () => [],
     engineStatus: async () => ({ install: { binPath: '/engine', recommended: { id: 'new' } } }),
     engineDownloads: async () => [], onDownloadsUpdated: () => () => {}, engineCatalogModel: async () => null,
