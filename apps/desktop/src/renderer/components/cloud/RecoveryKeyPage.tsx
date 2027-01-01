@@ -42,20 +42,22 @@ export function RecoveryKeyPage({ recoveryKey, confirmed, email, onConfirmed, on
   const [groups, setGroups] = useState(emptyKey);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Copying and the kit are on the first step only, so what goes wrong with them stays there.
+  const [keepError, setKeepError] = useState('');
   const title = useRef<HTMLParagraphElement>(null);
 
   const copy = async () => {
     if (!recoveryKey) return;
-    try { await navigator.clipboard.writeText(recoveryKey); } catch { setError(tx('Could not copy. Select the key and copy it.')); return; }
-    setError('');
+    try { await navigator.clipboard.writeText(recoveryKey); } catch { setKeepError(tx('Could not copy. Select the key and copy it.')); return; }
+    setKeepError('');
     setCopied((n) => n + 1);
     setJustCopied(true);
   };
   // The app is not told whether the file was kept: the download can still be canceled.
   const kit = async () => {
     if (!recoveryKey) return;
-    try { await saveKit(recoveryKey, email); } catch { setError(tx('Could not make the kit. Copy the key instead.')); return; }
-    setError('');
+    try { await saveKit(recoveryKey, email); } catch { setKeepError(tx('Could not make the kit. Copy the key instead.')); return; }
+    setKeepError('');
     setPrinted((n) => n + 1);
   };
   useEffect(() => {
@@ -112,7 +114,7 @@ export function RecoveryKeyPage({ recoveryKey, confirmed, email, onConfirmed, on
             <span><b className="block text-sm font-medium" aria-live="polite">{justCopied ? tx('Copied') : tx('Copy')}</b><span className="text-xs text-ink-faint">{tx('For a password manager')}</span></span>
           </button>
         </div>
-        {error && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{error}</p>}
+        {keepError && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{keepError}</p>}
         <p className="mt-(--q-group) max-w-[62ch] text-sm text-ink-soft">{tx('Anyone with this key and your sign-in can read your synced chats.')}</p>
         <div className="mt-(--q-group) flex flex-wrap justify-end gap-2">
           <button type="button" className="btn btn-ghost" onClick={onLater}>{tx('Remind me later')}</button>

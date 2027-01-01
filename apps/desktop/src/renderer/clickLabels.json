@@ -493,6 +493,7 @@
   "billing-change-card",
   "billing-change-confirm",
   "billing-change-preview",
+  "billing-change-retry",
   "billing-code-input",
   "billing-details",
   "billing-details-company",
