@@ -180,7 +180,8 @@
 .flow-inline .flow-full > header { display: none; }
 .flow-inline [data-proposal-yes] { scroll-margin-bottom: 20px; }
 .flow-narrow .flow-line > li { scroll-margin-top: 8px; }
-:is(.flow-does, .flow-last) > .btn-quiet { margin-inline-start: -12px; }
+.flow-attempt + .flow-attempt { margin-block-start: var(--q-group); }
+:is(.flow-does, .flow-last, .flow-attempt) > .btn-quiet { margin-inline-start: -12px; }
 .flow-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 /* The draft sits on the page itself, not on a surface of its own inside it. */
 :is(.flow-details, .flow-inline) [data-need] { flex-wrap: wrap; row-gap: 8px; }

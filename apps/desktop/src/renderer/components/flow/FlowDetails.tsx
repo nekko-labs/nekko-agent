@@ -107,7 +107,7 @@ function LastRun({ ran }: { ran?: WorkflowStepRun }) {
 
 function StepFull({ item, stop, earlier, onAsk }: { item: FlowItem; stop: Stop; earlier?: boolean; onAsk?: (text: string) => void }) {
   const wf = item.workflow, step = wf?.steps.find((s) => s.id === stop.stepId), start = wf?.triggers.find((t) => `t:${t.id}` === stop.key);
-  const ran = item.run?.steps.filter((r) => r.stepId === stop.stepId).at(-1);
+  const attempts = item.run?.steps.filter((r) => r.stepId === stop.stepId) ?? [];
   return <article className="flow-full" data-flow-full={stop.key} data-role={stop.role}>
     <header><span className="flow-stop-mark"><StopGlyph stop={stop} size={18} /></span><span><h3 dir="auto">{stop.name}</h3><em>{tx(ROLES[stop.role])}</em></span></header>
     <div className="flow-does">
@@ -115,7 +115,13 @@ function StepFull({ item, stop, earlier, onAsk }: { item: FlowItem; stop: Stop; 
         : item.task && <dl className="flow-facts">{item.task.system ? <Fact label={tx('What it does')}>{systemPurpose(item.task)}</Fact> : <Fact label={tx('Instructions')}>{item.task.prompt}</Fact>}</dl>}
       {step && step.kind !== 'approve' && onAsk && <button type="button" className="btn btn-quiet mt-2" onClick={() => onAsk(tx('Ask me before this step runs, and wait for my yes.'))}>{tx('Ask me first')}</button>}
     </div>
-    {step && <div className="flow-last"><h4>{earlier ? tx('This run') : tx('Last run')}</h4><LastRun ran={ran} /></div>}
+    {(step || (earlier && attempts.length > 0)) && <div className="flow-last">
+      <h4>{earlier ? tx('This run') : tx('Last run')}</h4>
+      {earlier && attempts.length > 1
+        // The stored order is stable, and attempt numbers can repeat when a step is revisited.
+        ? attempts.map((ran, index) => <div className="flow-attempt" key={index}><LastRun ran={ran} /></div>)
+        : <LastRun ran={attempts.at(-1)} />}
+    </div>}
     {item.ci && stop.key === 's:run' && <div className="flow-last"><h4>{tx('Recent jobs')}</h4><RunnerRecent view={item.ci} /></div>}
   </article>;
 }

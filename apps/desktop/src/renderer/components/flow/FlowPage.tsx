@@ -11,7 +11,7 @@ import { openChat } from './flowActions.js';
 import { hasDetails, ItemDetails, ItemHead, MapDetails } from './FlowDetails.js';
 import { FlowList } from './FlowList.js';
 import { layoutFlow, type Measure } from './flowLayout.js';
-import { appName, appsOf, hits, KINDS, STATES, stopsOf, stopsWith, TAG_ORDER, tagged, YOU, type FlowItem, type FlowKind, type FlowPage as Page, type FlowState, type Names, type Stop, type TagKind } from './flowModel.js';
+import { appName, appsOf, hits, KINDS, STATES, historyStops, stopsWith, TAG_ORDER, tagged, YOU, type FlowItem, type FlowKind, type FlowPage as Page, type FlowState, type Names, type Stop, type TagKind } from './flowModel.js';
 import { Bubble, ItemActions, problemOf, StateWord } from './flowParts.js';
 import { DRAFT_KEY, useFlowScope } from './flowScope.js';
 import { KittHead } from './KittHead.js';
@@ -94,8 +94,12 @@ export function FlowPage({ page, looks, snapshot, onNew, onEdit, onRunners, extr
 
   const items = useMemo(() => {
     const list = page === 'fleet' ? data.items : data.items.filter((i) => i.kind !== 'agent');
-    // An earlier run stands on the line in place of the latest.
-    if (!draft) return !run ? list : list.map((i) => { const was = i.key === open && i.workflow && i.runs?.find((r) => r.id === run); return was ? { ...i, run: was, stops: stopsOf(i.workflow!, was) } : i; });
+    // A run picked from History keeps stops for steps that have since been removed.
+    if (!draft) return !run ? list : list.map((i) => {
+      if (i.key !== open || !i.workflow) return i;
+      const was = i.runs?.find((r) => r.id === run);
+      return was ? { ...i, run: was, stops: historyStops(i.workflow, was) } : i;
+    });
     if (draft.proposal.kind === 'new') {
       const stops = stopsWith(draft.proposal);
       const made: FlowItem = { key: DRAFT_KEY, id: DRAFT_KEY, kind: 'scheduled', title: draft.proposal.draft.name, computer: here, person: YOU, state: 'ready', note: tx('Not turned on yet'), stops, apps: appsOf(stops) };

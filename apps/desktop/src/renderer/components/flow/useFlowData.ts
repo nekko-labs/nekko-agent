@@ -28,9 +28,6 @@ const runnerItem = (at: { computer: string; person: string }, r: { id: string; l
   };
 };
 
-/** Only GitHub can be connected from the app; a GitLab runner, set up elsewhere, shows by its jobs. */
-const codeHost = (v: RunnerView) => (v.slots.some((s) => s.job?.url?.includes('gitlab')) ? 'gitlab' : 'github');
-
 /** "ren" for ren@example.com, unless two people here share it. */
 function peopleOf(emails: string[]): FlowPerson[] {
   const short = (e: string) => e.split('@')[0] || e;
@@ -103,7 +100,7 @@ export function useFlowData(looks?: Record<string, Looks>, snapshot?: WorkflowsS
       const found = at.remote ? itemsOf(at, lists[p.id]?.flows, [], lists[p.id]?.tasks) : itemsOf(at, mine?.workflows, mine?.runs ?? [], tasks);
       items.push(...found);
       if (!at.remote) items.push(...runners.map((v) => {
-        const app = codeHost(v);
+        const app = v.provider;
         return { ...runnerItem({ computer: here, person: YOU }, { id: v.config.id, label: v.config.label, state: v.state, busy: v.slots.filter((s) => s.state === 'running' || s.state === 'draining').length, app, remote: false }), ...runnerLine(v, appOf(app)), next: undefined, ci: v };
       }));
       // A chat an automation is running in is that automation, not another agent.

@@ -15,7 +15,7 @@ import type { ArtState, Kind } from '../fleet/fleetArt.js';
 export type FlowPage = 'fleet' | 'automations';
 export type FlowKind = 'scheduled' | 'event' | 'hand' | 'ci' | 'builtin' | 'agent';
 export type FlowState = 'needs' | 'running' | 'waiting' | 'off' | 'ready';
-export type StopRole = 'start' | 'agent' | 'app' | 'ask' | 'command' | 'automation' | 'machine';
+export type StopRole = 'start' | 'agent' | 'app' | 'ask' | 'command' | 'automation' | 'machine' | 'removed';
 
 export const KINDS: Record<FlowKind, string> = {
   scheduled: msg('Scheduled'), event: msg('On an event'), hand: msg('You start it'), ci: msg('CI'), builtin: msg('Built in'), agent: msg('Agents'),
@@ -24,7 +24,7 @@ export const STATES: Record<FlowState, string> = {
   needs: msg('Needs you'), running: msg('Running'), waiting: msg('Waiting'), off: msg('Off'), ready: msg('Ready'),
 };
 export const ROLES: Record<StopRole, string> = {
-  start: msg('Starts it'), agent: msg('Agent'), app: msg('App'), ask: msg('Asks you'), command: msg('Command'), automation: msg('Automation'), machine: msg('Virtual machine'),
+  start: msg('Starts it'), agent: msg('Agent'), app: msg('App'), ask: msg('Asks you'), command: msg('Command'), automation: msg('Automation'), machine: msg('Virtual machine'), removed: msg('Removed step'),
 };
 
 export interface FlowPerson { id: string; name: string; title?: string }
@@ -124,6 +124,18 @@ export function stopsOf(wf: Pick<Workflow, 'triggers' | 'steps'>, run?: Workflow
       return did ? { ...stop, did } : stop;
     }),
   ];
+}
+
+/** Keep a stop for every step recorded in History, even if its definition is gone. */
+export function historyStops(wf: Workflow, run: WorkflowRun): Stop[] {
+  const stops = stopsOf(wf, run);
+  const seen = new Set(wf.steps.map((s) => s.id));
+  for (const { stepId } of run.steps) {
+    if (seen.has(stepId)) continue;
+    seen.add(stepId);
+    stops.push({ key: `s:${stepId}`, stepId, role: 'removed', name: stepId });
+  }
+  return stops;
 }
 
 const SHAPE_STARTS: Record<string, string> = {
