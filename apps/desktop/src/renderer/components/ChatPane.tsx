@@ -2290,7 +2290,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       await window.nekko.generateImageTurn({ sessionId, prompt, params: { ...picture, modelId: params.modelId as string }, ...(params !== kept ? { once: true } : {}), ...(images.length ? { images, size } : {}) });
     } catch (e) {
       // Refused before it was saved (a phone changed the mode meanwhile): the words and photos go back in the box.
-      if (fromDraft) await putBackRefused({ id: 'tmp', role: 'user', content: prompt, createdAt: Date.now(), ...(images.length ? { images } : {}) }, sentDraft, [], origin);
+      if (fromDraft) await putBackRefused({ id: 'tmp', role: 'user', content: prompt, createdAt: Date.now(), ...(images.length ? { images } : {}) }, sentDraft, [], origin, true);
+      if (String(e).includes('Invalid image request: once')) throw new Error('Update Nekko Agent on the computer to use Again or a different model for one picture.');
       throw e;
     } finally {
       // `once` keeps these out of the chat. An older engine on a connected computer saves them: only then are the
@@ -2721,13 +2722,13 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
    * words are never lost. The saved chat decides: the prompt missing from it,
    * and no turn running, means it was never taken.
    */
-  const putBackRefused = async (sent: ChatMessage, kept: ComposerContents, skills: SkillDef[], origin: typeof draftSync.current) => {
+  const putBackRefused = async (sent: ChatMessage, kept: ComposerContents, skills: SkillDef[], origin: typeof draftSync.current, photo = false) => {
     const fresh = await loadSession(sessionId).catch(() => null);
     if (!fresh || fresh.activeRun || origin?.finished || origin?.paused) return;
     const here = paneRef.current?.dataset.sessionId === sessionId;
     const parked = loadDraft(sessionId);
     const current = liveDraft(sessionId) ?? (here ? latestDraft.current : parked && { text: parked.text, images: parked.images, videos: parked.videos, paths: parked.paths });
-    const back = refusedDraft(fresh.messages, sent, kept, current);
+    const back = refusedDraft(fresh.messages, sent, kept, current, photo);
     if (!back) return;
     if (skills.length && !(useStore.getState().activeSkillsBySession[sessionId]?.length)) useStore.getState().setActiveSkills(sessionId, skills);
     restoreHostDraft(sessionId, back);
@@ -4032,8 +4033,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const made = askedPhoto && askedPhotoSize?.src === askedPhoto ? editSize(askedPhotoSize, shape) : shape;
   const liveFrame = asked ? { photo: askedPhoto, ratio: made.width / made.height } : null;
   // With the stage open the photo is on it, so the strip above the draft holds only what the stage does not show.
-  const [stageShown, setStageShown] = useState(false);
-  const stagedImages = stageShown && configurationsOpen && (imageMode ? pendingImages.length : videoMode ? 1 : 0);
+  const [stageCount, setStageShown] = useState(0);
+  const stagedImages = configurationsOpen && (imageMode || videoMode) ? stageCount : 0;
   // With the stage folded a clip still takes its photo's shape; open, the stage does it.
   const clipPhoto = videoMode && !configurationsOpen ? pendingImages[0] : undefined;
   const shapeNow = useRef(session);

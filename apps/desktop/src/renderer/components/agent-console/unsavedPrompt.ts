@@ -43,9 +43,13 @@ export function refusedDraft(
   sent: ChatMessage,
   kept: ComposerContents,
   current: ComposerContents | null,
+  photo = false,
 ): ComposerContents | null {
   if (blank(kept) || unsavedPrompt(saved, sent) === null) return null;
-  if (current && !blank(current)) return null;
+  if (current && photo) {
+    const same = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+    if (current.text || current.images.length || !same(current.paths, kept.paths) || !same(current.videos, kept.videos)) return null;
+  } else if (current && !blank(current)) return null;
   return kept;
 }
 

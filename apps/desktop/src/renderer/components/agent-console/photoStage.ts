@@ -68,8 +68,12 @@ export const PHOTO_SHAPES = [
 const shapedFor = new Map<string, string>();
 /** The shape a clip takes from a photo of this size, the first time a chat's box holds that photo. */
 export function clipShapeFrom(sessionId: string, photo: string, size: { width: number; height: number }): { width: number; height: number } | null {
-  if (shapedFor.get(sessionId) === photo) return null;
-  shapedFor.set(sessionId, photo);
+  // Keep a compact fingerprint, never the photo data URL itself.
+  let hash = 2166136261;
+  for (let i = 0; i < photo.length; i++) hash = Math.imul(hash ^ photo.charCodeAt(i), 16777619);
+  const fingerprint = photo.length + ':' + hash;
+  if (shapedFor.get(sessionId) === fingerprint) return null;
+  shapedFor.set(sessionId, fingerprint);
   const [width, height] = nearestShape(PHOTO_SHAPES, size).size.split('x').map(Number);
   return { width, height };
 }

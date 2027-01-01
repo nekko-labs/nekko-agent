@@ -179,7 +179,7 @@ const lastModel = new Map<string, string>();
 export interface StagePhotos {
   photos: readonly string[];
   /** Whether the stage is drawing its photos: false while setup stands in for it, and once it is gone. */
-  onShown?: (shown: boolean) => void;
+  onShown?: (shown: number) => void;
   onAdd: () => void;
   onRemove: (index: number) => void;
   /** Put this photo first: an edit takes the first one's shape. */
@@ -250,6 +250,7 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
   // Video lists the models that make clips; Photo every model that does more than that.
   const listed = library?.kind === kind ? library.models.filter((m) => {
     const can = statuses[m.id]?.capabilities ?? [];
+    if (kind === 'photo' && m.id === params.modelId) return true;
     return kind === 'video' ? can.includes('video') : !can.includes('video') || can.includes('create') || can.includes('edit');
   }) : null;
 
@@ -270,10 +271,14 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
 
   const onShown = stage?.onShown;
   const needsModel = !!listed && !listed.length;
+  const editing = kind === 'photo' && !!photo;
+  const choice = editing && library ? editChoice(params.modelId, library.models, statuses) : null;
+  const allVisible = editing && !more && !(choice?.kind === 'none' && notNow !== photo);
+  const visible = needsModel || !photo ? 0 : allVisible ? stage?.photos.length ?? 0 : 1;
   useLayoutEffect(() => {
-    onShown?.(!needsModel);
-    return () => onShown?.(false);
-  }, [onShown, needsModel]);
+    onShown?.(visible);
+    return () => onShown?.(0);
+  }, [onShown, visible]);
 
   const companions = (params.modelId && statuses[params.modelId]) || null;
   useEffect(() => setFetching(false), [params.modelId]);
@@ -327,8 +332,7 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
   const size = `${params.width}x${params.height}`;
   const shape = PHOTO_SHAPES.find((s) => s.size === size);
   const current = listed?.find((m) => m.id === params.modelId);
-  const editing = kind === 'photo' && !!photo;
-  const choice = editing && library ? editChoice(params.modelId, library.models, statuses) : null;
+
   const modelName = (choice?.kind === 'switched' ? choice.model.name : current?.name) ?? (listed ? 'Choose a model' : 'Loading…');
   // The menu offers what can do the job at hand.
   const offered = editing && choice?.kind !== 'none' ? (listed ?? []).filter((m) => statuses[m.id]?.capabilities?.some((c) => c !== 'create')) : listed ?? [];

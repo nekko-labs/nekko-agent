@@ -51,6 +51,14 @@ describe('refusedDraft', () => {
   const kept = { text: 'build the docs hub', images: ['data:image/png;base64,AA'], videos: [], paths: ['/tmp/a.md'] };
   const empty = { text: '', images: [], videos: [], paths: [] };
 
+  it('restores a photo draft only over the files left by that send', () => {
+    const draft = { ...kept, videos: ['clip'] };
+    const after = { ...draft, text: '', images: [] };
+    expect(refusedDraft([], sent, draft, after, true)).toBe(draft);
+    expect(refusedDraft([], sent, draft, { ...after, paths: [] }, true)).toBeNull();
+    expect(refusedDraft([], sent, draft, { ...after, text: 'next' }, true)).toBeNull();
+  });
+
   it('gives the draft back when the engine refused it before saving', () => {
     // An admission refusal: an error event, and the chat still ends at the earlier prompt.
     expect(refusedDraft([earlier], sent, kept, empty)).toBe(kept);
