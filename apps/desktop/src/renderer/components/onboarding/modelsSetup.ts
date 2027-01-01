@@ -249,7 +249,7 @@ export const CLOUD_OPTIONS: CloudOption[] = [
   { id: 'openai', name: 'OpenAI', sub: 'OpenAI API key', how: 'key', matches: (p) => p.enabled !== false && p.kind === 'openai' },
   { id: 'gemini', name: 'Google Gemini', sub: 'AI Studio API key', how: 'key', matches: (p) => p.enabled !== false && p.kind === 'openai-compat' && providerMarkKind(p) === 'gemini' },
   { id: 'openrouter', name: 'OpenRouter', sub: 'Hundreds of models, one key', how: 'key', matches: (p) => p.enabled !== false && p.kind === 'openrouter' },
-  { id: 'ollama-cloud', name: 'Ollama Cloud', sub: 'Hosted models, API key', how: 'key', matches: (p) => providerMarkKind(p) === 'ollama-cloud' },
+  { id: 'ollama-cloud', name: 'Ollama Cloud', sub: 'Hosted models, API key', how: 'key', matches: (p) => p.enabled !== false && providerMarkKind(p) === 'ollama-cloud' },
   { id: 'openai-compat', name: 'OpenAI-compatible', sub: 'Any other service', how: 'key', matches: (p) => p.enabled !== false && p.kind === 'openai-compat' && providerMarkKind(p) === 'openai-compat' },
   { id: 'bedrock', name: 'Claude in Bedrock', sub: 'Your AWS account', how: 'acct', matches: (p) => p.enabled !== false && p.kind === 'bedrock' },
   { id: 'vertex', name: 'Claude on Vertex AI', sub: 'Your Google Cloud project', how: 'acct', matches: (p) => p.enabled !== false && p.kind === 'vertex' },

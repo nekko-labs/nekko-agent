@@ -44,3 +44,5 @@ Next may finish while installation continues without selecting the unavailable e
 Accepted downloads continue after Next until superseded by another setup pass. Failed local-only setup saves offline defaults even with no listed cloud account. Consent remains locked through the page save.
 
 Ready saves Local only and clears inherited remote routing during a pending local install. Disabled accounts do not count as connected. Cancelled model downloads are stopped.
+
+Consent belongs to the selected connection, including its non-secret token-store reference. Replacing the reference requires fresh consent. Disabled Ollama Cloud providers are excluded.

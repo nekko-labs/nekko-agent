@@ -258,7 +258,7 @@ export function failedNames(c: Chosen, failed: Record<string, string>): Array<{ 
 const cloudAccount = (c: Chosen | null, providers: ProviderConfig[]) => (c?.connected[0] ? providers.find(cloudOption(c.connected[0]).matches) : undefined);
 
 /** One login in one organization: another can sign in under the same provider, and under the same email. */
-const accountKey = (p: ProviderConfig | undefined) => p && [p.id, p.accountId, p.claudeCode?.account, p.account?.email, p.account?.orgId, p.account?.name, p.label].join('|');
+export const accountKey = (p: ProviderConfig | undefined) => p && JSON.stringify([p.id, p.kind, p.tokenKey, p.accountId, p.claudeCode?.account, p.account?.email, p.account?.orgId, p.account?.name, p.label]);
 
 // ----- the step -----
 

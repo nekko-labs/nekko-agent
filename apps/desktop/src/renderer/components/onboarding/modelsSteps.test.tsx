@@ -123,6 +123,9 @@ describe('cloud models', () => {
   });
   it('knows which saved provider is which', () => {
     expect(m.cloudConnected('claude-code', [prov('claude-code', { enabled: false })])).toBe(false);
+    const ollama = prov('openai-compat', { baseUrl: 'https://ollama.com/v1' });
+    expect(m.cloudConnected('ollama-cloud', [ollama])).toBe(true);
+    expect(m.cloudConnected('ollama-cloud', [{ ...ollama, enabled: false }])).toBe(false);
     expect(m.cloudConnected('anthropic', [prov('anthropic')])).toBe(true);
     expect(m.cloudConnected('openai', [prov('chatgpt')])).toBe(false);
     expect(m.cloudConnected('gemini', [prov('openai-compat', { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai' })])).toBe(true);

@@ -3,7 +3,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { STARTER_MODES, type DownloadJob } from '@nekko-agent/shared';
-import { ModelsSetupStep } from './ModelsSetupStep.js';
+import { accountKey, ModelsSetupStep } from './ModelsSetupStep.js';
 import { localOnlyDefault, startsOffline } from './offlineDefault.js';
 import { downloadedAs, useModelsSetup, type LocalPick } from './modelsSetup.js';
 
@@ -212,4 +212,9 @@ it.each([false, true])('probes a server without engine status (with local pick: 
     useStore.getState().providers.pop();
     vi.unstubAllGlobals();
   }
+});
+
+it('requires fresh consent when OpenRouter replaces the connection under the same id', () => {
+  const provider = { id: 'same', kind: 'openrouter' as const, label: 'OpenRouter', enabled: true, baseUrl: 'https://openrouter.ai/api/v1' };
+  expect(accountKey({ ...provider, tokenKey: 'connection-a' })).not.toBe(accountKey({ ...provider, tokenKey: 'connection-b' }));
 });
