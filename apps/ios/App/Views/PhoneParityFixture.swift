@@ -10,14 +10,16 @@ struct PhoneParityFixture: View {
     @State private var path: [Route] = []
     @State private var step = 0
     var body: some View {
-        NavigationStack {
-            ChatsView(path: $path)
-                .safeAreaInset(edge: .bottom) {
-                    HStack {
-                        Button("Advance agent") { step = (step + 1) % 4; store.seedParityFixture(step: step) }
-                        NavigationLink("Folders") { FoldersView() }
-                    }.buttonStyle(.bordered).padding(8)
-                }
+        SidePanelHost(go: { r in if let r { path.append(r) } }, edgeSwipe: false) {
+            NavigationStack {
+                ChatsView(path: $path)
+                    .safeAreaInset(edge: .bottom) {
+                        HStack {
+                            Button("Advance agent") { step = (step + 1) % 4; store.seedParityFixture(step: step) }
+                            NavigationLink("Folders") { FoldersView() }
+                        }.buttonStyle(.bordered).padding(8)
+                    }
+            }
         }
         .task {
             prefs.chatListView = .standard
@@ -38,12 +40,23 @@ struct PhoneParityFixture: View {
 struct ChatSearchFixture: View {
     @Environment(Prefs.self) private var prefs
     @Environment(ComputersStore.self) private var store
+    @Environment(PhoneChats.self) private var phone
     @State private var path: [Route] = []
     var body: some View {
-        NavigationStack { ChatsView(path: $path) }
+        // The real panel and destinations, so the side panel's test can open them (#4273).
+        SidePanelHost(go: { r in path = r.map { [$0] } ?? [] }, edgeSwipe: path.isEmpty) {
+            NavigationStack(path: $path) {
+                ChatsView(path: $path)
+                    .navigationDestination(for: Route.self) { r in RouteView(route: r, path: $path, openChat: { path.append(.chat($0)) }) }
+            }
+        }
             .task {
                 prefs.chatListView = .standard
                 store.seedFinderFixture(older: ProcessInfo.processInfo.arguments.contains("-uiTestChatSearchOlder"))
+                if ProcessInfo.processInfo.arguments.contains("-uiTestPhoneChats") {
+                    phone.seedListFixture()
+                    prefs.chatListView.groupBy = .none
+                }
             }
     }
 }
@@ -54,19 +67,28 @@ struct PhoneComposerFixture: View {
             .task { phone.seedComposerFixture() }
     }
 }
-/// Actual voice UI with scripted, silent audio. No microphone, TTS or model is called.
+/// The real Talk bar over a phone chat, with a scripted, silent conversation. No microphone, voice or model is used.
+/// `-uiTestTalkTranslate YES` turns English and Japanese on; `-uiTestTalkInterrupt YES` talks over the first reply.
+/// `-uiTestTalkSlow YES` halves the pace, for a test that checks every turn.
 struct VoiceConversationFixture: View {
-    @State private var voice = VoiceConversation()
+    @Environment(PhoneChats.self) private var phone
+    @Environment(AppModel.self) private var app
+    /// The chat's own Talk, held by the app like the real one.
+    private var talk: Talk { app.voices.talk(for: VoiceSessions.chat("phone-parity")) }
+
     var body: some View {
-        VoiceConversationView(makeTarget: { throw CancellationError() }, state: voice)
+        NavigationStack { PhoneChatView(chatId: "phone-parity") }
             .task {
-                voice.start(capture: {
-                    try await Task.sleep(for: .seconds(2))
-                    return "What is ready?"
-                }, respond: { _ in
-                    try await Task.sleep(for: .seconds(2))
-                    return "The iPhone changes are ready for review."
-                }, speak: { _ in try await Task.sleep(for: .seconds(3)) }, stopAudio: {})
+                phone.seedComposerFixture()
+                let translating = UserDefaults.standard.bool(forKey: "uiTestTalkTranslate")
+                phone.setInterpret("phone-parity", translating ? Interpret("en", "ja") : nil)
+                let interrupt = UserDefaults.standard.bool(forKey: "uiTestTalkInterrupt") ? "Start with Android" : nil
+                let ready = ("What is ready?", "The iPhone changes are ready for review. The Android ones need another test.")
+                talk.script(.phone("phone-parity"), turns: translating
+                    ? [("今日はお酒を控えてください。", "Please avoid alcohol today."), ("Is there anything I should avoid eating?", "食べない方がいいものはありますか？")]
+                    : interrupt == nil ? [ready] : [ready, ("", "Android first, then.")], phone: phone, interrupt: interrupt,
+                    // Slower, so a busy Mac's test sees each turn before it ends.
+                    pace: interrupt == nil && !UserDefaults.standard.bool(forKey: "uiTestTalkSlow") ? 4 : 8)
             }
     }
 }

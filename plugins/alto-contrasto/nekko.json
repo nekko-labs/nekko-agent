@@ -1,0 +1,29 @@
+{
+  "$schema": "https://nekkoagent.com/schemas/package-2.json",
+  "format": 2,
+  "kind": "plugin",
+  "id": "nekko.alto-contrasto",
+  "name": "High contrast",
+  "version": "1.0.0",
+  "description": "High contrast colours for easier reading: yellow on black, and black and blue on white. Colours only.",
+  "author": { "name": "Nekko Labs", "url": "https://nekkoagent.com" },
+  "license": "MIT",
+  "contributes": {
+    "themes": [
+      {
+        "id": "dark", "label": "Giallo su nero", "mode": "dark",
+        "accent": "#FFD400", "accent2": "#FF9F5A",
+        "paper": "#000000", "surface": "#111111", "surface2": "#1C1C1C", "line": "#8A7F3E",
+        "ink": "#FFF6C2", "inkSoft": "#F2E4A0", "inkFaint": "#C9BC7A",
+        "swatch": ["#FFD400", "#FF9F5A", "#000000"]
+      },
+      {
+        "id": "light", "label": "Nero e blu su bianco", "mode": "light",
+        "accent": "#0047B3", "accent2": "#7A2E00",
+        "paper": "#FFFFFF", "surface": "#F3F3F3", "surface2": "#E4E4E4", "line": "#767676",
+        "ink": "#000000", "inkSoft": "#1A1A1A", "inkFaint": "#4D4D4D",
+        "swatch": ["#0047B3", "#7A2E00", "#FFFFFF"]
+      }
+    ]
+  }
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { usePaneVisible } from './paneVisibility.js';
 import { subscribeTick } from './visibleInterval.js';
 import type { LimitsProblem, ProviderConfig, SubscriptionLimits } from '@nekko-agent/shared';
@@ -57,6 +57,27 @@ export function useProviderLimitsPortfolio(
   enabled = true,
 ): { byToken: Record<string, SubscriptionLimits>; answered: ReadonlySet<string>; problems: Record<string, LimitsProblem>; refresh: () => Promise<void>; nextRefreshAt: number | null } {
   const [byToken, setByToken] = useState<Record<string, SubscriptionLimits>>({});
+  // An in-flight read can return after an event that already replaced it.
+  const eventVersions = useRef(new Map<string, number>());
+  const versionOf = (key: string) => eventVersions.current.get(key) ?? 0;
+  const read = async (key: string, force = false) => {
+    const version = versionOf(key);
+    return [key, await readLimits(key, force), version] as const;
+  };
+  const applyReads = (entries: ReadonlyArray<readonly [string, SubscriptionLimits | undefined, number]>) => {
+    const current = entries.filter(([key, , version]) => version === versionOf(key));
+    for (const [key, limits] of current) noteProblem(key, limits);
+    setAnswered(prev => new Set([...prev, ...current.map(([key]) => key)]));
+    setByToken(prev => {
+      const next = { ...prev };
+      for (const [key, limits, version] of current) {
+        if (version !== versionOf(key)) continue;
+        if (limits) next[key] = limits;
+        else delete next[key];
+      }
+      return next;
+    });
+  };
   // Why a key answered with nothing, from the host. Only asked for after an
   // empty answer, so a healthy panel costs no extra round trip.
   const [problems, setProblems] = useState<Record<string, LimitsProblem>>({});
@@ -88,19 +109,19 @@ export function useProviderLimitsPortfolio(
   useEffect(() => {
     if (!enabled || keys.length === 0) return;
     let live = true;
-    Promise.all(
-      keys.map((k) => readLimits(k).then((l) => [k, l] as const).catch(() => [k, null] as const)),
-    ).then((entries) => {
-      if (!live) return;
-      const next: Record<string, SubscriptionLimits> = {};
-      for (const [k, l] of entries) if (l) next[k] = l;
-      setByToken(next);
-      setAnswered(new Set(entries.map(([k]) => k)));
-      for (const [k, l] of entries) noteProblem(k, l);
+    const off = window.nekko.onLimitsUpdated(({ tokenKey, limits }) => {
+      if (!keys.includes(tokenKey)) return;
+      eventVersions.current.set(tokenKey, versionOf(tokenKey) + 1);
+      setByToken(prev => ({ ...prev, [tokenKey]: limits }));
+      setAnswered(prev => new Set([...prev, tokenKey]));
+      noteProblem(tokenKey, limits);
     });
-    const off = window.nekko.onLimitsUpdated((e) => {
-      if (keys.includes(e.tokenKey)) setByToken((prev) => ({ ...prev, [e.tokenKey]: e.limits }));
-    });
+    for (const key of new Set(keys)) {
+      const version = versionOf(key);
+      void read(key).then(entry => { if (live) applyReads([entry]); }, () => {
+        if (live) applyReads([[key, undefined, version]]);
+      });
+    }
     return () => { live = false; off(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, keysId]);
@@ -115,17 +136,7 @@ export function useProviderLimitsPortfolio(
       setClock(now);
       for (const key of new Set(keys)) {
         if (pendingReads.has(key) || now < (lastRead.get(key) ?? now) + limitsRefreshInterval(activeKeys.has(key))) continue;
-        void readLimits(key, true).then(limits => {
-          if (!live) return;
-          setAnswered(prev => new Set([...prev, key]));
-          noteProblem(key, limits);
-          setByToken(prev => {
-            const next = { ...prev };
-            if (limits) next[key] = limits;
-            else delete next[key];
-            return next;
-          });
-        }).catch(() => {});
+        void read(key, true).then(entry => { if (live) applyReads([entry]); }).catch(() => {});
       }
     });
     return () => { live = false; off(); };
@@ -134,10 +145,8 @@ export function useProviderLimitsPortfolio(
   }, [enabled, paneVisible, keysId, activeId]);
 
   const refresh = useCallback(async () => {
-    const entries = await Promise.all([...new Set(keys)].map(async key => [key, await readLimits(key, true)] as const));
-    setByToken(Object.fromEntries(entries.filter((entry): entry is readonly [string, SubscriptionLimits] => !!entry[1])));
-    setAnswered(new Set(entries.map(([key]) => key)));
-    for (const [key, limits] of entries) noteProblem(key, limits);
+    await Promise.all([...new Set(keys)].map(key => read(key, true).then(entry => applyReads([entry]))));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keysId]);
   return { byToken, answered, problems, refresh, nextRefreshAt };
 }

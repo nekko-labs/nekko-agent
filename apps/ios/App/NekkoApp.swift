@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         #endif
         guard !NativeFixtureRoute.isolated else { return true }
         OutboxRefresh.register()
+        CrashReports.shared.start()
         // The folding-phone layout's hinge (none on today's iPhones; faked in the UI tests).
         Hinge.install()
         return true
@@ -49,6 +50,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
         let config = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
         config.delegateClass = QuickActionScene.self
+        if !NativeFixtureRoute.isolated, !options.urlContexts.isEmpty || !options.userActivities.isEmpty || options.notificationResponse != nil {
+            AppModel.shared.backgroundReturn.cancel()
+        }
         // A cold launch from the quick action: the item arrives with the connection.
         if let item = options.shortcutItem { QuickAction.perform(item.type) }
         return config
@@ -105,10 +109,10 @@ struct NekkoApp: App {
 enum NativeFixtureRoute {
     static var isolated: Bool {
         #if DEBUG
-        let flags = ["-uiTestPermissionsSettings", "-uiTestNotificationStep", "-uiTestComputerSettingsEvidence", "-uiTestCloudProfileEvidence", "-uiTestChatRefresh", "-uiTestNewChat", "-uiTestMarkdownLab", "-uiTestChatStatus",
+        let flags = ["-uiTestPermissionsSettings", "-uiTestNotificationStep", "-uiTestAutomationOffice", "-uiTestAutomationMap", "-uiTestComputerSettingsEvidence", "-uiTestUsageEvidence", "-uiTestCloudProfileEvidence", "-uiTestPasskeys", "-uiTestChatRefresh", "-uiTestNewChat", "-uiTestMarkdownLab", "-uiTestChatStatus",
                      "-uiTestPreviews", "-uiTestPurposeGroups", "-uiTestReplyVoices", "-uiTestModelTabs",
                      "-uiTestTurnDetails", "-uiTestAttentionNotifications", "-uiTestSystemAttentionNotifications",
-                     "-uiTestSecurityEvidence", "-uiTestRunSettings", "-uiTestStarAsk", "-uiTestQuietReconnectEvidence", "-uiTestFolderPicker"]
+                     "-uiTestSecurityEvidence", "-uiTestRunSettings", "-uiTestStarAsk", "-uiTestQuietReconnectEvidence", "-uiTestFolderPicker", "-uiTestLibrary", "-uiTestAccessibilitySettings", "-uiTestTimedReturn", "-uiTestNextUp", "-uiTestSyncStates", "-uiTestWatchers", "-uiTestCustomize"]
         return flags.contains { ProcessInfo.processInfo.arguments.contains($0) }
         #else
         return false
@@ -133,9 +137,23 @@ private struct NativeAppContent: View {
     /// The app, or (Debug builds) a fixture the UI tests photograph.
     @ViewBuilder private var root: some View {
         #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTestCustomize") { CustomizeFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestPermissionsSettings") { NavigationStack { SettingsView() } } else
+        if ProcessInfo.processInfo.arguments.contains("-uiTestAccessibilitySettings") { NavigationStack { AccessibilitySettingsView() } } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestComputerSettingsEvidence") { ComputerSettingsEvidenceFixture() } else
+        if ProcessInfo.processInfo.arguments.contains("-uiTestUsageEvidence") { UsageEvidenceFixture() } else
+        if ProcessInfo.processInfo.arguments.contains("-uiTestAutomationMap") { AutomationMapFixture() } else
+        if ProcessInfo.processInfo.arguments.contains("-uiTestAutomationOffice") { AutomationOfficeFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestCloudProfileEvidence") { CloudProfileEvidenceFixture() } else
+        if ProcessInfo.processInfo.arguments.contains("-uiTestPasskeys") { PasskeysEvidenceFixture() } else
+        if ProcessInfo.processInfo.arguments.contains("-uiTestTimedReturn") {
+            RootView().task {
+                app.backgroundReturn.depart(at: Date().addingTimeInterval(-600))
+                app.backgroundReturn.activate()
+                app.store.seedParityFixture()
+            }
+        } else
+        if ProcessInfo.processInfo.arguments.contains("-uiTestVoiceLists") { VoiceListsFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestVoiceConversation") { VoiceConversationFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestPhoneComposer") { PhoneComposerFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestPhoneParity") { PhoneParityFixture() } else
@@ -155,6 +173,14 @@ private struct NativeAppContent: View {
             MarkdownLab()
         } else if ProcessInfo.processInfo.arguments.contains("-uiTestFolderPicker") {
             FolderPickerFixture()
+        } else if ProcessInfo.processInfo.arguments.contains("-uiTestLibrary") {
+            LibraryFixture()
+        } else if ProcessInfo.processInfo.arguments.contains("-uiTestNextUp") {
+            NextUpFixture()
+        } else if ProcessInfo.processInfo.arguments.contains("-uiTestWatchers") {
+            WatchersFixture()
+        } else if ProcessInfo.processInfo.arguments.contains("-uiTestSyncStates") {
+            SyncStatesFixture()
         } else if ProcessInfo.processInfo.arguments.contains("-uiTestChatStatus") {
             ChatStatusFixture()
         } else if ProcessInfo.processInfo.arguments.contains("-uiTestPurposeGroups") {
@@ -189,13 +215,18 @@ private struct NativeAppContent: View {
             .environment(app.phone)
             .environment(app.connectors)
             .environment(app.prefs)
-            .modifier(Themed(choice: app.prefs.theme, appearance: app.store.appearance))
+            .modifier(Themed(choice: app.prefs.theme, appearance: app.store.appearance, reduceMotion: app.prefs.reduceMotion))
             .onOpenURL { app.handle(url: $0) }
             .task {
                 guard !NativeFixtureRoute.isolated else { return }
                 #if DEBUG
+                // Exercise the Side button action without the regional hardware gesture.
+                if ProcessInfo.processInfo.arguments.contains("-uiTestSideButtonTalk") {
+                    await app.talkInNewChat()
+                    return
+                }
                 // These fixtures skip the transports but keep the rest of the lifecycle, as on main.
-                if ["-uiTestVoiceConversation", "-uiTestPhoneParity", "-uiTestChatSearch", "-uiTestPhoneComposer", "-uiTestPhotoPreviews"]
+                if ["-uiTestVoiceLists", "-uiTestVoiceConversation", "-uiTestPhoneParity", "-uiTestChatSearch", "-uiTestPhoneComposer", "-uiTestPhotoPreviews"]
                     .contains(where: ProcessInfo.processInfo.arguments.contains) { return }
                 #endif
                 app.start()
@@ -210,7 +241,7 @@ private struct NativeAppContent: View {
                 }
             }
             .task(id: iconPreset) { if !NativeFixtureRoute.isolated { SeasonalIcon.sync(preset: iconPreset) } }
-        .onChange(of: phase) { _, p in
+        .onChange(of: phase, initial: true) { old, p in
             guard !NativeFixtureRoute.isolated else { return }
             switch p {
             case .active:
@@ -218,6 +249,7 @@ private struct NativeAppContent: View {
                 // The season may have ended since the last open.
                 SeasonalIcon.sync(preset: iconPreset)
             case .background:
+                guard old != p else { return }
                 app.didEnterBackground()
                 // Put the cat up while away, so the return opens on it rather than flashing the list first.
                 // With the app lock on, the lock cover is this same cat and plays the dissolve itself.

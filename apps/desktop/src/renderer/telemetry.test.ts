@@ -19,6 +19,7 @@ describe('click reports', () => {
     expect(clickControl(inside({ 'aria-label': 'Add provider' }))).toBe('Add provider');
     expect(clickControl(inside({ 'aria-label': 'Mostrar sugerencias', 'data-testid': 'Show tips' }))).toBe('Show tips');
     expect(clickControl(inside({ 'aria-label': 'Open file taxes-2026.pdf' }))).toBeNull();
+    expect(clickControl(inside({ 'aria-label': 'Needs review' }))).toBeNull();
     expect(clickControl(inside(null))).toBeNull();
     expect(clickControl(null)).toBeNull();
   });

@@ -18,19 +18,33 @@ class EventHapticsTest {
         h.decide(e, foreground, quiet, subAgent).also { clock += EventHaptics.GAP_MS }
 
     @Test
-    fun `defaults buzz when the agent waits on the user, not when a reply ends`() {
+    fun `defaults buzz for user attention and successful completion`() {
         assertEquals(EventHaptics.pattern(PhoneEvent.APPROVAL), buzz(PhoneEvent.APPROVAL))
         assertEquals(EventHaptics.pattern(PhoneEvent.NEEDS_INPUT), buzz(PhoneEvent.NEEDS_INPUT))
-        assertNull(buzz(PhoneEvent.FINISHED))
+        assertEquals(EventHaptics.pattern(PhoneEvent.FINISHED), buzz(PhoneEvent.FINISHED))
         assertNull(buzz(PhoneEvent.FAILED))
+    }
+
+    @Test
+    fun `replayed completions do not vibrate even after the throttle or a background delivery`() {
+        prefs.set(EventHaptics.FINISHED, true)
+        val key = EventHaptics.Completion("computer", "chat", "reply")
+        fun done(k: EventHaptics.Completion, foreground: Boolean = true) =
+            h.decide(PhoneEvent.FINISHED, foreground, false, false, k).also { clock += EventHaptics.GAP_MS }
+        assertNotNull(done(key))
+        assertNull(done(key))
+        val next = key.copy(message = "next")
+        assertNull(done(next, false))
+        assertNull(done(next))
+        assertNotNull(done(key.copy(computer = "other")))
     }
 
     @Test
     fun `each event follows its own switch`() {
         prefs.set(EventHaptics.APPROVAL, false)
-        prefs.set(EventHaptics.FINISHED, true)
+        prefs.set(EventHaptics.FINISHED, false)
         assertNull(buzz(PhoneEvent.APPROVAL))
-        assertNotNull(buzz(PhoneEvent.FINISHED))
+        assertNull(buzz(PhoneEvent.FINISHED))
     }
 
     @Test
@@ -60,6 +74,7 @@ class EventHapticsTest {
 
     @Test
     fun `a suppressed event does not start the quiet gap`() {
+        prefs.set(EventHaptics.FINISHED, false)
         assertNull(h.decide(PhoneEvent.FINISHED, foreground = true, quiet = false, subAgent = false))
         clock += 100
         assertNotNull(h.decide(PhoneEvent.APPROVAL, foreground = true, quiet = false, subAgent = false))

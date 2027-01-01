@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FRAME, FRAME_MAX, KEY_STEP, MARGIN, TARGETS_MAX, WHEEL_MAX, ZOOM, dotSpacing, fitView, frameSize, isAnimating, keyAction, readPreviewHand, readPreviewState, readPreviewTargets, readPreviewWheel, readPreviewZoomKey, zoomAt, zoomKey, zoomKeyAction } from './designCanvasView.js';
+import { FRAME, FRAME_MAX, KEY_STEP, MARGIN, TARGETS_MAX, WHEEL_MAX, ZOOM, dotSpacing, fitView, frameSize, isAnimating, keyAction, readPreviewHand, readPreviewPan, readPreviewState, readPreviewTargets, readPreviewWheel, readPreviewZoomKey, zoomAt, zoomKey, zoomKeyAction } from './designCanvasView.js';
 
 const state = (over: Record<string, unknown> = {}) => ({ nekkoPreview: 'state', animations: 0, media: 0, frames: 0, paused: false, width: 1440, height: 900, ...over });
 
@@ -63,6 +63,14 @@ describe('design canvas view', () => {
     expect(readPreviewHand({ nekkoPreview: 'hand', down: true })).toBe(true);
     expect(readPreviewHand({ nekkoPreview: 'hand', down: false })).toBe(false);
     for (const bad of [null, { nekkoPreview: 'hand' }, { nekkoPreview: 'hand', down: 1 }, { nekkoPreview: 'wheel', down: true }]) expect(readPreviewHand(bad)).toBeNull();
+  });
+
+  it('bounds finite coordinates for a middle-button press reported by the preview', () => {
+    const frame = { width: 1440, height: 900 };
+    expect(readPreviewPan({ nekkoPreview: 'pan', x: -20, y: 5000, extra: true }, frame))
+      .toEqual({ nekkoPreview: 'pan', x: 0, y: 900 });
+    for (const data of [null, { nekkoPreview: 'wheel', x: 0, y: 0 }, { nekkoPreview: 'pan', x: 0 },
+      { nekkoPreview: 'pan', x: Infinity, y: 0 }, { nekkoPreview: 'pan', x: 0, y: '1' }]) expect(readPreviewPan(data, frame)).toBeNull();
   });
 
   it('reads clickable boxes cut to the frame and drops anything malformed', () => {

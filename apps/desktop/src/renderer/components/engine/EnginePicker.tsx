@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ENGINES, engineForFormat, type EngineId, type EngineInfo, type ModelFormat } from '@nekko-agent/shared';
 import { CheckIcon, ChevronDownIcon, ExternalIcon, InfoIcon } from '../../icons.js';
 import { useFloatingMenu } from '../floatingMenu.js';
+import { tx, useTexts, msg } from '../../texts.js';
 
 /** Every engine, with the one that runs this file selected; the others say what they run. */
 export function engineOptions(format: ModelFormat | undefined): Array<{ engine: EngineInfo; selected: boolean; disabled: boolean }> {
@@ -19,6 +20,7 @@ const openDocs = (url: string) => { void window.nekko.openPath(url).catch(() => 
  * value, opens a side-by-side comparison without picking or closing anything.
  */
 export function EnginePicker({ format, children }: { format?: ModelFormat; children?: ReactNode }) {
+  useTexts();
   const options = engineOptions(format);
   const selected = options.find((o) => o.selected)!.engine;
   const [open, setOpen] = useState(false);
@@ -63,7 +65,7 @@ export function EnginePicker({ format, children }: { format?: ModelFormat; child
   return (
     <div className="mt-4" data-engine-row>
       <div ref={anchor} className="flex items-center justify-between gap-3">
-        <span className="text-sm font-medium" id={`${id}-label`}>Engine</span>
+        <span className="text-sm font-medium" id={`${id}-label`}>{tx('Engine')}</span>
         <div className="flex min-w-0 items-center gap-1">
           <button ref={trigger} type="button" className="quiet-field flex min-w-0 items-center gap-2 text-xs"
             aria-haspopup="listbox" aria-expanded={open} aria-labelledby={`${id}-label ${id}-value`}
@@ -81,7 +83,7 @@ export function EnginePicker({ format, children }: { format?: ModelFormat; child
       {!open && compare && <div className="mt-(--q-inline)"><EngineCompare highlight={compare} /></div>}
       {open && createPortal(
         <div ref={pop} className="quiet-popover engine-picker-pop fixed z-[1000] flex flex-col overflow-y-auto p-2" style={style} onKeyDown={onListKey} data-engine-picker>
-          <div role="listbox" aria-label="Engine" className="flex flex-col">
+          <div role="listbox" aria-label={tx('Engine')} className="flex flex-col">
             {options.map(({ engine, selected: on, disabled }) => (
               <div key={engine.id} className="flex w-full min-w-0 items-center rounded-lg">
                 <button type="button" role="option" aria-selected={on} aria-disabled={disabled || undefined}
@@ -109,7 +111,7 @@ export function EnginePicker({ format, children }: { format?: ModelFormat; child
 function InfoButton({ engine, pressed, onPress }: { engine: EngineInfo; pressed: boolean; onPress: () => void }) {
   return (
     <button type="button" className={`shrink-0 rounded-md p-2 ${pressed ? 'text-accent' : 'text-ink-soft hover:text-ink'}`}
-      aria-label={`Compare engines: about ${engine.name}`} aria-pressed={pressed} title={`About ${engine.name}`}
+      aria-label={tx('Compare engines: about {name}', { name: engine.name })} aria-pressed={pressed} title={tx('About {name}', { name: engine.name })}
       // Its own control: never the option's click, never the outside-click close.
       onClick={(e) => { e.stopPropagation(); onPress(); }} data-engine-info={engine.id}>
       <InfoIcon className="h-4 w-4" />
@@ -118,12 +120,13 @@ function InfoButton({ engine, pressed, onPress }: { engine: EngineInfo; pressed:
 }
 
 const FACTS: Array<[keyof EngineInfo, string]> = [
-  ['files', 'Runs'], ['where', 'Where'], ['how', 'How it works'], ['bestFor', 'Best for'],
-  ['speed', 'Speed'], ['memory', 'Memory'], ['disk', 'Disk'], ['setup', 'Setup'],
+  ['files', msg('Runs')], ['where', msg('Where')], ['how', msg('How it works')], ['bestFor', msg('Best for')],
+  ['speed', msg('Speed')], ['memory', msg('Memory')], ['disk', msg('Disk')], ['setup', msg('Setup')],
 ];
 
 /** All engines side by side, this one highlighted, with the docs one tap away. */
 export function EngineCompare({ highlight }: { highlight: EngineId }) {
+  useTexts();
   const ref = useRef<HTMLDivElement>(null);
   // Stacked on a narrow screen, the highlighted engine can sit below the fold.
   useEffect(() => { ref.current?.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest' }); }, [highlight]);
@@ -139,7 +142,7 @@ export function EngineCompare({ highlight }: { highlight: EngineId }) {
               <dl className="mt-(--q-inline) space-y-2">
                 {FACTS.map(([key, label]) => (
                   <div key={key}>
-                    <dt className="text-2xs text-ink-faint">{label}</dt>
+                    <dt className="text-2xs text-ink-faint">{tx(label)}</dt>
                     <dd className="mt-(--q-tight) text-xs text-ink-soft">{e[key]}</dd>
                   </div>
                 ))}
@@ -151,7 +154,7 @@ export function EngineCompare({ highlight }: { highlight: EngineId }) {
       <a className="mt-(--q-inline) inline-flex items-center gap-1 px-2 text-xs text-accent hover:underline"
         href={ENGINES.find((e) => e.id === highlight)!.docsUrl} target="_blank" rel="noreferrer"
         onClick={(ev) => { ev.preventDefault(); openDocs(ENGINES.find((e) => e.id === highlight)!.docsUrl); }} data-engine-docs>
-        Engines in the docs <ExternalIcon className="h-2.5 w-2.5" aria-hidden="true" />
+        {tx('Engines in the docs')} <ExternalIcon className="h-2.5 w-2.5" aria-hidden="true" />
       </a>
     </div>
   );

@@ -13,7 +13,7 @@
       "name": "Pro",
       "price": "stripe",
       "tagline": "Your way, on every device",
-      "points": ["Chats, Library and settings on every device", "Reach your computers from anywhere with Nekko Cloud Relay", "Nekko Cloud machines for your phone"]
+      "points": ["Chats, Library and settings on every device", "Reach your computers from anywhere with Nekko Cloud Relay", "Nekko Cloud machines for your phone", "Share artifacts and designs by link (soon)"]
     },
     {
       "id": "team",
@@ -51,6 +51,7 @@
         { "feature": "Chats on every device", "free": false, "pro": true, "team": true },
         { "feature": "Settings and setup on every device", "free": false, "pro": true, "team": true },
         { "feature": "Library on every device", "free": false, "pro": true, "team": true, "soon": true },
+        { "feature": "Share artifacts and designs by link", "free": false, "pro": true, "team": true, "soon": true },
         { "feature": "Your computers as one fleet", "free": false, "pro": true, "team": true },
         { "feature": "Cloud storage", "free": false, "pro": "5 GB", "team": "20 GB" },
         { "feature": "Zero data retention mode", "free": false, "pro": true, "team": true, "soon": true }

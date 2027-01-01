@@ -1,3 +1,4 @@
+import { parsePrUrl, type ChatProject } from '@nekko-agent/shared';
 import type { SessionSummary, TerminalInfo, WorkspaceFolder, WorkspaceIcon } from '@nekko-agent/shared';
 
 /**
@@ -78,10 +79,58 @@ export function keptProject(checkout: Chat['chatProject'], local: boolean): Proj
       repo: checkout.repo ?? undefined,
     },
     how: checkout.nested === false ? 'This chat works in it'
+      : checkout.fromRequest ? 'Its opening request names this repository'
       : checkout.fromTitle ? 'Its title names this repository' : 'This chat ran commands in this repository',
     checkoutIcon: checkout.icon,
     canStart: local && !!checkout.workspaceId,
   };
+}
+
+const normalize = (s: string) => s.trim().toLowerCase().replace(/[-_\s]+/g, ' ');
+export const isContainer = (name: string) => /^(code|projects|repos|repositories|workspaces)$/i.test(name.trim());
+
+export function repositoryBadge(p?: ChatProject | null): p is ChatProject {
+  return !!p && !isContainer(p.name) && (p.nested !== false || !!p.repo || !!p.projectKey?.startsWith('repo:'));
+}
+
+// A synced chat cannot ask this machine's daemon to resolve its paths. Index
+// retained repository identities once per list, never by local workspace id.
+const history = new WeakMap<readonly SessionSummary[], Map<string, Map<string, ChatProject>>>();
+function repositories(sessions: readonly SessionSummary[], device: string) {
+  let index = history.get(sessions);
+  if (!index) {
+    index = new Map();
+    for (const { home, chatProject: p, incognito } of sessions) {
+      if (!home?.deviceId || incognito || !repositoryBadge(p) || !p.projectKey?.startsWith('repo:')) continue;
+      let repos = index.get(home.deviceId);
+      if (!repos) index.set(home.deviceId, repos = new Map());
+      if (!repos.has(p.projectKey) || (!repos.get(p.projectKey)?.icon && p.icon)) repos.set(p.projectKey, p);
+    }
+    history.set(sessions, index);
+  }
+  return index.get(device);
+}
+
+/** Display only. No path, workspace action, or inferred identity is written back. */
+export function syncedRepository(chat: SessionSummary, sessions: readonly SessionSummary[]): ChatProject | undefined {
+  if (!chat.home?.deviceId || chat.incognito) return;
+  const retained = chat.chatProject;
+  if (repositoryBadge(retained) && retained.nested !== false && retained.fromRequest) return;
+  const repos = repositories(sessions, chat.home.deviceId);
+  if (!repos) return;
+  const heading = normalize(chat.firstUserText?.trimStart().split('\n', 1)[0].trim().replace(/:$/, '') ?? '');
+  if (heading.length >= 3) {
+    const named = [...repos.values()].filter(p => normalize(p.name) === heading);
+    if (named.length === 1) return named[0] === retained ? undefined : named[0];
+  }
+  if (repositoryBadge(retained) && retained.nested !== false) return;
+  // PRs identify an owner as well as a name. Never guess between repositories.
+  const keys = new Set<string>();
+  for (const url of chat.prUrls ?? []) {
+    const pr = parsePrUrl(url);
+    if (pr) keys.add(('repo:github:' + pr.owner + '/' + pr.repo).toLowerCase());
+  }
+  if (keys.size === 1) return repos.get([...keys][0]);
 }
 
 /** A terminal's project: the folder it was opened in. */

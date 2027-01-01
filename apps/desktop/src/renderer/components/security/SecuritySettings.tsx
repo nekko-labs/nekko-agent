@@ -15,6 +15,8 @@ import { useStore } from '../../store.js';
 import { askStepUpProof } from '../../stepUp.js';
 import { pageRpId, platformPasskeyAvailable, webAuthnUnavailableReason } from '../../secureContext.js';
 import { UntestedHardwareNote } from './UntestedHardwareNote.js';
+import { tx } from '../../texts.js';
+import { SettingsSection } from '../SettingsSection.js';
 
 /** The anchor the Remote access card's *Protect this computer* prompt scrolls to. */
 export const SECURITY_SECTION_ID = 'settings-security-card';
@@ -108,8 +110,10 @@ export function SecuritySettings() {
   const beginTotp = () =>
     run(async () => {
       const t = await api.securityTotpBegin!();
-      const { default: QRCode } = await import('qrcode');
-      setTotp({ ...t, qr: await QRCode.toDataURL(t.uri, { margin: 1, width: 200 }).catch(() => '') });
+      const { qrSvgUrl } = await import('../../qr.js');
+      let qr = '';
+      try { qr = qrSvgUrl(t.uri, { level: 'M', margin: 1 }); } catch { /* too long to draw: the key is still shown as text */ }
+      setTotp({ ...t, qr });
     });
   /** Confirms the code app under the typed name. True once it is added, so the view clears the name only then. */
   const confirmTotp = (code: string, name: string) =>
@@ -269,25 +273,19 @@ export function SecuritySettingsView(p: {
         <button className="btn btn-ghost quiet-row-action py-1 text-xs" onClick={() => setRenaming({ id, name: title })} disabled={p.busy}>
           Rename
         </button>
-        <button className="btn btn-ghost quiet-row-action py-1 text-xs text-danger-text" onClick={() => p.onRemove(id, removeName)} disabled={p.busy}>
+        <button className="btn btn-quiet-danger" onClick={() => p.onRemove(id, removeName)} disabled={p.busy}>
           Remove
         </button>
       </li>
     );
   return (
-    <section id={SECURITY_SECTION_ID} data-shot="security-settings" className="mt-(--q-section) min-w-0">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 className="text-base font-semibold">Security</h2>
-        {s && (
-          <span className="inline-flex items-center gap-1.5 text-xs text-ink-soft">
-            <StatusDot tone={s.enabled ? 'success' : 'neutral'} size={7} />
-            {s.enabled ? 'Step-up on' : 'Step-up off'}
-          </span>
-        )}
-      </div>
-      <p className="mt-(--q-tight) text-xs text-ink-faint">
-        A step-up is a second check before risky actions: a security key, a passkey or a one-time code. This computer checks every answer itself.
-      </p>
+    <SettingsSection
+      id={SECURITY_SECTION_ID}
+      data-shot="security-settings"
+      title={tx('Security')}
+      meta={s && <><StatusDot tone={s.enabled ? 'success' : 'neutral'} size={7} />{s.enabled ? 'Step-up on' : 'Step-up off'}</>}
+      help="A step-up is a second check before risky actions: a security key, a passkey or a one-time code. This computer checks every answer itself."
+    >
       <details className="mt-(--q-tight) text-xs text-ink-faint">
         <summary className="w-fit cursor-pointer transition-colors duration-(--dur-fast) hover:text-ink">Which actions</summary>
         <p className="mt-(--q-tight)">
@@ -465,6 +463,6 @@ export function SecuritySettingsView(p: {
         </p>
       )}
       <UntestedHardwareNote className="mt-(--q-group)" />
-    </section>
+    </SettingsSection>
   );
 }

@@ -1,15 +1,29 @@
 import React from 'react';
-import type { ConnectorKind } from '@nekko-agent/shared';
+import type { AccountProvider, ConnectorKind } from '@nekko-agent/shared';
 
 /**
  * Brand marks for the connectors (single-path logos from Simple Icons, CC0).
  * Multi-colour logos are overridden by FULL_COLOUR below; GitHub and Linear are
  * officially monochrome, so they follow the theme ink and stay visible in light mode.
  */
-const BRAND: Record<ConnectorKind, { color: string; path: string; fillRule?: 'evenodd' }> = {
+// GHE draws GitHub's mark and Azure DevOps and the Microsoft products their own generic ones (see ConnectorIcon).
+type GenericKind = 'azure' | 'outlook' | 'outlookcal' | 'onedrive' | 'applenotes' | 'applereminders';
+const BRAND: Record<Exclude<ConnectorKind, 'ghe' | GenericKind>, { color: string; path: string; fillRule?: 'evenodd' }> = {
   github: {
     color: 'var(--ink)',
     path: 'M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12',
+  },
+  bitbucket: {
+    color: '#0052CC',
+    path: 'M.778 1.213a.768.768 0 00-.768.892l3.263 19.81c.084.5.515.868 1.022.873H19.95a.772.772 0 00.77-.646l3.27-20.03a.768.768 0 00-.768-.891zM14.52 15.53H9.522L8.17 8.466h7.561z',
+  },
+  gitea: {
+    color: '#609926',
+    path: 'M4.209 4.603c-.247 0-.525.02-.84.088-.333.07-1.28.283-2.054 1.027C-.403 7.25.035 9.685.089 10.052c.065.446.263 1.687 1.21 2.768 1.749 2.141 5.513 2.092 5.513 2.092s.462 1.103 1.168 2.119c.955 1.263 1.936 2.248 2.89 2.367 2.406 0 7.212-.004 7.212-.004s.458.004 1.08-.394c.535-.324 1.013-.893 1.013-.893s.492-.527 1.18-1.73c.21-.37.385-.729.538-1.068 0 0 2.107-4.471 2.107-8.823-.042-1.318-.367-1.55-.443-1.627-.156-.156-.366-.153-.366-.153s-4.475.252-6.792.306c-.508.011-1.012.023-1.512.027v4.474l-.634-.301c0-1.39-.004-4.17-.004-4.17-1.107.016-3.405-.084-3.405-.084s-5.399-.27-5.987-.324c-.187-.011-.401-.032-.648-.032zm.354 1.832h.111s.271 2.269.6 3.597C5.549 11.147 6.22 13 6.22 13s-.996-.119-1.641-.348c-.99-.324-1.409-.714-1.409-.714s-.73-.511-1.096-1.52C1.444 8.73 2.021 7.7 2.021 7.7s.32-.859 1.47-1.145c.395-.106.863-.12 1.072-.12zm8.33 2.554c.26.003.509.127.509.127l.868.422-.529 1.075a.686.686 0 0 0-.614.359.685.685 0 0 0 .072.756l-.939 1.924a.69.69 0 0 0-.66.527.687.687 0 0 0 .347.763.686.686 0 0 0 .867-.206.688.688 0 0 0-.069-.882l.916-1.874a.667.667 0 0 0 .237-.02.657.657 0 0 0 .271-.137 8.826 8.826 0 0 1 1.016.512.761.761 0 0 1 .286.282c.073.21-.073.569-.073.569-.087.29-.702 1.55-.702 1.55a.692.692 0 0 0-.676.477.681.681 0 1 0 1.157-.252c.073-.141.141-.282.214-.431.19-.397.515-1.16.515-1.16.035-.066.218-.394.103-.814-.095-.435-.48-.638-.48-.638-.467-.301-1.116-.58-1.116-.58s0-.156-.042-.27a.688.688 0 0 0-.148-.241l.516-1.062 2.89 1.401s.48.218.583.619c.073.282-.019.534-.069.657-.24.587-2.1 4.317-2.1 4.317s-.232.554-.748.588a1.065 1.065 0 0 1-.393-.045l-.202-.08-4.31-2.1s-.417-.218-.49-.596c-.083-.31.104-.691.104-.691l2.073-4.272s.183-.37.466-.497a.855.855 0 0 1 .35-.077z',
+  },
+  forgejo: {
+    color: '#FB923C',
+    path: 'M16.7773 0c1.6018 0 2.9004 1.2986 2.9004 2.9005s-1.2986 2.9004-2.9004 2.9004c-1.0854 0-2.0315-.596-2.5288-1.4787H12.91c-2.3322 0-4.2272 1.8718-4.2649 4.195l-.0007 2.1175a7.0759 7.0759 0 0 1 4.148-1.4205l.1176-.001 1.3385.0002c.4973-.8827 1.4434-1.4788 2.5288-1.4788 1.6018 0 2.9004 1.2986 2.9004 2.9005s-1.2986 2.9004-2.9004 2.9004c-1.0854 0-2.0315-.596-2.5288-1.4787H12.91c-2.3322 0-4.2272 1.8718-4.2649 4.195l-.0007 2.319c.8827.4973 1.4788 1.4434 1.4788 2.5287 0 1.602-1.2986 2.9005-2.9005 2.9005-1.6018 0-2.9004-1.2986-2.9004-2.9005 0-1.0853.596-2.0314 1.4788-2.5287l-.0002-9.9831c0-3.887 3.1195-7.0453 6.9915-7.108l.1176-.001h1.3385C14.7458.5962 15.692 0 16.7773 0ZM7.2227 19.9052c-.6596 0-1.1943.5347-1.1943 1.1943s.5347 1.1943 1.1943 1.1943 1.1944-.5347 1.1944-1.1943-.5348-1.1943-1.1944-1.1943Zm9.5546-10.4644c-.6596 0-1.1944.5347-1.1944 1.1943s.5348 1.1943 1.1944 1.1943c.6596 0 1.1943-.5347 1.1943-1.1943s-.5347-1.1943-1.1943-1.1943Zm0-7.7346c-.6596 0-1.1944.5347-1.1944 1.1943s.5348 1.1943 1.1944 1.1943c.6596 0 1.1943-.5347 1.1943-1.1943s-.5347-1.1943-1.1943-1.1943Z',
   },
   gitlab: {
     color: '#FC6D26',
@@ -44,6 +58,15 @@ const BRAND: Record<ConnectorKind, { color: string; path: string; fillRule?: 'ev
   gdrive: {
     color: '#1FA463',
     path: 'M12.01 1.485c-2.082 0-3.754.02-3.743.047.01.02 1.708 3.001 3.774 6.62l3.76 6.574h3.76c2.081 0 3.753-.02 3.742-.047-.005-.02-1.708-3.001-3.775-6.62l-3.76-6.574zm-4.76 1.73a789.828 789.861 0 0 0-3.63 6.319L0 15.868l1.89 3.298 1.885 3.297 3.62-6.335 3.618-6.33-1.88-3.287C8.1 4.704 7.255 3.22 7.25 3.214zm2.259 12.653-.203.348c-.114.198-.96 1.672-1.88 3.287a423.93 423.948 0 0 1-1.698 2.97c-.01.026 3.24.042 7.222.042h7.244l1.796-3.157c.992-1.734 1.85-3.23 1.906-3.323l.104-.167h-7.249z',
+  },
+  // Simple Icons (CC0): Google Docs, the Google "G" and Google Calendar, one colour each.
+  gdocs: {
+    color: '#4285F4',
+    path: 'M14.727 6.727H14V0H4.91c-.905 0-1.637.732-1.637 1.636v20.728c0 .904.732 1.636 1.636 1.636h14.182c.904 0 1.636-.732 1.636-1.636V6.727h-6zm-.545 10.455H7.09v-1.364h7.09v1.364zm2.727-3.273H7.091v-1.364h9.818v1.364zm0-3.273H7.091V9.273h9.818v1.363zM14.727 6h6l-6-6v6z',
+  },
+  gcal: {
+    color: '#4285F4',
+    path: 'M18.316 5.684H24v12.632h-5.684V5.684zM5.684 24h12.632v-5.684H5.684V24zM18.316 5.684V0H1.895A1.894 1.894 0 0 0 0 1.895v16.421h5.684V5.684h12.632zm-7.207 6.25v-.065c.272-.144.5-.349.687-.617s.279-.595.279-.982c0-.379-.099-.72-.3-1.025a2.05 2.05 0 0 0-.832-.714 2.703 2.703 0 0 0-1.197-.257c-.6 0-1.094.156-1.481.467-.386.311-.65.671-.793 1.078l1.085.452c.086-.249.224-.461.413-.633.189-.172.445-.257.767-.257.33 0 .602.088.816.264a.86.86 0 0 1 .322.703c0 .33-.12.589-.36.778-.24.19-.535.284-.886.284h-.567v1.085h.633c.407 0 .748.109 1.02.327.272.218.407.499.407.843 0 .336-.129.614-.387.832s-.565.327-.924.327c-.351 0-.651-.103-.897-.311-.248-.208-.422-.502-.521-.881l-1.096.452c.178.616.505 1.082.977 1.401.472.319.984.478 1.538.477a2.84 2.84 0 0 0 1.293-.291c.382-.193.684-.458.902-.794.218-.336.327-.72.327-1.149 0-.429-.115-.797-.344-1.105a2.067 2.067 0 0 0-.881-.689zm2.093-1.931l.602.913L15 10.045v5.744h1.187V8.446h-.827l-2.158 1.557zM22.105 0h-3.289v5.184H24V1.895A1.894 1.894 0 0 0 22.105 0zm-3.289 23.5l4.684-4.684h-4.684V23.5zM0 22.105C0 23.152.848 24 1.895 24h3.289v-5.184H0v3.289z',
   },
   trello: {
     color: '#0079BF',
@@ -222,8 +245,91 @@ const FULL_COLOUR: Partial<Record<ConnectorKind, { viewBox: string; render: (g: 
   },
 };
 
+/**
+ * Azure DevOps is not in Simple Icons (the Microsoft logo belongs to Microsoft;
+ * there is no CC0 path for Azure DevOps). This is a neutral generic mark drawn
+ * in theme tokens: two git branches meeting at a diamond (a pull-request glyph).
+ * No Microsoft trademark is used.
+ */
+export function AzureGenericMark({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" role="img" aria-label="azure" style={{ display: 'block' }}>
+      <path d="M12 3L19 9v6L12 21 5 15V9L12 3Z" stroke="var(--accent)" strokeWidth="1.5" fill="none" strokeLinejoin="round" />
+      <path d="M5 9l7 3 7-3M12 12v9" stroke="var(--accent)" strokeWidth="1.5" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** The Google "G" (Simple Icons, CC0), for the Google sign-in heading and button. */
+export function GoogleMark({ size = 20 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" role="img" aria-label="google" style={{ display: 'block' }}>
+      <path fill="#4285F4" d="M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z" />
+    </svg>
+  );
+}
+
+/**
+ * Microsoft's logos are trademarked and their reuse terms are unclear (the same
+ * reason as Azure above), so Microsoft and its Outlook mail, Outlook calendar
+ * and OneDrive products wear neutral generic marks in theme tokens: stacked
+ * layers, an envelope, a calendar and a cloud. No Microsoft trademark is used.
+ */
+function GenericMark({ shape, size }: { shape: 'microsoft' | 'outlook' | 'outlookcal' | 'onedrive' | 'applenotes' | 'applereminders'; size: number }) {
+  const common = { stroke: 'var(--ink-soft)', strokeWidth: 1.5, strokeLinejoin: 'round' as const, strokeLinecap: 'round' as const, fill: 'none' };
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" role="img" aria-label={shape} style={{ display: 'block' }}>
+      {shape === 'microsoft' && (
+        <>
+          <path d="M12 3 21 8l-9 5-9-5 9-5Z" {...common} />
+          <path d="m3 12 9 5 9-5M3 16l9 5 9-5" {...common} />
+        </>
+      )}
+      {shape === 'outlook' && (
+        <>
+          <rect x="3" y="5" width="18" height="14" rx="2.5" {...common} />
+          <path d="m3.5 7 8.5 6 8.5-6" {...common} />
+        </>
+      )}
+      {shape === 'outlookcal' && (
+        <>
+          <rect x="3" y="5" width="18" height="16" rx="2.5" {...common} />
+          <path d="M3 10h18M8 3v4M16 3v4" {...common} />
+        </>
+      )}
+      {/* Apple's apps get neutral marks too: a note page and a checklist, no Apple artwork. */}
+      {shape === 'applenotes' && (
+        <>
+          <rect x="5" y="3" width="14" height="18" rx="2.5" {...common} />
+          <path d="M5 7.5h14M8.5 11.5h7M8.5 15h5" {...common} />
+        </>
+      )}
+      {shape === 'applereminders' && (
+        <>
+          <circle cx="6" cy="7" r="1.75" {...common} />
+          <circle cx="6" cy="12" r="1.75" {...common} />
+          <circle cx="6" cy="17" r="1.75" {...common} />
+          <path d="M10.5 7h9M10.5 12h9M10.5 17h9" {...common} />
+        </>
+      )}
+      {shape === 'onedrive' && <path d="M7 18a4 4 0 0 1-.6-7.96A5.5 5.5 0 0 1 17 8.6 4.7 4.7 0 0 1 17 18H7Z" {...common} />}
+    </svg>
+  );
+}
+
+/** A provider's mark for the Connectors page and the wizard: its own logo, or its main product's. */
+export function AccountProviderIcon({ provider, size = 20 }: { provider: AccountProvider; size?: number }) {
+  if (provider === 'google') return <GoogleMark size={size} />;
+  if (provider === 'microsoft') return <GenericMark shape="microsoft" size={size} />;
+  if (provider === 'atlassian') return <ConnectorIcon kind="jira" size={size} />;
+  return <ConnectorIcon kind={provider} size={size} />;
+}
+
 /** Render a connector's official brand mark in brand colour. */
 export function ConnectorIcon({ kind, size = 20 }: { kind: ConnectorKind; size?: number }) {
+  if (kind === 'azure') return <AzureGenericMark size={size} />;
+  if (kind === 'outlook' || kind === 'outlookcal' || kind === 'onedrive' || kind === 'applenotes' || kind === 'applereminders') return <GenericMark shape={kind} size={size} />;
+  if (kind === 'ghe') kind = 'github';
   const gid = `ci${React.useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const full = FULL_COLOUR[kind];
   if (full) {

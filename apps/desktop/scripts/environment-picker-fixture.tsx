@@ -67,17 +67,21 @@ const question = {
     ],
   }],
 };
+let folderResult: string | null = null;
 const actions = {
-  run: async () => '(Added.)',
+  run: async (action: { kind: string }) => {
+    calls.push({ action: action.kind });
+    return folderResult;
+  },
   addRepo: async () => new Promise<string>(() => {}),
   connect: () => calls.push({ view: 'connectors' }),
 };
 
 function Fixture() {
-  Object.assign(window, { integration: { calls, setConnected } });
+  Object.assign(window, { integration: { calls, setConnected, setFolderResult: (value: string) => { folderResult = value; } } });
   return <main className="bg-paper text-ink" style={{ minHeight: '100vh', padding: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
     <div data-fixture-question style={{ maxWidth: 640 }}>
-      <QuestionCard request={question as never} onAnswer={async () => {}} onSkip={async () => {}} actions={actions as never} />
+      <QuestionCard request={question as never} onAnswer={async (answers) => { calls.push({ answers }); }} onSkip={async () => { calls.push({ skipped: true }); }} actions={actions as never} />
     </div>
     <div style={{ flex: 1 }} />
     <div className="card" style={{ maxWidth: 640, padding: 8, display: 'flex', alignItems: 'center', gap: 8 }}>

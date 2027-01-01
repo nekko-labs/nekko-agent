@@ -59,7 +59,11 @@ describe('staged product identity', () => {
     expect(pin).toBeLessThan(main.indexOf('const isPrimary = claimSingleInstance();'));
     expect(pin).toBeLessThan(main.indexOf('app.whenReady()'));
     expect(main).toContain('defaultUserDataDir()');
-    expect(main).toContain('prepareUserDataRoot()');
+    // An older profile moves in on a launch that keeps out of the data folder, decided before anything opens it.
+    const plan = main.indexOf('planProfileMove(profilePlaces)');
+    expect(plan).toBeGreaterThan(0);
+    expect(plan).toBeLessThan(main.indexOf('useStagingProfile(app);'));
+    expect(main.indexOf('useStagingProfile(app);')).toBeLessThan(pin);
   });
 
   it('starts a fresh profile rather than adopting an earlier-brand one', () => {
@@ -174,6 +178,21 @@ describe('playwright-core runtime dependency', () => {
     expect(Object.keys(pwPkg.scripts ?? {}).filter((s) => /install/.test(s))).toEqual([]);
   });
 
+  // Each Playwright version launches only its own Chromium build. With two
+  // versions installed, scripts that import `playwright` want a browser that
+  // whoever set up `playwright-core` never downloaded, and fail with
+  // "Executable doesn't exist". Bump both together.
+  it('shares one version with @playwright/test', () => {
+    expect(pkg.devDependencies['@playwright/test']).toBe(pkg.dependencies['playwright-core']);
+    const lock = JSON.parse(readFileSync(join(root, '../../package-lock.json'), 'utf8'));
+    const installed = Object.entries<{ version: string }>(lock.packages)
+      .filter(([path]) => /(^|\/)node_modules\/(@playwright\/test|playwright|playwright-core)$/.test(path))
+      .map(([path, entry]) => `${path} ${entry.version}`);
+    // At the root, where scripts/ can import them, and nowhere else.
+    expect(installed.sort()).toEqual(['@playwright/test', 'playwright', 'playwright-core']
+      .map((name) => `node_modules/${name} ${pkg.dependencies['playwright-core']}`));
+  });
+
   it('is absent from the native-default main bundle (explicit baseline helper only)', () => {
     const src = readFileSync(join(root, 'out/main/index.js'), 'utf8');
     expect(src).not.toMatch(/require\(\s*["']playwright-core["']\s*\)/);
@@ -213,8 +232,9 @@ describe('bundled renderer React', () => {
     const versions = new Set<string>();
     for (const file of readdirSync(assetsDir).filter((f) => f.endsWith('.js'))) {
       const src = readFileSync(join(assetsDir, file), 'utf8');
-      for (const m of src.matchAll(/"(\d+\.\d+\.\d+)"/g)) {
-        if (/^(18|19|20)\./.test(m[1])) versions.add(m[1]);
+      // Vite may emit backticks instead of quotes when minifying the renderer.
+      for (const m of src.matchAll(/(["'`])((?:18|19|20)\.\d+\.\d+)\1/g)) {
+        versions.add(m[2]);
       }
     }
     expect([...versions]).toEqual([expected]);

@@ -28,7 +28,8 @@ const sockets: WebSocket[] = [];
 
 const start = async (extra: Partial<Parameters<typeof buildServer>[0]> = {}) => {
   hub = new BridgeHub();
-  const server = buildServer({ db, allowedOrigins: [], signIn, hypergateBridge: { host: HOST, baseUrl: BASE, oauthSecret: "test-secret", hub }, ...extra });
+  // Sign-up open: most tests sign new people in. The waitlist has its own test.
+  const server = buildServer({ db, allowedOrigins: [], cloudSignupMode: "open", signIn, hypergateBridge: { host: HOST, baseUrl: BASE, oauthSecret: "test-secret", hub }, ...extra });
   await server.listen({ host: "127.0.0.1", port: 0 });
   return server;
 };
@@ -350,4 +351,21 @@ it("revoke frame from the Mac revokes the grant", async () => {
   expect((await mcp(t.access_token)).statusCode).toBe(401);
   const { rows } = await db.query<{ revoked_at: Date | null }>("select revoked_at from hypergate_oauth_grants");
   expect(rows[0].revoked_at).not.toBeNull();
+});
+
+it("makes no account for an address the waitlist hasn't let in", async () => {
+  const closed = await start({ cloudSignupMode: "waitlist" });
+  try {
+    const { client_id } = (await register()).json();
+    const { consent } = await consentPage(client_id, "stranger@example.com", CB, closed);
+    expect(consent.statusCode).toBe(403);
+    expect(consent.body).toContain("invite-only");
+    expect((await db.query("select 1 from users")).rows).toHaveLength(0);
+    // Invited from the dashboard: the same page lets them in.
+    await db.query("insert into invite_allow_list (email) values ('stranger@example.com')");
+    await consentPage(client_id, "stranger@example.com", CB, closed);
+    expect((await db.query("select 1 from users where email = 'stranger@example.com'")).rows).toHaveLength(1);
+  } finally {
+    await closed.close();
+  }
 });

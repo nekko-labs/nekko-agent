@@ -29,7 +29,10 @@ pub const TURN_CONTEXT_HEADING: &str = "Additional context provided with this me
 /// (`turnContext`, what changes from turn to turn, kept out of the system
 /// prompt so its prefix stays cached) goes first, under a heading. The same
 /// saved text is sent on every later turn, so the transcript's bytes never move.
+/// A message sent while the chat translates is framed first (`nekko_js::interpret`).
 pub fn with_turn_context(m: &Value) -> Value {
+    let framed = js::interpret::framed(m);
+    let m = framed.as_ref().unwrap_or(m);
     let Some(context) = m.get("turnContext").and_then(Value::as_str).filter(|c| !c.trim().is_empty()) else {
         return m.clone();
     };
@@ -172,6 +175,10 @@ mod turn_context_tests {
         assert_eq!(with_turn_context(&sent), sent, "applied once, it is stable");
         let plain = json!({ "role": "user", "content": "hi" });
         assert_eq!(with_turn_context(&plain), plain);
+        let said =
+            json!({ "role": "user", "content": "hi", "turnContext": "ctx", "interpret": { "a": "en", "b": "ja" } });
+        let text = with_turn_context(&said)["content"].as_str().unwrap().to_string();
+        assert!(text.starts_with(TURN_CONTEXT_HEADING) && text.ends_with("<said>\nhi\n</said>"), "{text}");
         let assistant = json!({ "role": "assistant", "content": "ok", "turnContext": "x" });
         assert_eq!(with_turn_context(&assistant), assistant);
         let picture = json!({ "role": "user", "images": ["a.png"], "turnContext": "ctx" });

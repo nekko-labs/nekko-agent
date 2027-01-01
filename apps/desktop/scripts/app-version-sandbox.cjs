@@ -3,19 +3,17 @@ const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { buildSync } = require('esbuild');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Use layout-evidence-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Use layout-evidence-integration.cjs');
 const desktop = path.resolve(__dirname, '..');
 buildSync({ entryPoints: [path.join(desktop, 'src/main/appVersion.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: path.join(out, 'resolver.cjs') });
 const { desktopVersion } = require(path.join(out, 'resolver.cjs'));
 const version = JSON.parse(fs.readFileSync(path.join(desktop, 'package.json'), 'utf8')).version;
 const after = desktopVersion({ isPackaged: false, version, appPath: desktop });
-app.setPath('userData', path.join(out, 'profile'));
+useProfile(app, out);
 app.on('window-all-closed', () => {});
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((request, done) => done({ cancel: !/^(file:|data:|blob:)/.test(request.url) }));
-  session.defaultSession.setPermissionRequestHandler((_window, _permission, done) => done(false));
+  isolate(session);
   const report = { errors: [], checks: {}, versions: { before: version, after }, captures: [] };
   try {
     for (const [label, identity] of Object.entries(report.versions)) {

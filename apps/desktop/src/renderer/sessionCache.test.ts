@@ -62,7 +62,7 @@ describe('session cache', () => {
 
 describe('withSummaryFields', () => {
   const base = (): Session => ({ id: 's', title: 'Old', createdAt: 0, updatedAt: 1, messages: [{ id: 'm1', role: 'user', content: 'hi', createdAt: 0 }], notice: 'stale' } as unknown as Session);
-  const summary = (extra: Record<string, unknown> = {}) => ({ id: 's', title: 'Old', createdAt: 0, updatedAt: 1, notice: 'stale', messageCount: 1, exchangeCount: 1, transcriptTokens: 3, stalled: false, recentTurns: [], prUrls: [], imageCount: 0, ...extra }) as unknown as SessionSummary;
+  const summary = (extra: Record<string, unknown> = {}) => ({ id: 's', title: 'Old', createdAt: 0, updatedAt: 1, notice: 'stale', messageCount: 1, exchangeCount: 1, transcriptTokens: 3, stalled: false, prUrls: [], imageCount: 0, ...extra }) as unknown as SessionSummary;
 
   it('returns the same session when nothing but summary-only fields differ', () => {
     const s = base();
@@ -81,5 +81,13 @@ describe('withSummaryFields', () => {
 
   it('is null when the summary counts other messages than the copy holds', () => {
     expect(withSummaryFields(base(), summary({ messageCount: 3 }))).toBeNull();
+  });
+
+  it('counts the messages a connected computer left out, so a long chat is not read again', () => {
+    const long = { ...base(), omittedMessages: 700 };
+    expect(withSummaryFields(long, summary({ messageCount: 701 }))).toBe(long);
+    const renamed = withSummaryFields(long, summary({ messageCount: 701, title: 'New' }));
+    expect(renamed).toMatchObject({ title: 'New', omittedMessages: 700 });
+    expect(withSummaryFields(long, summary({ messageCount: 702 })), 'a new message is still read').toBeNull();
   });
 });

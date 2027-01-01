@@ -9,3 +9,6 @@
 # An append-only log every measuring PR adds to: keep both sides on a merge.
 # (queue-repair.yml sets the same rule on its runner for branches cut before this.)
 /docs/perf-history.md merge=union
+# Official plugin folders are hashed byte for byte (plugins/index.json content hashes, crates/nekko-plugins/tests/official_catalog.rs):
+# a Windows checkout must not turn their LF into CRLF.
+/plugins/** -text

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setup_details">Model details</string>
+    <string name="setup_configure">Configure: %1$s</string>
+    <string name="setup_apply">Save for next load</string>
+    <string name="setup_failed">Settings unavailable. Check access on the computer.</string>
+    <string name="setup_incompatible_edits">Some edits don’t apply to this engine.</string>
+    <string name="setup_discard_incompatible">Discard incompatible edits</string>
+    <string name="setup_resolve_draft">Choose None or a compatible draft model.</string>
+    <string name="setup_none">None</string>
+    <string name="setup_more">More controls</string>
+    <string name="setup_engine">Engine</string>
+    <string name="setup_draftmodelid">Draft model</string>
+    <string name="setup_contexttokens">Total context (tokens)</string>
+    <string name="setup_parallelslots">Parallel slots</string>
+    <string name="setup_gpulayers">GPU layers</string>
+    <string name="setup_kvcachedtype">KV cache</string>
+    <string name="setup_threads">CPU threads</string>
+    <string name="setup_threadsbatch">Batch threads</string>
+    <string name="setup_batchsize">Batch size</string>
+    <string name="setup_ubatchsize">Microbatch size</string>
+    <string name="setup_cpumoelayers">CPU expert layers</string>
+    <string name="setup_cpuffnlayers">CPU FFN layers</string>
+    <string name="setup_moecachemib">Expert cache (MiB)</string>
+    <string name="setup_seed">Seed</string>
+    <string name="setup_flashattention">Flash attention</string>
+    <string name="setup_mmap">Memory mapping</string>
+    <string name="setup_mlock">Lock in memory</string>
+    <string name="setup_kvongpu">KV cache on GPU</string>
+    <string name="setup_lazytables">Load tables on demand</string>
+    <string name="setup_ttlseconds">Keep loaded (seconds)</string>
+    <string name="setup_thinking">Thinking</string>
+</resources>

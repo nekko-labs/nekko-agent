@@ -6,7 +6,7 @@ status: in-progress
 
 # Signing in to Nekko Cloud is an animated walkthrough
 
-Tracking: [#3187](https://github.com/nekko-labs/nekko-agent/issues/3187). Design: [nekko-designs/cloud-welcome-walkthrough-design.html](../../nekko-designs/cloud-welcome-walkthrough-design.html). Related: [plans and billing](plans-and-billing.md), [invite-only](nekko-cloud-invite-only.md).
+Tracking: [#3187](https://github.com/nekko-labs/nekko-agent/issues/3187). Design: [nekko-designs/cloud-welcome-walkthrough-design.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/cloud-welcome-walkthrough-design.html). Related: [plans and billing](plans-and-billing.md), [invite-only](nekko-cloud-invite-only.md).
 
 ## Goal
 
@@ -41,7 +41,7 @@ Someone pressing Sign in to Nekko Cloud for the first time, or choosing to creat
 
 ## v2 (#3190 to #3193)
 
-Design: [nekko-designs/cloud-welcome-walkthrough-design-v2.html](../../nekko-designs/cloud-welcome-walkthrough-design-v2.html).
+Design: [nekko-designs/cloud-welcome-walkthrough-design-v2.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/cloud-welcome-walkthrough-design-v2.html).
 
 - **The Nekko Cloud mark.** A cloud outline with two wide, round-tipped ears out at the edges of its top lobe (widened 2026-11-23, design v3) and caret eyes, nothing else of a cat (`NekkoCloudMark`). It is the centre of every picture in place of the pixel head, and hops 4px with a small echo every 7 seconds. Philip asked for the hop, so it is the one bounce in the app; reduced motion keeps it still.
 - **Several devices.** Welcome, Sync and All set show a laptop, a desktop, a phone and a tablet linked up to the mark, with packets running both ways (all upward and locked during Sync, solid green links at the end).

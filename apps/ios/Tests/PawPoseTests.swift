@@ -46,18 +46,16 @@ final class PawPoseTests: XCTestCase {
     }
 
     func testBottomEdgeUsesInsetsAndWorksWithShortOrEmptyChats() {
-        func progress(_ offset: CGFloat, content: CGFloat = 1200) -> CGFloat {
-            PawBottomEdge.progress(offset: offset, content: content, viewport: 600, top: 100, bottom: 40)
+        func past(_ offset: CGFloat, content: CGFloat = 1200) -> CGFloat {
+            PawBottomEdge.overscroll(offset: offset, content: content, viewport: 600, top: 100, bottom: 40)
         }
-        XCTAssertEqual(progress(-100), 0, "top pull cannot refresh a chat")
-        XCTAssertEqual(progress(500), 0, "scrolling history is not a pull")
-        XCTAssertEqual(progress(640), 0)
-        XCTAssertEqual(progress(680), 0.5)
-        XCTAssertEqual(progress(720), 1)
-        XCTAssertEqual(progress(900), 1)
-        XCTAssertEqual(progress(-100, content: 0), 0)
-        XCTAssertEqual(progress(-20, content: 0), 1)
-        XCTAssertEqual(progress(-20, content: 300), 1)
+        XCTAssertLessThan(past(-100), 0, "top pull cannot refresh a chat")
+        XCTAssertLessThan(past(500), 0, "scrolling history is not a pull")
+        XCTAssertEqual(past(640), 0)
+        XCTAssertEqual(past(680), 40)
+        XCTAssertEqual(past(-100, content: 0), 0)
+        XCTAssertEqual(past(-20, content: 0), 80)
+        XCTAssertEqual(past(-20, content: 300), 80)
     }
 
     func testOnceTheReloadIsDoneTheSpinnerFadesAndThePawGoesBack() {

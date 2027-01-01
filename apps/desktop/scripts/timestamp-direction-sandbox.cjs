@@ -3,17 +3,14 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through chat-search-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Launch through chat-search-integration.cjs');
 const base = !!process.env.NEKKO_TEST_REVISION;
 const dir = path.join(out, base ? 'direction-before' : 'direction-after');
 fs.mkdirSync(dir, { recursive: true });
-app.setPath('userData', path.join(dir, 'profile'));
-app.setPath('sessionData', path.join(dir, 'profile'));
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+useProfile(app, dir, { sessionData: true });
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((r, done) => done({ cancel: !/^(file:|data:|blob:)/.test(r.url) }));
-  session.defaultSession.setPermissionRequestHandler((_c, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 1100, height: 760, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -3000, y: -2000, title: 'Timestamp swipe verification', webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false } });
   const report = { checks: [], errors: [], measures: {}, background: {} };
   win.on('focus', () => report.errors.push('Fixture took focus'));
@@ -21,7 +18,7 @@ app.whenReady().then(async () => {
   const run = s => win.webContents.executeJavaScript(s, true);
   const check = (name, passed) => report.checks.push({ name, passed: !!passed });
   const capture = async name => fs.writeFileSync(path.join(dir, name + '.png'), (await win.capturePage(undefined, { stayHidden: true })).toPNG());
-  const state = () => run(`(()=>{const s=document.querySelector('[data-transcript-scroll]'),l=s.querySelector('.vt-list');return {transform:l.style.transform,stamps:s.classList.contains('vt-stamps-on'),swiping:s.classList.contains('vt-swiping'),revealing:s.classList.contains('vt-revealing'),scrollLeft:s.scrollLeft}})()`);
+  const state = () => run(`(()=>{const s=document.querySelector('[data-transcript-scroll]'),l=s.querySelector('[data-vt-shift]')||s.querySelector('.vt-list');return {transform:l.style.transform,stamps:s.classList.contains('vt-stamps-on'),swiping:s.classList.contains('vt-swiping'),revealing:s.classList.contains('vt-revealing'),scrollLeft:s.scrollLeft}})()`);
   const wheel = dx => run(`document.querySelector('[data-transcript-scroll]').dispatchEvent(new WheelEvent('wheel',{deltaX:${dx},deltaY:0,bubbles:true,cancelable:true}))`);
   try {
     await win.loadFile(path.join(out, 'index.html'), { hash: 'timestamp-swipe' });

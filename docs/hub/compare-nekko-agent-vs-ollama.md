@@ -25,3 +25,7 @@ Most of the file was unchanged, so Nekko’s speculative decoding could copy str
 On an Apple Silicon Mac, clone [Nekko Bench](https://github.com/nekko-labs/nekko-bench) and start both servers with the same GGUF file. In the [Mac runner example](/docs/benchmarks#apple-silicon-results-nekko-bench), set the two `--target` values to your Nekko and Ollama `/v1` endpoints. Use `--workload code-edit --scenario burst --pause 20 --runs 8` and set `--model-file` to your GGUF path. If the servers use different names for that file, set `--target-model LABEL=NAME` for the one that differs. Run `python3 scripts/report.py` to see your timings. The [published report](https://github.com/nekko-labs/nekko-bench/blob/main/REPORT.md) includes the original runs.
 
 [Download Nekko Agent](https://nekkoagent.com/#download) to try it with the Ollama server you already use.
+
+## Keep Claude Code or change clients?
+
+The [local Claude Code alternative guide](/docs/claude-code-alternative) compares using Ollama behind Claude Code with moving to a different coding client.

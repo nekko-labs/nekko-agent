@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Account passkeys on the phone (#4649, decision 0176). -->
+<resources>
+    <string name="passkey_offer_title">Passkey hinzufügen</string>
+    <string name="passkey_offer_body">Wir empfehlen dringend, einen Passkey zu verwenden, um deine Daten vor sich schnell entwickelnden Angreifern zu schützen. Er lässt sich mit einem Tippen hinzufügen, und du kannst deinen Fingerabdruck oder dein Gesicht verwenden.</string>
+    <string name="passkey_create">Passkey erstellen</string>
+    <string name="passkey_not_now">Nicht jetzt</string>
+    <string name="passkey_waiting">Warte auf dein Gerät</string>
+    <string name="passkey_try_again">Erneut versuchen</string>
+    <string name="passkey_saved_title">Passkey gespeichert</string>
+    <string name="passkey_saved_body">Melde dich beim nächsten Mal mit deinem Fingerabdruck oder Gesicht an.</string>
+    <string name="passkey_cancelled">Es wurde kein Passkey erstellt. Du kannst jederzeit in deinem Konto einen hinzufügen.</string>
+    <string name="passkey_sign_in">Mit einem Passkey anmelden</string>
+    <string name="passkey_sign_in_cancelled">Es wurde kein Passkey verwendet. Deine E-Mail kannst du direkt hier eingeben.</string>
+    <string name="passkey_default_name">Passkey auf Android-Telefon</string>
+    <string name="passkey_section">Anmeldung</string>
+    <string name="passkey_loading">Passkeys werden geladen…</string>
+    <string name="passkey_unavailable">Passkeys sind gerade nicht verfügbar.</string>
+    <string name="passkey_list_empty">Noch keine Passkeys. Füge einen hinzu, um den E-Mail-Code zu überspringen.</string>
+    <string name="passkey_add">Passkey hinzufügen</string>
+    <string name="passkey_later">Später</string>
+    <string name="passkey_added_on">Hinzugefügt am %1$s</string>
+    <string name="passkey_used_on">verwendet am %1$s</string>
+    <string name="passkey_synced">synchronisiert</string>
+    <string name="passkey_remove">Entfernen</string>
+    <string name="passkey_remove_title">%1$s entfernen?</string>
+    <string name="passkey_remove_body">Du kannst dich weiterhin mit einem E-Mail-Code anmelden.</string>
+    <string name="passkey_footer">Der E-Mail-Code funktioniert immer, du kannst dich also nicht aussperren.</string>
+    <string name="passkey_err_none">Auf diesem Telefon ist kein Passkey für Nekko Cloud gespeichert. Nutze stattdessen deinen E-Mail-Code.</string>
+    <string name="passkey_err_unsupported">Dieses Telefon kann gerade keine Passkeys erstellen. Prüfe, ob Google Play-Dienste aktuell sind und eine Displaysperre eingerichtet ist.</string>
+    <string name="passkey_err_not_associated">Passkeys sind für diese Version der App noch nicht eingerichtet. Nutze stattdessen deinen E-Mail-Code.</string>
+    <string name="passkey_err_unreadable">Dieser Passkey konnte nicht gelesen werden. Versuche es erneut.</string>
+    <string name="passkey_err_other">Der Passkey hat nicht funktioniert. Versuche es erneut oder nutze deinen E-Mail-Code.</string>
+</resources>

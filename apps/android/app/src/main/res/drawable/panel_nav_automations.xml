@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The desktop's Automations mark (apps/desktop/src/renderer/automationsIcon.tsx). The app's only copy: change all three together -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M12.5 6.4h3.2a4 4 0 0 1 4 4v1.2M11.5 17.6H8.3a4 4 0 0 1 -4 -4v-1.2" android:strokeColor="#FF14B8A6" android:strokeWidth="2.2" android:strokeLineCap="round" />
+    <path android:pathData="M5,2.6h3.4a2.4,2.4 0 0 1 2.4,2.4v2.8a2.4,2.4 0 0 1 -2.4,2.4h-3.4a2.4,2.4 0 0 1 -2.4,-2.4v-2.8a2.4,2.4 0 0 1 2.4,-2.4z" android:fillColor="#FF14B8A6" />
+    <path android:pathData="M15.6,13.8h3.4a2.4,2.4 0 0 1 2.4,2.4v2.8a2.4,2.4 0 0 1 -2.4,2.4h-3.4a2.4,2.4 0 0 1 -2.4,-2.4v-2.8a2.4,2.4 0 0 1 2.4,-2.4z" android:fillColor="#FFFBBF24" />
+</vector>

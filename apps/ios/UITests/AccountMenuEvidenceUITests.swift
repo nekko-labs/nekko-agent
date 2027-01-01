@@ -24,13 +24,26 @@ final class AccountMenuEvidenceUITests: XCTestCase {
         XCTAssertTrue(account.waitForExistence(timeout: 5))
         XCTAssertTrue(account.label.contains("alex@example.com"))
         account.tap()
-        // Native context-menu children expose their visible labels, not SwiftUI accessibility identifiers.
+        // The side panel's account rows (#4273); Connectors moved to the panel's More.
         XCTAssertTrue(app.buttons["Profile"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Customization"].exists)
         XCTAssertTrue(app.buttons["Usage and limits"].exists)
-        XCTAssertTrue(app.buttons["Connectors"].exists)
         XCTAssertFalse(app.buttons["Sign out or disconnect"].exists)
         attach(app, "iphone-account-menu-signed-in-expanded")
+    }
+
+    func testOfflineUsageEvidence() {
+        let app = launch(["-uiTestCloudAccount"])
+        openMenu(app)
+        let account = app.buttons["chats.menu.account"]
+        XCTAssertTrue(account.waitForExistence(timeout: 5))
+        account.tap()
+        let usage = app.buttons["Usage and limits"]
+        XCTAssertTrue(usage.waitForExistence(timeout: 5))
+        usage.tap()
+        XCTAssertTrue(app.navigationBars["Usage and limits"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.activityIndicators.firstMatch.waitForNonExistence(timeout: 20))
+        attach(app, "iphone-usage-offline")
     }
 
     private func launch(_ extra: [String] = []) -> XCUIApplication {
@@ -48,13 +61,11 @@ final class AccountMenuEvidenceUITests: XCTestCase {
         openWelcomePairing(app, choice: start)
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        field.typeText("relay=wss://relay.example.com&room=a1b2c3d4e5f60718&key=00112233445566778899aabbccddeeff&host=BJ7go4GGB9flqEQfjn77eO%2BWT5J%2Bxi8WJkMUlZycp%2BJNohdWg8JmKM5w1b22gUGNVRucsADtge0BdgHP9q8HUaE%3D")
+        field.tapAndType("relay=wss://relay.example.com&room=a1b2c3d4e5f60718&key=00112233445566778899aabbccddeeff&host=BJ7go4GGB9flqEQfjn77eO%2BWT5J%2Bxi8WJkMUlZycp%2BJNohdWg8JmKM5w1b22gUGNVRucsADtge0BdgHP9q8HUaE%3D")
         app.buttons["Pair"].tap()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
         if allow.waitForExistence(timeout: 4) { allow.tap() }
-        let celebrated = app.buttons["pairSuccess.done"]
-        if celebrated.waitForExistence(timeout: 2) { celebrated.tap() }
+        passPairingCelebration(app)
         if app.buttons["Not now"].waitForExistence(timeout: 3) { app.buttons["Not now"].tap() }
     }
 

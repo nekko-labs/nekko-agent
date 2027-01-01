@@ -3,18 +3,16 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Use agent-window-controls-integration.cjs');
+const { outputDir, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Use agent-window-controls-integration.cjs');
 const dir = path.join(out, 'light-themes');
 fs.mkdirSync(dir, { recursive: true });
 const profile = fs.mkdtempSync(path.join(dir, 'profile-'));
 app.setPath('userData', profile);
 app.setPath('sessionData', profile);
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const report = { checks: [], captures: [], errors: [] };
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((request, done) => done({ cancel: !/^(file:|data:|blob:)/.test(request.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 1400, height: 900, useContentSize: true, frame: false, x: -5000, y: -5000, show: false, focusable: false, skipTaskbar: true, title: 'Light theme evidence sandbox', webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.on('focus', () => report.errors.push('Window took focus'));
   const run = script => win.webContents.executeJavaScript(script, true);

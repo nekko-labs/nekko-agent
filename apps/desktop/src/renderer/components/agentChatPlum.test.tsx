@@ -6,7 +6,7 @@ import { cssRule, hasSelector, stylesheet } from '../tests/css.js';
 
 vi.mock('../store.js', (original) => liveStore(original as never));
 vi.mock('../liveRuns.js', async (original) => ({ ...(await original<object>()), useLiveRun: () => undefined }));
-// Suggestions are off by default, so render the composer with every piece on.
+// Render the composer with every piece on.
 vi.mock('../simpleMode.js', async (original) => {
   const { everyPieceOn, simpleShown } = await import('@nekko-agent/shared');
   return { ...(await original<object>()), useShown: (id: string) => simpleShown(id, everyPieceOn()) };
@@ -43,12 +43,11 @@ describe('agent chat visual continuity', () => {
   it('does not leave a blank suggestions row for an empty draft', () => {
     expect(cssRule(css, '.composer-suggestions:empty').display).toBe('none');
   });
-  it.each([false, true])('puts suggestions on the next line below the action row, clean start: %s', (cleanStart) => {
+  it.each([false, true])('draws no suggestions chip, even with every piece on, clean start: %s', (cleanStart) => {
     const html = renderChatPane(chatSession({ messages: cleanStart ? [] : chatSession().messages }), { commandCenter: true, cleanStart });
     const box = composerBox(html);
-    expect(box).toContain('data-composer-suggestions');
-    expect(box.indexOf('data-composer-suggestions')).toBeGreaterThan(box.indexOf('composer-bar'));
-    expect(box.indexOf('data-composer-suggestions')).toBeGreaterThan(box.indexOf('data-composer-action'));
+    expect(box).not.toContain('data-prompt-suggestions');
+    expect(box).not.toContain('data-composer-suggestions');
     // Effort is the model chip's gauge, not a button of its own.
     expect(box).toContain('data-effort-gauge');
     expect(box).not.toMatch(/<button[^>]*aria-label="Reasoning effort:/);

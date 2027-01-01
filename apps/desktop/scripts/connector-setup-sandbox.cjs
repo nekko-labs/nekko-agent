@@ -8,16 +8,14 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through layout-evidence-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir();
 app.disableHardwareAcceleration();
-app.setPath('userData', path.join(out, 'profile'));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+useProfile(app, out);
 const baseline = process.env.NEKKO_CONNECTOR_BASELINE === '1';
 const report = { captures: [], checks: [], errors: [] };
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session, { devtools: true });
   const minX = Math.min(...screen.getAllDisplays().map((d) => d.bounds.x));
   const minY = Math.min(...screen.getAllDisplays().map((d) => d.bounds.y));
   const win = new BrowserWindow({ width: 1280, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: minX - 4000, y: minY - 4000, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
@@ -47,7 +45,7 @@ app.whenReady().then(async () => {
       const list = async () => window.saved.map(c => ({ ...c }));
       b.listConnectors = list;
       b.getMessagingStatus = async () => ({ telegram: {}, discord: {}, slack: {} });
-      b.detectConnectors = async () => ({ github: { source: 'gh', account: 'octocat' } });
+      b.detectConnectors = async () => { window.calls.push('detect'); return { github: { source: 'gh', account: 'octocat' } }; };
       b.importConnectorCli = async (kind) => { window.calls.push('importCli:' + kind); window.saved.push({ kind, connected: true }); return list(); };
       b.connectConnector = async (kind, token, settings) => { window.calls.push('connect:' + kind + ':' + token); window.saved.push({ kind, connected: true }); return list(); };
       b.disconnectConnector = async (kind) => { window.saved = window.saved.filter(c => c.kind !== kind); return list(); };
@@ -62,7 +60,7 @@ app.whenReady().then(async () => {
     if (baseline) return;
 
     await check('no key field until a setup starts', `!document.querySelector('[data-connector] input')`);
-    await check('GitHub offers the CLI sign-in', `${row('github')}.textContent.includes('Ready: your GitHub CLI sign-in as @octocat')`);
+    await check('GitHub offers a token path without checking the sign-in on mount', `${row('github')}.textContent.includes('Use a token') && !window.calls.includes('detect')`);
 
     // GitLab: Connect opens step one only; Open fills in the token page and reveals step two.
     await click('gitlab', 'Connect'); await sleep(350);
@@ -80,7 +78,7 @@ app.whenReady().then(async () => {
 
     // GitHub: one click with the CLI sign-in, no token typed or shown.
     await click('github', 'Connect'); await sleep(500);
-    await check('GitHub connects from the CLI sign-in in one click', `window.calls.includes('importCli:github') && ${row('github')}.dataset.stage === 'connected'`);
+    await check('GitHub connects from the CLI sign-in in one click', `window.calls.slice(-2).join() === 'detect,importCli:github' && ${row('github')}.dataset.stage === 'connected'`);
     await check('no GitHub token was handled by the UI', `!window.calls.some(c => c.startsWith('connect:github'))`);
     await shot('github-connected');
 

@@ -1,5 +1,5 @@
 import http2 from 'node:http2';
-import { createPrivateKey, sign as cryptoSign, createSign, type KeyObject } from 'node:crypto';
+import { createHash, createPrivateKey, sign as cryptoSign, createSign, type KeyObject } from 'node:crypto';
 
 /**
  * Relay-side push sender. The relay is the one always-on piece, so it holds the
@@ -21,21 +21,56 @@ export interface PushPayload {
   tag?: string;
   /** Current distinct waiting chats across the token's rooms, not deliveries or unread chats. */
   badge?: number;
+  /** Replaces the delivered notification with the same id instead of adding one. */
+  collapse?: string;
+  /** `passive` waits in the list, `active` lights the screen; both without a sound. Absent: with a sound. */
+  silent?: 'passive' | 'active';
+}
+
+/** Chats that ended since a phone last connected, by opaque tag; each chat counts once, as it last ended. */
+export interface Tally {
+  finished: Set<string>;
+  failed: Set<string>;
+}
+
+/**
+ * The id of a room's one "chats finished" notification. The iPhone names its own the
+ * same (`E2E.finishedId`), so either replaces the other. A hash: a room code is a credential's name.
+ */
+export const finishedId = (room: string) => createHash('sha256').update(`nekko-finished:${room.toLowerCase()}`).digest('hex').slice(0, 32);
+
+/** The id of a room's one "needs you" notification (`E2E.needsYouId` on the iPhone). */
+export const needsYouId = (room: string) => createHash('sha256').update(`nekko-needs-you:${room.toLowerCase()}`).digest('hex').slice(0, 32);
+
+/** How many of a computer's agents wait for an answer: a count, never which or why. */
+export const needsYouBody = (waiting: number) => (waiting > 1 ? `${waiting} agents are waiting for you` : 'Your computer has something for you to look at');
+
+/** "7 chats finished, 1 stopped with an error". From counts only: the relay knows no names. */
+export function finishedBody({ finished, failed }: Tally, allDone = false): string {
+  const chats = (n: number) => (n === 1 ? '1 chat' : `${n} chats`);
+  const [f, e] = [finished.size, failed.size];
+  const parts = [f ? `${chats(f)} finished` : '', e ? `${f ? e : chats(e)} stopped with an error` : ''].filter(Boolean);
+  return `${allDone ? 'All done. ' : ''}${parts.join(', ')}`;
 }
 
 /** The APNs body of an alert push: content-free, plus the kind and the chat's opaque tag (exported for tests). */
 export function alertPayload(payload: PushPayload) {
-  const aps: Record<string, unknown> = { alert: { title: payload.title, body: payload.body }, sound: 'default' };
-  if (payload.tag) aps['thread-id'] = payload.tag;
+  const aps: Record<string, unknown> = { alert: { title: payload.title, body: payload.body } };
+  if (payload.silent) aps['interruption-level'] = payload.silent;
+  else aps.sound = 'default';
+  const thread = payload.collapse ?? payload.tag;
+  if (thread) aps['thread-id'] = thread;
   if (validBadge(payload.badge)) aps.badge = payload.badge;
   return { aps, ...(payload.kind ? { kind: payload.kind } : {}), ...(payload.tag ? { tag: payload.tag } : {}) };
 }
 
 /**
- * A runner alert replaces an earlier one with the same tag: every Mac in the organization
- * sends it, from its own room, and the phone shows it once (exported for tests).
+ * What a push replaces (exported for tests). Finished chats share one per room, and so do
+ * the chats that need an answer; a runner alert replaces an earlier one with the same tag,
+ * as every Mac in the organization sends it from its own room.
  */
-export const apnsCollapseId = (payload: PushPayload) => (payload.kind === 'runner' ? payload.tag : undefined);
+export const apnsCollapseId = (payload: PushPayload) =>
+  payload.collapse ?? (payload.kind === 'runner' || payload.kind === 'needs-you' ? payload.tag : undefined);
 
 /** A silent push that tells an iPhone to remove the delivered notification for a chat (exported for tests). */
 export function dismissPayload(tag: string, badge?: number) {
@@ -169,6 +204,7 @@ export function cardForLevel(state: unknown, level: CardLevel): CardState | null
     if (title) chat.title = title;
     if (date(c.finishedAt) !== undefined) chat.finishedAt = c.finishedAt;
     if (date(c.startedAt) !== undefined) chat.startedAt = c.startedAt;
+    if (c.seen === true) chat.seen = true;
     if (id(c.callId)) chat.callId = c.callId;
     if (typeof c.severity === 'string' && SEVERITIES.has(c.severity)) chat.severity = c.severity;
     chats.push(chat);
@@ -217,8 +253,12 @@ export interface PushSender {
   /** `app` is the iPhone app's bundle id when the phone named one the relay allows. */
   send(token: string, platform: 'ios' | 'android', payload: PushPayload, app?: string): Promise<void>;
   sendActivity?(token: string, push: ActivityPush, app?: string): Promise<void>;
-  /** The iPhone's one Live Activity card: `token` is its update token, or its push-to-start token for `start`. */
-  sendCard?(token: string, push: CardPush, app?: string): Promise<void>;
+  /**
+   * The iPhone's one Live Activity card: `token` is its update token, or its
+   * push-to-start token for `start`. 'gone' when Apple says that card is no
+   * longer up (swiped away, or past iOS's 8 hours).
+   */
+  sendCard?(token: string, push: CardPush, app?: string): Promise<'gone' | void>;
   /** A silent push removing a chat's delivered notification (iPhone only). */
   sendDismiss?(token: string, tag: string, app?: string, badge?: number): Promise<void>;
   /** Badge-only APNs alert, not a background wake-up. */
@@ -236,7 +276,7 @@ export function activityPayload(push: ActivityPush, nowSec: number = Math.floor(
   if (push.event === 'end') aps['dismissal-date'] = nowSec + 10 * 60;
   // Light the Lock Screen up when the computer is waiting on the phone.
   if (push.phase === 'approval' || push.phase === 'question') {
-    aps.alert = { title: 'Nekko Agent', body: push.phase === 'approval' ? 'A tool needs your approval.' : 'Your computer has a question.' };
+    aps.alert = { title: 'Nekko Agent', body: push.phase === 'approval' ? 'A tool needs your approval' : 'Your computer has a question' };
   }
   return { aps };
 }
@@ -260,6 +300,16 @@ export function makeApnsJwt(opts: { keyP8: string; keyId: string; teamId: string
     cachedAt = nowSec;
     return cached;
   };
+}
+
+/** A push APNs refused, with its HTTP status. */
+class ApnsError extends Error {
+  constructor(
+    readonly status: number,
+    detail: string,
+  ) {
+    super(`APNs ${status}: ${detail}`);
+  }
 }
 
 async function sendApns(
@@ -292,7 +342,7 @@ async function sendApns(
     req.on('data', (c) => (data += c));
     req.on('end', () => {
       client.close();
-      status >= 200 && status < 300 ? resolve() : reject(new Error(`APNs ${status}: ${data}`));
+      status >= 200 && status < 300 ? resolve() : reject(new ApnsError(status, data));
     });
     req.on('error', reject);
     req.end(JSON.stringify(body));
@@ -422,6 +472,7 @@ export function createPushSender(env: NodeJS.ProcessEnv = process.env): PushSend
         console.log(`[push] card ${push.event} sent`);
       } catch (e) {
         console.warn(`[push] card send failed: ${(e as Error).message}`);
+        if (e instanceof ApnsError && e.status === 410) return 'gone';
       }
     },
     async send(token, platform, payload, app) {

@@ -1,11 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
+import { imageSource } from './ImageSource.js';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { ChatCodeRun } from './ChatCodeRun.js';
 import { Markdown, MarkdownSandbox, markdownSegments, renderWhole, safeHref, linkContextActions } from './Markdown.js';
 import { MarkdownRefs } from './ReplyRefChips.js';
 
 const browser = vi.hoisted(() => vi.fn());
-vi.mock('../store.js', () => ({ useStore: { getState: () => ({ openBrowserPane: browser }) } }));
+const hypergate = vi.hoisted(() => ({ info: null as null | { port: number }, open: vi.fn() }));
+vi.mock('../store.js', () => {
+  const state = () => ({ openBrowserPane: browser, openHypergatePane: hypergate.open, hypergate: hypergate.info });
+  return { useStore: Object.assign((pick: (s: unknown) => unknown) => pick(state()), { getState: state }) };
+});
 
 const html = (text: string) => renderToStaticMarkup(<Markdown text={text} />);
 
@@ -58,10 +64,18 @@ describe('remote images', () => {
     expect(out).not.toMatch(/<img[^>]+src="https?:/);
     expect(out).toContain('Wall mount');
   });
+  it('limits remembered choices to an exact HTTPS host and port', () => {
+    expect(imageSource('https://WWW.Example.org:443/a')).toBe('www.example.org');
+    expect(imageSource('https://example.org:8443/b')).toBe('example.org:8443');
+    expect(imageSource('http://example.org')).toBeNull();
+    expect(imageSource('https://person@example.org')).toBeNull();
+  });
+
   it('shows a single source line below a manual Load image button', () => {
     const out = html('![Wall mount](https://hamilex.example/a.jpeg)');
     expect(out).toContain('data-state="blocked"');
     expect(out).toMatch(/>Load image<.*>From hamilex\.example</);
+    expect(out).toMatch(/>Load image<.*role="group" aria-labelledby="([^"]+)".*id="\1"[^>]*>Automatically load images from this source\?<.*>Always load<.*>Ignore</);
     expect(out).not.toContain('Not from a search');
     expect(out).not.toContain('Loading it contacts');
   });
@@ -70,6 +84,11 @@ describe('remote images', () => {
     expect(renderToStaticMarkup(<Markdown text={text} doc autoLoadImages />)).not.toContain('>Load image<');
     expect(renderToStaticMarkup(<Markdown text={text} doc autoLoadImages={false} />).match(/>Load image</g)).toHaveLength(2);
     expect(renderToStaticMarkup(<Markdown text={text} autoLoadImages />).match(/>Load image</g)).toHaveLength(2);
+  });
+  it('groups separated photos without crossing captions', () => {
+    const out = html('![a](https://x.example/a)\n\n![b](https://x.example/b)\n\nCaption\n\n![c](https://x.example/c)');
+    expect(out).toContain('aria-label="2 photos"');
+    expect(out.match(/data-remote-image=/g)).toHaveLength(3);
   });
   it('group lines of nothing but photos into one gallery', () => {
     const out = html('![a](https://x.example/1.png)\n![b](https://x.example/2.png) ![c](https://x.example/3.png)');
@@ -240,6 +259,18 @@ describe('Markdown', () => {
     expect(out).toContain('<table');
     expect(out).toContain('<th');
     expect(out).toContain('Alpha');
+  });
+
+  it('uses compact clickable links in tables without changing rich links in prose', () => {
+    const link = '[Cloudflare R2 Standard](https://developers.cloudflare.com/r2/pricing/)';
+    const out = html(`| Source | Price |\n| :---: | ---: |\n| **${link}** | $18.32 |\n\n${link}`);
+    const [table, prose] = out.split('</table>');
+    expect(table).toContain('scope="col"');
+    expect(table).toContain('text-center');
+    expect(table).toContain('text-right');
+    expect(table).toContain('href="https://developers.cloudflare.com/r2/pricing/"');
+    expect(table).not.toContain('md-link-card');
+    expect(prose).toContain('md-link-card');
   });
 
   it('renders fenced code without treating its contents as markdown', () => {
@@ -507,5 +538,70 @@ describe('reply references as chips', () => {
   });
   it('keeps file references as text in Sandbox', () => {
     expect(reply(sample, true)).not.toContain('data-file-ref');
+  });
+});
+
+describe('fleet-setup card (#5225)', () => {
+  const block = '```fleet-setup\n{"preference":"Balanced","computers":[{"id":"here","name":"This computer","takesWork":true,"model":"qwen3-8b","role":"Personal","largestTask":"Quick","why":"You use it"}]}\n```';
+  const out = (text: string, sandbox = false) => renderToStaticMarkup(<MarkdownSandbox.Provider value={sandbox}><Markdown text={text} /></MarkdownSandbox.Provider>);
+
+  it('shows an agent\'s setup block as a card to review and apply', () => {
+    const html = out(`Here is what I recommend.\n\n${block}`);
+    expect(html).toContain('data-fleet-setup-card');
+    expect(html).toContain('Apply to Fleet');
+    expect(html).toContain('This computer');
+  });
+
+  it('keeps a broken block, or one in Sandbox, as code', () => {
+    expect(out('```fleet-setup\n{ not json\n```')).not.toContain('data-fleet-setup-card');
+    expect(out(block, true)).not.toContain('data-fleet-setup-card');
+  });
+});
+
+describe('sign-in commands with Hypergate', () => {
+  const reply = (text: string) => renderToStaticMarkup(
+    <ChatCodeRun.Provider value={{ sessionId: 's' }}><Markdown text={text} runnable /></ChatCodeRun.Provider>,
+  );
+  const login = '```powershell\ngh auth login --web\n```';
+
+  it('offer a Hypergate sign-in instead of Run while Hypergate is running', () => {
+    hypergate.info = { port: 7777 };
+    try {
+      const out = reply(login);
+      expect(out).toContain('data-hypergate-login="github"');
+      expect(out).toContain('Sign in through Hypergate');
+      expect(out).not.toContain('data-run-command');
+      expect(reply('```powershell\ngh pr list\n```')).toContain('data-run-command');
+      // Hypergate runs the npm sign-in itself and holds the short session.
+      expect(reply('```powershell\nnpm login --auth-type=web\n```')).toContain('data-hypergate-login="npm"');
+      expect(reply('```bash\nfly auth login\n```')).toContain('Add to Hypergate');
+    } finally {
+      hypergate.info = null;
+    }
+  });
+
+  it('keep Run when Hypergate is not on this computer', () => {
+    const out = reply(login);
+    expect(out).toContain('data-run-command');
+    expect(out).not.toContain('data-hypergate-login');
+  });
+});
+
+describe('code blocks', () => {
+  it('caps the width of terminal commands and leaves other code full width', () => {
+    expect(html('```powershell\nnpm whoami\n```')).toMatch(/data-shell="true" class="[^"]*max-w-3xl/);
+    expect(html('```ts\nconst a = 1;\n```')).not.toContain('max-w-3xl');
+  });
+
+  const preClass = (lang: string) => html(`\`\`\`${lang}\nA long line.\n\`\`\``).match(/<pre[^>]*class="([^"]*)"/)?.[1];
+
+  it.each(['', 'text', 'TXT', 'plain', 'plaintext'])('wraps a plain text block (%j)', (lang) => {
+    expect(preClass(lang)).toContain('whitespace-pre-wrap wrap-anywhere');
+    expect(preClass(lang)).not.toContain('overflow-x-auto');
+  });
+
+  it.each(['ts', 'bash', 'json', 'diff'])('keeps the lines of real code and scrolls them sideways (%s)', (lang) => {
+    expect(preClass(lang)).toContain('overflow-x-auto');
+    expect(preClass(lang)).not.toContain('whitespace-pre-wrap');
   });
 });

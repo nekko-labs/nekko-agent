@@ -14,6 +14,7 @@ let driver: MemoryDriver;
 beforeEach(async () => {
   db = pgliteDb(new PGlite());
   await migrate(db, undefined, { lock: false });
+  await db.query("insert into feature_flags (key, state) values ('cloud-machines', 'on')");
   driver = new MemoryDriver();
 });
 afterEach(() => db.close());
@@ -89,6 +90,40 @@ describe("machines", () => {
     expect((await call(a, pro.token, "POST", "/v1/machines", { scope: { repos: ["bad repo"] } })).statusCode).toBe(400);
     for (let i = 0; i < MACHINE_LIMIT; i++) expect((await call(a, pro.token, "POST", "/v1/machines", {})).statusCode).toBe(201);
     expect((await call(a, pro.token, "POST", "/v1/machines", {})).statusCode).toBe(409);
+  });
+
+  it("keeps the cap when many creates arrive at once", async () => {
+    // Queries that take a moment, as over a network, so the requests interleave.
+    const pause = () => new Promise((r) => setTimeout(r, 5));
+    const slow: Db = { ...db, query: async (text, params) => { await pause(); const r = await db.query(text, params); await pause(); return r as never; } };
+    const a = buildServer({ db: slow, allowedOrigins: [], machines: { driver, relayUrl: RELAY, image: "img" } });
+    const pro = await user("pro");
+    const codes = (await Promise.all(Array.from({ length: 10 }, () => call(a, pro.token, "POST", "/v1/machines", {})))).map((r) => r.statusCode);
+    expect(codes.filter((c) => c === 201)).toHaveLength(MACHINE_LIMIT);
+    expect(codes.filter((c) => c === 409)).toHaveLength(10 - MACHINE_LIMIT);
+    expect(driver.machines.size).toBe(MACHINE_LIMIT);
+  });
+
+  it("limits how often one device may create or start, and nothing else", async () => {
+    const a = app();
+    const pro = await user("pro");
+    for (let i = 0; i < 20; i++) expect((await call(a, pro.token, "POST", "/v1/machines", { region: "mars" })).statusCode).toBe(400);
+    expect((await call(a, pro.token, "POST", "/v1/machines", {})).statusCode).toBe(429);
+    expect((await call(a, pro.token, "GET", "/v1/machines")).statusCode).toBe(200);
+    expect((await call(a, (await user("pro")).token, "POST", "/v1/machines", {})).statusCode).toBe(201);
+  });
+
+  it("answers 404 to create, start and scope while the switch is off, and still lets a machine be wound down", async () => {
+    const pro = await user("pro");
+    const id = (await call(app(), pro.token, "POST", "/v1/machines", {})).json().machine.id;
+    await db.query("update feature_flags set state = 'off' where key = 'cloud-machines'");
+    const a = app(); // a fresh one: switches are remembered for a few seconds
+    expect((await call(a, pro.token, "POST", "/v1/machines", {})).statusCode).toBe(404);
+    expect((await call(a, pro.token, "POST", `/v1/machines/${id}/start`)).statusCode).toBe(404);
+    expect((await call(a, pro.token, "PUT", `/v1/machines/${id}/scope`, { memory: true })).statusCode).toBe(404);
+    expect((await call(a, pro.token, "GET", "/v1/machines")).json().machines).toHaveLength(1);
+    expect((await call(a, pro.token, "POST", `/v1/machines/${id}/stop`)).statusCode).toBe(200);
+    expect((await call(a, pro.token, "DELETE", `/v1/machines/${id}`)).statusCode).toBe(204);
   });
 
   it("stops, starts, rescopes and deletes a machine, metering its hours", async () => {

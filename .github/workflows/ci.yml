@@ -2,18 +2,19 @@ name: CI
 
 # Two tiers (scripts/ci-scope.mjs decides which jobs each run needs):
 #
-#   pull_request   build, the speed contract and the loopback itests, gated by
-#                  the paths the PR touches. A change only to the native phone
-#                  apps (apps/ios, apps/android) skips all three: their own
-#                  workflows test them. `gate` here is what main requires;
-#                  there is no merge queue, so this is the last check before
-#                  main (decision 0059).
+#   pull_request   build, the speed contract, the loopback itests and the Linux
+#                  daemon job, gated by the paths the PR touches. A change only
+#                  to the native phone apps (apps/ios, apps/android) skips them
+#                  all, as their own workflows test them; the iPhone's golden
+#                  copies still run the daemon job, which compares them.
+#                  `gate` here is what main requires; there is no merge queue,
+#                  so this is the last check before main (decision 0059).
 #   schedule       nightly: every job on every OS (the Linux, Windows and macOS
 #                  daemon and capture), the speed contract and the itests.
 #                  Skipped when main has not moved.
 #
-# Platform builds run nightly rather than per change, here and in the iOS,
-# Android, installer and development-identity workflows. A `deploy:linux`,
+# Other platform builds run nightly rather than per change, here and in the iOS,
+# Android, installer and development-identity workflows. A
 # `deploy:windows`, `deploy:macos`, `deploy:ios` or `deploy:android` label opts
 # a single PR into that platform's runs (`ci:perf` forces the speed contract), and
 # `gate` waits for the runs a deploy label turns on in other workflows
@@ -57,6 +58,13 @@ jobs:
       # come back (Anthropic's third-party rules).
       - name: Claude compliance check
         run: node scripts/check-claude-compliance.mjs
+      # Every file the daemon keeps is a profile's or this computer's
+      # (crates/nekkod/src/profiles/); no new join onto the raw data folder.
+      - name: Data folder joins
+        run: node scripts/check-data-dir-joins.mjs
+      # Nekko's official plugin catalog (plugins/, #4338): each release is the bytes at its commit.
+      - name: Plugin catalog
+        run: node scripts/check-plugin-catalog.mjs
       - name: Skip a scheduled run when main has not moved
         id: fresh
         env:
@@ -119,20 +127,23 @@ jobs:
             apps/*/dist/
             apps/desktop/out/
           if-no-files-found: error
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       # Pinned to the v2 tag's commit (v2.9.2): the required job must not pick up
       # a moved tag unreviewed.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           # Keep this debug build separate from clippy/test and release caches.
           shared-key: ci-build
+      # Seconds here, or a red nightly for everyone.
+      - run: cargo fmt --all -- --check
       - run: cargo build -p nekkod --locked
       - run: npm test
       - run: npm run test:cli-package
       - run: npm run typecheck
 
   # The engine daemon (crates/). Real ptys on every platform the app ships on,
-  # since ConPTY and Unix ptys fail differently.
+  # since ConPTY and Unix ptys fail differently. Linux runs on every PR that
+  # touches what this tests; Windows and macOS with their label, or nightly.
   daemon:
     needs: scope
     if: needs.scope.outputs.run == 'true' && needs.scope.outputs.daemon_os != '[]'
@@ -144,15 +155,37 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      # The toolchain rust-toolchain.toml pins, with its rustfmt and clippy (#4253):
+      # dtolnay/rust-toolchain@stable overrode the pin with the newest stable, whose
+      # rustfmt rejects code the pinned one accepts.
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # Each check runs whatever the one before found. A line of formatting used to
+      # stop the job here, and the tests on Linux and Windows then didn't run for days.
       - if: runner.os == 'Linux'
         run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # Profiles' shell confinement (crates/nekko-tools/tests/confine_linux.rs)
+      # runs under bubblewrap. ubuntu-latest ships it (0.11.1 on 2026-12-10), so
+      # the install is a no-op that keeps the tests running if the image drops
+      # it. They skip where bwrap cannot start; NEKKO_EXPECT_BWRAP makes a skip
+      # a failure once this probe shows it can.
+      - if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          sudo apt-get install -y --no-install-recommends bubblewrap || { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends bubblewrap; }
+          if bwrap --unshare-pid --dev-bind / / --proc /proc -- /bin/true; then
+            echo "NEKKO_EXPECT_BWRAP=1" >> "$GITHUB_ENV"
+          else
+            echo "::notice::bubblewrap cannot start on this runner; the Linux confinement tests will skip"
+          fi
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Every crate, even after one fails: a failure in one crate must not hide the rest.
-      - run: cargo test --workspace --locked --no-fail-fast
+      - if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked --no-fail-fast
+      # Move to Trash against the real Trash, which `cargo test` skips so it never
+      # touches a developer's own. Windows can delete for good and call it done.
+      - if: ${{ !cancelled() && runner.os != 'macOS' }}
+        run: cargo test -p nekko-native --locked trash -- --include-ignored
 
   capture:
     needs: scope
@@ -170,7 +203,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Cache pinned native browser dependencies and build
         uses: actions/cache@v5
         with:
@@ -242,8 +275,8 @@ jobs:
       # The Local Web UI runs behind the engine daemon, as the desktop does; the
       # server finds this release build in target/ (so the terminal keypress
       # budget measures nekkod's pty and its /api/term socket).
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo build -p nekkod --release --locked
       # The web build comes from the `build` job (uploaded right after its
       # build:web, long before this release cargo build finishes). It is fetched
@@ -343,8 +376,8 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - run: npm run build:web
       - run: npm run build -w @nekko-agent/relay-server
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       # nekkod, and the stand-in sd-server the image turn runs on.
       - run: cargo build -p nekkod --examples --bins --locked
       - name: Hypergate (for the MCP HTTP transport)
@@ -388,7 +421,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - run: node scripts/third-party.mjs check
 
   gate:
@@ -396,16 +429,34 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 190
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+      # Ending a superseded run as cancelled, below.
+      actions: write
     steps:
+      # A newer push or label cancels this run, and `gate` then ended red with no test failed. It ends as
+      # cancelled instead: that still blocks the merge. Never skip or pass it here: a skipped required
+      # check counts as passed, and #3899 merged untested that way (#2470).
       - name: Every needed job passed
         env:
           RESULTS: ${{ toJSON(needs.*.result) }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.head_ref }}
         run: |
           echo "$RESULTS"
-          if echo "$RESULTS" | grep -Eq '"(failure|cancelled)"'; then
-            echo 'A required job failed or was cancelled.' >&2
-            exit 1
+          if ! echo "$RESULTS" | grep -Eq '"(failure|cancelled)"'; then exit 0; fi
+          if ! echo "$RESULTS" | grep -q '"failure"' && [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
+            newer=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f event=pull_request -f branch="$HEAD_REF" -F per_page=30 \
+              --jq "[.workflow_runs[] | select(.id > $GITHUB_RUN_ID)] | length") || newer=0
+            if [ "$newer" -gt 0 ] && gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/force-cancel"; then
+              echo 'A newer CI run replaced this one; ending it as cancelled.'
+              sleep 120
+            fi
           fi
+          echo 'A required job failed or was cancelled.' >&2
+          exit 1
       # Every PR: an iOS change needs Native iOS with or without `deploy:ios` (#3094).
       - uses: actions/checkout@v7
         if: github.event_name == 'pull_request'
@@ -417,6 +468,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
+          # Repository variable: 'off' makes Native iOS advisory (it still runs and reports) while its suite is repaired.
+          NATIVE_IOS_BLOCKING: ${{ vars.NATIVE_IOS_BLOCKING }}
         run: node scripts/ci-label-gate.mjs pr --pr "$PR" --sha "$SHA"
       - name: File the scheduled failure
         if: failure() && github.event_name == 'schedule'

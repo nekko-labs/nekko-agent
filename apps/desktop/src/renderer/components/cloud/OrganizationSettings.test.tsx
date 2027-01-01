@@ -5,7 +5,7 @@ import type { CloudStatus, FleetComputerView, FleetList, OrgDetail, OrgSummary }
 import { OrganizationView, type OrgViewProps } from './OrganizationSettings.js';
 import { Toggle } from '../primitives/Toggle.js';
 import {
-  FLEET_FAST_PATH, FLEET_POLL_CONNECTED_MS, FLEET_POLL_MS, canManage, canOpen, fleetPollMs, lastSeen, loadFleet, loadOrgs, openOnComputer, orgErrorText, orgGate, orgListErrorText, reachNote, relayPresenceKey, runnerLines, setSharing, sortComputers, splitModels,
+  FLEET_FAST_PATH, FLEET_POLL_CONNECTED_MS, FLEET_POLL_MS, ROWS_SHOWN, canManage, canOpen, findRows, fleetPollMs, lastSeen, loadFleet, loadOrgs, openOnComputer, orgErrorText, orgGate, orgListErrorText, reachNote, relayPresenceKey, runnerLines, setSharing, sortComputers, splitModels,
   type FleetOpenApi, type OrgApi,
 } from './orgModel.js';
 
@@ -85,17 +85,30 @@ describe('Organization section gating', () => {
   });
 });
 
+it('says how many of the fleet’s computers are on, and counts each model once', () => {
+  const c = (deviceId: string, online: boolean, models: string[]) => ({ deviceId, name: deviceId, os: 'windows', arch: 'x64', appVersion: '1', online, seenAt: null, you: deviceId === 'a', verified: true, models: models.map((label) => ({ id: label, label })) });
+  const out = html(props({ fleet: { computers: [c('a', true, ['Gemma 4']), c('b', true, ['Gemma 4', 'Qwen 3']), c('d', false, ['Llama 4'])] } as never }));
+  const section = out.slice(out.indexOf('data-testid="fleet-banner"'), out.indexOf('</section>'));
+  const banner = Array.from(section.matchAll(/>([^<]+)/g), (m) => m[1]).join('');
+  expect(banner).toContain('2 of 3 online');
+  expect(banner).toContain('models to use2');
+});
+
 describe('No organization yet', () => {
   it('offers to create one', () => {
     const out = html(props({ detail: null }));
-    expect(out).toContain('Create a fleet');
-    expect(out).not.toContain('Fleet name');
+    expect(out).toContain('No fleet yet');
+    expect(out).toContain('Fleet name');
+    expect(out).toContain('value="Home"');
+    // The page is the form: it has nothing to cancel, and opening it must not take the focus.
+    expect(out).not.toContain('>Cancel<');
+    expect(out).not.toContain('autofocus');
     expect(out).not.toContain('Share this computer');
   });
 
-  it('keeps Create a fleet available when a selected fleet cannot load or when a fleet already exists', () => {
-    expect(html(props())).toContain('Create a fleet');
-    expect(html(props({ detail: null, orgs: [org()], error: "That organization wasn't found." }))).toContain('Create a fleet');
+  it('keeps a way to make a fleet when a selected fleet cannot load or when a fleet already exists', () => {
+    expect(html(props())).toContain('New fleet');
+    expect(html(props({ detail: null, orgs: [org()], error: "That organization wasn't found." }))).toContain('New fleet');
   });
 
   it('distinguishes an unavailable cloud from an empty list', () => {
@@ -408,5 +421,38 @@ describe('the Computers list refresh pace', () => {
     const withBoth = relayPresenceKey(status({ connected: true, online: [{ dev: 'p2', kind: 'phone' }, { dev: 'p1', kind: 'computer' }] }));
     expect(new Set(['', alone, withPhone, withBoth]).size).toBe(4);
     expect(withBoth).toBe('p1,p2');
+  });
+});
+
+describe('A fleet with thousands of computers and people (#5857)', () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => computer({ deviceId: `d${i}`, name: `pc-${String(i).padStart(4, '0')}`, ownerEmail: `p${i}@example.com` }));
+  const rows = (out: string) => out.split('data-testid="org-computer"').length - 1;
+
+  it('draws one page of a long list with a find field, and leaves a short one plain', () => {
+    const long = html(props({ fleet: fleet(many(5000)) }));
+    expect(rows(long)).toBe(ROWS_SHOWN);
+    expect(long).toContain('Find a computer');
+    expect(long).toContain(`${ROWS_SHOWN} of 5000`);
+    const short = html(props({ fleet: fleet(many(ROWS_SHOWN)) }));
+    expect(rows(short)).toBe(ROWS_SHOWN);
+    expect(short).not.toContain('Find a computer');
+  });
+
+  it('does the same for members and sent invitations', () => {
+    const members = Array.from({ length: 300 }, (_, i) => ({ userId: `u${i}`, email: `p${i}@example.com`, role: 'member' as const, addedAt: '', you: i === 0 }));
+    const invites = Array.from({ length: 300 }, (_, i) => ({ id: `i${i}`, email: `new${i}@example.com`, role: 'member' as const, createdAt: '', expiresAt: '' }));
+    const out = html(props({ detail: org({ members, invites }) }));
+    expect(out).toContain('Find a member');
+    expect(out).toContain('Find an invitation');
+    expect(out).toContain('p49@example.com');
+    expect(out).not.toContain('p50@example.com');
+  });
+
+  it('finds by every word, anywhere in the list', () => {
+    const list = many(5000);
+    const text = (c: FleetComputerView) => `${c.name} ${c.ownerEmail}`;
+    expect(findRows(list, 'P4321@ PC', text, 50)).toMatchObject({ total: 1, rows: [{ deviceId: 'd4321' }] });
+    expect(findRows(list, 'zebra', text, 50)).toEqual({ rows: [], total: 0 });
+    expect(findRows(list, ' ', text, 50).total).toBe(5000);
   });
 });

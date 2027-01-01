@@ -17,7 +17,7 @@ struct SplashView: View {
     /// the launch builds the cat and holds it; the resume holds the cat.
     var ready = true
     var onDone: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     /// Built and waiting: nothing changes, so no redraws.
     @State private var held = false
     @State private var faded = false

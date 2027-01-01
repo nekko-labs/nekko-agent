@@ -131,3 +131,15 @@ export interface NetworkVisibilityStatus {
   /** Why it isn't advertising, in words for the settings card. */
   error?: string;
 }
+
+/** A feature that can make Windows or macOS ask about network access. */
+export type NetworkAskListener = 'local-relay' | 'network-visibility' | 'api-server-lan' | 'model-server-lan' | 'runner-router';
+
+/** Features held back until the person has read why the system is about to ask (`networkAsk:status`). */
+export interface NetworkAskStatus {
+  /** Which system asks; Windows when absent. */
+  system?: 'windows' | 'macos' | (string & {});
+  waiting: NetworkAskListener[];
+  /** Those of them put off with Not now. */
+  later: NetworkAskListener[];
+}

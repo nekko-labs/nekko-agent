@@ -7,7 +7,7 @@ vi.mock('../../store.js', async (original) => {
   return { ...actual, useStore: Object.assign((selector: (s: ReturnType<typeof actual.useStore.getState>) => unknown) => selector(actual.useStore.getState()), actual.useStore) };
 });
 import type { ChatMessage, TurnStats } from '@nekko-agent/shared';
-import { TurnStatsLine, turnStatsParts } from './TurnStatsLine.js';
+import { TurnStatsLine, turnStatsParts, turnStatsRows, turnStatsTitle } from './TurnStatsLine.js';
 import { MessageBubble } from './MessageBubble.js';
 import { ModelPicker } from './ModelPicker.js';
 import { fmtTok, toTranscriptRows } from './transcript.js';
@@ -33,6 +33,20 @@ describe('reply stats in the transcript', () => {
     expect(html).toContain('12,000 cache read');
     expect(html).toContain('Prompt cache: 88% of the input reused, not computed again');
     expect(html).not.toContain('Reply stats');
+  });
+
+  it('gives the hover detail one row per measurement, each with its icon', () => {
+    const rows = turnStatsRows(stats);
+    expect(rows.map((r) => r.text)).toEqual([
+      'Model: gpt-6.1-sol (chatgpt)', 'Effort: high', 'Input: 1,500 new + 12,000 cache read + 0 cache write',
+      'Prompt cache: 88% of the input reused, not computed again', 'Output: 640', '3 model calls, 2 tool steps',
+    ]);
+    expect(new Set(rows.map((r) => r.icon)).size).toBe(rows.length);
+    // No effort and no cache reads: those rows go, not shown empty.
+    expect(turnStatsRows({ ...stats, effort: undefined, cacheReadTokens: undefined }).map((r) => r.text.split(':')[0])).toEqual(['Model', 'Input', 'Output', '3 model calls, 2 tool steps']);
+    const codeMode = { toolsWrapped: 4, schemaTokensPerCall: 100, schemaTokensSaved: 300, resultTokensSaved: 0, searchTokens: 0, tokensSaved: 300, runs: 1, toolCalls: 1 };
+    expect(turnStatsRows({ ...stats, codeMode }).at(-1)?.sub).toHaveLength(3);
+    expect(turnStatsTitle({ ...stats, codeMode })).toContain('\n  Tool lookups: −0');
   });
 
   it('says what code mode saved, and spells the estimate out on hover', () => {

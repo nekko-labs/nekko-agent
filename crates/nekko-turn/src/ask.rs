@@ -12,7 +12,7 @@ fn trimmed_str(v: Option<&Value>) -> String {
 }
 
 /// Options as written, as plain strings, or as objects missing a label.
-fn normalize_options(value: Option<&Value>) -> Vec<Value> {
+fn normalize_options(value: Option<&Value>, allow_actions: bool) -> Vec<Value> {
     let Some(Value::Array(list)) = value else { return Vec::new() };
     let mut out = Vec::new();
     for o in list {
@@ -33,7 +33,7 @@ fn normalize_options(value: Option<&Value>) -> Vec<Value> {
         if !description.is_empty() {
             opt.insert("description".into(), json!(description));
         }
-        if let Some(action) = normalize_action(o.get("action")) {
+        if let Some(action) = allow_actions.then(|| normalize_action(o.get("action"))).flatten() {
             opt.insert("action".into(), action);
         }
         out.push(Value::Object(opt));
@@ -70,7 +70,8 @@ pub fn parse_ask_request(call_id: &str, input: &Value, now: u64) -> Result<Value
         if question.is_empty() {
             return Err(format!("Question {} has no `question` text.", i + 1));
         }
-        let options = normalize_options(q.get("options"));
+        // A schema-filled option is not a folder request. Require an explicit reason on this page.
+        let options = normalize_options(q.get("options"), !trimmed_str(q.get("environmentReason")).is_empty());
         if options.len() < 2 {
             return Err(format!(
                 "Question {} (\"{}\") needs at least 2 `options`. Ask a question worth a choice, or just do the work.",
@@ -139,10 +140,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn gpt_filled_actions_do_not_turn_ordinary_answers_into_folder_requests() {
+        let input = json!({ "questions": [
+            { "question": "Where did you start the draft?", "options": [
+                { "label": "New on iPhone", "action": { "kind": "pickFolder", "path": "" } },
+                { "label": "Existing chat", "action": { "kind": "pickFolder", "path": "" } }
+            ] },
+            { "question": "Which project should I use?", "environmentReason": "The checkout is missing.", "options": [
+                { "label": "Choose the folder", "action": { "kind": "pickFolder" } },
+                { "label": "Continue without it" }
+            ] },
+            { "question": "What should New do?", "environmentReason": "  ", "options": [
+                { "label": "Open a draft", "action": { "kind": "pickFolder", "path": "" } },
+                { "label": "Open a menu", "action": { "kind": "pickFolder", "path": "" } }
+            ] }
+        ] });
+        let req = parse_ask_request("c", &input, 0).unwrap();
+        let questions = req["questions"].as_array().unwrap();
+        for i in [0, 2] {
+            assert!(questions[i]["options"].as_array().unwrap().iter().all(|opt| opt.get("action").is_none()));
+        }
+        assert_eq!(questions[1]["options"][0]["action"]["kind"], "pickFolder");
+        assert!(questions[1]["options"][1].get("action").is_none());
+    }
+
+    #[test]
     fn option_actions_match_the_shared_parser() {
         let input = json!({ "questions": [{
             "header": "Project",
             "question": "Where is hypergate?",
+            "environmentReason": "The Hypergate checkout is not in this chat's folders.",
             "options": [
                 { "label": "Search this computer" },
                 { "label": "Use it", "action": { "kind": "addFolder", "path": " /code/hypergate " } },

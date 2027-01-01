@@ -17,6 +17,8 @@ let app: ReturnType<typeof buildServer>;
 let calls: { method: string; path: string; body: string; idem?: string }[];
 let balanceFails: boolean;
 let customers: number;
+/** What the fake Stripe answers for a customer's paid invoices. */
+let paid: { amount_paid: number }[];
 
 const fakeFetch: typeof fetch = async (input, init) => {
   const url = new URL(String(input));
@@ -25,6 +27,8 @@ const fakeFetch: typeof fetch = async (input, init) => {
   calls.push({ method, path: url.pathname, body: method === "GET" ? url.search : String(init?.body ?? ""), idem: headers["idempotency-key"] });
   const json = (status: number, b: unknown) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
   if (method === "GET" && url.pathname === "/v1/prices/price_pro") return json(200, { unit_amount: 999, currency: "usd", recurring: { interval: "month" } });
+  if (method === "GET" && url.pathname === "/v1/invoices") return json(200, { data: paid });
+  if (method === "GET" && url.pathname === "/v1/subscriptions") return json(200, { data: [] });
   if (method === "POST" && url.pathname === "/v1/customers") return json(200, { id: `cus_new${++customers}` });
   if (method === "POST" && url.pathname === "/v1/checkout/sessions") return json(200, { url: "https://checkout.stripe.com/c/1" });
   if (method === "POST" && url.pathname.endsWith("/balance_transactions")) return balanceFails ? json(500, { error: { message: "down" } }) : json(200, { id: "cbtxn_1" });
@@ -36,6 +40,7 @@ beforeEach(async () => {
   await migrate(db, undefined, { lock: false });
   calls = [];
   balanceFails = false;
+  paid = [];
   customers = 0;
   app = buildServer({ db, allowedOrigins: [], publicUrl: "https://api.test", stripe: new Stripe({ secretKey: "sk_test", webhookSecret: WHSEC, prices: { pro: "price_pro" }, settings: TERMS, fetch: fakeFetch }) });
   await db.query("insert into feature_flags (key, state) values ('billing', 'on')");
@@ -128,6 +133,27 @@ describe("attribution", () => {
     const { code } = await pair();
     const paying = await user({ plan: "pro" });
     expect(await attribute(db, paying.id, code, TERMS)).toBe("already");
+  });
+});
+
+describe("who counts as a new customer", () => {
+  const invite = async (token: string, code: string) => (await call(token, "PUT", "/v1/referrals/attribution", { code })).json();
+
+  it("refuses an account that paid before and is on Free again, not one that only had a trial", async () => {
+    const { code } = await pair();
+    const former = await user({ customer: "cus_former" });
+    paid = [{ amount_paid: 0 }, { amount_paid: 2000 }];
+    expect(await invite(former.token, code)).toEqual({ result: "already" });
+    paid = [{ amount_paid: 0 }];
+    expect(await invite(former.token, code)).toEqual({ result: "attributed" });
+  });
+
+  it("refuses two accounts inviting each other", async () => {
+    const { referrer, friend } = await pair();
+    await db.query("update users set plan = 'pro' where id = $1", [friend.id]);
+    const back = (await call(friend.token, "GET", "/v1/referrals/me")).json().code as string;
+    await db.query("update users set plan = 'free' where id = $1", [referrer.id]);
+    expect(await invite(referrer.token, back)).toEqual({ result: "already" });
   });
 });
 

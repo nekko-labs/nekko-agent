@@ -1,5 +1,6 @@
 import { BrowserWindow, desktopCapturer, systemPreferences } from 'electron';
 import { hwndFromSourceId, printWindowCapture, type PrintWindowResult } from './printWindowCapture.js';
+import { SCREEN_ACCESS_ASKED, type ScreenAccessState } from '../screenAccess.js';
 
 /** Raised inside the recorder page when WGC refuses the window, so the fallback can tell it apart. */
 const REFUSED_MARKER = 'NEKKO_CAPTURE_REFUSED';
@@ -16,7 +17,17 @@ export function __setPrintWindow(fn: (hwnd: string) => Promise<PrintWindowResult
  */
 export const SCREEN_RECORDING_REFUSED = 'macOS has not given Nekko Agent Screen Recording access, so other apps\' windows cannot be listed or captured. Open System Settings > Privacy & Security > Screen & System Audio Recording and turn on Nekko Agent. If it already looks on, remove it with the minus button and turn it on again when macOS asks, then quit and reopen Nekko Agent';
 
-async function listWindowSources() {
+/**
+ * The Screen Recording gate (`main/screenAccess.ts`), set by main at startup.
+ * Without one (tests, other shells) the listing goes straight to the OS as before.
+ */
+let screenGate: ((sessionId: string) => ScreenAccessState) | null = null;
+export function setScreenGate(gate: ((sessionId: string) => ScreenAccessState) | null): void { screenGate = gate; }
+
+async function listWindowSources(sessionId: string) {
+  // Never let the listing make macOS ask by itself: the chat asks first (`screenAccess.ts`).
+  const access = screenGate?.(sessionId) ?? 'granted';
+  if (access !== 'granted') throw new Error(access === 'ask' ? SCREEN_ACCESS_ASKED : SCREEN_RECORDING_REFUSED);
   try {
     return await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: false });
   } catch (e) {
@@ -37,7 +48,7 @@ export async function captureWindow(sessionId: string, input: Record<string, unk
     let windows: { id: string; title: string }[];
     let warning: string | undefined;
     try {
-      windows = (await listWindowSources()).map((s) => ({ id: s.id, title: s.name }));
+      windows = (await listWindowSources(sessionId)).map((s) => ({ id: s.id, title: s.name }));
     } catch (e) {
       // The chat's own hidden browser needs no OS permission: still offer it.
       if (!owned) throw e;
@@ -69,7 +80,7 @@ export async function captureWindow(sessionId: string, input: Record<string, unk
     // session, so a fresh one per capture leaked. `recording` serializes
     // captures and the finally block clears the grant, so sharing is safe.
     win = new BrowserWindow({ show: false, focusable: false, skipTaskbar: true, width: 1, height: 1, webPreferences: { partition: 'nekko-capture', sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
-    const source = (await listWindowSources()).find((s) => s.id === id && s.name === title);
+    const source = (await listWindowSources(sessionId)).find((s) => s.id === id && s.name === title);
     if (!source) throw new Error('Selected window disappeared; list windows again');
     // Only this isolated, temporary recorder gets a display-media grant. It
     // never opens remote content, exposes a preload, or requests audio.

@@ -37,6 +37,8 @@ public struct PhoneChat: Codable, Equatable, Sendable, Identifiable {
     public var archivedAt: Int64?
     public var pinned = false
     public var messages: [PhoneMessage] = []
+    /// Two languages: every message is what one of two people said, answered with its translation (`Session.interpret`).
+    public var interpret: Interpret?
 
     public init(id: String, title: String, providerId: String, modelId: String, createdAt: Int64) {
         self.id = id
@@ -99,6 +101,8 @@ public final class PhoneChats {
     private let http: PhoneHTTP
     private let now: () -> Int64
     private let newId: () -> String
+    @ObservationIgnored public var onAcceptedSend: (() -> Void)?
+    @ObservationIgnored public var onReplyCompleted: (() -> Void)?
     @ObservationIgnored private var attempts: [String: String] = [:]
     @ObservationIgnored private var providerEpoch: [String: UUID] = [:]
     @ObservationIgnored private var modelLoads: [String: UUID] = [:]
@@ -375,6 +379,7 @@ public final class PhoneChats {
         guard available, !text.isEmpty || !images.isEmpty, !running.contains(chatId), let i = index(chatId) else { return }
         chats[i].messages.append(PhoneMessage(id: newId(), role: .user, text: text, at: now(), images: images))
         chats[i].archivedAt = nil
+        onAcceptedSend?()
         reply(chatId)
     }
 
@@ -389,6 +394,13 @@ public final class PhoneChats {
     public func stop(_ chatId: String) {
         tasks[chatId]?.cancel()
         if let answer = attempts[chatId] { finish(chatId, answer, error: String(localized: "Stopped.")) }
+    }
+
+    /// Turns translation on, or off with nil.
+    public func setInterpret(_ chatId: String, _ pair: Interpret?) {
+        guard let i = index(chatId), chats[i].interpret != pair else { return }
+        chats[i].interpret = pair
+        save()
     }
 
     /// Run the chat on another of this iPhone's providers or models from its next message on.
@@ -458,7 +470,11 @@ public final class PhoneChats {
     private func reply(_ chatId: String) {
         guard let i = index(chatId) else { return }
         let chat = chats[i]
-        let history = chat.messages
+        // The chat keeps what was said; only the model sees it framed, as on the computer.
+        var history = chat.messages
+        if let pair = chat.interpret, let last = history.indices.last, history[last].role == .user, !history[last].text.isEmpty {
+            history[last].text = pair.framed(history[last].text)
+        }
         let answerId = newId()
         chats[i].messages.append(PhoneMessage(id: answerId, role: .assistant, text: "", at: now()))
         chats[i].messages[chats[i].messages.count - 1].incomplete = true
@@ -552,6 +568,7 @@ public final class PhoneChats {
         if let j = chats[i].messages.lastIndex(where: { $0.id == answerId }) {
             chats[i].messages[j].error = error ?? (chats[i].messages[j].text.isEmpty ? "The provider returned no text. Try another model." : nil)
             chats[i].messages[j].incomplete = false
+            if chats[i].messages[j].error == nil { onReplyCompleted?() }
         }
         chats[i].updatedAt = now()
         save()
@@ -616,6 +633,17 @@ extension PhoneChats {
         chat.messages = [PhoneMessage(id: "reply", role: .assistant,
             text: "# Markdown works\n\n**Bold**, _italic_, and `code`.\n\n- First item\n- Second item\n\n| Feature | State |\n| --- | --- |\n| Markdown | Ready |", at: 0)]
         chats = [chat]
+    }
+
+    /// Enough chats on this iPhone to scroll, which pin with no computer behind them (the chat list's swipe, #4684).
+    public func seedListFixture() {
+        available = true
+        let at = now()
+        chats = (1...20).map { n in
+            var chat = PhoneChat(id: "\(PhoneProviders.chatPrefix)list-\(n)", title: "Phone chat \(n)", providerId: "fixture", modelId: "fixture", createdAt: at - Int64(n) * 60_000)
+            chat.messages = [PhoneMessage(id: "m\(n)", role: .user, text: "Hello", at: at - Int64(n) * 60_000)]
+            return chat
+        }
     }
 }
 #endif

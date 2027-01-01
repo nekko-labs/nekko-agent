@@ -53,7 +53,7 @@ describe('Monitors, carried over from Simple and Detailed', () => {
     expect(dock.show).toBe(true);
     expect(dock.simpleShow).toBe(false);
     mode.expert = false;
-    expect(render(dock).html).toMatch(/^<div class="monitors-dock-collapsed"/);
+    expect(render(dock).html).toBe('');
     mode.expert = true;
     expect(render(dock).html).toContain('aria-label="Monitors"');
     expect(sanitizeMonitorsDock({ ...dock, simpleShow: true }).simpleShow).toBe(true);

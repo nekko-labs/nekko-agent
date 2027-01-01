@@ -84,6 +84,16 @@ export interface AutomationTask {
   lastRunLowPriority?: boolean;
   /** How long the last run waited for the policy, when it did. */
   lastRunWaitedMs?: number;
+  /**
+   * Made by the app for the person, not by them, such as `whatIDid.day`: the
+   * Automations page lists these apart, under System automations.
+   */
+  system?: string;
+  /**
+   * A digest of the last this many ms of chats is appended to each run's
+   * prompt, and each run writes in a fresh chat (`digest.rs`).
+   */
+  digestMs?: number;
 }
 
 /** Fields accepted when creating a task. */
@@ -99,6 +109,8 @@ export interface NewTask {
   keepAlive?: KeepAlive;
   condition?: string;
   runPolicy?: AutomationRunPolicy;
+  system?: string;
+  digestMs?: number;
 }
 
 /** A human label for a task's schedule/cadence. */

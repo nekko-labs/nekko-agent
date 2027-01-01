@@ -15,6 +15,17 @@ class WireTest {
         assertEquals(2L, SessionSummary.from(json("""{"id":"chat","activeWatchCount":2}"""))!!.activeWatchCount)
     }
 
+    @Test fun `background watchers are counted apart and together`() {
+        val both = SessionSummary.from(json("""{"id":"chat","activeWatchCount":2,"backgroundWatchCount":1}"""))!!
+        assertEquals(listOf(2L, 1L, 3L), listOf(both.activeWatchCount, both.backgroundWatchCount, both.watching))
+        assertEquals(0L, SessionSummary.from(json("""{"id":"chat"}"""))!!.watching)
+    }
+
+    @Test fun `background task news changes the list as a turn ending does`() {
+        val expected = mapOf("done" to true, "session_meta" to true, "claude_code_background" to true, "text" to false, "something_new" to false)
+        expected.forEach { (type, changes) -> assertEquals(type, changes, AgentEvent.from(json("""{"sessionId":"s","type":"$type"}"""))!!.changesList) }
+    }
+
     private fun json(s: String) = WireJson.parseToJsonElement(s)
 
     /** Every channel the phone calls must exist in the shared IPC contract. */
@@ -22,7 +33,7 @@ class WireTest {
         val ipc = File(System.getenv("NEKKO_REPO_ROOT") ?: "../../..", "packages/shared/src/ipc.ts")
         if (!ipc.exists()) return // running outside the monorepo
         val text = ipc.readText()
-        for (ch in Channels.ALL + Events.AGENT_EVENT) assertTrue("missing $ch in ipc.ts", text.contains("'$ch'"))
+        for (ch in Channels.ALL + Events.AGENT_EVENT + Events.NOTEBOOK_CHANGED) assertTrue("missing $ch in ipc.ts", text.contains("'$ch'"))
     }
 
     @Test fun `phone changes decode hunks, hidden, binary and too-large files`() {
@@ -125,8 +136,8 @@ class WireTest {
         // A chat filed under a folder the computer no longer has falls back to General, like the desktop.
         assertEquals(listOf("g1", "lost"), groups[0].active.map { it.id })
         assertEquals(listOf("g2"), groups[0].archived.map { it.id })
-        // Dragged order first, then the most recent; completed by when they were completed.
-        assertEquals(listOf("p3", "p2", "p1"), groups[1].active.map { it.id })
+        // Most recent first, whatever was dragged on the computer; completed by when they were completed.
+        assertEquals(listOf("p2", "p1", "p3"), groups[1].active.map { it.id })
         assertEquals(listOf("p5", "p4"), groups[1].archived.map { it.id })
         // An empty folder is still listed; an empty General is not.
         assertTrue(groups[2].active.isEmpty() && groups[2].archived.isEmpty())
@@ -228,7 +239,7 @@ class WireTest {
         val channels = policy["channels"].arr()!!.map { (it as kotlinx.serialization.json.JsonPrimitive).content }.toSet()
         for (ch in Channels.ALL) assertTrue("the computer refuses $ch from a phone", ch in channels)
         val keys = policy["settingsKeys"].arr()!!.map { (it as kotlinx.serialization.json.JsonPrimitive).content }.toSet()
-        val patch = PcSettings.patch(PcSettings.ChatMode.YOLO, PcSettings.ChatAction.DELETE, skipConfirm = true)
+        val patch = PcSettings.patch(PcSettings.ChatMode.YOLO, PcSettings.ChatAction.DELETE, skipConfirm = true, tone = PhoneTone.CONCISE)
         for (k in patch.keys) assertTrue("the computer refuses setting $k from a phone", k in keys)
         val modes = policy["chatModes"].arr()!!.map { (it as kotlinx.serialization.json.JsonPrimitive).content }.toSet()
         for (m in PcSettings.ChatMode.entries) assertTrue("the computer refuses chat mode ${m.wire} from a phone", m.wire in modes)

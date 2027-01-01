@@ -3,7 +3,7 @@
 //! the pure `nekko_runner::Signals`. Sources, all public and on-device:
 //! input idle time and power from `nekko_machine`'s activity sampler; CPU and
 //! memory from its system stats (minus the job VMs' own processes); thermal
-//! state, Low Power Mode and memory pressure from `nekko-vm host`; the egress
+//! state, Low Power Mode, memory pressure and the screen lock from `nekko-vm host`; the egress
 //! interface from `nekko-vm egress`; the network from the router's hardware
 //! address (`lan.rs`); pending security updates from `softwareupdate` (`updates.rs`).
 
@@ -32,6 +32,8 @@ pub struct HostState {
     pub thermal: Thermal,
     pub low_power_mode: bool,
     pub memory: Pressure,
+    /// macOS neither saves nor restores a VM while the screen is locked.
+    pub screen_locked: bool,
 }
 
 #[derive(Deserialize)]
@@ -40,12 +42,18 @@ struct HostLine {
     thermal: Thermal,
     low_power_mode: bool,
     memory_pressure: Pressure,
+    screen_locked: bool,
 }
 
 /// One line of the helper's `host` output; `None` if it does not parse.
 pub fn parse_host_state(line: &str) -> Option<HostState> {
     let l: HostLine = serde_json::from_str(line).ok()?;
-    Some(HostState { thermal: l.thermal, low_power_mode: l.low_power_mode, memory: l.memory_pressure })
+    Some(HostState {
+        thermal: l.thermal,
+        low_power_mode: l.low_power_mode,
+        memory: l.memory_pressure,
+        screen_locked: l.screen_locked,
+    })
 }
 
 /// Everything read from the Mac in one tick.
@@ -76,8 +84,12 @@ pub struct MacState {
 
 pub fn signals_for(m: &MacState, s: &RunnerSettings) -> Signals {
     // Benign without a host line: `host_known` is false then, which holds new VMs.
-    let host =
-        m.host.unwrap_or(HostState { thermal: Thermal::Nominal, low_power_mode: false, memory: Pressure::Normal });
+    let host = m.host.unwrap_or(HostState {
+        thermal: Thermal::Nominal,
+        low_power_mode: false,
+        memory: Pressure::Normal,
+        screen_locked: false,
+    });
     let egress = m.egress.as_ref();
     Signals {
         idle_seconds: m.idle_seconds,

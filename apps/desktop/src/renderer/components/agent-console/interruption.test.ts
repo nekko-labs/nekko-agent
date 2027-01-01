@@ -1,5 +1,31 @@
-import { describe, expect, it } from 'vitest';
-import { describeInterruption, formatResetTime, shouldShowPersistedInterruption, reconcileInterruptionNotice, savedTurnFailure, subagentResumeRequest, PERSISTED_INTERRUPTION } from './interruption.js';
+import { CHATGPT_SIGN_IN_REQUIRED, isChatGptSignInRequired } from '../providers/chatGptSignIn.js';
+import { describe, expect, it, test } from 'vitest';
+import type { ProviderConfig } from '@nekko-agent/shared';
+import { describeInterruption, formatResetTime, shouldShowPersistedInterruption, reconcileInterruptionNotice, savedTurnFailure, subagentResumeRequest, PERSISTED_INTERRUPTION, usageLimitToastContext } from './interruption.js';
+
+describe('usageLimitToastContext', () => {
+  const message = "You've hit your 5-hour limit · resets 2:10pm (Asia/Tokyo) · out of usage credits";
+  const event = { type: 'error', message, sessionId: 'chat' } as const;
+  const at = 1_000;
+  const providers: ProviderConfig[] = [
+    { id: 'chatgpt', kind: 'chatgpt', label: 'ChatGPT (subscription) · Work', baseUrl: '', enabled: true },
+    { id: 'claude', kind: 'claude-code', label: 'Claude subscription', baseUrl: '', enabled: true,
+      account: { signedIn: true, email: 'fixture@example.com', scope: 'organization', name: 'Acme', plan: 'team' } },
+  ];
+
+  it('names only the provider attached to the failed turn, including a known Claude plan', () => {
+    expect(usageLimitToastContext({ ...event, providerId: 'claude' }, providers, at))
+      .toEqual({ at, providerId: 'claude', label: 'Claude · Acme · Team' });
+    expect(usageLimitToastContext({ ...event, providerId: 'chatgpt' }, providers, at))
+      .toEqual({ at, providerId: 'chatgpt', label: 'ChatGPT (subscription) · Work' });
+  });
+
+  it('does not guess on older hosts, missing providers, or unrelated errors', () => {
+    expect(usageLimitToastContext(event, providers, at)).toEqual({ at });
+    expect(usageLimitToastContext({ ...event, providerId: 'gone' }, providers, at)).toEqual({ at, providerId: 'gone' });
+    expect(usageLimitToastContext({ ...event, message: 'Context window limit reached' }, providers, at)).toBeUndefined();
+  });
+});
 
 describe('subagentResumeRequest', () => {
   it('names the subagent and why it stopped, and asks the parent to resume it', () => {
@@ -17,7 +43,15 @@ describe('describeInterruption', () => {
       title: 'Reply paused',
       reason: 'You stopped this reply.',
     });
-    expect(describeInterruption('Stopped', true).detail).toContain('Retry picks up from here');
+    expect(describeInterruption('Stopped', true).detail).toContain('Continue picks up from here');
+    expect(describeInterruption('Stopped', false).detail).toContain('Continue sends your message again');
+  });
+
+  it('continues a reply nothing went wrong with, and retries a failed one', () => {
+    expect(describeInterruption('Stopped', true).continues).toBe(true);
+    expect(describeInterruption(PERSISTED_INTERRUPTION, true).continues).toBe(true);
+    expect(describeInterruption('HTTP 500', true)).toMatchObject({ continues: false });
+    expect(describeInterruption('HTTP 500', true).detail).toContain('Retry picks up from here');
   });
 
   it('names a context overflow as out of context, in the paused colour, and says it carries on', () => {
@@ -62,7 +96,7 @@ describe('describeInterruption', () => {
   });
 
   it('only promises continuation when progress can be resumed', () => {
-    const result = describeInterruption('Stopped', false);
+    const result = describeInterruption('HTTP 500', false);
     expect(result.detail).toContain('No resumable progress was saved');
     expect(result.detail).not.toContain('Retry picks up');
   });
@@ -137,4 +171,18 @@ describe('formatResetTime', () => {
     expect(formatResetTime(new Date(2026, 10, 16, 9, 30).getTime(), now, 'en-US')).toBe('Mon 9:30 AM');
     expect(formatResetTime(new Date(2026, 10, 25, 10, 0).getTime(), now, 'en-US')).toBe('Nov 25 10:00 AM');
   });
+});
+
+
+test('ChatGPT reconnect is scoped to an enabled ChatGPT account and a confirmed rejection', () => {
+  const chatgpt = { kind: 'chatgpt', enabled: true } as const;
+  expect(isChatGptSignInRequired(chatgpt, CHATGPT_SIGN_IN_REQUIRED)).toBe(true);
+  expect(isChatGptSignInRequired({ ...chatgpt, enabled: false }, CHATGPT_SIGN_IN_REQUIRED)).toBe(false);
+  expect(isChatGptSignInRequired({ ...chatgpt, kind: 'openai' }, CHATGPT_SIGN_IN_REQUIRED)).toBe(false);
+  expect(isChatGptSignInRequired(chatgpt, undefined)).toBe(false);
+  expect(describeInterruption(CHATGPT_SIGN_IN_REQUIRED, false, 'ChatGPT', 'chatgpt').signInExpired).toBe(true);
+  for (const message of ['chatgpt 403: unauthorized for this workspace', 'chatgpt 503: session expired at gateway', 'chatgpt 429: token_expired']) {
+    expect(isChatGptSignInRequired(chatgpt, message)).toBe(false);
+    expect(describeInterruption(message, false, 'ChatGPT', 'chatgpt').signInExpired).toBe(false);
+  }
 });

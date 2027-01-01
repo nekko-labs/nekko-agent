@@ -2,6 +2,7 @@ package com.nekko.android.voice
 
 import com.nekko.android.data.Caller
 import com.nekko.protocol.Channels
+import com.nekko.protocol.Interpret
 import com.nekko.protocol.VoiceInstall
 import com.nekko.protocol.wavArg
 import kotlinx.coroutines.CancellationException
@@ -19,6 +20,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.util.concurrent.atomic.AtomicInteger
@@ -49,6 +51,9 @@ interface MicHardware {
     fun stopRecording()
     fun phoneAvailable(): Boolean
     suspend fun phoneListen(language: String, onLevel: (Float) -> Unit): String
+
+    /** The same with the user's words as hints and, in a translating chat, two languages to hear. */
+    suspend fun phoneListen(listen: Listening, onLevel: (Float) -> Unit): String = phoneListen(listen.language, onLevel)
     fun stopPhone()
 }
 
@@ -76,6 +81,10 @@ class DictationController(
     private val computer: suspend () -> ComputerVoice,
     /** The paired computer's name, for messages ("Transcribing on Mac…"). */
     val computerName: () -> String,
+    /** The user's words, as hints for the phone's recognizer and to correct what it hears; the computer corrects its own. */
+    private val vocabulary: () -> VoiceVocabulary.Snapshot = { VoiceVocabulary.Snapshot.EMPTY },
+    /** The two languages of the chat in front, when it translates: speech may be in either. */
+    private val interpret: () -> Interpret? = { null },
 ) {
     private val _state = MutableStateFlow<MicState>(MicState.Idle)
     val state: StateFlow<MicState> = _state.asStateFlow()
@@ -101,6 +110,9 @@ class DictationController(
             is MicState.Transcribing -> Unit
         }
     }
+
+    /** Whether the computer's Whisper can take speech now, for the first-use sheet's engine rows. */
+    suspend fun computerReady(): Boolean = computer().ready
 
     /** Leave without keeping anything (screen closed, permission refused). */
     fun cancel() = synchronized(guard) {
@@ -153,7 +165,8 @@ class DictationController(
                         Engine.COMPUTER -> viaComputer(run, context)
                         Engine.PHONE -> {
                             current(run, context) { _state.value = MicState.Recording(Engine.PHONE, 0, 0f) }
-                            hardware.phoneListen(language) { lvl -> progress(run, context, Engine.PHONE, 0, lvl) }
+                            val words = vocabulary()
+                            words.fix(hardware.phoneListen(Listening(language, words.hints, interpret())) { lvl -> progress(run, context, Engine.PHONE, 0, lvl) })
                         }
                     }
                     current(run, context) {
@@ -193,6 +206,13 @@ class DictationController(
         }
     }
 
+    /** The computer's Whisper; in a translating chat the pair is the second argument, so either language is heard. */
+    private suspend fun transcribe(wav: JsonElement): JsonElement {
+        val pair = interpret()
+        return if (pair == null) caller.callWithTimeout(TRANSCRIBE_TIMEOUT_MS, Channels.VOICE_TRANSCRIBE, wav)
+        else caller.callWithTimeout(TRANSCRIBE_TIMEOUT_MS, Channels.VOICE_TRANSCRIBE, wav, pair.toJson())
+    }
+
     /** Record, then send the WAV to the computer's Whisper. Null when too short to be speech. */
     private suspend fun viaComputer(run: Long, context: CoroutineContext): String? {
         current(run, context) { _state.value = MicState.Recording(Engine.COMPUTER, 0, 0f) }
@@ -208,7 +228,7 @@ class DictationController(
         // Whisper on a laptop CPU takes a few seconds per 30 s of audio; allow for a cold start.
         val wav = wavArg(Wav.encode(samples))
         current(run, context) { }
-        val reply = caller.callWithTimeout(TRANSCRIBE_TIMEOUT_MS, Channels.VOICE_TRANSCRIBE, wav)
+        val reply = transcribe(wav)
         current(run, context) { }
         return (reply as? JsonPrimitive)?.contentOrNull.orEmpty()
     }
@@ -231,7 +251,7 @@ class DictationController(
                 try {
                     val wav = wavArg(Wav.encode(Wav.pcm(segment)))
                     current(run, context) { }
-                    val reply = caller.callWithTimeout(TRANSCRIBE_TIMEOUT_MS, Channels.VOICE_TRANSCRIBE, wav)
+                    val reply = transcribe(wav)
                     current(run, context) {
                         failing = false
                         val words = (reply as? JsonPrimitive)?.contentOrNull.orEmpty()
@@ -277,7 +297,8 @@ class DictationController(
         current(run, context) { _state.value = MicState.Recording(Engine.PHONE, 0, 0f, continuous = true) }
         var heard = false
         while (true) {
-            val text = hardware.phoneListen(language) { lvl -> progress(run, context, Engine.PHONE, 0, lvl) }
+            val words = vocabulary()
+            val text = words.fix(hardware.phoneListen(Listening(language, words.hints, interpret())) { lvl -> progress(run, context, Engine.PHONE, 0, lvl) })
             current(run, context) {
                 if (Dictation.clean(text).isNotEmpty()) {
                     heard = true

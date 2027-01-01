@@ -5,6 +5,7 @@
         <activity android:name=".ReplyVoicesEvidenceActivity" android:exported="true" />
         <activity android:name=".ModelTabsEvidenceActivity" android:exported="true" />
         <activity android:name=".LockEvidenceActivity" android:exported="true" />
+        <activity android:name=".GlowEvidenceActivity" android:exported="true" />
         <activity android:name=".AccountsEvidenceActivity" android:exported="true" />
     </application>
 </manifest>

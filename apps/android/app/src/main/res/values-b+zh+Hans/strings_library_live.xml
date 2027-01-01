@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_library_live.xml. -->
+<resources>
+    <string name="library_live_on">实时</string>
+    <string name="library_live_with">与 %1$s 实时编辑</string>
+    <string name="library_live_connecting">正在连接…</string>
+    <string name="library_live_reconnecting">正在重新连接。你的更改保存在这里</string>
+    <string name="library_live_reconnecting_view">正在重新连接…</string>
+    <string name="library_live_undo">撤销</string>
+    <string name="library_live_redo">重做</string>
+    <string name="library_live_follow">跟随 %1$s</string>
+    <string name="library_live_following">正在跟随 %1$s</string>
+    <string name="library_live_viewing">%1$s，正在查看</string>
+    <string name="library_live_stop">停止</string>
+    <string name="library_live_conflict">在别处保存的版本更改了相同的行。已保留此处的文字，另一个版本会在 Nekko Cloud 中保留 30 天。</string>
+    <string name="library_tour_here">对方打开后，你会在这里看到。</string>
+    <string name="library_tour_write">你们可以同时书写。</string>
+    <string name="library_tour_follow">点按某人即可跟随。</string>
+    <string name="library_tour_follow_more">你的屏幕会随对方移动。</string>
+    <string name="library_kyoto_tea">三点喝茶，已预订</string>
+    <string name="library_kyoto_umbrella">雨伞，以防万一</string>
+</resources>

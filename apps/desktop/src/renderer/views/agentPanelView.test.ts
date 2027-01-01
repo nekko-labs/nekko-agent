@@ -1,39 +1,50 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_AGENT_PANEL_VIEW, STATUS_GROUPS, activityAt, shownReplyAt, canReorder, compareCards, dateGroupOf, groupActivityOf, isDefaultView,
-  parseAgentPanelView, statusGroupOf, statusWithSubagents, withSort, type SortableCard,
+  DEFAULT_AGENT_PANEL_VIEW, STATUS_GROUPS, activityAt, shownReplyAt, compareCards, dateGroupOf, groupActivityOf, isDefaultView,
+  SORTS, SORT_BY_LABELS, parseAgentPanelView, statusGroupOf, statusWithSubagents, withSort, type SortableCard,
 } from './agentPanelView.js';
 
-const card = (title: string, updatedAt: number, createdAt: number, order?: number): SortableCard => ({ title, updatedAt, createdAt, order });
+const card = (title: string, updatedAt: number, createdAt: number): SortableCard => ({ title, updatedAt, createdAt });
 
 describe('agent panel view', () => {
-  it('defaults to grouping by activity', () => {
+  it('defaults to grouping by activity, most recently active first', () => {
     expect(DEFAULT_AGENT_PANEL_VIEW).toEqual({
-      groupBy: 'status', sortBy: 'manual', direction: 'desc',
-      showMetadata: true, showAutomations: true, showEmptyGroups: false,
+      groupBy: 'status', sortBy: 'updated', direction: 'desc',
+      showMetadata: true, includeAutomationRuns: false, showEmptyGroups: false,
       showModel: true, showContext: true, showPullRequests: true, showGit: true, showSubagents: true, showWindows: true, showUpdated: true,
       showComputer: true,
       showComputerIcons: true,
-      clusterChatGroups: true,
+      clusterChatGroups: true, collapseDoneSubagents: true,
     });
     expect(isDefaultView(DEFAULT_AGENT_PANEL_VIEW)).toBe(true);
     expect(isDefaultView({ ...DEFAULT_AGENT_PANEL_VIEW, showMetadata: false })).toBe(false);
   });
 
+  it('requires opt-in because old views saved the former default even for unrelated changes', () => {
+    expect(parseAgentPanelView(JSON.stringify({ showAutomations: true })).includeAutomationRuns).toBe(false);
+    expect(parseAgentPanelView(JSON.stringify({ includeAutomationRuns: true })).includeAutomationRuns).toBe(true);
+  });
+
   it('reads a saved view and drops anything no longer valid', () => {
     expect(parseAgentPanelView(null)).toBe(DEFAULT_AGENT_PANEL_VIEW);
     expect(parseAgentPanelView('not json')).toBe(DEFAULT_AGENT_PANEL_VIEW);
-    expect(parseAgentPanelView(JSON.stringify({ groupBy: 'project', sortBy: 'bogus', direction: 'asc', showMetadata: false, showProvider: false, showAutomations: 'yes' })))
+    expect(parseAgentPanelView(JSON.stringify({ groupBy: 'project', sortBy: 'bogus', direction: 'asc', showMetadata: false, showProvider: false, includeAutomationRuns: 'yes' })))
       .toEqual({ ...DEFAULT_AGENT_PANEL_VIEW, groupBy: 'project', direction: 'asc', showMetadata: false });
   });
 
-  it('lets cards be dragged into order in manual order, whatever the grouping', () => {
-    const byProject = { ...DEFAULT_AGENT_PANEL_VIEW, groupBy: 'project' as const };
-    expect(canReorder(byProject)).toBe(true);
-    expect(canReorder(DEFAULT_AGENT_PANEL_VIEW)).toBe(true);
-    for (const groupBy of ['status', 'date', 'computer', 'none'] as const) expect(canReorder({ ...DEFAULT_AGENT_PANEL_VIEW, groupBy })).toBe(true);
-    expect(canReorder({ ...byProject, sortBy: 'name' })).toBe(false);
-    expect(canReorder({ ...DEFAULT_AGENT_PANEL_VIEW, sortBy: 'updated' })).toBe(false);
+  it('restores a saved choice not to collapse Done subagents', () => {
+    const saved = parseAgentPanelView(JSON.stringify({ collapseDoneSubagents: false }));
+    expect(saved.collapseDoneSubagents).toBe(false);
+    expect(isDefaultView(saved)).toBe(false);
+  });
+
+  it('has no manual sort, and reads a view saved on it as most recently active first', () => {
+    expect(SORTS).toEqual(['updated', 'created', 'name']);
+    expect(Object.keys(SORT_BY_LABELS)).toEqual(SORTS);
+    for (const direction of ['asc', 'desc']) {
+      expect(parseAgentPanelView(JSON.stringify({ groupBy: 'project', sortBy: 'manual', direction, showMetadata: false })))
+        .toEqual({ ...DEFAULT_AGENT_PANEL_VIEW, groupBy: 'project', sortBy: 'updated', direction: 'desc', showMetadata: false });
+    }
   });
 
   it('starts names A to Z and dates newest first when a sort is picked', () => {
@@ -41,11 +52,6 @@ describe('agent panel view', () => {
     expect(withSort({ ...DEFAULT_AGENT_PANEL_VIEW, direction: 'asc' }, 'created').direction).toBe('desc');
     const asc = { ...DEFAULT_AGENT_PANEL_VIEW, sortBy: 'updated' as const, direction: 'asc' as const };
     expect(withSort(asc, 'updated')).toBe(asc);
-  });
-
-  it('sorts manually dragged cards first, then by recency', () => {
-    const cards = [card('a', 1, 1), card('b', 5, 5), card('c', 2, 2, 1), card('d', 9, 9, 0)];
-    expect(cards.sort(compareCards({ sortBy: 'manual', direction: 'desc' })).map((c) => c.title)).toEqual(['d', 'c', 'b', 'a']);
   });
 
   it('sorts by last updated, date created and name in either direction', () => {
@@ -175,7 +181,7 @@ describe('activityAt', () => {
 describe('chats in a chat group, newest reply first', () => {
   // Real field shapes from the daemon's sessions: updatedAt is bumped by filing, lastReplyAt is the card's "x ago".
   const now = 1795675600000;
-  const chat = (title: string, updatedAt: number, lastReplyAt: number) => ({ title, updatedAt, lastReplyAt, createdAt: 1, order: undefined as number | undefined });
+  const chat = (title: string, updatedAt: number, lastReplyAt: number) => ({ title, updatedAt, lastReplyAt, createdAt: 1 });
   const five = [
     chat('handover', 1795675557524, 1795675415671),
     chat('side icons', 1795675407613, 1795077263414), // just dragged in: updatedAt = now
@@ -186,10 +192,9 @@ describe('chats in a chat group, newest reply first', () => {
   const titles = (view: Parameters<typeof compareCards>[0]) =>
     [...five].map((c) => ({ ...c, updatedAt: activityAt(c, 'done') })).sort(compareCards(view)).map((c) => c.title);
 
-  it('orders by the time the card shows, in every sort that is by recency', () => {
+  it('orders by the time the card shows', () => {
     const want = ['handover', 'feature', 'find rs', 'side icons', 'logic'];
     expect(titles({ sortBy: 'updated', direction: 'desc' })).toEqual(want);
-    expect(titles({ sortBy: 'manual', direction: 'desc' })).toEqual(want);
     expect(now - shownReplyAt(five[1], 'done')!).toBeGreaterThan(5 * 86_400_000);
   });
 

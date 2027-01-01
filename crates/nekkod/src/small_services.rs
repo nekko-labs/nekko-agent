@@ -149,13 +149,75 @@ pub struct AppFacts {
 /// `appInfo()`: `{ version, platform, edition }`, as Electron main (desktop)
 /// or the Local Web UI's host answered it.
 pub fn app_info(facts: &AppFacts) -> Value {
-    let version =
-        facts.version.clone().or_else(|| std::env::var("NEKKO_VERSION").ok()).unwrap_or_else(|| "0.0.0".into());
-    let edition = facts.edition.clone().unwrap_or_else(|| "web".into());
+    let version = facts
+        .version
+        .clone()
+        .or_else(|| option_env!("NEKKO_BUILD_VERSION").map(str::to_string))
+        .or_else(source_release)
+        .or_else(|| std::env::var("NEKKO_VERSION").ok())
+        .unwrap_or_else(|| "0.0.0".into());
+    // The command line's engine answers as `web`: a phone paired with `nekko-agent computer serve`
+    // knows only the two. Usage reports read the fact itself (telemetry.rs).
+    let edition = if facts.edition.as_deref() == Some("desktop") { "desktop" } else { "web" };
     let hostname = crate::host_name::raw_host_name();
     // Support, not readiness: an installed model and a working local runtime are still required.
     json!({ "version": version, "platform": crate::admission::platform(), "edition": edition, "hostname": hostname,
         "capabilities": { "imageGeneration": true } })
+}
+
+/// The newest release a Nekko Agent checkout contains, when this engine was
+/// built from one (`target/release/nekkod` run by the Local Web UI or the CLI
+/// from source, or `cargo run`). The desktop app resolves its own version the
+/// same way (`apps/desktop/src/main/appVersion.ts`) and passes it in; without
+/// this, a source run reports the manifests' version, which only moves when a
+/// release bumps it, so usage reports grouped source runs under an old release.
+/// None for an installed engine, or one inside some other repository.
+fn source_release() -> Option<String> {
+    static RELEASE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    RELEASE
+        .get_or_init(|| newest_release(&crate::worktrees::git(source_checkout()?, &["tag", "--merged", "HEAD"]).ok()?))
+        .clone()
+}
+
+/// The Nekko Agent checkout this engine was built in, when it runs from one:
+/// the desktop app, Local Web UI or CLI run from source, or `cargo run`. None
+/// for an installed engine, or one inside some other repository.
+fn source_checkout() -> Option<&'static str> {
+    static TOP: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    TOP.get_or_init(|| {
+        let exe = std::env::current_exe().ok()?;
+        let dir = exe.parent()?.to_str()?;
+        let top = crate::worktrees::git(dir, &["rev-parse", "--show-toplevel"]).ok()?;
+        std::path::Path::new(&top).join("crates/nekkod/Cargo.toml").is_file().then_some(top)
+    })
+    .as_deref()
+}
+
+/// How this engine was built, as usage reports carry it (`build`): `source`
+/// for a run from a Nekko Agent checkout, else `release`. People who run the
+/// app from source are often real users, so this identifies them rather than
+/// hiding them (Philip, 2026-12-07).
+pub fn build_kind() -> &'static str {
+    if source_checkout().is_some() { "source" } else { "release" }
+}
+
+/// The newest release tag (`v0.10.1024`, or a line's short `v0.10`) as a plain
+/// version. Nightlies, prereleases and evidence tags are not releases. A short
+/// tag names its line's first release: `v0.10` is `0.10.1000`, `v0.9` is `0.9.0`.
+pub(crate) fn newest_release(tags: &str) -> Option<String> {
+    let parts = tags
+        .lines()
+        .filter_map(|tag| {
+            let parts: Vec<u64> =
+                tag.trim().strip_prefix('v')?.split('.').map(|p| p.parse().ok()).collect::<Option<_>>()?;
+            (2..=3).contains(&parts.len()).then_some(parts)
+        })
+        .max_by_key(|p| (p[0], p[1], p.get(2).copied().unwrap_or(0)))?;
+    Some(match parts.as_slice() {
+        [major, minor, patch] => format!("{major}.{minor}.{patch}"),
+        [major, minor] => format!("{major}.{minor}.{}", if *minor >= 10 { 1000 } else { 0 }),
+        _ => return None,
+    })
 }
 
 /// Names are display-only, never a computer's identity or a trust decision.
@@ -240,21 +302,31 @@ pub async fn pick_folder(ctx: &Ctx) -> Result<Option<String>, String> {
 /// What a wipe deletes at the top of the data directory: only names the
 /// engine or the desktop app create there, never anything else, since the
 /// data folder can be one the user chose (`NEKKO_DATA_DIR`, a Docker volume)
-/// with their own files beside ours. `sessions/`, `memory/` and `logs/` are
-/// emptied in place, `settings.json` is reset, and `desktop/agent-browser`
-/// goes. Left alone: what the running app needs (`desktop/`, the window's
-/// browser profile, which the window clears itself; `run/`; the lock; the
-/// CLI's link to this server) and `runners/` (CI runner virtual machines, removed in
-/// Automations). Add a name here when something new is written to the data
-/// folder.
+/// with their own files beside ours. [`EMPTIED`] are cleared in place and
+/// [`KEPT`] stay, each with its reason. A test in profiles/manifest.rs fails
+/// for a name that is in none of these lists.
 pub const WIPE_OWNED: &[&str] = &[
     // The chat list's saved index, beside the chats wiped above.
     nekko_store::CHAT_LIST_INDEX,
+    // What belongs to chats beside their transcripts: which replies were
+    // looked at, what each chat was allowed and did, pictures its agent made,
+    // files it opened from links, imports and commands' working files.
+    "reply-review.json",
+    "changes",
+    "audit",
+    "agent-pictures",
+    "linked-files",
+    crate::kept_files::FOLDER,
+    "import-staging",
+    "scratch",
+    "dependency-cache",
     // Sign-ins, keys and remote access.
     "tokens.json",
+    nekko_harness::TrustedFolders::FILE,
     // A dev build's stand-ins for the OS keystore (keys.rs).
     "settings-keystore.json",
     "tokens-keystore.json",
+    "computers-keystore.json",
     "cloud",
     "computers",
     "computers.json",
@@ -262,22 +334,32 @@ pub const WIPE_OWNED: &[&str] = &[
     "secrets.json",
     "remote.json",
     "remote-activity.json",
+    "remote-hello-keys.json",
     "local-relay.json",
     "security.json",
     "provider-seal.key",
     "network-visibility.json",
+    "network-ask.json",
     "messaging-state.json",
     // Automation.
     "tasks.json",
+    nekko_automation::one_list::BACKUP,
     "workflows.json",
     "workflow-runs.json",
     "workflow-cursors.json",
+    "workflow-events.json",
+    "workflow-paused.json",
     "workflow-checkouts",
     "training.json",
     "dojo.json",
     "agent-watches.json",
     "resource-queue.json",
     // What the user made, used and saw.
+    "todos.json",
+    "notebook.json",
+    "customizations.json",
+    // Voices a person made, with the recordings and consent behind them.
+    "voice-library",
     "attachments",
     "backups",
     "comments.json",
@@ -286,7 +368,13 @@ pub const WIPE_OWNED: &[&str] = &[
     "harness",
     "sandboxes",
     "skills.json",
+    "skills.before-plugins.json",
     "skill-sources.json",
+    "skill-ranking.json",
+    "skill-shelves.json",
+    // Every plugin, with its settings and what it saved (notes for each chat, #5078).
+    "plugins",
+    // A cache the removed Vaizer shelf left behind: nothing writes it now, reset still clears it.
     "vaizer.json",
     "benchmarks.json",
     "usage.jsonl",
@@ -301,11 +389,58 @@ pub const WIPE_OWNED: &[&str] = &[
     "window-state.json",
     "display-windows.json",
     "migration.json",
+    // Which chat used which simulator, and the headers of models looked at.
+    "simulators.json",
+    // The apps macOS lets Nekko Agent control.
+    "system-permissions.json",
+    "catalog",
+    // Files older builds wrote.
+    "audit.jsonl",
+    "memory.json",
+    "watches.json",
+    "keystore.json",
+    "agent-browser",
+];
+
+/// Folders older builds used, with names a person could well have given their
+/// own: deleted inside a profile's folder, which is only ours, and left alone
+/// when the data folder is not split into profiles.
+pub const OLD_NAMES: &[&str] = &["skills", "commands", "subagents", "images"];
+
+/// Cleared in place by [`wipe_files`] and [`wipe`]: the folder or file itself stays.
+#[cfg(test)]
+pub const EMPTIED: &[&str] = &["sessions", "memory", "logs", "settings.json", "desktop"];
+
+/// What the desktop app's window keeps on disk of people's files, besides the
+/// agent browser's folder: Library's pictures of them, and copies of shared ones.
+const WINDOW_FOLDERS: &[&str] = &["library-thumbs", "shared-with-you"];
+
+/// What a wipe leaves, and why. The dialog tells people about the ones that matter to them.
+#[cfg(test)]
+pub const KEPT: &[(&str, &str)] = &[
+    ("profiles.json", "the ids of the profiles, no names; the engine needs it to find the folders"),
+    ("profiles", "the profiles' folders, each cleared inside"),
+    ("layout.json", "the data folder's version, so an older app does not misread it"),
+    ("profiles-migration.json", "whether the move to profiles finished"),
+    ("keystore-scope.json", "where this folder's entries are in the OS keystore; without it they could not be found"),
+    ("nekkod.lock", "held by the running engine"),
+    ("run", "used by the running engine"),
+    ("cli-link.json", "how the CLI finds the running engine"),
+    ("project-identity", "a random number that tells this computer's checkouts from another's"),
+    ("model-feed.signed.json", "Nekko's public list of recommended models"),
+    ("app-config", "what Undo needs to put other apps' settings back; the dialog says so"),
+    ("runners", "CI runners, removed in Automations; the dialog says so"),
+    ("bin", "an older build's programs"),
+    ("runtime", "an older build's programs"),
+    ("install-id", "an older build's name for the runners' id"),
+    ("vms", "an older build's runners"),
+    ("runners.json", "an older build's runners"),
+    ("updates.json", "an older build's runner updates"),
 ];
 
 /// Downloads: large and not personal, so deleted only when the user ticks
 /// "Also delete downloaded models" (models, engine runtimes, voice models).
-pub const DOWNLOADS: &[&str] = &["models", "engine", "voice"];
+pub const DOWNLOADS: &[&str] = &["models", "engine", "voice", "voice-packs", "ocr"];
 
 /// `wipeAllData({ models })`: everything this app keeps about the user, from
 /// this computer. Running work stops first so nothing writes back what was
@@ -316,11 +451,13 @@ pub const DOWNLOADS: &[&str] = &["models", "engine", "voice"];
 /// their keys, Nekko Cloud's token and keys (the session is ended too), the
 /// keys in the OS keystore, logs, backups, the agent browser's files, and
 /// the rest of [`WIPE_OWNED`]; with `models`, the [`DOWNLOADS`] too.
-/// Settings go back to their defaults.
+/// Settings go back to their defaults. What is also held in memory is
+/// forgotten first, and the files are cleared a second time at the end, so
+/// nothing that was still stopping leaves some of it behind. One thing that
+/// can't be deleted doesn't keep the rest: it is named in the error.
 async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     let models = opts.get("models").and_then(Value::as_bool) == Some(true);
-    let store = ctx.sessions.clone();
-    let data_dir = ctx.workspace.data_dir().to_path_buf();
+    let machine = ctx.machine_dir.clone();
     // Stop what could write a chat back: turns, their admission, compactions,
     // image turns, and the processes the agent started.
     for id in crate::routes::running_chats(ctx) {
@@ -336,59 +473,143 @@ async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     }
     // Keys in the OS keystore: linked computers', Nekko Cloud's and the
     // sign-ins (the settings' own go with the reset below).
-    ctx.computers.forget_all().await?;
-    ctx.cloud.sign_out_and_forget().await?;
-    let tokens = data_dir.clone();
-    tokio::task::spawn_blocking(move || crate::keys::tokens(&tokens).clear()).await.map_err(|e| e.to_string())??;
-    // Chats, each command log first (a failure there keeps that chat).
-    let logs = ctx.turns.agent_logs.clone();
-    let cleared = tokio::task::spawn_blocking(move || store.clear_with("all", |id| logs.delete_blocking(id)))
+    let mut failed: Vec<String> = Vec::new();
+    for stores in ctx.profiles.each() {
+        failed.extend(stores.computers.forget_all().await.err());
+        failed.extend(stores.cloud.sign_out_and_forget().await.err());
+    }
+    ctx.messaging.forget();
+    crate::simulators::forget();
+    // Every profile's sign-ins, chats, files and settings.
+    let sets = ctx.profiles.each();
+    for stores in &sets {
+        let (scope, at) = (stores.scope.clone(), machine.clone());
+        failed.extend(
+            tokio::task::spawn_blocking(move || crate::keys::tokens(&at, &scope).clear())
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|r| r)
+                .err(),
+        );
+        // Chats, each command log first (a failure there keeps that chat).
+        let (store, logs) = (stores.sessions.clone(), stores.agent_logs.clone());
+        let done = tokio::task::spawn_blocking(move || {
+            let done = store.clear_with("all", |id| logs.delete_blocking(id));
+            store.forget_reviews();
+            done
+        })
         .await
-        .map_err(|e| e.to_string())?;
-    let files = data_dir.clone();
-    tokio::task::spawn_blocking(move || wipe_files(&files, models)).await.map_err(|e| e.to_string())??;
-    ctx.changes.clear_memory();
+        .map_err(|e| e.to_string())
+        .and_then(|r| r);
+        failed.extend(done.err());
+        stores.todos.forget();
+        let scope = stores.scope.clone();
+        let plugins = tokio::task::spawn_blocking(move || {
+            nekko_plugins::Store::new(scope.dir())
+                .list()
+                .map(|l| l.into_iter().map(|p| p.id).collect::<Vec<_>>())
+                .unwrap_or_default()
+        })
+        .await
+        .unwrap_or_default();
+        // What a plugin runs stops first, or it could write its data back.
+        for id in &plugins {
+            crate::plugin_tools::stop(id);
+            stores.mcp.stop_plugin(id);
+        }
+        // Counted at the end, when what was still stopping has let go.
+        let _ = clear_files(stores, &machine, models).await;
+        for id in plugins {
+            ctx.hub.publish(crate::plugins::CHANGED, json!({ "id": id }), false);
+        }
+        stores.changes.clear_memory();
+    }
     nekko_net::clear();
-    ctx.accounts.clear(None);
-    let next = crate::settings::route(&ctx.settings, "settings:reset", &[]).await?;
-    cleared?;
-    Ok(next)
+    for stores in &sets {
+        stores.accounts.clear(None);
+    }
+    // Each profile's settings, then the machine's file every profile shares
+    // (`settings:reset` alone leaves it, so one profile's reset is not every one's).
+    for stores in &sets {
+        failed.extend(crate::settings::route(&stores.settings, "settings:reset", &[]).await.err());
+    }
+    failed.extend(crate::settings::reset_all(&crate::settings::machine(ctx)).await.err());
+    for stores in &sets {
+        failed.extend(clear_files(stores, &machine, models).await.err());
+    }
+    // Nekko's plugin safety list was kept with the plugins: fetch it again, for whatever is installed next.
+    crate::plugin_catalog::refresh_soon(ctx.clone());
+    let next = crate::settings::current(ctx).await;
+    if failed.is_empty() {
+        return Ok(next);
+    }
+    failed.dedup();
+    Err(format!("the rest was deleted, but not this: {}", failed.join("; ")))
 }
 
-/// The files a wipe removes under `data_dir` (see [`wipe`]): everything in
-/// `memory/` (the folder itself stays) and whatever chat files the store left
-/// in `sessions/` (command logs of deleted chats), every log (the live ones
-/// emptied in place, as their writers hold them open; rotated ones deleted),
-/// the agent browser's files, [`WIPE_OWNED`] and, with `models`, the
-/// [`DOWNLOADS`]. Nothing else in the data folder is touched.
-pub fn wipe_files(data_dir: &std::path::Path, models: bool) -> Result<(), String> {
-    let gone = |r: std::io::Result<()>| match r {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-        _ => Ok(()),
-    };
-    let remove = |path: &std::path::Path| {
-        gone(if path.is_dir() && !path.is_symlink() {
+/// [`wipe_files`] off the async threads, while nothing can install or change a plugin.
+async fn clear_files(
+    stores: &crate::profiles::ProfileStores,
+    machine: &crate::profiles::MachineDir,
+    models: bool,
+) -> Result<(), String> {
+    let (scope, machine) = (stores.scope.clone(), machine.clone());
+    tokio::task::spawn_blocking(move || {
+        let _plugins = crate::plugins::LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        wipe_files(&scope, &machine, models)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The files a wipe removes from the profile and the machine level (see
+/// [`wipe`]): everything in `memory/` (the folder itself stays) and whatever
+/// chat files the store left in `sessions/` (command logs of deleted chats),
+/// every log (the live ones emptied in place, as their writers hold them open;
+/// rotated ones deleted), what the window keeps of people's files
+/// ([`WINDOW_FOLDERS`]), [`WIPE_OWNED`] and, with `models`, the [`DOWNLOADS`],
+/// each where profiles/manifest.rs puts it. Nothing else in the data folder is
+/// touched. It goes on past what can't be deleted, and names it at the end.
+pub fn wipe_files(
+    scope: &crate::profiles::ProfileScope,
+    machine: &crate::profiles::MachineDir,
+    models: bool,
+) -> Result<(), String> {
+    let mut failed: Vec<String> = Vec::new();
+    let mut remove = |path: &std::path::Path| {
+        let gone = if path.is_dir() && !path.is_symlink() {
             std::fs::remove_dir_all(path)
         } else {
             std::fs::remove_file(path)
-        })
+        };
+        match gone {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => failed.push(format!("{} ({e})", path.display())),
+            _ => {}
+        }
     };
     let entries = |dir: &std::path::Path| -> Vec<std::path::PathBuf> {
         std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect()
     };
-    let mem = data_dir.join("memory");
-    std::fs::create_dir_all(&mem).map_err(|e| e.to_string())?;
-    for path in entries(&mem).into_iter().chain(entries(&data_dir.join("sessions"))) {
-        remove(&path)?;
+    let mem = scope.join("memory");
+    let kept_folder = std::fs::create_dir_all(&mem);
+    entries(&mem).iter().chain(&entries(&scope.join("sessions"))).for_each(|p| remove(p));
+    remove(&machine.join("desktop").join("agent-browser"));
+    // These folders stay: the running window writes into them.
+    for folder in WINDOW_FOLDERS {
+        entries(&machine.join("desktop").join(folder)).iter().for_each(|p| remove(p));
     }
-    crate::logs::clear_dir(&data_dir.join("logs")).map_err(|e| e.to_string())?;
-    remove(&data_dir.join("desktop").join("agent-browser"))?;
-    remove(&data_dir.join("changes"))?;
     let downloads: &[&str] = if models { DOWNLOADS } else { &[] };
-    for name in WIPE_OWNED.iter().chain(downloads) {
-        remove(&data_dir.join(name))?;
+    // Without profiles the data folder can hold the person's own folders by these names.
+    let old: &[&str] = if scope.id().is_some() { OLD_NAMES } else { &[] };
+    for name in WIPE_OWNED.iter().chain(downloads).chain(old) {
+        match machine.locate(scope, name) {
+            Some(path) => remove(&path),
+            None => debug_assert!(false, "{name} is not in profiles/manifest.rs"),
+        }
     }
-    Ok(())
+    failed.extend(kept_folder.err().map(|e| e.to_string()));
+    failed.extend(crate::logs::clear_dir(&machine.join("logs")).err().map(|e| e.to_string()));
+    if failed.is_empty() { Ok(()) } else { Err(failed.join("; ")) }
 }
 
 // ---- the PR-stack host ----
@@ -423,7 +644,7 @@ fn git_error(args: &[String], stderr: &str) -> String {
 
 impl StackHost for DaemonStacks<'_> {
     fn session(&self, id: &str) -> Option<Value> {
-        self.ctx.sessions.get(id)
+        self.ctx.sessions_of(id).get(id)
     }
 
     fn workspaces(&self) -> Vec<Value> {
@@ -446,11 +667,13 @@ impl StackHost for DaemonStacks<'_> {
     }
 
     fn request<'b>(&'b self, path: &'b str, body: Option<&'b [Value]>) -> BoxFuture<'b, Result<Value, String>> {
-        Box::pin(async move { self.ctx.workspace.prs().stack_request(path, body, self.token.as_deref()).await })
+        Box::pin(async move {
+            crate::workspace::active(self.ctx).prs().stack_request(path, body, self.token.as_deref()).await
+        })
     }
 
     fn refresh<'b>(&'b self, url: &'b str) -> BoxFuture<'b, Value> {
-        Box::pin(async move { self.ctx.workspace.prs().refresh_info(url, self.token.as_deref()).await })
+        Box::pin(async move { crate::workspace::active(self.ctx).prs().refresh_info(url, self.token.as_deref()).await })
     }
 
     fn create<'b>(&'b self, workspace_id: &'b str) -> BoxFuture<'b, Result<Value, String>> {
@@ -460,7 +683,7 @@ impl StackHost for DaemonStacks<'_> {
 
     fn save<'b>(&'b self, session: &'b mut Value) -> BoxFuture<'b, Result<(), String>> {
         Box::pin(async move {
-            let store = self.ctx.sessions.clone();
+            let store = self.ctx.sessions_of(session.get("id").and_then(Value::as_str).unwrap_or_default());
             let mut s = session.clone();
             let saved = tokio::task::spawn_blocking(move || store.save_whole(&mut s).map(|()| s))
                 .await
@@ -474,34 +697,29 @@ impl StackHost for DaemonStacks<'_> {
 // ---- updates:check ----
 
 /// What the update checks need from outside: the settings, a provider's
-/// model list, the skills catalog read live, and where changes are told.
+/// model list, and where changes are told.
 /// [`DaemonSide`] is the real one; the golden replay scripts it.
 pub trait UpdateHost: Send + Sync {
     fn settings<'a>(&'a self) -> BoxFuture<'a, Value>;
     /// `listModels(id)`: the model ids, or `None` when the call failed or the
     /// provider fell back to its shipped catalog (that is no news either).
     fn list_models<'a>(&'a self, provider_id: &'a str) -> BoxFuture<'a, Option<Vec<String>>>;
-    /// `refreshVaizerCatalog()`, or `None` when it failed.
-    fn skills_catalog<'a>(&'a self) -> BoxFuture<'a, Option<Value>>;
     fn emit(&self, channel: &str, payload: Value);
 }
 
-/// The scheduler's memory: last-seen model ids per provider and the skills
-/// shelf's signature. The first observation seeds without an event.
+/// The scheduler's memory: last-seen model ids per provider. The first
+/// observation seeds without an event.
 #[derive(Default)]
 pub struct UpdateChecks {
     model_sigs: Mutex<HashMap<String, String>>,
-    skills_sig: Mutex<Option<String>>,
 }
 
-/// `updateChecks(settings)`: the effective toggles `(modelLists, skills)`.
-fn toggles(settings: &Value) -> (bool, bool) {
-    let updates = settings.get("updates");
-    let flag = |k: &str, d: bool| match updates.and_then(|u| u.get(k)) {
-        None | Some(Value::Null) => d,
+/// `updateChecks(settings)`: the effective `modelLists` toggle (on by default).
+fn model_lists_on(settings: &Value) -> bool {
+    match settings.get("updates").and_then(|u| u.get("modelLists")) {
+        None | Some(Value::Null) => true,
         Some(v) => nekko_js::truthy(Some(v)),
-    };
-    (flag("modelLists", true), flag("skills", false))
+    }
 }
 
 impl UpdateChecks {
@@ -509,26 +727,13 @@ impl UpdateChecks {
         Arc::default()
     }
 
-    /// `tick(manual)`: the checks the toggles leave on (all of them when
-    /// manual), run together; one failing never stops the others.
+    /// `tick(manual)`: the model-list check, when its toggle leaves it on (or
+    /// always, when manual).
     pub async fn tick(&self, host: &dyn UpdateHost, manual: bool) {
         let settings = host.settings().await;
-        let (models, skills) = toggles(&settings);
-        let model_check = async {
-            if manual || models {
-                self.check_models(host, &settings).await;
-            }
-        };
-        let skill_check = async {
-            if manual || skills {
-                self.check_skills(host).await;
-            }
-        };
-        // Both run together, as `Promise.allSettled` runs them. When both
-        // answer at once the TS emits the skills change first (the model
-        // check's `.catch` adds a turn of the microtask queue), so it is
-        // polled first here too.
-        futures_util::future::join(skill_check, model_check).await;
+        if manual || model_lists_on(&settings) {
+            self.check_models(host, &settings).await;
+        }
     }
 
     async fn check_models(&self, host: &dyn UpdateHost, settings: &Value) {
@@ -543,21 +748,6 @@ impl UpdateChecks {
             if prev.is_some_and(|prev| prev != sig) {
                 host.emit("models:updated", json!({ "providerId": p.get("id").cloned().unwrap_or(Value::Null) }));
             }
-        }
-    }
-
-    async fn check_skills(&self, host: &dyn UpdateHost) {
-        let Some(catalog) = host.skills_catalog().await else { return };
-        let mut ids: Vec<String> = catalog
-            .get("skills")
-            .and_then(Value::as_array)
-            .map(|s| s.iter().map(|s| nekko_js::display(s.get("id").unwrap_or(&Value::Null))).collect())
-            .unwrap_or_default();
-        ids.sort();
-        let sig = ids.join("\n");
-        let prev = lock(&self.skills_sig).replace(sig.clone());
-        if prev.is_some_and(|prev| prev != sig) {
-            host.emit("skills:updated", catalog);
         }
     }
 
@@ -580,8 +770,8 @@ impl UpdateChecks {
     }
 }
 
-/// The daemon's own: its settings, its providers, the Vaizer catalog it
-/// keeps, and the UI's events (and the host's listeners, for the phone).
+/// The daemon's own: its settings, its providers, and the UI's events (and the
+/// host's listeners, for the phone).
 struct DaemonSide<'a> {
     ctx: &'a Ctx,
 }
@@ -601,10 +791,6 @@ impl UpdateHost for DaemonSide<'_> {
         })
     }
 
-    fn skills_catalog<'a>(&'a self) -> BoxFuture<'a, Option<Value>> {
-        Box::pin(async move { Some(self.ctx.workspace.vaizer_catalog(true).await) })
-    }
-
     fn emit(&self, channel: &str, payload: Value) {
         self.ctx.hub.publish(channel, payload, false);
     }
@@ -613,6 +799,7 @@ impl UpdateHost for DaemonSide<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::profiles::{MachineDir, ProfileScope};
     use std::path::Path;
 
     fn golden() -> Value {
@@ -663,8 +850,58 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(tmp.path().join("changes")).unwrap();
         std::fs::write(tmp.path().join("changes/orphan.json"), "private original").unwrap();
-        wipe_files(tmp.path(), false).unwrap();
+        wipe_files(&ProfileScope::flat(tmp.path()), &MachineDir::new(tmp.path()), false).unwrap();
         assert!(!tmp.path().join("changes").exists());
+    }
+
+    /// Runs that wait for a yes hold an event and what earlier steps returned (#6133).
+    #[test]
+    fn a_wipe_removes_the_runs_that_wait_for_a_yes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("workflow-paused.json");
+        std::fs::write(&file, "{\"r1\":{\"event\":\"private\"}}").unwrap();
+        wipe_files(&ProfileScope::flat(tmp.path()), &MachineDir::new(tmp.path()), false).unwrap();
+        assert!(!file.exists());
+    }
+
+    /// One thing that can't be deleted is named, and doesn't keep the rest.
+    #[cfg(unix)]
+    #[test]
+    fn a_wipe_goes_on_past_what_it_cannot_delete() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let write = |p: &str| {
+            std::fs::create_dir_all(tmp.path().join(p).parent().unwrap()).unwrap();
+            std::fs::write(tmp.path().join(p), "private").unwrap();
+        };
+        for p in ["audit/s_a.jsonl", "todos.json", "voice-library/v1/voice.json", "logs/app.log.1"] {
+            write(p);
+        }
+        let mode = |m| std::fs::set_permissions(tmp.path().join("audit"), std::fs::Permissions::from_mode(m)).unwrap();
+        mode(0o555);
+        let said = wipe_files(&ProfileScope::flat(tmp.path()), &MachineDir::new(tmp.path()), false);
+        mode(0o755);
+        // Running as root, nothing is refused.
+        if let Err(e) = &said {
+            assert!(e.contains("audit") && !e.contains("todos"), "{e}");
+        }
+        assert!(!tmp.path().join("todos.json").exists());
+        assert!(!tmp.path().join("voice-library").exists());
+        assert!(!tmp.path().join("logs/app.log.1").exists());
+    }
+
+    /// Without profiles, a folder named like one an older build used can be the person's own.
+    #[test]
+    fn a_wipe_leaves_a_folder_that_may_be_the_persons_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let machine = MachineDir::new(tmp.path());
+        let scope = ProfileScope::of(&machine, "p_work", false);
+        for dir in [tmp.path(), scope.dir()] {
+            std::fs::create_dir_all(dir.join("images")).unwrap();
+        }
+        wipe_files(&ProfileScope::flat(tmp.path()), &machine, false).unwrap();
+        wipe_files(&scope, &machine, false).unwrap();
+        assert!(tmp.path().join("images").exists() && !scope.dir().join("images").exists());
     }
 
     #[test]
@@ -687,7 +924,8 @@ mod tests {
                 })
                 .unwrap();
             std::fs::create_dir_all(dir.join("sessions")).unwrap();
-            wipe_files(&dir, case["models"].as_bool() == Some(true)).unwrap();
+            wipe_files(&ProfileScope::flat(&dir), &MachineDir::new(&dir), case["models"].as_bool() == Some(true))
+                .unwrap();
             let next = nekko_settings::SettingsStore::new(&dir).reset().unwrap();
             assert_eq!(next, Value::Object(nekko_settings::defaults()));
             assert_eq!(tree(&dir), case["after"], "{}", case["name"]);
@@ -731,25 +969,10 @@ mod tests {
                 }
             })
         }
-        fn skills_catalog<'a>(&'a self) -> BoxFuture<'a, Option<Value>> {
-            Box::pin(async move {
-                let ids = match lock(&self.step).get("skills") {
-                    Some(Value::Null) => return None,
-                    Some(Value::Array(ids)) => ids.clone(),
-                    _ => Vec::new(),
-                };
-                let skills: Vec<Value> = ids
-                    .iter()
-                    .map(|id| json!({ "id": id, "name": id, "slug": id, "category": "c", "description": id, "tier": "community", "author": "a" }))
-                    .collect();
-                Some(json!({ "marketplace": "vaizer", "skills": skills, "source": "live" }))
-            })
-        }
         fn emit(&self, channel: &str, payload: Value) {
             // The TS names the events by their IpcEvents key.
             let name = match channel {
                 "models:updated" => "modelsUpdated",
-                "skills:updated" => "skillsUpdated",
                 other => other,
             };
             lock(&self.emitted).push(json!({ "channel": name, "payload": payload }));
@@ -802,5 +1025,23 @@ mod tests {
             })
         );
         assert_eq!(app_info(&AppFacts::default())["edition"], "web");
+        assert_eq!(app_info(&AppFacts { version: None, edition: Some("cli".into()) })["edition"], "web");
+    }
+
+    #[test]
+    fn a_source_build_reports_the_newest_release_its_checkout_contains() {
+        let tags = "v0.8.2\nv0.10.1017\nv0.10\nv0.10.1024\nv0.10.1024-rc.1\nnightly-2026-12-06\nv0.10.1011-dev.15\nevidence/4250\nv0.9";
+        assert_eq!(newest_release(tags).as_deref(), Some("0.10.1024"));
+        assert_eq!(
+            newest_release("v0.10\nv0.9.4").as_deref(),
+            Some("0.10.1000"),
+            "a short tag is its line's first release"
+        );
+        assert_eq!(newest_release("v0.9").as_deref(), Some("0.9.0"));
+        assert_eq!(newest_release("nightly\nv1\nv1.2.3.4\n"), None, "no release tags");
+        // This test binary sits in the checkout's target folder: a source build.
+        assert_eq!(build_kind(), "source");
+        // The desktop app passes the version it resolved itself; it is kept.
+        assert_eq!(app_info(&AppFacts { version: Some("0.9.3".into()), edition: None })["version"], "0.9.3");
     }
 }

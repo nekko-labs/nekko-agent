@@ -24,6 +24,7 @@ import {
   phoneDeviceAccess,
   phoneRaisesMode,
 } from './phone-access.js';
+import { PHONE_AUTOMATION_CHANNELS, PHONE_AUTOMATION_READ_CHANNELS } from './phone-automations.js';
 import { PUSH_TEST_CHANNEL } from './remote.js';
 
 /** IO-33 foundation: access classes, per-device switches and the denied groups. */
@@ -38,7 +39,7 @@ const code = (fn: () => unknown) => {
   return 'ok';
 };
 
-const CLASSES = [PHONE_READ_CHANNELS, PHONE_CHANGE_CHANNELS, PHONE_AGENT_CHANNELS, PHONE_TOKEN_CHANNELS, PHONE_OPEN_CHANNELS];
+const CLASSES = [PHONE_READ_CHANNELS, PHONE_CHANGE_CHANNELS, PHONE_AUTOMATION_CHANNELS, PHONE_AGENT_CHANNELS, PHONE_TOKEN_CHANNELS, PHONE_OPEN_CHANNELS];
 
 describe('phone access classes', () => {
   it('puts every channel a phone may call in exactly one class', () => {
@@ -48,15 +49,26 @@ describe('phone access classes', () => {
     }
   });
 
+  it('keeps changing automations in a class of its own, behind Change and never past the daemon (#5832)', () => {
+    for (const c of PHONE_AUTOMATION_CHANNELS) {
+      expect(phoneChannelClass(c), c).toBe('automation');
+      expect(code(() => checkPhoneAccess(c, { read: true, change: false })), c).toBe('change-off');
+    }
+    for (const c of PHONE_AUTOMATION_READ_CHANNELS) expect(phoneChannelClass(c), c).toBe('read');
+    // The yes is the owner's to give: its calls are refused from a phone.
+    for (const c of [IpcChannels.remoteAllowAutomations, IpcChannels.remoteStopAutomations]) expect(phoneAlwaysDenied(c), c).toBe(true);
+    expect(phoneAccessPolicy().computerAccess.refused).toEqual(expect.arrayContaining([...PHONE_AUTOMATION_CHANNELS, ...PHONE_AUTOMATION_READ_CHANNELS]));
+  });
+
   it('fails closed: a channel in no class is refused whatever the switches', () => {
-    for (const c of ['brand:new', 'chat:dequeue', 'session:truncate']) {
+    for (const c of ['brand:new', 'chat:dequeue', 'chat:compact']) {
       expect(phoneChannelClass(c), c).toBeNull();
       expect(code(() => checkPhoneAccess(c, { read: true, change: true })), c).toBe('channel-denied');
     }
   });
 
   it('gates making the agent act on Change and reading the chats on Read (2026-10-22)', () => {
-    for (const c of ['chat:send', 'chat:queue', 'chat:steer', 'chat:interruptQueued', 'tool:approve', 'chat:answer', 'task:runNow', 'workflow:run', 'session:setOptions', 'settings:update']) {
+    for (const c of ['chat:send', 'chat:queue', 'chat:steer', 'chat:interruptQueued', 'tool:approve', 'chat:answer', 'task:runNow', 'workflow:run', 'session:setOptions', 'session:truncate', 'settings:update']) {
       expect(phoneChannelClass(c), c).toBe('agent');
     }
     for (const c of ['sessions:summaries', 'session:get', 'settings:get', 'chat:pending']) expect(phoneChannelClass(c), c).toBe('read');

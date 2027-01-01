@@ -35,17 +35,50 @@ object Channels {
     /** What chats said, for the chat list's search (#3448, `PHONE_FINDER_VIEW`): a few chats at a time. */
     const val SESSIONS_FINDER_TEXT = "sessions:finderText"
     const val SESSION_CREATE = "session:create"
+    const val SESSION_PAGE = "session:page"
     const val SESSION_GET = "session:get"
     const val SESSION_SET_OPTIONS = "session:setOptions"
+    /** Put a chat in a saved mode: `[chatId, modeId]` (#5135). */
+    const val SAVED_MODES_APPLY = "savedModes:apply"
+    /** Change the saved list or the star: `[op]`; the computer always asks for a signed Change proof (the gate decides per call, so it is not in [CHANGE]). */
+    const val SAVED_MODES_EDIT = "savedModes:edit"
     const val SESSION_DELETE = "session:delete"
     /** The computer's Nekko Voice: installed? (A phone may read it, never install or remove it.) */
     const val VOICE_STATUS = "voice:status"
     /** A mono 16 kHz 16-bit PCM WAV as a JSON array of byte values → the text. */
     const val VOICE_TRANSCRIBE = "voice:transcribe"
+    /** Names picked up from the user's projects and chats: `{ learned: [{ text, from, chats? }] }`. */
+    const val VOICE_WORDS = "voice:words"
+    const val ENGINE_MODEL_SETUP = "engine:modelSetup"
     const val ENGINE_MODELS = "engine:models"
     /** The organizations' computers that run CI runners (decision 0064), through the paired computer. */
     const val FLEET_RUNNERS = "fleet:runners"
+    /** Shows Fleet setup on the computer's screen (#5794); answers with what it showed. Carries nothing. */
+    const val FLEET_OPEN_SETUP = "fleet:openSetup"
+    /** Fleet's Allocation ([FleetAllocation], #6197): read, and one change to it. Agent class: logged, no proof. */
+    const val FLEET_ALLOCATION = "fleet:allocation"
+    const val FLEET_SET_ALLOCATION = "fleet:setAllocation"
     const val CHAT_GENERATE_IMAGE = "chat:generateImage"
+    /** A Voice chat's task on the computer (Narrate, Voice over, Edit, Convert, Transcribe): Change class, signed; no path, no settings. */
+    const val CHAT_VOICE_TURN = "chat:voiceTurn"
+    /** The voices a chat may pick and which tasks are ready ([VoiceOptions]); read class. */
+    const val VOICE_PHONE_OPTIONS = "voice:phoneOptions"
+    /** One piece of a voice reply's file ([VoiceResults]); read class. */
+    const val VOICE_RESULT_FETCH = "voice:resultFetch"
+    /** Put a chat in a saved Voice, Photo or Video configuration: `[chatId, configId]`; the computer writes the chat's settings. */
+    const val MEDIA_CONFIGURATIONS_APPLY = "mediaConfigurations:apply"
+    const val MEDIA_CONFIGURATIONS_SAVE = "mediaConfigurations:save"
+    const val MEDIA_CONFIGURATIONS_SET_DEFAULT = "mediaConfigurations:setDefault"
+    const val MEDIA_CONFIGURATIONS_DELETE = "mediaConfigurations:delete"
+    /** Read one part of a narration again / switch its version, and the same for a voice over's lines: Change class, signed. */
+    const val CHAT_NARRATE_REDO = "chat:narrateRedo"
+    const val CHAT_NARRATE_REDO_ALL = "chat:narrateRedoAll"
+    const val CHAT_NARRATE_VERSION = "chat:narrateVersion"
+    const val CHAT_VOICE_OVER_REDO = "chat:voiceOverRedo"
+    const val CHAT_VOICE_OVER_REDO_ALL = "chat:voiceOverRedoAll"
+    const val CHAT_VOICE_OVER_VERSION = "chat:voiceOverVersion"
+    /** Shorten, speed up or let run over the lines of a voice over that run long: Change class, signed. */
+    const val CHAT_VOICE_OVER_FIT = "chat:voiceOverFit"
     const val SESSION_PHOTO = "session:photo"
     const val CHAT_SEND = "chat:send"
     /** A clip from the phone in pieces (#2777): (chatId, uploadId, name, offset, total, base64 chunk). */
@@ -60,6 +93,8 @@ object Channels {
     const val CHAT_EDIT_QUEUED = "chat:editQueued"
     /** A new chat from this one, before a prompt or after a reply: answers its id and title. */
     const val SESSION_FORK = "session:fork"
+    /** `session:truncate(sessionId, messageId)`: drops that message and everything after it (Edit message). */
+    const val SESSION_TRUNCATE = "session:truncate"
     /** A chat's or saved folder's files ([FilesRequest]): list, search and read; a save is a signed Change. */
     const val FILES_LIST = "files:list"
     const val FILES_SEARCH = "files:search"
@@ -87,7 +122,25 @@ object Channels {
     const val TASK_RUN_NOW = "task:runNow"
     const val WORKFLOWS_LIST = "workflows:list"
     const val WORKFLOW_RUN = "workflow:run"
+    /** Runs that wait for the owner's yes, whole or with why not ([WaitingAutomation], #5806). Read class. */
+    const val AUTOMATIONS_WAITING = "automations:waiting"
+    /** `[runId, hash, index]`: one file of a waiting run's question, as `artifact:read` sends it. Read class. */
+    const val AUTOMATIONS_FILE = "automations:file"
+    /** `[workflowId]`: one automation's steps and starts and its newest runs ([AutomationFlow]); hidden values are markers. Read class. */
+    const val AUTOMATIONS_FLOW = "automations:flow"
+    /** `[]`: `{ allowed, asked }`, whether this phone has the owner's yes to change automations. Read class. */
+    const val AUTOMATIONS_ACCESS = "automations:access"
+    /** `[draft]`: make an automation (`enabled: true` to turn it on). Signed, and through the owner's yes for this phone. */
+    const val WORKFLOW_CREATE = "workflow:create"
+    /** `[id, patch]`: change one. Signed, and through the owner's yes for this phone. */
+    const val WORKFLOW_UPDATE = "workflow:update"
+    /** `[{ runId, hash, yes, text? }]`: the owner's answer. A change: signed, and only for the question it names. */
+    const val WORKFLOW_ANSWER = "workflow:answer"
     /** Provider usage ([UsageSummary]) and one provider's plan limits by id ([ProviderLimits]); read only. */
+    /** Next up's to-dos and notes ([Notebook]): read class. */
+    const val NOTEBOOK_GET = "notebook:get"
+    /** Per-item changes ([NotebookOp]); agent class: the Change switch applies, logged, no proof. Answers the notebook. */
+    const val NOTEBOOK_UPDATE = "notebook:update"
     const val USAGE_SUMMARY = "usage:summary"
     const val LIMITS_GET = "limits:get"
     const val TOOL_APPROVE = "tool:approve"
@@ -158,19 +211,19 @@ object Channels {
     /** The git channels the computer treats as Change (`PHONE_CHANGE_CHANNELS`): each one is signed. */
     val GIT_CHANGE = setOf(GIT_STAGE, GIT_UNSTAGE, GIT_COMMIT, GIT_COMMIT_MESSAGE, GIT_PUSH, GIT_SWITCH, GIT_MERGE_ABORT, PR_CREATE, PR_ACTION)
 
-    /** Every Change channel this phone calls ([ChangeProof]). */
-    val CHANGE = GIT_CHANGE + TerminalChannels.CHANGE + setOf(CHAT_GENERATE_IMAGE, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED) +
+    /** Every Change channel this phone calls ([ChangeProof]). [WORKFLOW_ANSWER] is signed too, in a class of its own. */
+    val CHANGE = GIT_CHANGE + TerminalChannels.CHANGE + setOf(ENGINE_MODEL_SETUP, MEDIA_CONFIGURATIONS_SAVE, MEDIA_CONFIGURATIONS_SET_DEFAULT, MEDIA_CONFIGURATIONS_DELETE, CHAT_GENERATE_IMAGE, CHAT_VOICE_TURN, CHAT_NARRATE_REDO, CHAT_NARRATE_REDO_ALL, CHAT_NARRATE_VERSION, CHAT_VOICE_OVER_REDO, CHAT_VOICE_OVER_REDO_ALL, CHAT_VOICE_OVER_VERSION, CHAT_VOICE_OVER_FIT, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED) +
         setOf(ServiceChannels.UPDATE_CHECK, ServiceChannels.UPDATE_DOWNLOAD, ServiceChannels.RESTART, ServiceChannels.UPDATE_INSTALL)
 
     val ALL = listOf(
-        ENGINE_MODELS, CHAT_GENERATE_IMAGE, SESSION_PHOTO, SETTINGS_GET, SETTINGS_UPDATE, SESSION_DELETE, VOICE_STATUS, VOICE_TRANSCRIBE, PROVIDERS_LIST, MODELS_LIST, SESSIONS_SUMMARIES, SESSIONS_FINDER_TEXT, SESSION_CREATE, SESSION_GET,
-        SESSION_SET_OPTIONS, CHAT_SEND, CHAT_ABORT, CHAT_QUEUE, CHAT_PENDING, CHAT_ANSWER, TOOL_APPROVE,
-        WORKSPACE_LIST, APP_INFO, ACTIVITY_STATE, MACHINE_SUMMARY, SKILLS_RUNNABLE, TOOLS_LIST, CHANGES_LIST, AUDIT_READ, MONITOR_SUMMARY,
+        ENGINE_MODEL_SETUP, ENGINE_MODELS, CHAT_GENERATE_IMAGE, CHAT_VOICE_TURN, VOICE_PHONE_OPTIONS, VOICE_RESULT_FETCH, MEDIA_CONFIGURATIONS_APPLY, MEDIA_CONFIGURATIONS_SAVE, MEDIA_CONFIGURATIONS_SET_DEFAULT, MEDIA_CONFIGURATIONS_DELETE, CHAT_NARRATE_REDO, CHAT_NARRATE_REDO_ALL, CHAT_NARRATE_VERSION, CHAT_VOICE_OVER_REDO, CHAT_VOICE_OVER_REDO_ALL, CHAT_VOICE_OVER_VERSION, CHAT_VOICE_OVER_FIT, SESSION_PHOTO, SETTINGS_GET, SETTINGS_UPDATE, SESSION_DELETE, VOICE_STATUS, VOICE_TRANSCRIBE, PROVIDERS_LIST, MODELS_LIST, SESSIONS_SUMMARIES, SESSIONS_FINDER_TEXT, SESSION_CREATE, SESSION_GET, SESSION_PAGE,
+        SESSION_SET_OPTIONS, SAVED_MODES_APPLY, SAVED_MODES_EDIT, CHAT_SEND, CHAT_ABORT, CHAT_QUEUE, CHAT_PENDING, CHAT_ANSWER, TOOL_APPROVE,
+        WORKSPACE_LIST, APP_INFO, ACTIVITY_STATE, FLEET_OPEN_SETUP, FLEET_ALLOCATION, FLEET_SET_ALLOCATION, MACHINE_SUMMARY, SKILLS_RUNNABLE, TOOLS_LIST, CHANGES_LIST, AUDIT_READ, MONITOR_SUMMARY,
         SYSTEM_STATS, GPU_STATS, ENGINE_STATUS, CONTEXT_PREVIEW, CHAT_SUGGEST, SESSION_WATCHES, SESSION_CANCEL_WATCH, MODEL_UNLOAD,
         SECURITY_CHALLENGE, DEVICE_SIGN_OUT, REMOTE_STOP, APP_QUIT,
         FILES_LIST, FILES_SEARCH, FILES_READ, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_LIST, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, LOGS_LIST, LOGS_READ, ARTIFACT_READ, PREVIEW_FETCH,
         PROVIDERS_SEAL_KEY, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED,
-        CHAT_EDIT_QUEUED, SESSION_FORK, TASKS_LIST, TASK_RUN_NOW, WORKFLOWS_LIST, WORKFLOW_RUN, USAGE_SUMMARY, LIMITS_GET,
+        CHAT_EDIT_QUEUED, SESSION_FORK, SESSION_TRUNCATE, TASKS_LIST, TASK_RUN_NOW, WORKFLOWS_LIST, WORKFLOW_RUN, AUTOMATIONS_WAITING, AUTOMATIONS_FILE, AUTOMATIONS_FLOW, AUTOMATIONS_ACCESS, WORKFLOW_CREATE, WORKFLOW_UPDATE, WORKFLOW_ANSWER, NOTEBOOK_GET, NOTEBOOK_UPDATE, USAGE_SUMMARY, LIMITS_GET,
         WORKSPACE_GIT_STATUS, GIT_DIFF, GIT_LOG, GIT_SHOW, GIT_BRANCHES, GIT_COMPARE,
         GIT_STAGE, GIT_UNSTAGE, GIT_COMMIT, GIT_COMMIT_MESSAGE, GIT_PUSH, GIT_SWITCH, GIT_MERGE_ABORT,
         PR_SESSION_LIST, PR_CHECKS, PR_DIFF, PR_CREATE, PR_ACTION,
@@ -179,6 +232,12 @@ object Channels {
 
 object Events {
     const val AGENT_EVENT = "agent:event"
+    /** Next up's notebook changed anywhere: the whole [Notebook]. */
+    const val NOTEBOOK_CHANGED = "notebook:changed"
+    /** A sign-in's plan limits were read again: `{ tokenKey, limits }`. */
+    const val LIMITS_UPDATED = "limits:updated"
+    /** An automation or one of its runs changed: the list, without steps or runs. */
+    const val WORKFLOWS_UPDATED = "workflows:updated"
 }
 
 /** `sendChat` errors unless the session names a concrete, enabled model. */
@@ -222,6 +281,8 @@ data class ToolResult(
     val isError: Boolean,
     val outputChars: Int? = null,
     val omittedImages: Int = 0,
+    /** An automation the agent drafted (#5804): a new one, or a change to one, for the person to keep or not. */
+    val automation: AutomationProposal? = null,
 ) {
     companion object {
         fun from(e: JsonElement?): ToolResult? {
@@ -237,6 +298,7 @@ data class ToolResult(
                 o.bool("isError"),
                 outputChars = o.long("outputChars")?.toInt()?.takeIf { o.bool("truncated") && it > output.length },
                 omittedImages = o.long("omittedImages")?.toInt()?.coerceAtLeast(0) ?: 0,
+                automation = AutomationProposal.from(o["automation"]),
             )
         }
     }
@@ -260,6 +322,9 @@ data class ChatMessage(
     val generated: GeneratedPicture? = null,
     /** The computer’s admitted strategy, present only on a persisted user message. */
     val turnStrategy: TurnStrategy? = null,
+    val compaction: JsonObject? = null,
+    /** What a Voice chat's reply made: files to play or save, the narration's parts, the transcript. */
+    val voice: VoiceReply? = null,
 ) {
     val imageCount: Int get() = images.size
 
@@ -283,6 +348,8 @@ data class ChatMessage(
                 interrupted = o.bool("interrupted"),
                 turnStats = TurnStats.from(o["turnStats"]),
                 generated = if (role == "assistant") GeneratedPicture.from(o["generated"]) else null,
+                compaction = o["compaction"] as? JsonObject,
+                voice = if (role == "assistant") VoiceReply.from(o) else null,
                 turnStrategy = if (role == "user") TurnStrategy.from(o["turnStrategy"]) else null,
             )
         }
@@ -308,6 +375,8 @@ data class Session(
     val mode: PcSettings.ChatMode? = null,
     /** The newest prompt ids the computer has taken for this chat: a prompt listed here was delivered. */
     val clientMessageIds: List<String> = emptyList(),
+    /** What the person did with each automation the chat drafted, by tool-call id (#5804). */
+    val automationAnswers: Map<String, AutomationAnswer> = emptyMap(),
     /** A turn is running on the computer (`activeRun`): a prompt sent now waits in its queue. */
     val running: Boolean = false,
     /** The chat's run settings ([RunOption]). */
@@ -317,6 +386,11 @@ data class Session(
     /** `image` for an image chat; null for an ordinary one. */
     val chatType: String? = null,
     val imageParams: ImageChatParams? = null,
+    val voiceParams: VoiceChatParams? = null,
+    /** Files attached to the chat on the computer, as it lists them: a Voice chat offers their names again ([Uploads]). */
+    val attachedPaths: List<String> = emptyList(),
+    /** Whether the Configurations panel was left unfolded on this chat (`configurationsOpen`); null when it never chose. */
+    val configurationsOpen: Boolean? = null,
     val executionMode: String? = null,
     val disabledTools: List<String> = emptyList(),
     /** MCP tools (`mcp__<server>__<tool>`) the user chose to always allow in this chat (decision 0054). */
@@ -329,6 +403,25 @@ data class Session(
     val agentPlan: List<PlanStep> = emptyList(),
     /** What Claude Code last reported for a Claude Agent chat on its current model (`reportedClaudeCodeContext`); null otherwise. */
     val claudeCodeContext: ContextGauge.Reported? = null,
+    /** The saved mode the chat was put in (`savedModeId`); null for one never put in a mode. */
+    val savedModeId: String? = null,
+    /** Auto may move a turn between local and cloud providers (`autoProviderSwitch`); null when the computer doesn't say. */
+    val autoProviderSwitch: Boolean? = null,
+    /** What a saved mode also pins; null when the computer doesn't send it to the phone (it then matches any). */
+    val approachSkills: List<String>? = null,
+    val disabledMcpServers: List<String>? = null,
+    val disabledConnectors: List<String>? = null,
+    val orchestrationMode: String? = null,
+    /** Whether the agent may search and read the person's other chats (`readOtherChats`); null (unset) is on. */
+    val readOtherChats: Boolean? = null,
+    /** The saved prompts this chat's system prompt carries (`savedPromptIds`), in the order added. */
+    val savedPromptIds: List<String> = emptyList(),
+    /** The two languages this chat translates between while it is on (`interpret`); null for a normal chat. */
+    val interpret: Interpret? = null,
+    /** Why the turn that ended this chat stopped early (`turnFailure`); read it through [stoppedReply]. */
+    val turnFailure: TurnFailure? = null,
+    /** The notice about it was dismissed on the computer (a saved null). */
+    val turnFailureDismissed: Boolean = false,
 ) {
     /** Whether this chat can hand a follow-up to a sub-agent (`canOfferSubagent` in shared/orchestration.ts). */
     fun canOfferSubagent(strategy: String?): Boolean =
@@ -362,16 +455,31 @@ data class Session(
                 queued = QueuedPrompt.list(o["queue"]),
                 mode = PcSettings.ChatMode.of(o.str("mode")),
                 clientMessageIds = o["clientMessageIds"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList(),
+                automationAnswers = AutomationAnswer.map(o["automationAnswers"]),
                 running = o["activeRun"].let { it != null && it !is JsonNull },
                 runOptions = RunOption.values(o),
                 parentSessionId = o.str("parentSessionId"),
                 chatType = o.str("chatType"),
                 imageParams = ImageChatParams.from(o["imageParams"]),
+                voiceParams = VoiceChatParams.from(o["voiceParams"]),
+                attachedPaths = o["attachedPaths"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
+                configurationsOpen = (o["configurationsOpen"] as? JsonPrimitive)?.booleanOrNull,
                 executionMode = o.str("executionMode"),
                 disabledTools = o["disabledTools"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList(),
                 allowedMcpTools = o["allowedMcpTools"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList(),
                 knownRecipients = o["knownRecipients"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList(),
                 agentPlan = PlanStep.list(o["agentPlan"]),
+                savedModeId = o.str("savedModeId"),
+                autoProviderSwitch = (o["autoProviderSwitch"] as? JsonPrimitive)?.booleanOrNull,
+                approachSkills = SavedModeOptions.strings(o["approachSkills"]),
+                disabledMcpServers = SavedModeOptions.strings(o["disabledMcpServers"]),
+                disabledConnectors = SavedModeOptions.strings(o["disabledConnectors"]),
+                orchestrationMode = o.str("orchestrationMode"),
+                readOtherChats = (o["readOtherChats"] as? JsonPrimitive)?.booleanOrNull,
+                savedPromptIds = SavedModeOptions.strings(o["savedPromptIds"]) ?: emptyList(),
+                interpret = Interpret.from(o["interpret"]),
+                turnFailure = TurnFailure.from(o["turnFailure"]),
+                turnFailureDismissed = o["turnFailure"] is JsonNull,
                 claudeCodeContext = o["claudeCodeContext"].obj()?.takeIf { it.str("modelId") == o.str("modelId") }?.let { c ->
                     c.long("used")?.takeIf { it >= 0 }?.let { ContextGauge.Reported(it, c.long("window")?.takeIf { w -> w > 0 }) }
                 },
@@ -396,9 +504,11 @@ data class SessionSummary(
     val workspaceId: String? = null,
     /** When the chat was archived; null while it is active. */
     val archivedAt: Long? = null,
-    /** Manual position from the desktop sidebar's drag order; null when never dragged. */
+    /** Position from the desktop's old drag order; null when never dragged. Carried through saves, never sorted by (#4557). */
     val order: Double? = null,
     val activeWatchCount: Long = 0,
+    /** Background tasks of its Claude Code that watch something. They wake the chat like a watch, but only Claude Code can end them. */
+    val backgroundWatchCount: Long = 0,
     /** Pinned on the computer (the desktop's pin), from here or there. */
     val pinned: Boolean = false,
     val prUrls: List<String> = emptyList(),
@@ -407,6 +517,7 @@ data class SessionSummary(
     val contextWindow: Long? = null,
     val chatType: String? = null,
     val imageParams: ImageChatParams? = null,
+    val voiceParams: VoiceChatParams? = null,
     /** Prompts sent in the chat; null when the computer doesn't say (an older one). The first-chat intro reads it. */
     val exchangeCount: Long? = null,
     /** A run is under way there (`activeRun` is set), whatever the phone saw of it. */
@@ -415,7 +526,18 @@ data class SessionSummary(
     val phase: String? = null,
     /** When it was made (ms), when the computer says; orders a chat's sub-agents oldest first. */
     val createdAt: Long? = null,
+    /** The profile it was made in (profiles, slice 4); null or unknown is the first ([PhoneProfiles]). */
+    val profileId: String? = null,
+    /** An incognito chat: its row wears the incognito hat. */
+    val incognito: Boolean = false,
+    /** Set by a computer listing a read-only synced copy, not the original. */
+    val homeDeviceId: String? = null,
 ) {
+    val isSyncedCopy: Boolean get() = !homeDeviceId.isNullOrEmpty()
+
+    /** Everything that can still wake the chat once it has stopped (the desktop's `wakeSourcesOf`). */
+    val watching: Long get() = activeWatchCount + backgroundWatchCount
+
     /** Real, top-level chats, active or archived: what the phone's list shows. */
     val isVisible: Boolean get() = parentSessionId == null && taskId == null && trainingRunId == null
 
@@ -439,15 +561,20 @@ data class SessionSummary(
                 archivedAt = archivedAt,
                 order = o.dbl("order"),
                 activeWatchCount = o.long("activeWatchCount") ?: 0,
+                backgroundWatchCount = o.long("backgroundWatchCount") ?: 0,
                 pinned = o.bool("pinned"),
                 chatType = o.str("chatType"),
                 imageParams = ImageChatParams.from(o["imageParams"]),
+                voiceParams = VoiceChatParams.from(o["voiceParams"]),
                 prUrls = o["prUrls"].arr()?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList(),
                 transcriptTokens = o.long("transcriptTokens")?.takeIf { it > 0 },
                 exchangeCount = o.long("exchangeCount")?.takeIf { it >= 0 },
                 running = o["activeRun"].let { it != null && it !is JsonNull },
                 phase = o.str("phase"),
                 createdAt = o.long("createdAt"),
+                profileId = o.str("profileId"),
+                incognito = o.bool("incognito"),
+                homeDeviceId = o["home"].obj()?.str("deviceId")?.takeIf { it.isNotEmpty() },
                 contextUsed = o["claudeCodeContext"].obj()?.takeIf { o.str("modelId") != null && it.str("modelId") == o.str("modelId") }?.long("used")?.takeIf { it >= 0 },
                 contextWindow = o["claudeCodeContext"].obj()?.takeIf { o.str("modelId") != null && it.str("modelId") == o.str("modelId") }?.long("window")?.takeIf { it > 0 },
             )
@@ -482,7 +609,7 @@ data class ChatGroup(
     /** [GENERAL] or the folder's id. */
     val key: String,
     val name: String,
-    /** Active chats: dragged ones in their manual order first, then most recent. */
+    /** Active chats, most recently updated first. */
     val active: List<SessionSummary>,
     /** Archived chats, most recently archived first. */
     val archived: List<SessionSummary>,
@@ -500,11 +627,7 @@ data class ChatGroup(
             val byGroup = chats.groupBy { s -> s.workspaceId?.takeIf { it in known } ?: GENERAL }
             fun group(key: String, name: String): ChatGroup {
                 val all = byGroup[key].orEmpty()
-                val active = all.filter { !it.archived }.sortedWith(
-                    compareBy<SessionSummary> { it.order == null }
-                        .thenBy { it.order ?: 0.0 }
-                        .thenByDescending { it.updatedAt },
-                )
+                val active = all.filter { !it.archived }.sortedByDescending { it.updatedAt }
                 val archived = all.filter { it.archived }.sortedByDescending { it.archivedAt ?: 0L }
                 return ChatGroup(key, name, active, archived)
             }
@@ -603,6 +726,8 @@ data class PcSettings(
     val known: Boolean = false,
     /** Nekko Voice switched on in the computer's Settings (`voice.enabled`). Read only here. */
     val voiceEnabled: Boolean = false,
+    /** The user's words, the picked-up names they ignored, and the commands they made (`voice.words`, `voice.ignoredWords`, `voice.commands`). */
+    val voiceLists: VoiceLists = VoiceLists(),
     /** The computer lets phones read a chat's changes (`phoneChanges`). Set on the computer only. */
     val phoneChanges: Boolean = false,
     /** The prompts the user saved on the computer (`/` and the + menu offer them beside skills). */
@@ -611,6 +736,27 @@ data class PcSettings(
     val automationsPaused: Boolean = false,
     /** How the computer's agents delegate (`solo`, `balanced`, `swarm`); null from a computer that doesn't say. */
     val orchestrationStrategy: String? = null,
+    val effort: Effort? = null,
+    /** The computer's one list of saved modes, in its order (starters included until the person saves); null from a computer that sends none. */
+    val savedModes: List<SavedMode>? = null,
+    /** The mode new chats start in (the star). */
+    val defaultSavedModeId: String? = null,
+    /** The computer's saved Voice, Photo and Video configurations and the starred one of each mode; read and applied here, never saved or deleted. */
+    val mediaConfigurations: List<MediaConfiguration> = emptyList(),
+    val defaultMediaConfigurations: Map<MediaMode, String> = emptyMap(),
+    /** The computer's MCP servers and connected connectors (by kind), for a chat's Configurations; null from a computer that doesn't send them yet. */
+    val mcpServers: List<McpServerInfo>? = null,
+    val connectors: List<String>? = null,
+    /** The starred folders and repositories every new chat starts with, the first as its main folder (`defaultWorkspaceIds`). */
+    val defaultWorkspaceIds: List<String> = emptyList(),
+    /** The computer shows Fleet (`experimental.fleet`). Read only here. */
+    val fleet: Boolean = false,
+    /** The computer's agent can draft and change automations. Every current version says so (`experimental.newAutomations`, from when it was a switch). */
+    val newAutomations: Boolean = false,
+    /** The computer downloads what a photo needs without asking (`installForFiles`). Read only here. */
+    val installsForFiles: Boolean = false,
+    /** The tone the computer's agents reply in (`agentTone`), by name; null from a computer that takes none from a phone. */
+    val agentTone: PhoneTone? = null,
 ) {
     enum class ChatMode(val wire: String) {
         ASK("ask"), GUARDRAILS("guardrails"), YOLO("yolo");
@@ -639,23 +785,38 @@ data class PcSettings(
             val o = e.obj() ?: return PcSettings()
             return PcSettings(
                 known = true,
+                effort = Effort.parse(o.str("effort")),
                 defaultChatMode = ChatMode.of(o.str("defaultChatMode")),
                 chatPaneAction = ChatAction.of(o.str("chatPaneAction")),
                 skipDeleteConfirmation = (o["skipDeleteConfirmation"] as? JsonPrimitive)?.booleanOrNull,
                 voiceEnabled = o["voice"].obj()?.bool("enabled") == true,
+                voiceLists = VoiceLists.from(o["voice"]),
                 phoneChanges = o.bool("phoneChanges"),
+                fleet = o["experimental"].obj()?.bool("fleet") == true,
+                newAutomations = o["experimental"].obj()?.bool("newAutomations") == true,
+                installsForFiles = o.bool("installForFiles"),
+                agentTone = o.str("agentTone")?.let(PhoneTone::parse),
+                defaultWorkspaceIds = o["defaultWorkspaceIds"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList(),
                 prompts = SavedPrompt.list(o["prompts"]),
                 automationsPaused = o.bool("automationsPaused"),
                 orchestrationStrategy = o["orchestration"].obj()?.str("strategy"),
+                savedModes = SavedMode.list(o["savedModes"]),
+                defaultSavedModeId = o.str("defaultSavedModeId"),
+                mediaConfigurations = MediaConfiguration.list(o["mediaConfigurations"]),
+                defaultMediaConfigurations = MediaConfiguration.defaults(o["defaultMediaConfigurations"]),
+                mcpServers = o["mcpServers"]?.let { McpServerInfo.list(it) },
+                connectors = o["connectors"]?.let { list -> list.arr()?.mapNotNull { it.obj()?.str("kind") } ?: emptyList() },
             )
         }
 
         /** The `settings:update` patch for one change: never more than the phone-settable keys. */
-        fun patch(mode: ChatMode? = null, action: ChatAction? = null, skipConfirm: Boolean? = null, icon: String? = null) = buildJsonObject {
+        fun patch(mode: ChatMode? = null, action: ChatAction? = null, skipConfirm: Boolean? = null, icon: String? = null, defaultFolders: List<String>? = null, tone: PhoneTone? = null) = buildJsonObject {
             mode?.let { put("defaultChatMode", it.wire) }
             action?.let { put("chatPaneAction", it.wire) }
             skipConfirm?.let { put("skipDeleteConfirmation", it) }
             icon?.let { put("machineIcon", it) }
+            tone?.let { put("agentTone", it.wire) }
+            defaultFolders?.let { ids -> put("defaultWorkspaceIds", JsonArray(ids.map(::JsonPrimitive))) }
         }
     }
 }
@@ -784,6 +945,10 @@ data class ModelInfo(
     val contextLength: Long? = null,
     /** Family, quantization and the like, as text (`details` on the wire). */
     val details: Map<String, String> = emptyMap(),
+    /** Native effort reported for this model; null when the provider did not report it. */
+    val effort: ModelEffort? = null,
+    /** Only load settings intended for the model picker, never the full provider configuration. */
+    val loadSettings: Map<String, String> = emptyMap(),
 ) {
     /** "8B", from the details a model server or the Nekko engine gives. */
     val parameters: String? get() = details["parameterSize"] ?: details["params"]
@@ -798,6 +963,10 @@ data class ModelInfo(
                 sizeBytes = o.long("sizeBytes")?.takeIf { it > 0 },
                 contextLength = o.long("contextLength")?.takeIf { it > 0 },
                 details = details,
+                loadSettings = o["config"].obj().orEmpty().filterKeys {
+                    it in setOf("contextTokens", "gpuLayers", "kvCacheDtype", "parallelSlots", "draftModelId", "speculative")
+                }.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }.toMap(),
+                effort = ModelEffort.from(o["effort"]),
             )
         } ?: emptyList()
     }
@@ -808,11 +977,16 @@ data class WorkspaceFolder(
     val name: String,
     /** Where it is on the computer, shown under Files; never sent back by the phone. */
     val path: String? = null,
+    /** The repository this folder is a clone of; null for a plain folder. */
+    val repo: WorkspaceRepo? = null,
 ) {
+    /** What a chat's folder list calls it: `owner/name` for a repository, else the folder's name. */
+    val label: String get() = repo?.fullName ?: name
+
     companion object {
         fun list(e: JsonElement?): List<WorkspaceFolder> = e.arr()?.mapNotNull { w ->
             val o = w.obj() ?: return@mapNotNull null
-            WorkspaceFolder(o.str("id") ?: return@mapNotNull null, o.str("name") ?: "Folder", o.str("path"))
+            WorkspaceFolder(o.str("id") ?: return@mapNotNull null, o.str("name") ?: "Folder", o.str("path"), WorkspaceRepo.from(o["repo"]))
         } ?: emptyList()
     }
 }
@@ -928,6 +1102,10 @@ enum class CompactingState {
 sealed interface AgentEvent {
     val sessionId: String
 
+    /** The chat list changes with it: a turn ended, a chat was renamed or closed, or Claude Code's background tasks came or went. */
+    val changesList: Boolean
+        get() = this is Done || this is SessionMeta || (this is Other && type == "claude_code_background")
+
     data class Text(override val sessionId: String, val delta: String) : AgentEvent
     data class Reasoning(override val sessionId: String, val delta: String) : AgentEvent
     data class ToolCallStarted(override val sessionId: String, val call: ToolCall) : AgentEvent
@@ -1018,6 +1196,8 @@ fun sendOptions(
     images: List<String> = emptyList(),
     /** The prompt's id: the computer runs a repeat of it once only (`Session.clientMessageIds`). */
     clientMessageId: String? = null,
+    /** Carry on the reply that stopped early from the work it saved: no new message. */
+    resume: Boolean = false,
 ): JsonObject = buildJsonObject {
     put("sessionId", sessionId)
     put("providerId", providerId)
@@ -1026,6 +1206,7 @@ fun sendOptions(
     if (skill != null) put("skill", skillCall(skill.name, text))
     if (images.isNotEmpty()) put("images", JsonArray(images.map(::JsonPrimitive)))
     if (clientMessageId != null) put("clientMessageId", clientMessageId)
+    if (resume) put("resume", true)
 }
 
 /** `chat:queue` prompt: plain text, or `{ text, skill, images, clientMessageId }` (the computer expands a skill). */

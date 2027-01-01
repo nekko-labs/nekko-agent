@@ -37,6 +37,33 @@ impl Account {
             cloud_relay: a["features"]["cloud-relay"].as_bool().unwrap_or(false),
         }
     }
+
+    /// On the Nekko team for usage reports: staff, or a nekkolabs.com email.
+    /// It only marks this account's own reports `internal`, so an address that
+    /// is not really ours can at most hide its own data from our metrics.
+    pub fn is_team(&self) -> bool {
+        self.staff || self.email.trim().to_ascii_lowercase().ends_with("@nekkolabs.com")
+    }
+}
+
+#[cfg(test)]
+mod team_tests {
+    use super::*;
+
+    #[test]
+    fn a_nekkolabs_email_or_staff_is_the_team() {
+        let account = |email: &str, staff: bool| Account {
+            email: email.into(),
+            staff,
+            ..Account::from_api(&serde_json::Value::Null)
+        };
+        assert!(account("sam@nekkolabs.com", false).is_team());
+        assert!(account(" Sam@NekkoLabs.com ", false).is_team());
+        assert!(account("contractor@example.com", true).is_team(), "staff list");
+        assert!(!account("sam@example.com", false).is_team());
+        assert!(!account("sam@nekkolabs.com.evil.io", false).is_team());
+        assert!(!account("sam@notnekkolabs.com", false).is_team());
+    }
 }
 
 /// A file Library lists on this computer, as the app reported it (`library:sync`).
@@ -49,6 +76,8 @@ pub struct LibraryFile {
     pub kind: String,
     /// The chat it came from (its title), or the project for a designs-folder file.
     pub chat: String,
+    /// Local preview cache key, never sent to the service. Older reports had none.
+    pub thumbnail_revision: Option<u64>,
     /// A small thumbnail for the file (base64url PNG or WebP, capped at ~200 KB), as reported
     /// by the app. Embedded in the sealed record so other computers can show it (#3044).
     pub thumbnail_data: String,
@@ -127,14 +156,7 @@ pub struct Synced {
     pub pictures: Vec<String>,
 }
 
-/// One chat's pin decision from one device, stored to merge across devices (decision 0139).
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct PinsEntry {
-    pub pinned: bool,
-    /// When this pin decision was recorded (ms since epoch). Used for LWW merge.
-    pub at: f64,
-}
+pub use crate::records::PinsEntry;
 
 /// This device's last-pushed pins record.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -214,8 +236,18 @@ pub struct State {
     pub reach: Option<crate::reach::ReachSynced>,
     /// Per chat id.
     pub chats: BTreeMap<String, Synced>,
-    pub reusable_on: bool,
     pub reusable: BTreeMap<String, crate::reusable::Synced>,
+    /// The profile's look as last taken or given: the account's number for it, and its digest (look.rs).
+    pub look: Option<(u64, String)>,
+    /// This build knows every profile setting that syncs and has pulled them (prefs.rs).
+    pub profile_settings_ready: bool,
+    /// The profile's settings (#4335), per field: what was last taken or sent.
+    #[serde(default)]
+    pub prefs: BTreeMap<String, crate::prefs::Synced>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub spending: BTreeMap<String, crate::prefs::Contribution>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub spending_details: BTreeMap<String, crate::prefs::Contribution>,
     pub chat_groups: BTreeMap<String, crate::chat_groups::Entry>,
     pub chat_groups_ready: bool,
     pub last_sync_at: Option<f64>,
@@ -235,6 +267,9 @@ pub struct State {
     pub library: BTreeMap<String, LibrarySynced>,
     /// Other computers' Library files, per object id.
     pub library_remote: BTreeMap<String, RemoteFile>,
+    /// Preview sequence within the current file revision, never the file's own counter.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub preview_revisions: BTreeMap<String, u64>,
     /// `picture` records, per local id (`<home>\n<blob name>`).
     pub pictures: BTreeMap<String, PictureSynced>,
     /// Pictures a chat here refers to that are not beside the chats yet, per local id: fetched
@@ -245,6 +280,9 @@ pub struct State {
     /// Other devices' current pin decisions: deviceId → chatId → PinsEntry.
     /// Built from pulled `pins` records; never includes this device's own.
     pub device_pins: BTreeMap<String, BTreeMap<String, PinsEntry>>,
+    /// Archive decisions from the optional extension to those same records.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub device_archives: BTreeMap<String, BTreeMap<String, crate::records::ArchiveEntry>>,
     /// Personal project icon decisions for `account` only. Never included in chats or fleet records.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub project_icons: BTreeMap<String, crate::project_icons::SavedIcon>,
@@ -256,13 +294,18 @@ pub struct State {
     /// of it are passed over without being applied or remembered; turning it back
     /// on moves the cursor back to where it was turned off, so they are pulled again.
     pub kinds_off: BTreeMap<String, u64>,
+    /// Every kind was turned on here once (2026-12-24), when saved prompts, modes and skills
+    /// stopped being opt-in. A file from before that reads as false; see `turn_all_kinds_on_once`.
+    pub all_kinds_on_once: bool,
     /// Counts the times a kind came back on (and moved the cursor back), so a
     /// pull under way doesn't move the cursor past what it passed over. Not saved.
     #[serde(skip)]
     pub rewinds: u64,
 }
 
-/// The kinds of record Settings can turn off one by one.
+/// The kinds of record Settings can turn off one by one. The profile's settings are not one: a
+/// profile is the same on every device. What a plugin saves is never one either: it stays on the
+/// computer (decision 0190).
 pub const KINDS: &[&str] = &["chats", "library", crate::reusable::COLLECTION];
 
 impl State {
@@ -271,7 +314,25 @@ impl State {
     }
 
     pub fn load(dir: &Path) -> State {
-        std::fs::read(Self::path(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        let mut state: State =
+            std::fs::read(Self::path(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        state.turn_all_kinds_on_once();
+        // "Your look" could be turned off on one computer until 2026-12-31.
+        state.kinds_off.remove(crate::prefs::COLLECTION);
+        state
+    }
+
+    /// Everything syncs by default. A computer from before that turns every kind on, once, and
+    /// pulls from the start so records it passed over arrive. What is turned off later stays off.
+    /// Pausing this computer (`enabled`) and a chat's own Sync switch are separate and untouched.
+    fn turn_all_kinds_on_once(&mut self) {
+        if self.all_kinds_on_once {
+            return;
+        }
+        self.all_kinds_on_once = true;
+        self.kinds_off.clear();
+        self.cursor = 0;
+        self.rewinds += 1;
     }
 
     pub fn save(&self, dir: &Path) -> Result<(), String> {
@@ -291,6 +352,7 @@ impl State {
             account: keep.0,
             device_label: keep.1,
             kinds_off,
+            all_kinds_on_once: self.all_kinds_on_once,
             chat_groups,
             rewinds: self.rewinds + 1,
             project_icons_version: self.project_icons_version + 1,
@@ -300,7 +362,7 @@ impl State {
 
     /// This kind of record syncs (see `kinds_off`).
     pub fn kind_on(&self, kind: &str) -> bool {
-        if kind == crate::reusable::COLLECTION { self.reusable_on } else { !self.kinds_off.contains_key(kind) }
+        !self.kinds_off.contains_key(kind)
     }
 
     /// Turn one kind of record on or off. Off remembers the cursor; back on moves
@@ -309,15 +371,6 @@ impl State {
     pub fn set_kind(&mut self, kind: &str, on: bool) -> bool {
         if !KINDS.contains(&kind) {
             return false;
-        }
-        if kind == crate::reusable::COLLECTION {
-            if on && !self.reusable_on {
-                // A previously unaware client could have passed over these records.
-                self.cursor = 0;
-                self.rewinds += 1;
-            }
-            self.reusable_on = on;
-            return true;
         }
         if on {
             if let Some(at) = self.kinds_off.remove(kind) {
@@ -336,9 +389,11 @@ impl State {
             crate::records::CHAT | crate::records::PICTURE | crate::chat_groups::COLLECTION | crate::records::PINS => {
                 !self.kind_on("chats")
             }
-            crate::library::LIBRARY => !self.kind_on("library"),
+            crate::library::LIBRARY | crate::previews::COLLECTION => !self.kind_on("library"),
             crate::reusable::COLLECTION => {
-                !self.enabled || !self.reusable_on || !self.account.as_ref().is_some_and(|a| a.can_sync)
+                !self.enabled
+                    || !self.kind_on(crate::reusable::COLLECTION)
+                    || !self.account.as_ref().is_some_and(|a| a.can_sync)
             }
             _ => false,
         }
@@ -378,8 +433,28 @@ mod tests {
         let old = br#"{"enabled":true,"keyId":2,"cursor":9}"#;
         let s: State = serde_json::from_slice(old).unwrap();
         assert!(s.kind_on("chats") && s.kind_on("library"));
-        assert!(!s.kind_on(crate::reusable::COLLECTION));
+        assert!(s.kind_on(crate::reusable::COLLECTION) && s.kind_on(crate::prefs::COLLECTION));
         assert!(!s.skips_collection(crate::records::CHAT) && !s.skips_collection(crate::library::LIBRARY));
+    }
+
+    #[test]
+    fn an_older_computer_turns_every_kind_on_once_and_a_later_choice_stays() {
+        let dir = std::env::temp_dir().join(format!("nekko-kinds-once-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = br#"{"enabled":false,"keyId":2,"cursor":9,"reusableOn":false,"kindsOff":{"library":4}}"#;
+        std::fs::write(State::path(&dir), old).unwrap();
+        let mut s = State::load(&dir);
+        assert!(KINDS.iter().all(|k| s.kind_on(k)));
+        // Pulled from the start, and a paused computer stays paused.
+        assert!(s.cursor == 0 && !s.enabled);
+        // Off from now on is the person's choice: it survives a reload and a reset.
+        s.cursor = 12;
+        s.set_kind(crate::reusable::COLLECTION, false);
+        s.reset_sync();
+        s.save(&dir).unwrap();
+        let back = State::load(&dir);
+        assert!(!back.kind_on(crate::reusable::COLLECTION) && back.kind_on("library"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

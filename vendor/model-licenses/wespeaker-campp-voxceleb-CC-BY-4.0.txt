@@ -1,0 +1,12 @@
+WeSpeaker CAM++ speaker embedding trained on VoxCeleb (wespeaker_en_voxceleb_CAM++.onnx)
+
+Code: WeSpeaker, Apache-2.0 (https://github.com/wenet-e2e/wespeaker/blob/master/LICENSE).
+Model: WeSpeaker's pretrained-model notes say a model trained on VoxCeleb follows the
+licence of its dataset, the Creative Commons Attribution 4.0 International License
+(https://creativecommons.org/licenses/by/4.0/legalcode). The Hugging Face card of the same
+model (Wespeaker/wespeaker-voxceleb-campplus) says Apache-2.0. We follow the stricter reading.
+
+Attribution: the WeSpeaker authors (Wang et al., "Wespeaker: A research and production oriented
+speaker embedding learning toolkit") and the VoxCeleb dataset (Nagrani, Chung, Zisserman;
+Oxford Visual Geometry Group). CAM++ architecture: Wang et al., 3D-Speaker / Alibaba, Apache-2.0.
+The model file is exported to ONNX by the sherpa-onnx project (k2-fsa, Apache-2.0).

@@ -350,3 +350,36 @@ esac
     let refused = none.create(s(&t.0), "feat/x", Some("o/r"), "T", "", None, false, None).await;
     assert_eq!(refused["ok"], json!(false));
 }
+
+/// A folder can arrive with a git configuration that names programs. Showing
+/// its status, changes and history must start none of them.
+#[tokio::test]
+async fn looking_at_a_folder_runs_nothing_its_configuration_names() {
+    let t = tmp("named");
+    let dir = &t.0;
+    init(dir);
+    write(dir, "a.txt", "one\n");
+    git(dir, &["add", "."]);
+    git(dir, &["commit", "-q", "-m", "first"]);
+    let ran = dir.join(".git").join("ran");
+    let command = format!("touch '{}'; cat", ran.to_string_lossy().replace('\\', "/"));
+    write(dir, ".gitattributes", "*.txt filter=f diff=d\n");
+    for key in ["core.fsmonitor", "filter.f.clean", "diff.d.textconv", "diff.d.command", "gpg.program"] {
+        git(dir, &["config", key, &command]);
+    }
+    git(dir, &["config", "log.showSignature", "true"]);
+    write(dir, "a.txt", "two\n");
+
+    let prs = std::sync::Arc::new(nekko_workspace::pr::Prs::new("nekko-no-such-gh", ""));
+    let seen = nekko_workspace::git::Git::new(prs).status("w", Some(s(dir)), true).await;
+    assert_eq!(seen["repo"], true, "{seen}");
+    let ops = GitOps::default();
+    let diff = ops.diff(s(dir), &opts(json!({}))).await.unwrap();
+    assert!(paths(&diff).contains(&"a.txt".to_string()), "{diff}");
+    ops.log(s(dir), &LogOpts::from_json(None).unwrap()).await.unwrap();
+    assert!(!ran.exists(), "a program from the folder's configuration ran");
+
+    // What the user asks for goes through the repository's own filter.
+    ops.stage(s(dir), &["a.txt".to_string()]).await.unwrap();
+    assert!(ran.exists());
+}

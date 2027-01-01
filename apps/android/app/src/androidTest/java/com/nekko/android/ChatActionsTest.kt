@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
@@ -65,7 +66,7 @@ class ChatActionsTest {
 
     @Test fun chatMenu() {
         val repo = repo()
-        // Chat mode is a Detailed control (#2461): Simple leaves it out of the menu.
+        // Chat mode is a Advanced control (#2461): Simple leaves it out of the menu.
         val prefs = PhonePrefs(object : PrefStore {
             val map = HashMap<String, String>()
             override fun getString(name: String) = map[name]
@@ -85,7 +86,7 @@ class ChatActionsTest {
         compose.onNodeWithTag("chat.toolMode").performClick()
         settle()
         shot("2-mode")
-        compose.onNodeWithTag("chat.toolMode.ask").performClick()
+        compose.onNodeWithTag("chat.toolMode.ask").performScrollTo().performClick()
         compose.waitUntil(5_000) { computer.mode == "ask" }
 
         compose.onNodeWithTag("chat.more").performClick()

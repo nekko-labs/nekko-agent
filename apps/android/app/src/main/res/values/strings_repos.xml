@@ -21,4 +21,23 @@
     <string name="folders_add">Add folder</string>
     <string name="folders_cancelled">Nothing was added. Choose a folder, or choose another answer.</string>
     <string name="folders_add_failed">Couldn’t add the folder.</string>
+    <!-- A chat's folders and repositories, in Configurations (#5860). -->
+    <string name="folders_heading">Folders</string>
+    <string name="folders_in_chat">In this chat</string>
+    <string name="folders_main">main</string>
+    <string name="folders_main_row">Main folder</string>
+    <string name="folders_main_fixed">The main folder is set when the chat starts.</string>
+    <string name="folders_change">Add or change</string>
+    <string name="folders_more">and %1$d more</string>
+    <string name="folders_starred">Starred ones are connected in every new chat.</string>
+    <string name="folders_new">Add a folder</string>
+    <string name="folders_new_repo">Add a repository</string>
+    <string name="folders_remove">Remove %1$s from this chat</string>
+    <string name="folders_join">Add %1$s to this chat</string>
+    <string name="folders_star">Start new chats with %1$s</string>
+    <string name="folders_unstar">Stop starting new chats with %1$s</string>
+    <string name="folders_busy">Folders can change once the reply finishes.</string>
+    <string name="folders_unknown">Saved folder</string>
+    <string name="folders_no">No folder</string>
+    <string name="folders_add_short">Add</string>
 </resources>

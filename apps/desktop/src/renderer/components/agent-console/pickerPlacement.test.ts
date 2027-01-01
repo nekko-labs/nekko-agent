@@ -19,4 +19,14 @@ describe('composer picker placement', () => {
     const placement = pickerPlacement({ left: 60, top: 170, bottom: 200 }, 320, 240);
     expect(placement).toEqual({ left: 16, width: 288, maxHeight: 146, bottom: 78 });
   });
+  it('uses the viewport when the gap beside the trigger cannot fit the model list and controls', () => {
+    expect(pickerPlacement({ left: 30, top: 106, bottom: 138 }, 390, 166, 480, 144))
+      .toEqual({ left: 16, width: 358, top: 16, maxHeight: 134 });
+    expect(pickerPlacement({ left: 30, top: 180, bottom: 212 }, 390, 250, 480, 144))
+      .toEqual({ left: 16, width: 358, bottom: 78, maxHeight: 156 });
+  });
+  it('does not budget room outside the viewport for a scrolled-away trigger', () => {
+    expect(pickerPlacement({ left: 50, top: 310, bottom: 342 }, 390, 250, 480, 144))
+      .toEqual({ left: 16, width: 358, bottom: 16, maxHeight: 218 });
+  });
 });

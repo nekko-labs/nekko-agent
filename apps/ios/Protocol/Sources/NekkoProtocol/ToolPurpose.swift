@@ -593,7 +593,7 @@ extension Purpose {
             return .call(PurposeCall(name: name, input: input, failed: status == .error), standalone: status == .waiting)
         case .assistant(_, let text, _, _, _):
             return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .between : .breaker
-        case .user:
+        case .user, .compaction:
             return .breaker
         }
     }

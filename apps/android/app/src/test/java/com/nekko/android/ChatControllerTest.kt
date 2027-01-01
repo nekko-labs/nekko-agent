@@ -13,6 +13,8 @@ import com.nekko.protocol.AskRequest
 import com.nekko.protocol.Block
 import com.nekko.protocol.Channels
 import com.nekko.protocol.DenyReason
+import com.nekko.protocol.Effort
+import com.nekko.protocol.ModelInfo
 import com.nekko.protocol.RelayException
 import com.nekko.protocol.PhoneRefusal
 import com.nekko.protocol.RelayState
@@ -70,12 +72,83 @@ class ChatControllerTest {
     private fun TestScope.controller(caller: FakeCaller, env: ChatEnv = online) =
         ChatController(sid, caller, backgroundScope, { env }, now = { 42L }, newId = { "m1" })
 
+    @Test
+    fun `pages keep the prefix on refresh and reject a changed boundary`() = runTest {
+        var newest = "b"
+        val caller = object : FakeCaller({ c ->
+            if (c.channel != Channels.SESSION_PAGE) JsonNull else {
+                val older = c.args.size > 1
+                val id = if (older) "a" else newest
+                JsonObject(session(listOf(msg(id, "user", id))) + ("omittedMessages" to JsonPrimitive(if (older) 0 else 1)))
+            }
+        }) { override val sessionPages = true }
+        val chat = controller(caller)
+        chat.reload()
+        chat.loadEarlier()
+        chat.reload()
+        assertEquals(listOf("a", "b"), chat.state.value.session!!.messages.map { it.id })
+        newest = "replacement"
+        chat.reload()
+        assertEquals(listOf("replacement"), chat.state.value.session!!.messages.map { it.id })
+        assertTrue(caller.calls.none { it.channel == Channels.SESSION_GET })
+    }
+
+    @Test
+    fun `one load reads on until there are several prompts, and keeps what arrived when a read fails`() = runTest {
+        // Every tenth message is a prompt, the rest tool steps; the computer sends 20 a page.
+        var broken = false
+        fun page(before: Int): JsonObject {
+            val start = maxOf(0, before - 20)
+            return JsonObject(session((start until before).map { msg("$it", if (it % 10 == 0) "user" else "tool", "") }) + ("omittedMessages" to JsonPrimitive(start)))
+        }
+        val caller = object : FakeCaller({ c ->
+            val before = c.args.getOrNull(1)?.jsonPrimitive?.content?.toInt()
+            when {
+                c.channel != Channels.SESSION_PAGE -> JsonNull
+                broken && before == 100 -> error("busy")
+                else -> page(before ?: 200)
+            }
+        }) { override val sessionPages = true }
+        val chat = controller(caller)
+        chat.reload()
+        chat.loadEarlier()
+        assertEquals((120 until 200).map { "$it" }, chat.state.value.session!!.messages.map { it.id })
+        broken = true
+        chat.loadEarlier()
+        assertEquals(100, chat.state.value.session!!.omittedMessages)
+        assertTrue(chat.state.value.earlierFailed)
+        assertFalse(chat.state.value.loadingEarlier)
+    }
+
     private val approval = Approval(ToolCall("call-1", "bash", buildJsonObject { put("command", "rm -rf build") }), "deletes files", Severity.HIGH)
     private val question = AskRequest(
         "ask-1",
         listOf(AskQuestion("q1", "Scope", "Which?", listOf(AskOption("A", null), AskOption("B", "bee")), multiSelect = false)),
         0,
     )
+
+    @Test
+    fun modelSwitchesUseEffortPublishedByTheExactTarget() = runTest {
+        val model = "claude-opus-5-5"
+        val models = ModelInfo.list(kotlinx.serialization.json.Json.parseToJsonElement("""
+            [{"id":"$model","providerId":"a","effort":{"levels":[{"effort":"max"}]}},
+             {"id":"$model","providerId":"b","effort":{"levels":[{"effort":"low"}],"default":"low"}}]
+        """)).groupBy { it.providerId }
+        val caller = FakeCaller { c ->
+            if (c.channel == Channels.SESSION_GET) {
+                JsonObject(session(providerId = "a", modelId = model) + ("effort" to JsonPrimitive("max")))
+            } else JsonNull
+        }
+        val chat = controller(caller, online.copy(models = models))
+        chat.reload()
+        chat.setOptions(providerId = "b", modelId = model)
+        chat.setOptions(providerId = "a", modelId = model)
+        chat.setOptions(providerId = "missing", modelId = model)
+        chat.setOptions(effort = Effort.LOW) // Not valid for the current account.
+        chat.setOptions(effort = Effort.MAX)
+        val patches = caller.calls.filter { it.channel == Channels.SESSION_SET_OPTIONS }.map { it.args[1].jsonObject }
+        assertEquals(listOf(null, "max", null, "max"), patches.map { it["effort"]?.jsonPrimitive?.content })
+    }
 
     @Test
     fun `send while idle adds the prompt optimistically and starts a long chat send`() = runTest {
@@ -317,6 +390,69 @@ class ChatControllerTest {
         assertEquals("ask-1", ui.question?.callId)
         assertNull(ui.approval)
         assertNull(ui.blocked)
+    }
+
+    private val savedModes = com.nekko.protocol.SavedMode.list(kotlinx.serialization.json.Json.parseToJsonElement(
+        """[{"id":"phils","name":"Phil's","icon":"bolt","options":{"executionMode":"worktree","mode":"yolo","offline":false,"incognito":false,"effort":"high"}},
+            {"id":"night","name":"Night shift","icon":"cloud","options":{"executionMode":"worktree","mode":"guardrails","offline":false,"incognito":false}}]""",
+    ))
+
+    @Test
+    fun `the mode line names the mode the chat was put in, and edited once a setting moves`() = runTest {
+        var effort = "high"
+        var mode = "phils"
+        val caller = FakeCaller { c ->
+            when (c.channel) {
+                Channels.SESSION_GET -> buildJsonObject {
+                    put("id", sid); put("title", "t"); put("messages", JsonArray(emptyList())); put("queue", JsonArray(emptyList()))
+                    put("mode", "yolo"); put("effort", effort); put("savedModeId", mode)
+                }
+                else -> JsonNull
+            }
+        }
+        val env = online.copy(savedModes = savedModes)
+        val chat = controller(caller, env)
+        chat.reload()
+        assertEquals("Phil's", ChatController.project(chat.state.value, env).modeState?.name)
+        effort = "max"
+        chat.reload()
+        val edited = ChatController.project(chat.state.value, env).modeState!!
+        assertEquals("Phil's (edited)", edited.name)
+        assertEquals(listOf("effort"), edited.changed)
+        // A computer that sends no saved modes: no name, the line reads Custom.
+        assertNull(ChatController.project(chat.state.value, online).modeState?.name)
+    }
+
+    @Test
+    fun `changing the mode mid-reply shows on the line at once while the running reply is untouched`() = runTest {
+        var mode = "phils"
+        var guardrails = false
+        val caller = FakeCaller { c ->
+            when (c.channel) {
+                Channels.SESSION_GET -> buildJsonObject {
+                    put("id", sid); put("title", "t"); put("messages", JsonArray(listOf(msg("u1", "user", "go")))); put("queue", JsonArray(emptyList()))
+                    put("activeRun", buildJsonObject { put("startedAt", 1) })
+                    put("mode", if (guardrails) "guardrails" else "yolo"); put("effort", if (guardrails) "normal" else "high"); put("savedModeId", mode)
+                }
+                Channels.SAVED_MODES_APPLY -> { mode = "night"; guardrails = true; JsonNull }
+                else -> JsonNull
+            }
+        }
+        val env = online.copy(savedModes = savedModes)
+        val chat = controller(caller, env)
+        chat.reload()
+        // The reply is streaming.
+        chat.onEvent(AgentEvent.Text(sid, "Working on it"))
+        val running = ChatController.project(chat.state.value, env)
+        assertTrue(running.running)
+        assertEquals("Phil's", running.modeState?.name)
+        // The sheet applies the mode and the chat is read again: no abort, and the line shows the new mode now.
+        caller.call(Channels.SAVED_MODES_APPLY, JsonPrimitive(sid), JsonPrimitive("night"))
+        chat.reload()
+        val after = ChatController.project(chat.state.value, env)
+        assertEquals("Night shift", after.modeState?.name)
+        assertTrue("the reply still runs", after.running)
+        assertFalse("nothing stopped the reply", caller.calls.any { it.channel == Channels.CHAT_ABORT })
     }
 
     @Test

@@ -102,7 +102,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             if !repos.as_array().is_some_and(|a| a.iter().all(|r| r.get("fullName").is_some_and(Value::is_string))) {
                 return Err("Expected a list of repositories.".into());
             }
-            let store = ctx.sessions.clone();
+            let store = ctx.sessions_of(&id);
             tokio::task::spawn_blocking(move || store.set_sandbox_repos(&id, &repos))
                 .await
                 .map_err(|e| e.to_string())?
@@ -128,7 +128,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
 }
 
 async fn session(ctx: &Ctx, id: &str) -> Option<Value> {
-    let (store, id) = (ctx.sessions.clone(), id.to_string());
+    let (store, id) = (ctx.sessions_of(id), id.to_string());
     tokio::task::spawn_blocking(move || store.meta(&id)).await.ok().flatten().map(nekko_store::Meta::into_value)
 }
 
@@ -148,7 +148,7 @@ async fn add_to_sandbox(ctx: &Ctx, id: &str, s: &Value, pick: &Value) -> Result<
             "webUrl": pick.get("webUrl").cloned().unwrap_or(json!("")),
         }));
     }
-    let (store, id) = (ctx.sessions.clone(), id.to_string());
+    let (store, id) = (ctx.sessions_of(id), id.to_string());
     let session = tokio::task::spawn_blocking(move || store.set_sandbox_repos(&id, &json!(repos)))
         .await
         .map_err(|e| e.to_string())??;

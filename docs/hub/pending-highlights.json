@@ -1,0 +1,8 @@
+[
+  {
+    "pr": 5440,
+    "title": "Use fewer tokens with subscription and local models",
+    "detail": "Nekko Optimized sends shorter default instructions to local models and ChatGPT subscriptions. In a local coding benchmark, it used 34% fewer tokens per attempt. Savings vary by task and model.",
+    "major": true
+  }
+]

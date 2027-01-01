@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Account passkeys on the phone (#4649, decision 0176). -->
+<resources>
+    <string name="passkey_offer_title">Añadir una llave de acceso</string>
+    <string name="passkey_offer_body">Recomendamos encarecidamente usar una llave de acceso para proteger tus datos de atacantes cada vez más sofisticados. Se añade con un solo botón y puedes usar tu huella o tu rostro.</string>
+    <string name="passkey_create">Crear una llave de acceso</string>
+    <string name="passkey_not_now">Ahora no</string>
+    <string name="passkey_waiting">Esperando a tu dispositivo</string>
+    <string name="passkey_try_again">Reintentar</string>
+    <string name="passkey_saved_title">Llave de acceso guardada</string>
+    <string name="passkey_saved_body">La próxima vez, inicia sesión con tu huella o tu rostro.</string>
+    <string name="passkey_cancelled">No se creó ninguna llave de acceso. Puedes añadir una cuando quieras en tu cuenta.</string>
+    <string name="passkey_sign_in">Iniciar sesión con una llave de acceso</string>
+    <string name="passkey_sign_in_cancelled">No se usó ninguna llave de acceso. Tu correo está aquí mismo.</string>
+    <string name="passkey_default_name">Llave de acceso en teléfono Android</string>
+    <string name="passkey_section">Inicio de sesión</string>
+    <string name="passkey_loading">Cargando llaves de acceso…</string>
+    <string name="passkey_unavailable">Las llaves de acceso no están disponibles ahora.</string>
+    <string name="passkey_list_empty">Aún no hay llaves de acceso. Añade una para omitir el código del correo.</string>
+    <string name="passkey_add">Añadir una llave de acceso</string>
+    <string name="passkey_later">Más tarde</string>
+    <string name="passkey_added_on">Añadida el %1$s</string>
+    <string name="passkey_used_on">usada el %1$s</string>
+    <string name="passkey_synced">sincronizada</string>
+    <string name="passkey_remove">Quitar</string>
+    <string name="passkey_remove_title">¿Quitar %1$s?</string>
+    <string name="passkey_remove_body">Aún puedes iniciar sesión con un código por correo.</string>
+    <string name="passkey_footer">El código por correo siempre funciona, así que no puedes quedarte fuera.</string>
+    <string name="passkey_err_none">No hay ninguna llave de acceso de Nekko Cloud guardada en este teléfono. Usa tu código por correo.</string>
+    <string name="passkey_err_unsupported">Este teléfono no puede crear llaves de acceso ahora. Comprueba que los servicios de Google Play estén al día y que haya un bloqueo de pantalla.</string>
+    <string name="passkey_err_not_associated">Las llaves de acceso aún no están configuradas para esta versión de la app. Usa tu código por correo.</string>
+    <string name="passkey_err_unreadable">No se pudo leer esa llave de acceso. Inténtalo de nuevo.</string>
+    <string name="passkey_err_other">La llave de acceso no funcionó. Inténtalo de nuevo o usa tu código por correo.</string>
+</resources>

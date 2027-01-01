@@ -160,6 +160,9 @@ async fn host_signed_with(impostor: Option<SigningKey>) -> Host {
                                             let key = args[0].as_str().unwrap();
                                             assert!(proof.is_some(), "a key is registered with a proof");
                                             service.register_key(&device_id, key).map(|_| json!({ "registered": true })).map_err(str::to_string)
+                                        } else if channel == "session:get" && args[0].is_u64() {
+                                            // A chat with this many bytes in it.
+                                            Ok(json!({ "text": "x".repeat(args[0].as_u64().unwrap() as usize) }))
                                         } else {
                                             Ok(json!({ "echo": args }))
                                         };
@@ -190,6 +193,7 @@ fn config(h: &Host, code: Option<String>) -> Config {
         key: signing_key(7),
         pair_code: code,
         fleet: None,
+        owner: None,
     }
 }
 
@@ -379,7 +383,7 @@ impl FleetGate for TestGate {
         }
         Ok(Admitted {
             device_id: fleet["deviceId"].as_str().unwrap_or_default().to_string(),
-            org_id: "org-1".into(),
+            org_id: fleet["orgId"].as_str().unwrap_or("org-1").to_string(),
             key_id: 1,
             name: "MacBook".into(),
         })
@@ -505,4 +509,73 @@ async fn when_the_account_changes_the_live_link_is_cut_and_cannot_return() {
     // The redial is refused sealed, and stays refused.
     h.close.send((1001, "going away".into())).unwrap();
     assert_eq!(settled(&client, |s| matches!(s, State::Denied(_))).await, State::Denied("fleet-epoch".into()));
+}
+
+#[tokio::test]
+async fn a_reply_as_large_as_the_relay_carries_does_not_drop_the_link() {
+    let h = host().await;
+    let code = h.svc.pair_computer()["code"].as_str().unwrap().to_string();
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let c = Client::start(config(&h, Some(code)), tx);
+    settled(&c, |s| *s == State::Online).await;
+    // About 20 MB once sealed: over the WebSocket library's own 16 MB, under the computer's 30 MB.
+    let size = 15 * 1024 * 1024;
+    let reply = c.call("session:get", json!([size])).await.expect("the reply arrives");
+    assert_eq!(reply["text"].as_str().map(str::len), Some(size));
+    assert_eq!(c.status().state, State::Online);
+    c.stop();
+}
+
+/// Pair, then connect again with `account`'s proof on the link.
+async fn paired_owner(h: &Host, account: &'static str) -> Client {
+    let code = h.svc.pair_computer()["code"].as_str().unwrap().to_string();
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let proof = signer(account, ACCOUNT_DEVICE);
+    // For the account itself, not an organization.
+    let owner: Option<FleetSigner> = Some(Arc::new(move |b: &Binding| {
+        let mut p = proof(b)?;
+        p["orgId"] = json!("");
+        Some(p)
+    }));
+    let client = Client::start(Config { owner, ..config(h, Some(code)) }, tx);
+    settled(&client, |s| *s == State::Online).await;
+    client
+}
+
+#[tokio::test]
+async fn a_paired_computer_of_the_same_account_is_an_owner_only_while_the_account_holds() {
+    let h = host().await;
+    // Nothing to check the proof with yet: paired, and not an owner.
+    let client = paired_owner(&h, "acct-1").await;
+    assert!(client.status().device.get("owner").is_none());
+    assert!(!h.svc.device("macbook").unwrap().owner);
+    // The computer signs in while the link is up: the kept proof now holds.
+    let gate = gate_on(&h);
+    assert!(h.svc.recheck_fleet().is_empty());
+    assert!(h.svc.device("macbook").unwrap().owner);
+    assert!(!h.svc.devices().to_string().contains("owner"), "never written to the registry");
+    // The device is revoked: it stays paired and connected, and owns nothing.
+    gate.revoked.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(h.svc.recheck_fleet().is_empty(), "a paired link is not cut");
+    assert!(!h.svc.device("macbook").unwrap().owner);
+    assert_eq!(client.status().state, State::Online);
+    client.stop();
+}
+
+#[tokio::test]
+async fn a_paired_computer_of_another_account_or_with_a_copied_proof_is_not_an_owner() {
+    let h = host().await;
+    gate_on(&h);
+    let mine = paired_owner(&h, "acct-1").await;
+    assert_eq!(mine.status().device["owner"], true, "the welcome says so");
+    mine.stop();
+    let theirs = paired_owner(&h, "acct-2").await;
+    assert!(theirs.status().device.get("owner").is_none());
+    assert!(!h.svc.device("macbook").unwrap().owner);
+    theirs.stop();
+    // The owner turned account devices off: a proof no longer counts.
+    h.svc.set_account_devices(&json!(false)).unwrap();
+    let off = paired_owner(&h, "acct-1").await;
+    assert!(!h.svc.device("macbook").unwrap().owner);
+    off.stop();
 }

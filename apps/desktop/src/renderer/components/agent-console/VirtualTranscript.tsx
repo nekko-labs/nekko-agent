@@ -1,8 +1,9 @@
+import { observeReviewReply } from '../../replyReview.js';
 import { attachTimestampSwipe } from './timestampSwipe.js';
-import React, { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, startTransition, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { RowKeyContext, RowMemoryContext } from './rowState.js';
-import { bottomRange, isPinned, prefixOffsets, rangeFor, sameRange, shiftAbove, type RowRange } from './virtualGeometry.js';
+import { bottomRange, covers, isPinned, overlaps, prefixOffsets, rangeFor, sameRange, shiftAbove, type RowRange } from './virtualGeometry.js';
 
 /**
  * The transcript, windowed: only the rows near the viewport are in the DOM.
@@ -41,10 +42,34 @@ export interface VirtualRow {
   /** Space after this row when another follows it (default ROW_GAP). */
   gapAfter?: number;
 }
-/** Rows kept rendered past each edge of the viewport, in pixels. */
+/** Rows kept rendered past each edge of the viewport while following the bottom, in pixels. */
 const OVERSCAN = 500;
+/**
+ * Once the reader scrolls, the window is rebuilt with this much past each
+ * edge, and then left alone until the viewport comes within KEEP_READY of
+ * either end of it. Re-rendering whenever one row crossed the edge meant a
+ * React render (markdown, highlighted code) on most scroll frames; this way a
+ * few larger batches are rendered, as a transition React can yield in, while
+ * the rows already there keep the compositor-driven scroll filled.
+ */
+const SCROLL_OVERSCAN = 1200;
+const KEEP_READY = 400;
+/** How close to the first row counts as near it, in pixels: far enough that older rows arrive before the reader does. */
+const NEAR_TOP = 1500;
 /** Chats whose row heights are kept once their pane is gone. */
 const HEIGHT_CACHES = 12;
+
+/**
+ * The rows to render. Following the bottom: the newest screenful plus
+ * OVERSCAN. Scrolled: the rows already rendered while they still reach
+ * KEEP_READY past the viewport, otherwise a fresh window SCROLL_OVERSCAN wide.
+ */
+function pickRange(o: Float64Array, current: RowRange | null, pinned: boolean, view: { top: number; height: number }): RowRange {
+  if (pinned) return bottomRange(o, view.height, OVERSCAN);
+  const bottom = view.top + view.height;
+  if (current && covers(o, current, view.top, bottom, KEEP_READY)) return current;
+  return rangeFor(o, view.top, bottom, SCROLL_OVERSCAN);
+}
 
 const heightCaches = new Map<string, Map<string, number>>();
 
@@ -83,8 +108,13 @@ export interface VirtualTranscriptProps<R extends VirtualRow> {
   onPinnedChange?: (pinned: boolean) => void;
   /** The conversation grew at the bottom while the reader was scrolled up. */
   onGrowWhileUnpinned?: () => void;
+  /** The reader is near the first row (or the rows don't fill the view): older ones may be loaded. */
+  onNearTop?: () => void;
   /** A row's time, shown when the reader swipes the transcript left. */
   stampOf?: (row: R) => string | undefined;
+  /** Only this saved reply can be acknowledged by coming into view. */
+  reviewRowKey?: string;
+  onReviewRowVisible?: () => void;
   ref?: React.Ref<VirtualTranscriptHandle>;
 }
 
@@ -97,7 +127,7 @@ function useSwipeToRevealTimes(scrollRef: React.RefObject<HTMLDivElement | null>
 }
 
 function VirtualTranscriptImpl<R extends VirtualRow>({
-  rows, renderRow, estimate, cacheKey, className, header, footer, onPinnedChange, onGrowWhileUnpinned, stampOf, ref,
+  rows, renderRow, estimate, cacheKey, className, header, footer, onPinnedChange, onGrowWhileUnpinned, onNearTop, stampOf, reviewRowKey, onReviewRowVisible, ref,
 }: VirtualTranscriptProps<R>) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -113,6 +143,8 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
   /** Where the list was last left, by the reader or by us, to tell a scroll up from content moving. */
   const lastTop = useRef(0);
   const contentHeight = useRef(0);
+  /** Where the rows start in the scrolled content, below the header, as last read from the DOM. */
+  const listTop = useRef(0);
   /** The viewport in list coordinates, as last read from the DOM. */
   const view = useRef({ top: 0, height: typeof window === 'undefined' ? 800 : window.innerHeight });
 
@@ -124,23 +156,74 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
   );
   const total = offsets[rows.length] ?? 0;
 
-  const rangeNow = (o: Float64Array): RowRange =>
-    pinned.current
-      ? bottomRange(o, view.current.height, OVERSCAN)
-      : rangeFor(o, view.current.top, view.current.top + view.current.height, OVERSCAN);
-
-  const range = rangeNow(offsets);
-  const latest = useRef({ offsets, range, rows, onPinnedChange, onGrowWhileUnpinned });
-  latest.current = { offsets, range, rows, onPinnedChange, onGrowWhileUnpinned };
+  const latest = useRef<{ offsets: Float64Array; range: RowRange | null; rows: readonly R[]; onPinnedChange?: (pinned: boolean) => void; onGrowWhileUnpinned?: () => void; onNearTop?: () => void }>({ offsets, range: null, rows, onPinnedChange, onGrowWhileUnpinned });
+  // Rows put in front of the ones on screen (older messages loaded): what the reader is looking at moves down by their
+  // height, so the view moves with it, in this same commit.
+  const pushedDown = useRef<{ by: number; anchor: string } | null>(null);
+  const before = latest.current;
+  if (before.rows !== rows && !pinned.current && before.rows.length && rows[0]?.key !== before.rows[0].key) {
+    const places = new Map(rows.map((r, i) => [r.key, i]));
+    let at = 0;
+    while (at < before.rows.length - 1 && before.offsets[at + 1] <= view.current.top) at++;
+    // The row at the edge may have joined an older group: anchor on the next one that is still there.
+    while (at < before.rows.length && !places.has(before.rows[at].key)) at++;
+    if (at < before.rows.length) {
+      const by = offsets[places.get(before.rows[at].key)!] - before.offsets[at];
+      view.current = { ...view.current, top: view.current.top + by };
+      pushedDown.current = { by: (pushedDown.current?.by ?? 0) + by, anchor: before.rows[at].key };
+    }
+  }
+  const range = pickRange(offsets, latest.current.range, pinned.current, view.current);
+  latest.current = { offsets, range, rows, onPinnedChange, onGrowWhileUnpinned, onNearTop };
+  /** A window refresh has been asked for as a transition and not yet committed. */
+  const refreshPending = useRef(false);
 
   /** Read the viewport off the DOM. */
   const syncView = useCallback(() => {
     const sc = scrollRef.current;
     const list = listRef.current;
     if (!sc) return;
-    const listTop = list ? list.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop : 0;
-    view.current = { top: sc.scrollTop - listTop, height: sc.clientHeight };
+    const top = list ? list.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop : 0;
+    listTop.current = top;
+    view.current = { top: sc.scrollTop - top, height: sc.clientHeight };
   }, []);
+
+  const checkTop = useCallback(() => {
+    // Every caller has just run syncView: reading the height again would lay the pane out a second time.
+    if (view.current.height > 0 && view.current.top < NEAR_TOP) latest.current.onNearTop?.();
+  }, []);
+
+  useLayoutEffect(() => {
+    const prepend = pushedDown.current;
+    pushedDown.current = null;
+    const sc = scrollRef.current;
+    const list = listRef.current;
+    if (!prepend || !sc || !list || !sc.clientHeight) return;
+    // Measure the mounted prefix before paint. Waiting for ResizeObserver would
+    // miss rows that end inside the space formerly occupied by the header.
+    let by = prepend.by;
+    let changed = false;
+    let index = range.start;
+    for (const el of list.querySelectorAll<HTMLElement>(':scope > [data-vt-key]')) {
+      const key = el.dataset.vtKey!;
+      if (key === prepend.anchor) break;
+      if (rows[index]?.key !== key) break;
+      const height = el.getBoundingClientRect().height;
+      const delta = height - (offsets[index + 1] - offsets[index]);
+      index++;
+      if (!height) continue;
+      if (Math.abs(delta) < 0.01) continue;
+      heights.set(key, height);
+      by += delta;
+      changed = true;
+    }
+    if (changed) setMeasured((m) => m + 1);
+    // The line above the rows may have gone or changed with them.
+    const top = list.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+    sc.scrollTop += by + top - listTop.current;
+    syncView();
+    lastTop.current = savedTop.current = sc.scrollTop;
+  });
 
   const setPinned = useCallback((next: boolean) => {
     if (pinned.current === next) return;
@@ -148,16 +231,34 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
     latest.current.onPinnedChange?.(next);
   }, []);
 
-  /** Re-render now if the rows on screen are no longer the ones rendered. */
+  /**
+   * Re-render if the rendered rows no longer suit the viewport. From a size
+   * change (`sync`) it lands before paint. From a scroll it is a transition,
+   * unless the viewport has left the rendered rows altogether (a jump, a
+   * scrollbar drag), where waiting would show blank space.
+   */
   const refreshWindow = useCallback((sync: boolean) => {
     const { offsets: o, range: r } = latest.current;
-    const next = pinned.current
-      ? bottomRange(o, view.current.height, OVERSCAN)
-      : rangeFor(o, view.current.top, view.current.top + view.current.height, OVERSCAN);
-    if (sameRange(next, r)) return;
-    if (sync) flushSync(() => setWindowTick((t) => t + 1));
-    else setWindowTick((t) => t + 1);
+    if (r && sameRange(pickRange(o, r, pinned.current, view.current), r)) return;
+    const { top, height } = view.current;
+    if (sync || !r || !overlaps(o, r, top, top + height)) {
+      flushSync(() => setWindowTick((t) => t + 1));
+      return;
+    }
+    // One at a time: the render reads the viewport when it runs, and asking
+    // again on every scroll frame would restart it before it could commit.
+    if (refreshPending.current) return;
+    refreshPending.current = true;
+    startTransition(() => setWindowTick((t) => t + 1));
   }, []);
+
+  // After each commit: the reader may have scrolled on while a transition
+  // rendered, so check the window again against where the viewport is now.
+  useLayoutEffect(() => {
+    if (!refreshPending.current) return;
+    refreshPending.current = false;
+    refreshWindow(false);
+  });
 
   const stickToBottom = () => {
     const sc = scrollRef.current;
@@ -228,6 +329,7 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
     syncView();
     if (changes.length) flushSync(() => setMeasured((m) => m + 1));
     else refreshWindow(true);
+    checkTop();
   };
   const onResizeRef = useRef(onResize);
   onResizeRef.current = onResize;
@@ -257,6 +359,7 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
     const id = requestAnimationFrame(() => {
       if (pinned.current) stickToBottom();
       syncView();
+      checkTop();
     });
     return () => cancelAnimationFrame(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -278,6 +381,7 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
     savedTop.current = sc.scrollTop;
     syncView();
     refreshWindow(true);
+    checkTop();
   };
 
   useImperativeHandle(ref, () => ({
@@ -328,7 +432,7 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
       className="mr-1 w-full min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-8 py-5"
       style={{ overflowAnchor: 'none' }}
     >
-      <div ref={contentRef} className={className}>
+      <div ref={contentRef} className={className} data-vt-shift>
         {header}
         {rows.length > 0 && (
           <RowMemoryContext.Provider value={memory}>
@@ -350,6 +454,7 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
                   last={range.start + k === rows.length - 1}
                   stamp={stampOf?.(row)}
                   observe={observe}
+                  onReviewVisible={row.key === reviewRowKey ? onReviewRowVisible : undefined}
                 />
               ))}
             </div>
@@ -367,11 +472,17 @@ interface RowProps<R extends VirtualRow> {
   last: boolean;
   stamp?: string;
   observe: (el: HTMLElement) => () => void;
+  onReviewVisible?: () => void;
 }
 
-function RowImpl<R extends VirtualRow>({ row, renderRow, last, stamp, observe }: RowProps<R>) {
+function RowImpl<R extends VirtualRow>({ row, renderRow, last, stamp, observe, onReviewVisible }: RowProps<R>) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => (ref.current ? observe(ref.current) : undefined), [observe]);
+  useEffect(() => {
+    // Watch the reply bubble itself, not the trailing gap or PR/source cards.
+    const bubble = ref.current?.firstElementChild;
+    if (bubble && onReviewVisible) return observeReviewReply(bubble, onReviewVisible);
+  }, [row, onReviewVisible]);
   return (
     <div ref={ref} data-vt-key={row.key} data-vt-stamp={stamp || undefined} className="vt-row space-y-5" style={last ? undefined : { paddingBottom: row.gapAfter ?? ROW_GAP }}>
       <RowKeyContext.Provider value={row.key}>{renderRow(row)}</RowKeyContext.Provider>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_library_live.xml. -->
+<resources>
+    <string name="library_live_on">ライブ</string>
+    <string name="library_live_with">ライブ：%1$s</string>
+    <string name="library_live_connecting">接続中…</string>
+    <string name="library_live_reconnecting">再接続中。変更はここに保存されています</string>
+    <string name="library_live_reconnecting_view">再接続中…</string>
+    <string name="library_live_undo">元に戻す</string>
+    <string name="library_live_redo">やり直す</string>
+    <string name="library_live_follow">%1$sをフォロー</string>
+    <string name="library_live_following">%1$sをフォロー中</string>
+    <string name="library_live_viewing">%1$s、閲覧中</string>
+    <string name="library_live_stop">停止</string>
+    <string name="library_live_conflict">別の場所で保存されたバージョンが同じ行を変更していました。このテキストを残し、もう一方は Nekko Cloud に30日間保存されます。</string>
+    <string name="library_tour_here">相手が開くと、ここに表示されます。</string>
+    <string name="library_tour_write">二人で同時に書けます。</string>
+    <string name="library_tour_follow">相手をタップすると、一緒に見られます。</string>
+    <string name="library_tour_follow_more">あなたの画面が相手と同じ場所に移ります。</string>
+    <string name="library_kyoto_tea">3時にお茶、予約済み</string>
+    <string name="library_kyoto_umbrella">念のため傘</string>
+</resources>

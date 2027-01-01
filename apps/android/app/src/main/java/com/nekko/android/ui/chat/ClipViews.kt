@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
@@ -35,69 +34,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nekko.android.R
 import com.nekko.android.ui.theme.Nekko
-import com.nekko.protocol.AgentRows
-import com.nekko.protocol.AgentWatch
 import com.nekko.protocol.AskAnswer
 import com.nekko.protocol.AskRequest
 import com.nekko.protocol.ClipOffer
 import com.nekko.protocol.ClipPicker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-
-/**
- * The clip an agent is making, above the message box (#2973): "Making a clip", its stage and
- * "in progress", with **Cancel clip**. A clip is no timed wake-up, so it shows no countdown.
- * Timer and PR watches keep their rows in the transcript.
- */
-@Composable
-fun ClipWatchChips(watches: List<AgentWatch>, onCancel: suspend (String) -> Unit) {
-    val clips = watches.filter { it.kind == AgentWatch.Kind.CLIP && it.status == AgentWatch.Status.ACTIVE }
-    if (clips.isEmpty()) return
-    Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        clips.forEach { ClipWatchChip(it, onCancel) }
-    }
-}
-
-@Composable
-private fun ClipWatchChip(clip: AgentWatch, onCancel: suspend (String) -> Unit) {
-    val p = Nekko.palette
-    val scope = rememberCoroutineScope()
-    val resources = LocalResources.current
-    var busy by remember(clip.id) { mutableStateOf(false) }
-    var error by remember(clip.id) { mutableStateOf<String?>(null) }
-    val call = AgentRows.WatchCall(AgentRows.WatchCall.Action.CREATE, AgentWatch.Kind.CLIP, null, null, "", clip.id)
-    val clock = AgentRows.watchClock(call, clip, System.currentTimeMillis())
-    val line = listOfNotNull(AgentRows.watchName(clip), AgentRows.clipProgress(clip), clock?.text).joinToString(" · ")
-    Column {
-        Row(
-            Modifier.fillMaxWidth().testTag("chat.clip.chip").semantics { contentDescription = listOfNotNull(line, clock?.detail).joinToString(". ") },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(line, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.weight(1f))
-            TextButton(
-                onClick = {
-                    busy = true
-                    error = null
-                    scope.launch {
-                        try {
-                            onCancel(clip.id)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            error = resources.getString(R.string.chat_clip_cancel_failed, e.message ?: resources.getString(R.string.chat_reach_failed))
-                        } finally {
-                            busy = false
-                        }
-                    }
-                },
-                enabled = !busy,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("chat.clip.cancel"),
-            ) { Text(stringResource(if (busy) R.string.chat_clip_cancelling else R.string.chat_clip_cancel_watch)) }
-        }
-        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
-    }
-}
 
 /**
  * A paid cloud clip's choice and confirmation in one card (#3038): length, audio and resolution

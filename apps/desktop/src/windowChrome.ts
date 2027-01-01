@@ -40,6 +40,17 @@ export const PAGE_RELOADING_EVENT = 'chrome:page-reloading';
  */
 export const DEEP_LINKS_READY_CHANNEL = 'chrome:deep-links-ready';
 
+/** Renderer → main: the last mouse press or Tab in this window, plugin frames included (`main/modProtocol.ts`). */
+export const FRAME_INPUT_CHANNEL = 'chrome:frame-input';
+
+/** What main last saw of the person's mouse and Tab key; `x` and `y` are in the page's own pixels. */
+export interface FrameInputReport {
+  last: { kind: 'press' | 'tab'; age: number; x?: number; y?: number } | null;
+  assistive: boolean;
+  /** Which of the page's frames has the focus, in `window.frames` order; -1 for the page itself. */
+  focused: number;
+}
+
 /** How long the page gets to fade its cover in before a reload. */
 export const RELOAD_FADE_MS = 120;
 
@@ -48,6 +59,8 @@ export interface TitleBarOverlayTheme {
   color: string;
   /** The glyphs themselves. */
   symbolColor: string;
+  /** The theme's `--paper`, for the next launch's window background (#5017). Not part of the overlay. */
+  paper?: string;
 }
 
 /** What the preload bridge exposes as `window.nekkoChrome`. */
@@ -55,6 +68,10 @@ export interface WindowChromeBridge {
   /** `process.platform`; the renderer only cares whether it is `'darwin'`. */
   serviceControl: (action: import('./engineChannels.js').ServiceAction) => Promise<import('./engineChannels.js').ServiceStatus>;
   reportNotificationVisibility: (report: import('./notificationVisibility.js').NotificationVisibilityReport) => void;
+  /** Ask the shell for an OS notification about a billing notice. Main picks the words from the kind. */
+  postBillingNotice: (kind: string, id: string) => void;
+  /** The language the page is in, for the tray, the menus and notifications. */
+  reportLanguage: (lang: string, pack?: Readonly<Record<string, string>>) => void;
   /** The page's deep-link listeners are attached (`DEEP_LINKS_READY_CHANNEL`). */
   deepLinksReady: () => void;
   platform: string;
@@ -66,6 +83,10 @@ export interface WindowChromeBridge {
   onPageReloading: (listener: (fadeMs: number) => void) => void;
   /** Local dictionary suggestions for one composer word. */
   spellingSuggestions: (word: string) => string[];
+  /** The last mouse press or Tab anywhere in the window, plugin frames included. */
+  lastFrameInput: () => Promise<FrameInputReport>;
   /** Multi-monitor screen windows (see `displayWindows.ts`). */
   displays: import('./displayWindows.js').DisplaysBridge;
+  /** Screen Recording, asked in the chat before macOS asks (see `screenAccess.ts`). */
+  screenAccess: import('./screenAccess.js').ScreenAccessBridge;
 }

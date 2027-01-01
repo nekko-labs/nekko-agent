@@ -8,6 +8,9 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.nekko.android.ui.components.NextUpButton
+import com.nekko.android.ui.components.nextUpPull
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,10 +21,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import com.nekko.android.ui.chat.ChatColumns
+import com.nekko.android.ui.chat.ScrollToLatest
+import com.nekko.android.ui.chat.rememberTranscriptFollow
 import com.nekko.android.ui.panes.TabletopSplit
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -73,7 +79,12 @@ fun PhoneScreen(phone: PhoneChats, startChat: String? = null, openProviders: Boo
     Scaffold(containerColor = p.paper, topBar = {
         TopAppBar(title = { Text(if (providers) s.providers.firstOrNull { it.id == detail }?.label ?: "Models on this phone" else "This phone") }, colors = TopAppBarDefaults.topAppBarColors(containerColor = p.paper), navigationIcon = {
             TextButton(onClick = { if (providers && detail != null && detail != startProvider) detail = null else if (detail != null && detail == startProvider) onBack() else if (providers && !openProviders) providers = false else if (chatId != null && chatId != startChat) chatId = null else onBack() }) { Text("Back") }
-        }, actions = { if (!providers) TextButton(onClick = { providers = true }, modifier = Modifier.testTag("phone.providers")) { Text("Providers") } })
+        }, actions = {
+            if (!providers) {
+                NextUpButton()
+                TextButton(onClick = { providers = true }, modifier = Modifier.testTag("phone.providers")) { Text("Providers") }
+            }
+        })
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             notice?.let { text -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -133,7 +144,7 @@ fun PhoneScreen(phone: PhoneChats, startChat: String? = null, openProviders: Boo
                     val wide = maxWidth >= 600.dp && !horizontalHinge
                     val chat = s.chats.firstOrNull { it.id == chatId }
                     val list: @Composable (Modifier) -> Unit = { modifier ->
-                        LazyColumn(modifier.padding(horizontal = 20.dp).testTag("phone.chatList"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyColumn(modifier.nextUpPull().padding(horizontal = 20.dp).testTag("phone.chatList"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             item { Text("Direct cloud chats. No computer, tools or sync.", color = p.inkSoft) }
                             item { Button(onClick = { if (s.providers.none { it.enabled }) { providers = true } else picking = true }, modifier = Modifier.testTag("phone.new")) { Text("New chat") } }
                             if (s.chats.isEmpty()) item { Text("Add a provider to start a chat here.", color = p.inkSoft) }
@@ -485,6 +496,7 @@ private fun ProviderForm(
 
 @Composable
 private fun PhoneConversation(phone: PhoneChats, chat: PhoneChat, running: Boolean, onForget: () -> Unit) {
+    val hapticView = androidx.compose.ui.platform.LocalView.current
     var text by rememberSaveable(chat.id) { mutableStateOf("") }
     val p = Nekko.palette
     val s by phone.state.collectAsStateWithLifecycle()
@@ -519,10 +531,10 @@ private fun PhoneConversation(phone: PhoneChats, chat: PhoneChat, running: Boole
     var topDp by remember { mutableFloatStateOf(0f) }
     val horizontal = window.hinge?.takeIf { it.orientation == com.nekko.protocol.Hinge.Orientation.HORIZONTAL && (it.isSeparating || it.state == com.nekko.protocol.Hinge.State.HALF_OPENED) }
     val tabletop = horizontal?.let { TabletopSplit((it.bounds.y - topDp).coerceAtLeast(0f).dp, it.bounds.height.dp) }
-    val list = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(chat.messages.lastOrNull()?.text, chat.messages.size) { if (chat.messages.isNotEmpty()) list.animateScrollToItem(chat.messages.size) }
+    val list = key(chat.id) { rememberLazyListState() }
+    val follow = rememberTranscriptFollow(list, enabled = chat.messages.isNotEmpty())
     Box(Modifier.fillMaxSize().testTag("phone.conversation").onGloballyPositioned { topDp = with(density) { it.positionInWindow().y.toDp().value } }) {
-        ChatColumns(top = 0.dp, tabletop = tabletop, transcript = { modifier ->
+        ChatColumns(top = 0.dp, tabletop = tabletop, transcript = { modifier, tail ->
         Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             // One subtitle, model ⟶ This phone, instead of a "no tools" banner (#2950, the iPhone's #2921).
@@ -536,14 +548,20 @@ private fun PhoneConversation(phone: PhoneChats, chat: PhoneChat, running: Boole
             }
             TextButton(onClick = onForget) { Text("Forget") }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp).testTag("phone.transcript"), state = list, verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            items(chat.messages, key = { it.id }) { m -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (m.role == "user") "You" else "Nekko", color = p.inkSoft, style = MaterialTheme.typography.labelMedium)
-                m.images?.takeIf { it.isNotEmpty() }?.let { sent -> SentPhotos(sent) }
-                if (m.text.isNotEmpty()) MarkdownText(text = m.text, color = p.ink)
-                if (m.error == PhoneChats.STREAMING && m.text.isEmpty()) Text("Thinking…", color = p.inkSoft)
-                if (m.error != null && m.error != PhoneChats.STREAMING) Text(m.error.orEmpty(), color = p.inkSoft)
-            } }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                Modifier.fillMaxSize().nextUpPull().nestedScroll(follow).padding(horizontal = 20.dp).testTag("phone.transcript"),
+                state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(top = com.nekko.android.ui.chat.ReadingLine.TOP_DP.dp, bottom = tail), verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                items(chat.messages, key = { it.id }) { m -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (m.role == "user") "You" else "Nekko", color = p.inkSoft, style = MaterialTheme.typography.labelMedium)
+                    m.images?.takeIf { it.isNotEmpty() }?.let { sent -> SentPhotos(sent) }
+                    if (m.text.isNotEmpty()) MarkdownText(text = m.text, color = p.ink)
+                    if (m.error == PhoneChats.STREAMING && m.text.isEmpty()) Text("Thinking…", color = p.inkSoft)
+                    if (m.error != null && m.error != PhoneChats.STREAMING) Text(m.error.orEmpty(), color = p.inkSoft)
+                } }
+            }
+            ScrollToLatest(follow, hasMessages = chat.messages.isNotEmpty(), modifier = Modifier.align(Alignment.BottomCenter))
         }
         }
         }, controls = {
@@ -565,7 +583,10 @@ private fun PhoneConversation(phone: PhoneChats, chat: PhoneChat, running: Boole
             if (running) TextButton(onClick = { phone.stop(chat.id) }, modifier = Modifier.testTag("phone.stop")) { Text("Stop") }
             else Button(onClick = {
                 val sent = if (takesPhotos) photos.take().map { it.dataUrl } else emptyList()
-                phone.send(chat.id, text, images = sent); text = ""
+                phone.send(chat.id, text, images = sent) {
+                    hapticView.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                }
+                text = ""
             }, enabled = canSend && !photoState.busy && (text.isNotBlank() || photoState.photos.isNotEmpty()), modifier = Modifier.testTag("phone.send")) { Text("Send") }
         }
         if (!running && canSend && chat.messages.lastOrNull()?.role == "assistant") TextButton(onClick = { phone.send(chat.id, "", retry = true) }, modifier = Modifier.testTag("phone.retry")) { Text("Retry last reply") }

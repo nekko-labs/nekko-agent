@@ -50,14 +50,23 @@ private final class TurnDetailsFixtureConnection: RemoteConnection, @unchecked S
         guard channel == Channels.sessionGet else { return .null }
         let flags = ProcessInfo.processInfo.arguments
         if flags.contains("-planFixture") {
+            // `-planRunning`: a turn is under way. `-planDone`: it finished well, every step done.
+            let done = flags.contains("-planDone")
+            var messages: [JSONValue] = [["id": "prompt", "role": "user", "content": "Check the CSV import and publish the totals."]]
+            if done {
+                messages.append(["id": "reply", "role": "assistant", "content": "The totals match and are published.",
+                                 "turnStats": ["providerId": "used-provider", "modelId": "used-model", "inputTokens": 1000, "outputTokens": 500,
+                                               "outputMs": 10000, "wallMs": 50000, "calls": 3, "stop": "complete"]])
+            }
+            func status(_ s: String) -> JSONValue { .string(done ? "done" : s) }
             return ["id": "turn-details-fixture", "title": "CSV import", "updatedAt": 1793800000000,
-                    "messages": [["id": "prompt", "role": "user", "content": "Check the CSV import and publish the totals."]],
+                    "activeRun": flags.contains("-planRunning") ? ["id": "run"] : .null, "messages": .array(messages),
                     // Kinds as an agent sets them: saved metadata the sheet no longer draws (#2843).
-                    "agentPlan": [["id": "read", "title": "Read the importer", "status": "done", "kind": "build"],
-                                  ["id": "check", "title": "Check the totals", "status": "active", "kind": "verify", "note": "Comparing 1,204 rows"],
-                                  ["id": "compare", "title": "Compare currencies", "status": "pending", "kind": "verify"],
-                                  ["id": "review", "title": "Review the report", "status": "pending", "kind": "verify"],
-                                  ["id": "ship", "title": "Publish totals", "status": "pending", "kind": "ship"]]]
+                    "agentPlan": [["id": "read", "title": "Read the importer", "status": status("done"), "kind": "build"],
+                                  ["id": "check", "title": "Check the totals", "status": status("active"), "kind": "verify", "note": "Comparing 1,204 rows"],
+                                  ["id": "compare", "title": "Compare currencies", "status": status("pending"), "kind": "verify"],
+                                  ["id": "review", "title": "Review the report", "status": status("pending"), "kind": "verify"],
+                                  ["id": "ship", "title": "Publish totals", "status": status("pending"), "kind": "ship"]]]
         }
         var stats: [String: JSONValue] = [
             "providerId": "used-provider", "modelId": "used-model", "effort": "high",
@@ -72,6 +81,13 @@ private final class TurnDetailsFixtureConnection: RemoteConnection, @unchecked S
         ]
         if flags.contains("-turnDetailsLegacy") { reply["turnStats"] = nil }
         var messages: [JSONValue] = [["id": "prompt", "role": "user", "content": "Check the build and report back."]]
+        // Several screens of chat, to scroll under the header.
+        if flags.contains("-turnDetailsLong") {
+            messages = (1...12).flatMap { i -> [JSONValue] in
+                [["id": .string("ask-\(i)"), "role": "user", "content": .string("Update \(i): what changed in the importer?")],
+                 ["id": .string("say-\(i)"), "role": "assistant", "content": .string("The importer now reads each row once and checks the totals as it goes. Nothing else changed in step \(i), and the focused tests still pass on both themes.")]]
+            } + messages
+        }
         if flags.contains("-turnDetailsToolOnly") {
             reply["content"] = ""
             reply["toolCalls"] = [["id": "fixture-call", "name": "bash", "input": ["command": "swift test"]]]

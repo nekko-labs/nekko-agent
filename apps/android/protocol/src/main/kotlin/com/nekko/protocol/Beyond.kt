@@ -194,11 +194,14 @@ data class AutomationWorkflow(
     val enabled: Boolean = true,
     val stepCount: Int = 0,
     val lastRunAt: Long? = null,
-    /** `queued`, `running`, `success`, `failure` or `cancelled`. */
+    /** `queued`, `running`, `waiting`, `success`, `failure` or `cancelled`. */
     val lastStatus: String? = null,
     val runCount: Int = 0,
     val nextRunAt: Long? = null,
 ) {
+    /** Its newest run waits for the owner's yes (#5806). */
+    val waits: Boolean get() = lastStatus == "waiting"
+
     /** `Code · 2 steps · Off`. */
     val detail: String
         get() = listOfNotNull(category.ifEmpty { null }, if (stepCount == 1) "1 step" else "$stepCount steps", if (enabled) null else "Off").joinToString(" · ")
@@ -217,7 +220,9 @@ data class AutomationWorkflow(
 }
 
 /** The computer's provider usage (`usage:summary`). */
-data class UsageSummary(val totalInput: Long, val totalOutput: Long, val totalCost: Double, val models: List<Model>, val days: List<Day>) {
+data class UsageSummary(val totalInput: Long, val totalOutput: Long, val totalCost: Double, val models: List<Model>, val days: List<Day>, val spending: Spending? = null) {
+    data class Spending(val month: String, val reported: Double, val estimated: Double, val cache: Double,
+        val code: Double, val power: Double?, val limit: Double?, val alert: Long?, val unpriced: Long?, val peers: Double? = null)
     data class Model(val model: String, val input: Long, val output: Long, val cost: Double, val subscription: Boolean) {
         val tokens: Long get() = input + output
     }
@@ -237,7 +242,13 @@ data class UsageSummary(val totalInput: Long, val totalOutput: Long, val totalCo
                 val d = e.obj() ?: return@mapNotNull null
                 Day(d.str("date") ?: return@mapNotNull null, (d.long("input") ?: 0) + (d.long("output") ?: 0), d.dbl("cost") ?: 0.0)
             }
-            return UsageSummary(o.long("totalInput") ?: 0, o.long("totalOutput") ?: 0, o.dbl("totalCost") ?: 0.0, models, days)
+            val spending = o["spending"].obj()?.let { m ->
+                Spending(m.str("month") ?: return@let null, m.dbl("reportedUsd") ?: return@let null,
+                    m.dbl("estimatedUsd") ?: return@let null, m.dbl("cacheNetUsd") ?: return@let null,
+                    m.dbl("codeModeNetUsd") ?: return@let null, m.dbl("gpuElectricityUsd"), m.dbl("limitUsd"),
+                    m.long("alertPercent"), m.long("unpricedRecords"), m.dbl("peerUsd"))
+            }
+            return UsageSummary(o.long("totalInput") ?: 0, o.long("totalOutput") ?: 0, o.dbl("totalCost") ?: 0.0, models, days, spending)
         }
     }
 }

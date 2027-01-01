@@ -16,6 +16,12 @@ export interface SupabaseIdentity {
    * an existing account (a beta signup's) or move an account to a new address.
    */
   emailVerified: boolean;
+  /**
+   * The GitHub account this user signed in with or linked, from Supabase
+   * Auth's own user record (`identities`), never from the token's
+   * `user_metadata` or anything the client sends: the user can write those.
+   */
+  github?: { id: number; login: string | null };
 }
 
 export type VerifyAccessToken = (token: string) => Promise<SupabaseIdentity>;
@@ -25,6 +31,8 @@ export class InvalidSession extends Error {}
 export interface SupabaseConfig {
   /** The project URL, e.g. https://abcd.supabase.co. Tokens must be issued by `${url}/auth/v1`. */
   url: string;
+  /** Accept the custom issuer only with the same pinned project signing keys. */
+  branded?: boolean;
   /**
    * Legacy HS256 projects only: the JWT secret. Projects on asymmetric signing
    * keys (the default since 2025) are verified against their public JWKS and
@@ -44,6 +52,18 @@ export interface AuthUser {
   id?: string;
   email?: string | null;
   email_confirmed_at?: string | null;
+  /** The provider accounts linked to this user, as Supabase Auth recorded them. */
+  identities?: Array<{ provider?: string; identity_data?: Record<string, unknown> | null }> | null;
+}
+
+/** The GitHub identity in Supabase Auth's record of a user, if it has one. */
+export function githubIdentityOf(user: AuthUser | null): { id: number; login: string | null } | undefined {
+  const gh = user?.identities?.find((i) => i?.provider === "github");
+  const data = gh?.identity_data ?? {};
+  const id = Number(data.provider_id ?? data.sub);
+  if (!Number.isSafeInteger(id) || id <= 0) return undefined;
+  const login = typeof data.user_name === "string" && data.user_name ? data.user_name : null;
+  return { id, login };
 }
 
 /** Supabase Auth's record of the session's user, or null when it can't be read. */
@@ -80,7 +100,7 @@ export function supabaseVerifier(cfg: SupabaseConfig): VerifyAccessToken {
   return async (token) => {
     let payload: JWTPayload & { email?: unknown; is_anonymous?: unknown; role?: unknown; user_metadata?: unknown; amr?: unknown };
     try {
-      ({ payload } = await jwtVerify(token, key as never, { issuer, audience: "authenticated", algorithms, clockTolerance: 30 }));
+      ({ payload } = await jwtVerify(token, key as never, { issuer: cfg.branded ? [issuer, "https://auth.nekkoagent.com/auth/v1"] : issuer, audience: "authenticated", algorithms, clockTolerance: 30 }));
     } catch {
       throw new InvalidSession("The sign-in didn't verify. Sign in again.");
     }
@@ -90,13 +110,20 @@ export function supabaseVerifier(cfg: SupabaseConfig): VerifyAccessToken {
     }
     const amr = Array.isArray(payload.amr) ? payload.amr : [];
     const byEmail = amr.some((m) => ["otp", "magiclink"].includes((m as { method?: unknown })?.method as string));
-    if (byEmail) return { subject: payload.sub, email, emailVerified: true };
-    // Otherwise ask Supabase Auth whether it confirmed the address (an OAuth
-    // provider's verified email, or a confirmed sign-up).
+    // `app_metadata` is written by Supabase Auth, never by the user: it says
+    // whether a GitHub identity is linked, and so whether to look it up.
+    const providers = (payload.app_metadata as { providers?: unknown } | undefined)?.providers;
+    const hasGithub = Array.isArray(providers) && providers.includes("github");
+    if (byEmail && !hasGithub) return { subject: payload.sub, email, emailVerified: true };
+    // Supabase Auth's record of the user: whether it confirmed the address (an
+    // OAuth provider's verified email, or a confirmed sign-up), and the GitHub
+    // identity, if any, for routing @nekko-agent requests (decision 0168).
     const user = await fetchUser(token);
-    const confirmed = !!user && user.id === payload.sub && !!user.email_confirmed_at
-      && typeof user.email === "string" && user.email.trim().toLowerCase() === email.toLowerCase();
-    return { subject: payload.sub, email, emailVerified: confirmed };
+    const own = !!user && user.id === payload.sub;
+    const github = own ? githubIdentityOf(user) : undefined;
+    const confirmed = byEmail || (own && !!user!.email_confirmed_at
+      && typeof user!.email === "string" && user!.email.trim().toLowerCase() === email.toLowerCase());
+    return { subject: payload.sub, email, emailVerified: confirmed, ...(github ? { github } : {}) };
   };
 }
 

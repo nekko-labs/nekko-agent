@@ -15,6 +15,7 @@ import { Badge, Modal } from './primitives/index.js';
 import { SKILL_GROUPS, WorkflowModelField, type WorkflowSeed } from './WorkflowEditor.js';
 import { CloseIcon } from '../icons.js';
 import { STATUS } from '../tokens.js';
+import { tx, useTexts } from '../texts.js';
 
 /**
  * The template gallery: ready-made automations in plain words, each one a
@@ -43,6 +44,7 @@ function useTemplateEnv(workspaceId?: string, model: ChosenModel = {}) {
 
 /** The gallery cards, also drawn inline in the empty Workflows tab. */
 export function TemplateCards({ onPick }: { onPick: (t: WorkflowTemplate) => void }) {
+  useTexts();
   const env = useTemplateEnv();
   return (
     <div className="grid gap-2 sm:grid-cols-2" data-template-gallery>
@@ -61,7 +63,7 @@ function TemplateCard({ template, needs, onClick }: { template: WorkflowTemplate
       {needs.length > 0 && (
         <span className="mt-2 flex flex-wrap gap-1">
           {needs.map((n) => (
-            <Badge key={n.id} tone={n.ok ? 'success' : 'neutral'} title={n.ok ? 'Ready' : 'Set up when you turn it on'}>
+            <Badge key={n.id} tone={n.ok ? 'success' : 'neutral'} title={n.ok ? tx('Ready') : tx('Set up when you turn it on')}>
               {n.ok ? '✓ ' : ''}{n.label}
             </Badge>
           ))}
@@ -82,17 +84,18 @@ export function TemplateGallery({
   onCustomize: (t: WorkflowTemplate) => void;
   onClose: () => void;
 }) {
+  useTexts();
   const examples = WORKFLOW_TEMPLATES.filter((t) => !t.featured && t.id !== 'blank');
   const blank = WORKFLOW_TEMPLATES.find((t) => t.id === 'blank');
   return (
-    <Modal title="New scheduled task" onClose={onClose} align="top" className="w-full max-w-2xl px-4">
+    <Modal title={tx('New scheduled task')} onClose={onClose} align="top" className="w-full max-w-2xl px-4">
       <div className="card max-h-[86vh] overflow-y-auto p-5">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
-            <h2 className="text-base font-semibold">Ready to use</h2>
-            <p className="mt-0.5 text-xs text-ink-faint">Pick one, answer a question or two, and it runs on its own.</p>
+            <h2 className="text-base font-semibold">{tx('Ready to use')}</h2>
+            <p className="mt-0.5 text-xs text-ink-faint">{tx('Pick one, answer a question or two, and it runs on its own.')}</p>
           </div>
-          <button className="btn btn-ghost px-2! py-1!" aria-label="Close" onClick={onClose}>
+          <button className="btn btn-ghost px-2! py-1!" aria-label={tx('Close')} onClick={onClose}>
             <CloseIcon className="h-4 w-4" />
           </button>
         </div>
@@ -100,9 +103,9 @@ export function TemplateGallery({
           <TemplateCards onPick={onSetup} />
         </div>
 
-        <h2 className="mt-5 text-base font-semibold">Build your own</h2>
+        <h2 className="mt-5 text-base font-semibold">{tx('Build your own')}</h2>
         <p className="mt-0.5 text-xs text-ink-faint">
-          Examples of a pattern to edit, or a blank scheduled task. These open the editor.
+          {tx('Examples of a pattern to edit, or a blank scheduled task. These open the editor.')}
         </p>
         <div className="mt-3 space-y-2">
           {examples.map((t) => (
@@ -116,7 +119,7 @@ export function TemplateGallery({
           ))}
           {blank && (
             <button className="card w-full border-dashed px-4 py-3 text-left transition hover:bg-(--surface-2)" onClick={() => onCustomize(blank)}>
-              <span className="text-sm font-semibold">Blank scheduled task</span>
+              <span className="text-sm font-semibold">{tx('Blank scheduled task')}</span>
               <p className="mt-1 text-xs leading-snug text-ink-faint">{blank.description}</p>
             </button>
           )}
@@ -165,6 +168,7 @@ export function TemplateSetup({
   onCustomize: (seed: WorkflowSeed) => void;
   onClose: () => void;
 }) {
+  useTexts();
   const setView = useStore((s) => s.setView);
   const [workspaceId, setWorkspaceId] = useState<string | undefined>(undefined);
   const [model, setModel] = useState<ChosenModel>({});
@@ -224,14 +228,14 @@ export function TemplateSetup({
             <h2 className="text-base font-semibold leading-snug">{template.name}</h2>
             <p className="mt-1 text-xs leading-snug text-ink-soft">{template.description}</p>
           </div>
-          <button className="btn btn-ghost px-2! py-1!" aria-label="Close" onClick={onClose}>
+          <button className="btn btn-ghost px-2! py-1!" aria-label={tx('Close')} onClick={onClose}>
             <CloseIcon className="h-4 w-4" />
           </button>
         </div>
 
         {needs.length > 0 && (
           <section className="mt-4">
-            <p className="mb-1 text-xs font-medium text-ink-soft">What it needs</p>
+            <p className="mb-1 text-xs font-medium text-ink-soft">{tx('What it needs')}</p>
             <ul className="space-y-1">
               {needs.map((n) => (
                 <li key={n.id} className="flex items-center gap-2 text-xs">
@@ -240,11 +244,11 @@ export function TemplateSetup({
                   {n.fix === 'workspace' ? (
                     <select
                       className="input max-w-52 py-1! text-xs"
-                      aria-label="Project folder"
+                      aria-label={tx('Project folder')}
                       value={env.workspaceId ?? ''}
                       onChange={(e) => setWorkspaceId(e.target.value || undefined)}
                     >
-                      {env.workspaces.length === 0 && <option value="">No folders added</option>}
+                      {env.workspaces.length === 0 && <option value="">{tx('No folders added')}</option>}
                       {env.workspaces.map((w) => <option key={w.id} value={w.id}>{w.name ?? w.path}</option>)}
                     </select>
                   ) : n.fix === 'localModel' && hasLocalProvider ? (
@@ -252,7 +256,7 @@ export function TemplateSetup({
                       providers={env.providers}
                       providerId={localModel?.providerId}
                       modelId={localModel?.modelId}
-                      unsetLabel="Choose a local model"
+                      unsetLabel={tx('Choose a local model')}
                       localOnly
                       onChange={(providerId, modelId) => setModel({ providerId, modelId })}
                     />
@@ -260,7 +264,7 @@ export function TemplateSetup({
                     n.fix === 'models' && <span className="truncate font-mono text-2xs text-ink-faint">{env.defaultModelId}</span>
                   ) : (
                     <button className="btn btn-outline py-0.5! text-xs" onClick={() => go(n.fix)}>
-                      {n.fix === 'connectors' ? 'Connect' : n.fix === 'localModel' ? 'Set up a local model' : 'Choose a model'}
+                      {n.fix === 'connectors' ? tx('Connect') : n.fix === 'localModel' ? tx('Set up a local model') : tx('Choose a model')}
                     </button>
                   )}
                 </li>
@@ -279,10 +283,10 @@ export function TemplateSetup({
           <label className="mt-3 flex items-start gap-2" data-template-local-only>
             <input type="checkbox" className="mt-0.5" checked={localOnly} onChange={(e) => setLocalChoice(e.target.checked)} />
             <span className="text-xs">
-              Local models only
+              {tx('Local models only')}
               <span className="block text-2xs text-ink-faint">
                 The review runs on a model on this computer and never reaches a cloud provider.
-                {!hasLocalProvider && ' No local model is set up yet.'}
+                {!hasLocalProvider && ` ${tx('No local model is set up yet.')}`}
               </span>
             </span>
           </label>
@@ -307,7 +311,7 @@ export function TemplateSetup({
                       {SKILL_GROUPS.map((g) => {
                         const list = skills.filter((sk) => (sk.source ?? 'installed') === g.source);
                         return list.length ? (
-                          <optgroup key={g.source} label={g.label}>
+                          <optgroup key={g.source} label={tx(g.label)}>
                             {list.map((sk) => <option key={sk.id} value={sk.id}>/{sk.name}</option>)}
                           </optgroup>
                         ) : null;
@@ -341,19 +345,19 @@ export function TemplateSetup({
         )}
 
         <label className="mt-4 block">
-          <span className="mb-1 block text-xs font-medium text-ink-soft">Notify me</span>
+          <span className="mb-1 block text-xs font-medium text-ink-soft">{tx('Notify me')}</span>
           <select className="input w-full" value={notify} onChange={(e) => setNotify(e.target.value as WorkflowNotify)}>
             {WORKFLOW_NOTIFY_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
           </select>
         </label>
 
         <div className="mt-5 flex items-center gap-2">
-          <button className="btn btn-ghost" title="Open it in the editor to change the steps" onClick={() => onCustomize(seed())}>
-            Customize
+          <button className="btn btn-ghost" title={tx('Open it in the editor to change the steps')} onClick={() => onCustomize(seed())}>
+            {tx('Customize')}
           </button>
-          <button className="btn btn-ghost ml-auto" onClick={onClose}>Cancel</button>
+          <button className="btn btn-ghost ml-auto" onClick={onClose}>{tx('Cancel')}</button>
           <button className="btn btn-primary" disabled={!ready} onClick={() => void turnOn()}>
-            {busy ? 'Turning on…' : 'Turn on'}
+            {busy ? tx('Turning on…') : tx('Turn on')}
           </button>
         </div>
       </div>

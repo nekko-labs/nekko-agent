@@ -347,6 +347,162 @@ mod install_tests {
     }
 }
 
+/// The sign-ins Hypergate runs itself (`LOGIN_SERVICES` in its daemon).
+pub const LOGIN_SERVICES: &[&str] = &["github", "npm"];
+const LOGIN_BUDGET: Duration = Duration::from_secs(5);
+
+/// The saved gateway entry's daemon origin and token, if this install is paired.
+pub fn saved_entry(settings: &Value) -> Option<(Option<String>, String)> {
+    let entry = settings["mcpServers"].as_array()?.iter().find(|s| s["id"].as_str() == Some(ENTRY_ID))?;
+    let token = entry["token"].as_str().filter(|t| !t.is_empty())?.to_string();
+    let origin = entry["url"]
+        .as_str()
+        .and_then(|u| reqwest::Url::parse(u).ok())
+        .map(|u| u.origin().ascii_serialization())
+        .filter(|o| o != "null");
+    Some((origin, token))
+}
+
+/// File a sign-in request with Hypergate as this install's agent. Hypergate
+/// raises its window with a full-size prompt that installs and runs the
+/// sign-in, then grants the result to this agent. The answer is Hypergate's
+/// own (`filed`, `shown`, `message`, ...); an older Hypergate without sign-in
+/// requests answers `{ "filed": false, "unsupported": true }`.
+pub async fn file_login(base: &str, token: &str, service: &str, reason: Option<&str>) -> Result<Value, String> {
+    if !LOGIN_SERVICES.contains(&service) {
+        return Err(format!("Hypergate does not run {service} sign-ins."));
+    }
+    let mut body = json!({ "service": service });
+    if let Some(r) = reason.filter(|r| !r.trim().is_empty()) {
+        body["reason"] = json!(r);
+    }
+    let req = client().post(format!("{base}/api/login-requests")).bearer_auth(token).json(&body);
+    let run = async {
+        let res = req.send().await.map_err(|_| "Hypergate is not running.".to_string())?;
+        let status = res.status();
+        let bytes = res.bytes().await.map_err(|e| e.to_string())?;
+        let value = serde_json::from_str::<Value>(&nekko_js::decode_text(&bytes)).unwrap_or(Value::Null);
+        match status.as_u16() {
+            200 => Ok(value),
+            404 | 405 => Ok(json!({ "filed": false, "unsupported": true })),
+            401 | 403 => Err("Hypergate did not accept this app's token; reconnect it on the Connectors page.".into()),
+            _ => Err(value["error"].as_str().unwrap_or("Hypergate could not file the sign-in.").to_string()),
+        }
+    };
+    tokio::time::timeout(LOGIN_BUDGET, run).await.map_err(|_| "Hypergate did not answer.".to_string())?
+}
+
+/// Hypergate's key vault, as this install's agent: for secure run cards.
+///
+/// Reading, asking and resolving use the agent's own token, so Hypergate's
+/// grants and lockdown decide. Saving a key is the person's act and needs the
+/// gateway token, like the manager's own form.
+pub struct Vault {
+    base: String,
+    token: String,
+}
+
+/// Saving waits for Touch ID or Windows Hello when lockdown is on.
+const SAVE_BUDGET: Duration = Duration::from_secs(130);
+const KEYS_BUDGET: Duration = Duration::from_millis(1500);
+const RESOLVE_BUDGET: Duration = Duration::from_secs(10);
+
+impl Vault {
+    /// The paired Hypergate, or `None` when this install isn't connected to one.
+    pub fn of(settings: &Value) -> Option<Self> {
+        let (origin, token) = saved_entry(settings).filter(|_| enabled(settings))?;
+        Some(Self { base: origin.unwrap_or_else(|| base(None, |k| std::env::var(k).ok())), token })
+    }
+
+    /// Call one of the gateway's own tools. `None`: Hypergate didn't answer.
+    async fn tool(&self, name: &str, args: Value, budget: Duration) -> Option<Result<Value, String>> {
+        let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": format!("hypergate__{name}"), "arguments": args } });
+        let req = client()
+            .post(format!("{}/mcp", self.base))
+            .bearer_auth(&self.token)
+            .header("accept", "application/json, text/event-stream")
+            .json(&call);
+        let (_, answer) = json_within(req, Instant::now() + budget).await?;
+        let result = &answer["result"];
+        let text = result["content"][0]["text"].as_str().unwrap_or_default();
+        Some(match serde_json::from_str::<Value>(text) {
+            Ok(v) if result["isError"] != json!(true) => Ok(v),
+            _ if !text.is_empty() => Err(text.chars().take(300).collect()),
+            _ => Err("Hypergate did not accept this app's token. Reconnect it on the Connectors page.".into()),
+        })
+    }
+
+    /// The stored keys this agent may know of: `id`, `name`, `service`,
+    /// `envVar`, `allowed`. Never a value.
+    pub async fn keys(&self) -> Option<Result<Vec<Value>, String>> {
+        let rows = self.tool("credentials_list", json!({}), KEYS_BUDGET).await?;
+        Some(rows.map(|r| r.as_array().cloned().unwrap_or_default()))
+    }
+
+    /// Ask the person for a key: `{ id }` for a stored one, `{ service }` for
+    /// one Hypergate doesn't have. The answer is where in the manager to go.
+    pub async fn ask(&self, mut what: Value, reason: &str) -> Result<String, String> {
+        what["reason"] = json!(reason);
+        let answer = self.tool("credential_request", what, LOGIN_BUDGET).await.ok_or("Hypergate is not running.")?;
+        // An older Hypergate, or a service it has no guide for: the person adds it by hand.
+        let url = answer.ok().and_then(|a| a["url"].as_str().map(str::to_string)).unwrap_or_default();
+        Ok(url.split_once('#').map_or("#credentials".to_string(), |(_, hash)| format!("#{hash}")))
+    }
+
+    /// The variables of `ids` for one program, as `hypergate run` gets them.
+    pub async fn resolve(
+        &self,
+        ids: &[String],
+        program: &Path,
+        args: &[String],
+    ) -> Result<Vec<(String, String)>, String> {
+        let req = client()
+            .post(format!("{}/api/credentials/resolve", self.base))
+            .bearer_auth(&self.token)
+            .json(&json!({ "ids": ids, "program": program.to_string_lossy(), "args": args }));
+        match json_within(req, Instant::now() + RESOLVE_BUDGET).await {
+            None => Err("Hypergate did not answer.".into()),
+            Some((true, v)) if ids.iter().all(|id| v["used"].as_array().is_some_and(|u| u.contains(&json!(id)))) => {
+                let env = v["env"].as_object().cloned().unwrap_or_default();
+                Ok(env.into_iter().filter_map(|(k, v)| Some((k, v.as_str()?.to_string()))).collect())
+            }
+            Some((true, _)) => Err("Hypergate has no value for this key. Replace it there.".into()),
+            Some((false, v)) => Err(format!("Hypergate refused: {}", v["error"].as_str().unwrap_or("unknown reason"))),
+        }
+    }
+
+    /// Store a value the person asked to keep. Granting it to an agent stays
+    /// a separate choice, made in Hypergate.
+    pub async fn save(&self, env_var: &str, label: &str, value: &str) -> Result<(), String> {
+        if value.trim().contains('\n') {
+            return Err("Hypergate can't hold a key with several lines.".into());
+        }
+        let rows = self.keys().await.ok_or("Hypergate did not answer.")??;
+        if rows.iter().any(|r| r["envVar"].as_str() == Some(env_var)) {
+            return Err(format!("Hypergate already has a key for {env_var}."));
+        }
+        let soon = Instant::now() + TOKEN_BUDGET;
+        let get = |path: &str| client().get(format!("{}{path}", self.base));
+        let token =
+            json_within(get("/api/gateway"), soon).await.and_then(|(_, g)| g["token"].as_str().map(str::to_string));
+        let token = token.ok_or("Hypergate did not answer.")?;
+        let guides = json_within(get("/api/credentials/guides"), soon).await.map_or(Value::Null, |(_, g)| g);
+        let guide = guides.as_array().and_then(|all| all.iter().find(|g| g["envVar"].as_str() == Some(env_var)));
+        let mut body =
+            json!({ "name": label, "envVar": env_var, "value": value.trim(), "note": "Saved from a Nekko Agent chat" });
+        if let Some(g) = guide {
+            (body["name"], body["service"], body["kind"]) =
+                (g["name"].clone(), g["service"].clone(), g["kind"].clone());
+        }
+        let req = client().post(format!("{}/api/credentials", self.base)).bearer_auth(token).json(&body);
+        match json_within(req, Instant::now() + SAVE_BUDGET).await {
+            Some((true, _)) => Ok(()),
+            Some((false, v)) => Err(v["error"].as_str().unwrap_or("Hypergate refused it.").chars().take(200).collect()),
+            None => Err("Hypergate did not answer.".into()),
+        }
+    }
+}
+
 /// The id of the MCP entry the gateway is saved as (`HYPERGATE_ENTRY_ID`).
 pub const ENTRY_ID: &str = "hypergate";
 
@@ -479,7 +635,7 @@ pub async fn heal_saved(ctx: &crate::routes::Ctx) -> Healed {
         match crate::settings::update(ctx, json!({ "mcpServers": next })).await {
             Ok(saved) => {
                 eprintln!("[migrate] brought the saved Hypergate gateway entry forward");
-                ctx.mcp.sync(saved.get("mcpServers").unwrap_or(&json!([]))).await;
+                crate::routes::active_mcp(ctx).sync(saved.get("mcpServers").unwrap_or(&json!([]))).await;
             }
             Err(e) => eprintln!("[migrate] could not update the Hypergate entry: {e}"),
         }

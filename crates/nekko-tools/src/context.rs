@@ -31,15 +31,30 @@ pub struct ToolResult {
     pub output: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_error: bool,
+    /// The call reached another profile's folder (the deny set's
+    /// [`crate::Blocked::Denied`] with an owner). For the app's refusal row
+    /// only: providers read `output`, which names neither the folder's owner
+    /// nor that another profile exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_profile: Option<OtherProfile>,
+}
+
+/// Whose folder a refused call reached, and which folder (`otherProfile` on a tool result).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OtherProfile {
+    pub profile_id: String,
+    /// The denied folder the path is inside, as the deny set was given it.
+    pub root: String,
 }
 
 impl ToolResult {
     pub fn ok(call: &ToolCall, output: impl Into<String>) -> Self {
-        Self { tool_call_id: call.id.clone(), output: output.into(), is_error: false }
+        Self { tool_call_id: call.id.clone(), output: output.into(), is_error: false, other_profile: None }
     }
 
     pub fn err(call: &ToolCall, output: impl Into<String>) -> Self {
-        Self { tool_call_id: call.id.clone(), output: output.into(), is_error: true }
+        Self { tool_call_id: call.id.clone(), output: output.into(), is_error: true, other_profile: None }
     }
 }
 
@@ -79,6 +94,50 @@ pub struct Workspace {
 /// The daemon wires this to the renderer's approval prompt.
 pub trait Approver: Send + Sync {
     fn approve<'a>(&'a self, call: &'a ToolCall, reason: &'a str, severity: Severity) -> BoxFuture<'a, bool>;
+
+    /// Asks in every mode, YOLO included: a step that would spend the
+    /// person's money or type a password for them. Defaults to
+    /// [`Approver::approve`]; the daemon never skips it and denies it in an
+    /// unattended run.
+    fn approve_always<'a>(&'a self, call: &'a ToolCall, reason: &'a str) -> BoxFuture<'a, bool> {
+        self.approve(call, reason, Severity::High)
+    }
+
+    /// Asks before a file a web task downloaded is kept. `rule` is true when
+    /// the file is one the person's standing download choices may cover (a
+    /// safe file from a site of the task); an approver that knows those
+    /// choices may then answer without asking. Defaults to asking in every mode.
+    fn approve_download<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        reason: &'a str,
+        detail: &'a serde_json::Value,
+        _host: &'a str,
+        _rule: bool,
+    ) -> BoxFuture<'a, bool> {
+        self.approve_detailed(call, reason, detail, true)
+    }
+
+    /// A web task's prompt, with what it is about as data (`detail`) so the
+    /// app can draw it as a card instead of a sentence. `every_mode` asks as
+    /// [`Approver::approve_always`] does; otherwise the chat's mode decides.
+    /// Defaults to the plain prompts, which drop the detail.
+    fn approve_detailed<'a>(
+        &'a self,
+        call: &'a ToolCall,
+        reason: &'a str,
+        _detail: &'a serde_json::Value,
+        every_mode: bool,
+    ) -> BoxFuture<'a, bool> {
+        if every_mode { self.approve_always(call, reason) } else { self.approve(call, reason, Severity::High) }
+    }
+
+    /// Why the person said no to this call's last prompt, when they gave one
+    /// of the fixed reasons (`not_asked`, `wrong_item`, `do_it_myself`,
+    /// `not_now`, `no_trust`). Read once.
+    fn decline_reason(&self, _call: &ToolCall) -> Option<String> {
+        None
+    }
 
     /// Asks before a call reaches a path outside the chat's folders. Defaults
     /// to [`Approver::approve`], so whatever policy the approver applies to
@@ -156,6 +215,16 @@ impl Cancel {
     }
 }
 
+/// Resolved by the daemon for the final cwd, after normal command approvals.
+/// A scoped launch replaces the normal env overlays, including chat secrets.
+pub struct ManagedLaunch {
+    pub env: Vec<crate::gitguard::EnvChange>,
+    pub confinement: crate::sandbox::os::Confinement,
+}
+
+pub type LaunchPolicy =
+    Arc<dyn Fn(String, bool) -> BoxFuture<'static, Result<Option<ManagedLaunch>, String>> + Send + Sync>;
+
 /// Everything `execute` needs, the Rust side of `ToolHostOptions`.
 #[derive(Clone)]
 pub struct ToolContext {
@@ -169,6 +238,8 @@ pub struct ToolContext {
     /// Relative paths resolve against this (the chat's workspace), then the
     /// first workspace, then the process directory.
     pub default_cwd: Option<String>,
+    /// Sites the person told Nekko never to use in a web task (hosts; a site covers its subdomains).
+    pub web_task_blocked: Vec<String>,
     /// Folders the file tools may read but never write (a workflow skill's
     /// own files), whatever the sandbox mode.
     pub read_only_roots: Vec<String>,
@@ -200,6 +271,69 @@ pub struct ToolContext {
     /// approved and whether the boundary is off (see `sandbox::ChatAccess`).
     /// The daemon shares one per chat across its turns.
     pub chat_access: crate::sandbox::SharedChatAccess,
+    /// Paths no tool may reach, in every sandbox mode and whatever the user
+    /// approved: other profiles' content (`spec/platform/profiles.md`). Checked
+    /// before the jail and never offered for approval. Empty by default.
+    pub deny: Arc<crate::deny::DenySet>,
+    /// The chat's profile's harness folder (`profiles/<id>/harness`) when
+    /// that profile is not the first: `bash` and `start_process` then get
+    /// `CLAUDE_CONFIG_DIR` and `CODEX_HOME` inside it
+    /// ([`crate::procenv::harness_env`]). `None` keeps `~/.claude` and
+    /// `~/.codex`.
+    pub harness_dir: Option<String>,
+    /// Commands start with only a plain environment (PATH, HOME, locale and
+    /// the like), never the engine's own variables, which can hold API keys.
+    /// Set for runs a plugin asks for (decision 0033).
+    pub plain_env: bool,
+    pub launch_policy: Option<LaunchPolicy>,
+    /// Set for a small local model: a write that would leave a file that
+    /// parsed no longer parsing is refused, and a CRLF file keeps its line
+    /// endings.
+    pub syntax: Option<SyntaxCheck>,
+}
+
+/// Why `after` breaks the file at `path`, given what it holds now (`None` for a new file).
+pub type SyntaxCheck = fn(path: &str, before: Option<&str>, after: &str) -> Option<String>;
+
+/// The variables a plain environment keeps.
+pub const PLAIN_ENV: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TERM",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "SYSTEMROOT",
+    "COMSPEC",
+    "PATHEXT",
+    "WINDIR",
+    "USERPROFILE",
+];
+
+/// Starts `cmd` with only the [`PLAIN_ENV`] variables of this process: what a
+/// plugin's connector or hook gets (#4337), never the engine's own keys.
+pub fn plain_env_command(cmd: &mut tokio::process::Command) {
+    cmd.env_clear();
+    for (k, v) in std::env::vars_os() {
+        if k.to_str().is_some_and(|k| PLAIN_ENV.iter().any(|p| p.eq_ignore_ascii_case(k))) {
+            cmd.env(k, v);
+        }
+    }
+}
+
+/// Removes every variable of this process but the [`PLAIN_ENV`] ones.
+pub fn plain_env_changes() -> Vec<crate::gitguard::EnvChange> {
+    std::env::vars_os()
+        .filter_map(|(k, _)| k.into_string().ok())
+        .filter(|k| !PLAIN_ENV.iter().any(|p| p.eq_ignore_ascii_case(k)))
+        .map(|k| (k, None))
+        .collect()
 }
 
 impl ToolContext {
@@ -211,6 +345,7 @@ impl ToolContext {
             guardrails: None,
             workspaces: Vec::new(),
             default_cwd: None,
+            web_task_blocked: Vec::new(),
             read_only_roots: Vec::new(),
             app_data_root: None,
             mode: ChatMode::default(),
@@ -225,7 +360,30 @@ impl ToolContext {
             secrets: None,
             tool_call_id: None,
             chat_access: Arc::default(),
+            deny: Arc::default(),
+            harness_dir: None,
+            plain_env: false,
+            launch_policy: None,
+            syntax: None,
         }
+    }
+
+    pub async fn managed_launch(&self, call: &ToolCall, cwd: &str) -> Result<Option<ManagedLaunch>, String> {
+        match &self.launch_policy {
+            Some(policy) => policy(cwd.into(), call.input["requires_dependencies"] == Value::Bool(true)).await,
+            None => Ok(None),
+        }
+    }
+
+    /// The environment changes a command this chat starts gets on top of the
+    /// scrubbed inherited environment: the chat's own temp folder under the
+    /// app folder's `scratch` (#5400), the profile's harness folders, then
+    /// the chat's secrets (which win over anything before them).
+    pub fn process_env(&self) -> Vec<crate::gitguard::EnvChange> {
+        let mut env = crate::procenv::chat_tmp_env(self.app_data_root.as_deref(), self.session_id.as_deref());
+        env.extend(crate::procenv::harness_env(self.harness_dir.as_deref()));
+        env.extend(self.secrets.as_ref().map(|s| s.env()).unwrap_or_default());
+        env
     }
 
     /// The outside paths the user approved for this chat.

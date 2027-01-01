@@ -1,15 +1,13 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Use wall-polish-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Use wall-polish-integration.cjs');
 const dir = path.join(out, process.env.NEKKO_TEST_REVISION ? 'budget-before' : 'budget-after');
 fs.mkdirSync(dir, { recursive: true });
-app.setPath('userData', path.join(dir, 'profile'));
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+useProfile(app, dir);
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((r, done) => done({ cancel: !/^(file:|data:|blob:)/.test(r.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 1400, height: 1000, show: false, focusable: false, skipTaskbar: true, title: 'Budget pricing isolated evidence', x: Math.min(...screen.getAllDisplays().map(d => d.bounds.x)) - 3000, y: -2000, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   const run = s => win.webContents.executeJavaScript(s, true);
   const report = { checks: [], errors: [] };

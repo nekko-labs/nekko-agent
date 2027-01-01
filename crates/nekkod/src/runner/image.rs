@@ -9,11 +9,13 @@
 //! with a fake; [`RealBuildHost`] does them with `nekko-vm`, `ssh` and `tar`.
 
 use super::Runners;
+use super::guest_disk::{BOOT_SCRIPT, detach_leftovers, overwrite_in_place, with_data_volume};
 use super::signals::MacState;
 use super::supervisor::BuildSlot;
 use super::updates::{os_major, write_atomic};
 use super::vm::{
-    BuildSpec, CONSOLE_LOG, GITHUB_SEED, HelperVm, Live, RunHandle, RunSpec, Stopped, Vm, output_within, xcode_source,
+    BuildSpec, CONSOLE_LOG, GITHUB_SEED, HelperVm, Live, Memory, RunHandle, RunSpec, Stopped, Vm, output_within,
+    xcode_source,
 };
 use nekko_cloud::vault::Vault;
 use nekko_engine::download::{Downloads, HttpFetch, Request};
@@ -52,10 +54,8 @@ const IPSW: &str = "restore.ipsw";
 /// The last restore image downloaded, kept under its Apple file name for the next build.
 const CACHE: &str = "cache";
 /// The two files `provision.sh` installs from `runner-image/`, and where they live in the guest.
-const SCRIPTS: [(&str, &str); 2] = [
-    ("nekko-runner-boot.sh", "usr/local/libexec/nekko-runner-boot.sh"),
-    ("dev.nekkolabs.runner-boot.plist", "Library/LaunchDaemons/dev.nekkolabs.runner-boot.plist"),
-];
+const SCRIPTS: [(&str, &str); 2] =
+    [BOOT_SCRIPT, ("dev.nekkolabs.runner-boot.plist", "Library/LaunchDaemons/dev.nekkolabs.runner-boot.plist")];
 const NO_IMAGE_TO_UPDATE: &str = "There is no image to update. Set up this Mac first.";
 const NO_RECORD_TO_UPDATE: &str = "This image has no record of what it holds. Rebuild it instead.";
 const PROOF_FILE: &str = "usr/local/share/nekko-runner-image.json";
@@ -716,26 +716,6 @@ fn clear_cache(cache: &Path) -> std::io::Result<()> {
 fn cache_gb(cache: &Path) -> f64 {
     let files = std::fs::read_dir(cache).into_iter().flatten().flatten();
     files.filter_map(|e| e.metadata().ok()).map(|m| m.len() as f64 / 1e9).sum()
-}
-
-/// The `/dev/diskNsM` of the volume with the Data role among `devices`, from
-/// `diskutil apfs list -plist` as JSON.
-fn data_volume(json: &[u8], devices: &[&str]) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_slice(json).ok()?;
-    let volumes = v["Containers"].as_array()?.iter().filter_map(|c| c["Volumes"].as_array()).flatten();
-    volumes
-        .filter(|vol| vol["Roles"].as_array().is_some_and(|r| r.iter().any(|x| x == "Data")))
-        .filter_map(|vol| vol["DeviceIdentifier"].as_str())
-        .map(|id| format!("/dev/{id}"))
-        .find(|dev| devices.contains(&dev.as_str()))
-}
-
-/// Rewrites `path` in its own inode: the guest file keeps its owner and mode,
-/// which a host mount that ignores ownership could not set on a new file.
-fn overwrite_in_place(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut f = std::fs::OpenOptions::new().write(true).truncate(true).open(path)?;
-    f.write_all(bytes)?;
-    f.sync_all()
 }
 
 /// Clears the keep-awake wish and gives back the macOS place however the job ends, a cancel included.
@@ -1558,64 +1538,14 @@ impl RealBuildHost {
         Err(format!("Cannot close the VM's disk ({device})."))
     }
 
-    /// Attaches `bundle`'s disk with nothing mounted, mounts only its Data volume
-    /// read-write and runs `write` on it. Mounting the whole disk read-write breaks
-    /// the system volume's seal, and a guest with a broken seal may not boot.
     async fn with_data_volume<T>(&self, bundle: &Path, write: impl FnOnce(&Path) -> T) -> Result<T, String> {
-        self.detach_leftovers().await;
-        let mut attach = Command::new("/usr/bin/hdiutil");
-        attach
-            .args(["attach", "-nomount", "-noverify", "-noautofsck", "-imagekey", "diskimage-class=CRawDiskImage"])
-            .arg(bundle.join("disk.img"));
-        let out = output_within(attach, minutes(2), "hdiutil").await?;
-        if !out.status.success() {
-            return Err(format!("Cannot open the VM's disk: {}", String::from_utf8_lossy(&out.stderr).trim()));
-        }
-        let text = String::from_utf8_lossy(&out.stdout).into_owned();
-        let devices: Vec<&str> = text.lines().filter_map(|l| l.split_whitespace().next()).collect();
-        let device = devices.first().copied().ok_or("hdiutil named no device")?.to_owned();
-        let found = self.mount_data(&devices, write).await;
-        for flags in [&[][..], &["-force"][..]] {
-            let mut detach = Command::new("/usr/bin/hdiutil");
-            detach.arg("detach").args(flags).arg(&device);
-            if output_within(detach, minutes(1), "hdiutil").await.is_ok_and(|o| o.status.success()) {
-                return found;
-            }
-        }
-        Err(format!("Cannot close the VM's disk ({device})."))
-    }
-
-    async fn mount_data<T>(&self, devices: &[&str], write: impl FnOnce(&Path) -> T) -> Result<T, String> {
-        // As JSON: plutil reads diskutil's plist, so nekkod needs no plist parser.
-        let mut list = Command::new("/bin/sh");
-        list.args(["-c", "/usr/sbin/diskutil apfs list -plist | /usr/bin/plutil -convert json -o - -"]);
-        let out = output_within(list, minutes(1), "diskutil").await?;
-        let data = data_volume(&out.stdout, devices).ok_or("The VM's disk has no Data volume.")?;
-        let at = self.dir().join("mnt").join(new_password()?);
-        std::fs::create_dir_all(&at).map_err(|e| format!("Cannot make the mount folder: {e}"))?;
-        let mut mount = Command::new("/usr/sbin/diskutil");
-        mount.args(["mount", "-mountPoint"]).arg(&at).arg(&data);
-        let out = output_within(mount, minutes(2), "diskutil").await?;
-        if !out.status.success() {
-            return Err(format!("Cannot mount the VM's Data volume: {}", String::from_utf8_lossy(&out.stderr).trim()));
-        }
-        let done = write(&at);
-        let mut unmount = Command::new("/usr/sbin/diskutil");
-        unmount.arg("unmount").arg(&at);
-        let unmounted = output_within(unmount, minutes(1), "diskutil").await.is_ok_and(|o| o.status.success());
-        let _ = std::fs::remove_dir(&at);
-        if unmounted { Ok(done) } else { Err("Cannot unmount the VM's Data volume.".into()) }
+        with_data_volume(&self.dir().join("mnt"), bundle, write).await
     }
 
     /// An attachment outlives nekkod, so a quit can strand one under `mnt/`,
     /// where it would block deleting the build folder.
     async fn detach_leftovers(&self) {
-        let list = |p: PathBuf| std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path());
-        for mount in list(self.dir().join("mnt")).flat_map(list).collect::<Vec<_>>() {
-            let mut detach = Command::new("/usr/bin/hdiutil");
-            detach.args(["detach", "-force"]).arg(mount);
-            let _ = output_within(detach, minutes(1), "hdiutil").await;
-        }
+        detach_leftovers(&self.dir().join("mnt")).await;
     }
 
     async fn wait_stop(&self, limit: Duration) -> Result<Stopped, String> {
@@ -1891,8 +1821,14 @@ impl BuildHost for RealBuildHost {
         vm.write_seed(&seed, GITHUB_SEED, "not-a-config").await?;
         // The helper creates the console file anew, and the add-tools boot left one at this same path.
         let _ = std::fs::remove_file(clone.with_file_name(CONSOLE_LOG));
-        let spec =
-            RunSpec { bundle: clone.clone(), cpus: self.cpus(), memory_mb: MEMORY_MB, seed: seed.clone(), stats: None };
+        let spec = RunSpec {
+            bundle: clone.clone(),
+            cpus: self.cpus(),
+            memory_mb: MEMORY_MB,
+            seed: seed.clone(),
+            stats: None,
+            memory: Memory::Boot,
+        };
         let mut handle = vm.start(spec).await?;
         let stopped = timeout(TEST_BOOT_LIMIT, &mut handle.done).await;
         if stopped.is_err() {
@@ -1958,6 +1894,7 @@ impl BuildHost for RealBuildHost {
             memory_mb: MEMORY_MB,
             seed: seed.clone(),
             stats: None,
+            memory: Memory::Boot,
         };
         // A retried Tools stage finds the last attempt's console file, which the helper will not reopen.
         let _ = std::fs::remove_file(bundle.with_file_name(CONSOLE_LOG));

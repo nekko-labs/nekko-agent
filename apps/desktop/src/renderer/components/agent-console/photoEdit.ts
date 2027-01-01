@@ -1,3 +1,5 @@
+import { isHeicPhoto } from '../../composerAttachments.js';
+
 /**
  * Pictures a Photo chat edits (decision 0067: an attached image means edit).
  *
@@ -13,9 +15,9 @@ export const MAX_EDIT_PHOTOS = 4;
 export const MAX_PHOTO_EDGE = 1536;
 const PHOTO_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
-/** The files a Photo chat can edit, in order: PNG, JPEG and WebP only. */
+/** The files a Photo chat can edit, in order: HEIC is converted before editing. */
 export function photoFiles(files: File[]): File[] {
-  return files.filter((f) => PHOTO_TYPES.has(f.type));
+  return files.filter((f) => PHOTO_TYPES.has(f.type) || isHeicPhoto(f));
 }
 
 /** `width`x`height` scaled so the longest side is at most `max`, never enlarged. */

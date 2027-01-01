@@ -4,7 +4,7 @@ import NekkoProtocol
 
 @MainActor
 final class TurnStrategyRowTests: XCTestCase {
-    func testStrategyFollowsEachPromptInBothModes() async throws {
+    func testStrategyPlacementWithAndWithoutFoldableSteps() async throws {
         let messages = [
             try XCTUnwrap(ChatMessage.from(["id": "old", "role": "user", "content": "Older chat"])),
             try XCTUnwrap(ChatMessage.from(["id": "u1", "role": "user", "content": "Check it",
@@ -15,11 +15,13 @@ final class TurnStrategyRowTests: XCTestCase {
         ]
         let strategies = TurnStrategy.sections(messages, shownIds: ["u1": "live-u1"])
         let rows = TranscriptRow.of(Transcript.fromMessages(messages).map { $0.id == "u1" ? $0.withId("live-u1") : $0 })
-        for items in [TranscriptRow.detailed(rows, footers: [:], strategies: strategies),
-                      TranscriptRow.folded(rows, open: [], strategies: strategies),
-                      TranscriptRow.folded(rows, open: ["live-u1"], strategies: strategies)] {
-            let ids = items.map(\.id).filter { !$0.hasPrefix("steps-") }
-            XCTAssertEqual(ids, ["old", "live-u1", "turn-strategy-live-u1", "a", "u2", "turn-strategy-u2"])
-        }
+        let expert = TranscriptRow.detailed(rows, footers: [:], strategies: strategies)
+        let collapsed = TranscriptRow.folded(rows, open: [], strategies: strategies)
+        let expanded = TranscriptRow.folded(rows, open: ["live-u1"], strategies: strategies)
+
+        // The second prompt has no foldable steps, so its approach stays under it in every mode.
+        XCTAssertEqual(expert.map(\.id), ["old", "live-u1", "turn-strategy-live-u1", "a", "u2", "turn-strategy-u2"])
+        XCTAssertEqual(collapsed.map(\.id), ["old", "live-u1", "steps-live-u1", "a", "u2", "turn-strategy-u2"])
+        XCTAssertEqual(expanded.map(\.id), ["old", "live-u1", "steps-live-u1", "turn-strategy-live-u1", "a", "u2", "turn-strategy-u2"])
     }
 }

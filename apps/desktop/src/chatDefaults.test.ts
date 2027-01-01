@@ -10,7 +10,7 @@ describe('desktop mode defaults', () => {
     const client = api();
     const mode = { effort: 'max', mode: 'ask', executionMode: 'unified', gitIsolation: false, offline: true,
       cloudOnly: false, disabledTools: ['bash'], disabledMcpServers: ['fs'], disabledConnectors: ['github'],
-      memory: 'off', guidance: 'root', toolApproach: 'code', workMode: 'default', autoModel: true, autoProviderSwitch: true } as const;
+      memory: 'off', guidance: 'root', toolApproach: 'code', autoModel: true, autoProviderSwitch: true } as const;
     // Incognito is changed with the rest but stays with this chat: the next one starts without it.
     await setChatOptionsAndDefaults(client, 'chat', { ...mode, incognito: true, disabledTools: ['bash'], disabledMcpServers: ['fs'], disabledConnectors: ['github'], title: 'Private task', providerId: 'p', modelId: 'm' });
     expect(client.updateSettings).toHaveBeenCalledExactlyOnceWith({ defaultSessionOptions: mode });

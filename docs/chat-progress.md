@@ -8,15 +8,29 @@ While a reply is active, one status line under the conversation identifies runni
 
 A tool's duration freezes when that call returns—even if it returned an error and the assistant continues working. For example, a fixed **1.1s** tool time can sit beside an increasing turn timer. That is not evidence that the tool is still running. The turn status disappears when the reply ends; it does not diagnose a quiet provider as stuck or infer background CI progress from a command's output.
 
+## Continue when a usage limit resets
+
+If a reply stops at a usage limit and Nekko knows when it resets, choose **Continue at** in the failed reply notice. The computer running the chat retries once, a minute after the reset, even if you close the window. Choose **Don't continue** to cancel but keep Retry, or dismiss the notice to cancel and hide it.
+
+For a chat on a connected computer, the computer running the chat must have granted your computer both **Read** and **Change** access.
+
 ## Reading a failed tool call
 
 Open the group marked **1 failed**, then hover, focus, or expand the failed call. Its recorded error appears above its input. Shell commands are shown as commands, with options such as the working directory underneath. Other inputs use formatted JSON. Code blocks in replies use syntax colors when the agent labels the language; **Copy** still copies the original code.
+
+If consecutive calls to the same tool hit the same error, Nekko asks the model to change its approach, even if it changed the arguments. If the model stays stuck, the reply wraps up without more tool calls and explains what blocked it.
 
 ## Thoughts in the conversation
 
 When a provider supplies thought text, the desktop app and Local Web UI show it directly in the conversation with a thought-bubble icon. Thoughts stay visible while streaming and after the reply is saved, even when the tool activity is collapsed. They appear between tool groups in the order they arrived.
 
 This changes only the display. It does not send another chat message to the model or expose provider metadata that was not already supplied as thought text.
+
+## When a conversation is compacted
+
+A zigzag line marks where the model starts using a summary in place of earlier messages. **Show summary** opens the text it kept. You can still scroll back in the original chat.
+
+The timestamp is when compaction finished, in your local time. The numbers show context before and after that event, not the current size. **Estimated** counts cover the conversation, including recent messages kept in full, not system instructions or tool definitions. Older events may not have a time or token counts.
 
 ## Closing summaries
 
@@ -36,7 +50,7 @@ In the desktop and Local Web UI plan sheet, each active step has an accent-colou
 
 The delegation row shows elapsed time first. A quiet child shows one **no progress** badge after a full minute without reported work. The next child update clears the badge without restarting the elapsed timer. Expand the row to see individual calls.
 
-Subagents stay listed beneath their parent in the Agents panel when you switch to another chat. Completed children remain accessible until archived; explicitly collapsed groups stay collapsed.
+In the desktop and Local Web UI Agents panel, select a chat’s subagent count to see the whole tree. If a subagent delegates work, its helpers appear beneath it and count toward the original chat’s total. Select any row to open that chat. Completed children remain accessible until archived; explicitly collapsed groups stay collapsed.
 
 Subagents appear as live cards beneath the plan, whether the plan is open or folded. Select a card or a step’s subagent chip to open its chat. Link chips say what they open: **PR**, **CI**, **Task**, **File**, or **Preview**. A reported check appears on its step’s status mark, not as a separate verification chip; hover the mark for its reported state, device and freshness, or select it to open attached evidence.
 
@@ -82,11 +96,26 @@ A new, empty focused chat places Nekko beside a welcoming question. Ten question
 
 ## Working steps
 
-Settings > Appearance > **Working steps** decides how much of each reply's working steps (tool calls and reasoning) a chat shows:
+Settings > Look and layout > In a chat > **Working steps** decides how much of each reply's working steps (tool calls and reasoning) a chat shows:
 
 - **Smart** (the default): when the agent works on a project, the steps show. A chat counts as a project when its folder is a git repository, it has changed files or a pull request, or its sandbox has repositories. How many chats share its folder does not count: a folder that holds several repositories, or the one quick questions start in, is not a project by itself. Anything else (a greeting, research, questions, "how much storage am I using?") folds the steps behind one summary line and keeps reasoning out of sight, so the status line says what is happening.
 - **Always show**: every chat shows its steps, as before.
 - **Always fold**: every chat folds them.
 
+The choice matters while a reply is being written: finished steps fold to one line either way. Two sample chats under the choices play the difference. **Customization**, in the account menu, has the same choices and samples.
+
 A folded summary still opens with a click. The setting is kept on this computer.
 
+
+### Writing from Agents on a phone
+
+Tap **Ask anything** at the bottom of Agents to write a new message. The editor stays above the keyboard and reveals computer, model and mode choices. You can go back to Agents without sending; opening the editor alone does not create a chat.
+
+On phones, accepted sends, successful completions and opening the side menu have tactile feedback where supported. On desktop and phones, only newly arriving reply text fades in; a moving highlight marks active work. Enable reduced motion for immediate text and static activity labels.
+
+
+## Open an evidence screenshot at full resolution
+
+In desktop and Local Web UI chats, file-backed PNG, JPEG, GIF and WebP screenshots appear as small, uncropped previews. Click a preview (or focus it and press Enter) to read the original file and open it in the photo viewer. A GIF or animated WebP shows a still in chat and animates when opened. **Open source** still opens the file in the chat’s file pane. If the file is missing or too large for the viewer, the preview cannot substitute for the original.
+
+This does not change your original screenshots or any copy uploaded as PR evidence. It applies to local screenshot links, not image attachments or remote images.

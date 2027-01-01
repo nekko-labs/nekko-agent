@@ -59,13 +59,47 @@ app.whenReady().then(async () => {
 
     await run('integration.stopped()');
     await sleep(800);
-    await check('a saved Stop reads as paused and offers Retry', `${notice}?.textContent.includes('Reply paused') && !!${button('Retry')}`);
+    await check('a saved Stop reads as paused and offers Continue, not Retry', `${notice}?.textContent.includes('Reply paused') && !!${button('Continue')} && !${button('Retry')}`);
+    await check('it offers Edit message', `!!${button('Edit message')}`);
     await capture('stopped');
+    await run("integration.choose({ modelId: 'other-model', effort: 'high' })");
+    await sleep(400);
+    await check('a changed composer turns Continue into Continue with changes', `!!${button('Continue with changes')} && ${button('Continue with changes')}.title.endsWith('model, effort')`);
+    await capture('stopped-changed');
+    await run("integration.choose({ modelId: 'fixture-model', effort: undefined })");
+    await sleep(400);
+    await check('changing it back turns it back to Continue', `!!${button('Continue')}`);
+    await run("integration.choose({ modelId: 'other-model' })");
+    await sleep(400);
+    await run(`${button('Continue with changes')}.click()`);
+    await sleep(400);
+    await check('Continue with changes resumes on the new model, with no new prompt', "(() => { const s = integration.calls().find((c) => c.sendChat)?.sendChat; return s?.resume === true && s.text === '' && s.modelId === 'other-model'; })()");
+    await run('integration.stopped()');
+    await sleep(800);
+    await run(`${button('Edit message')}.click()`);
+    await sleep(500);
+    await check('Edit message opens the original message to edit', "document.querySelector('textarea.input')?.value === 'Why does dragging left still swipe?'");
+    await capture('stopped-edit');
+    await run("[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Cancel').click()");
+    await sleep(300);
+    await check('Cancel closes the editor and keeps the notice', `!document.querySelector('textarea.input') && !!document.querySelector('[data-notice-edit]')`);
+    await run(`${button('Edit message')}.click()`);
+    await sleep(400);
+    await run("[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Save & send').click()");
+    await sleep(500);
+    await check('Save & send replaces the message and sends it again', "integration.calls().some((c) => c.truncate?.[1] === 'u1') && integration.calls().some((c) => c.sendChat?.text === 'Why does dragging left still swipe?' && !c.sendChat.resume)");
 
     await run('integration.cutOff()');
     await sleep(800);
-    await check('a transcript ending on a tool result offers Retry with no record', `${notice}?.textContent.includes('Reply interrupted') && !!${button('Retry')}`);
+    await check('a transcript ending on a tool result offers Continue with no record', `${notice}?.textContent.includes('Reply interrupted') && !!${button('Continue')}`);
     await capture('cut-off');
+    for (const [label, patch] of [['Continue', []], ['Auto-recover this agent', [{ recoveryChatIds: ['alpha'] }]], ['Auto-recover all agents', [{ automaticRecovery: true }]]]) {
+      await run(`${button(label)}?.click()`);
+      await sleep(500);
+      await check(`${label} saves only the selected scope and continues once`, `JSON.stringify(integration.calls().filter(c => c.settings).map(c => c.settings)) === '${JSON.stringify(patch)}' && integration.calls().filter(c => c.sendChat?.resume).length === 1`);
+      await run('integration.cutOff()');
+      await sleep(800);
+    }
     await run(`${notice}.querySelector('button[title=Dismiss]').click()`);
     await sleep(400);
     await check('Dismiss hides the inferred notice', `!${notice}`);
@@ -106,6 +140,16 @@ app.whenReady().then(async () => {
     await run(`${button('Fix in Models')}.click()`);
     await sleep(300);
     await check('Fix in Models opens Models', "integration.view() === 'models'");
+
+    await run('integration.noFolder()');
+    await sleep(800);
+    await capture('no-folder');
+    await check('a chat with no folder leads with Add folder, Retry follows', `${button('Add folder…')}?.classList.contains('btn-primary') && ${button('Retry')}?.classList.contains('btn-outline')`);
+    await run(`${button('Add folder…')}?.click()`);
+    await sleep(600);
+    await check("Add folder opens the chat's folder list", "!!document.querySelector('[role=menu][aria-label=Environment]')");
+    await check('the folder list opens on screen and above its panel', "(() => { const m = document.querySelector('[role=menu][aria-label=Environment]'); const r = m?.getBoundingClientRect(); return !!r && r.top >= 0 && r.bottom <= innerHeight && m.contains(document.elementFromPoint(r.x + 20, r.y + 20)); })()");
+    await capture('no-folder-list');
 
     await run('integration.running()');
     await sleep(800);

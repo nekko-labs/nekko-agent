@@ -63,6 +63,31 @@ export function feedbackNote(kind: FeedbackKind, summary: string, description: s
   return lines.join('\n\n');
 }
 
+/**
+ * Where a note came from, so Nekko Cloud's `feedback` table (and the opt-in
+ * `feature_rated` report) can say which feature and which place in the app:
+ * `source` is the place (`feedback_sheet`, `next_up`, `automations`,
+ * `connectors`), `feature` the feature rated or asked about (`todos`,
+ * `connector_request`), absent for the general sheet. Fixed words from the
+ * source only, never text a person typed.
+ */
+export interface FeedbackOrigin { source: string; feature?: string; details?: FeedbackDetails }
+
+/**
+ * The structured answers behind a note, stored in their own column
+ * (`feedback.details`) so they can be counted without reading the message:
+ * the sheet's choice (`kind`), a "Like this feature?" thumb (`rating`) and the
+ * ids of the boxes ticked (`reasons`: `easy`, `looks`; a connector request's
+ * `tasks`, `write`). Fixed words only, never what someone typed.
+ */
+export interface FeedbackDetails { kind?: FeedbackKind; rating?: 'up' | 'down'; reasons?: string[] }
+
+/** The most reasons a note's details carry. */
+export const FEEDBACK_MAX_REASONS = 10;
+
+/** The shape of a `FeedbackOrigin` word; `nekkod` and Nekko Cloud check it too. */
+export const FEEDBACK_ORIGIN_WORD = /^[a-z][a-z0-9_]{0,39}$/;
+
 /** Screenshots a note can carry, and the most each one can weigh. */
 export const FEEDBACK_SCREENSHOT_MAX_COUNT = 3;
 export const FEEDBACK_SCREENSHOT_MAX_BYTES = 5 * 1024 * 1024;

@@ -31,6 +31,7 @@ const why = [
 const bridge = {
   machineRecommendations: async () => null, engineCatalog: async () => [], engineModelDetail: async () => null,
   runtimePlace: async (_p: string, _m: string, r: PlacementRequest) => place(r),
+  runtimePlan: async () => ({ verdict: 'fits', weightsBytes: model.sizeBytes, kvCacheBytes: 8.7 * 1024 * 1048576, overheadBytes: 352 * 1024 ** 2, requiredBytes: 0, deviceName: 'Apple M1 Max', deviceTotalBytes: 64 * GiB, deviceFreeBytes: 52 * GiB, spillBytes: 0, reasons: [], suggestions: [] }),
   runtimeRecommend: async () => ({ request, plan: place(request), why }),
 };
 Object.assign(window, { nekko: new Proxy(bridge, { get(target, key: string) { return Reflect.get(target, key) ?? (key.startsWith('on') ? () => () => {} : async () => null); } }), detailFixture: { theme: (name: string) => { document.documentElement.dataset.theme = name; } } });

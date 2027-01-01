@@ -48,6 +48,53 @@ export interface ContextBundle {
   contents?: Map<string, string>;
 }
 
+const CONTEXT_SOURCE_LABELS: Record<ContextSource, string> = {
+  'attached-file': 'Attached files',
+  guideline: 'Guidelines',
+  memory: 'Memory',
+  connector: 'Connectors',
+  'index-snippet': 'Project index',
+  system: 'System prompt',
+  conversation: 'Conversation',
+  skill: 'Skill',
+};
+
+/**
+ * A `context:preview` answer as a bundle, whichever computer gave it.
+ *
+ * This computer answers with the items. Another computer, asked about a chat of
+ * its own (`@<computer>:<id>`), answers with totals only (`usedTokens`, tokens
+ * per kind of source and the window; see `phoneContextView`), because an item's
+ * label and preview hold file paths, memory and guideline text. Those totals
+ * become one included item per kind of source, so the gauge and the Context
+ * panel count them. Anything else is no estimate (null).
+ */
+export function contextBundleOf(raw: unknown): ContextBundle | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (Array.isArray(r.items)) return raw as ContextBundle;
+  if (typeof r.usedTokens !== 'number' || !Number.isFinite(r.usedTokens)) return null;
+  const sources = typeof r.sources === 'object' && r.sources !== null ? (r.sources as Record<string, unknown>) : {};
+  const items: ContextItem[] = [];
+  let counted = 0;
+  for (const source of Object.keys(CONTEXT_SOURCE_LABELS) as ContextSource[]) {
+    const tokens = sources[source];
+    if (typeof tokens !== 'number' || !Number.isFinite(tokens) || tokens <= 0) continue;
+    counted += tokens;
+    items.push(totalItem(source, tokens));
+  }
+  // Tokens of a kind this computer doesn't know yet still fill the window.
+  const rest = r.usedTokens - counted;
+  if (rest > 0) items.push({ ...totalItem('system', rest), id: 'total:other', label: 'Other' });
+  const bundle: ContextBundle = { items, totalTokens: r.usedTokens };
+  if (typeof r.contextWindow === 'number' && Number.isFinite(r.contextWindow)) bundle.contextWindow = r.contextWindow;
+  return bundle;
+}
+
+function totalItem(source: ContextSource, tokens: number): ContextItem {
+  return { id: `total:${source}`, source, label: CONTEXT_SOURCE_LABELS[source], origin: '', tokens, pinned: false, included: true, preview: '' };
+}
+
 /** Rough token estimate: ~4 chars per token. */
 export function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));

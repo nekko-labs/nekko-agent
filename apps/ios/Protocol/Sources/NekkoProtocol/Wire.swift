@@ -18,6 +18,8 @@ public enum Channels {
     public static let sessionsFinderText = "sessions:finderText"
     public static let sessionCreate = "session:create"
     public static let sessionGet = "session:get"
+    /// Read the newest page first when the connected computer advertises paging (#3388).
+    public static let sessionPage = "session:page"
     /// One photo a user attached, sharp enough for the full-screen viewer: `(chatId, messageId, index)` → a data URL or null.
     public static let sessionPhoto = "session:photo"
     /// A clip from the phone in pieces (#2777, the iPhone side is #2635): (chatId, uploadId, name, offset, total, base64 chunk).
@@ -31,12 +33,43 @@ public enum Channels {
     /// The Monitors pane's one read (`PHONE_MONITOR_VIEW`), added on the computer in #989.
     public static let monitorSummary = "monitor:summary"
     public static let sessionSetOptions = "session:setOptions"
+    /// Put a chat in a saved mode: `(chatId, modeId)` (#5135).
+    public static let savedModesApply = "savedModes:apply"
+    /// Change the saved list or the star: `(op)`. The computer always asks for a signed Change proof;
+    /// its gate decides per call, so it is not in `change`.
+    public static let savedModesEdit = "savedModes:edit"
     public static let sessionDelete = "session:delete"
     public static let voiceStatus = "voice:status"
     /// A mono 16 kHz 16-bit PCM WAV as a JSON array of byte values → the text.
     public static let voiceTranscribe = "voice:transcribe"
+    /// Names picked up from the computer's projects and chats.
+    public static let voiceWords = "voice:words"
     public static let chatGenerateImage = "chat:generateImage"
+    /// A Voice chat's task on the computer (Narrate, Voice over, Edit, Convert, Transcribe): Change class, signed; no path, no settings.
+    public static let chatVoiceTurn = "chat:voiceTurn"
+    /// The voices a chat may pick and which tasks are ready (`VoiceOptions`); read class.
+    public static let voicePhoneOptions = "voice:phoneOptions"
+    /// One piece of a voice reply's file (`VoiceResults`); read class.
+    public static let voiceResultFetch = "voice:resultFetch"
+    public static let engineModelSetup = "engine:modelSetup"
     public static let engineModels = "engine:models"
+    /// Apply a saved Voice, Photo or Video configuration to a chat (`MediaConfigurations`): agent class, no proof.
+    public static let mediaConfigurationsApply = "mediaConfigurations:apply"
+    /// Save, star and delete a saved configuration: signed Change calls that touch only that list.
+    public static let mediaConfigurationsSave = "mediaConfigurations:save"
+    public static let mediaConfigurationsSetDefault = "mediaConfigurations:setDefault"
+    public static let mediaConfigurationsDelete = "mediaConfigurations:delete"
+    public static let mediaConfigurationsWrite: Set<String> = [mediaConfigurationsSave, mediaConfigurationsSetDefault, mediaConfigurationsDelete]
+    /// Read a narration part or voice over line again, switch to an earlier take, or redo all (`VoiceRedo`): Change class, signed.
+    public static let chatNarrateRedo = "chat:narrateRedo"
+    public static let chatNarrateRedoAll = "chat:narrateRedoAll"
+    public static let chatNarrateVersion = "chat:narrateVersion"
+    public static let chatVoiceOverRedo = "chat:voiceOverRedo"
+    public static let chatVoiceOverRedoAll = "chat:voiceOverRedoAll"
+    public static let chatVoiceOverVersion = "chat:voiceOverVersion"
+    /// Fix the lines of a voice over that run long (`VoiceRedo.fit`): Change class, signed.
+    public static let chatVoiceOverFit = "chat:voiceOverFit"
+    public static let voiceRedo: Set<String> = [chatNarrateRedo, chatNarrateRedoAll, chatNarrateVersion, chatVoiceOverRedo, chatVoiceOverRedoAll, chatVoiceOverVersion, chatVoiceOverFit]
     public static let chatSend = "chat:send"
     public static let chatAbort = "chat:abort"
     public static let chatQueue = "chat:queue"
@@ -57,6 +90,11 @@ public enum Channels {
     public static let serviceStatus = "service:status"
     /// The organizations' computers that run CI runners (decision 0064), through the paired computer.
     public static let fleetRunners = "fleet:runners"
+    /// Shows Fleet setup on the computer's screen (#5794); answers with what it showed. Carries nothing.
+    public static let fleetOpenSetup = "fleet:openSetup"
+    /// Fleet's Allocation (#6197): read, and one change to it. Agent class: logged, no proof.
+    public static let fleetAllocation = "fleet:allocation"
+    public static let fleetSetAllocation = "fleet:setAllocation"
     public static let serviceUpdateState = "service:updateState"
     public static let serviceRestart = "service:restart"
     public static let serviceUpdateCheck = "service:updateCheck"
@@ -83,11 +121,28 @@ public enum Channels {
     public static let chatEditQueued = "chat:editQueued"
     /// A new chat with this one's conversation before a message.
     public static let sessionFork = "session:fork"
+    /// `session:truncate(sessionId, messageId)`: drops that message and everything after it (Edit message).
+    public static let sessionTruncate = "session:truncate"
     /// The computer's automations (read only) and Run now on one the owner set up.
     public static let tasksList = "tasks:list"
     public static let taskRunNow = "task:runNow"
     public static let workflowsList = "workflows:list"
     public static let workflowRun = "workflow:run"
+    /// Runs that wait for the owner's yes, whole or with why not (#5806).
+    public static let automationsWaiting = "automations:waiting"
+    /// `[runId, hash, index]`: one file of a waiting run's question, as `artifact:read` sends it.
+    public static let automationsFile = "automations:file"
+    /// `[{ runId, hash, yes, text? }]`: the owner's answer. A change: signed, and only for the question it names.
+    public static let workflowAnswer = "workflow:answer"
+    /// One automation to draw, with its newest runs: steps and starts as they are saved, values that hold keys marked hidden (#5832).
+    public static let automationsFlow = "automations:flow"
+    /// Keep a proposed change and Turn on a drafted automation: change class, signed, after the owner's yes for this phone.
+    public static let workflowUpdate = "workflow:update"
+    public static let workflowCreate = "workflow:create"
+    /// Next up's own to-dos and notes (#5366, `Notebook.swift`): the whole notebook (read class), and
+    /// per-item changes (agent class: the Change switch applies, logged, no proof per call).
+    public static let notebookGet = "notebook:get"
+    public static let notebookUpdate = "notebook:update"
     /// A chat's pull requests: state and checks, read only.
     public static let prSessionList = "pr:sessionList"
     /// Provider usage, and one provider's limits by its id, read only.
@@ -145,14 +200,16 @@ public enum Channels {
     /// A provider added or switched from the phone (`PHONE_PROVIDER_CHANGE_CHANNELS`): change class, with a proof.
     public static let providersChange: Set<String> = [providersSaveSealed, providersSetEnabled]
     /// Every change-class channel the phone calls (`PHONE_CHANGE_CHANNELS`): signed, so Face ID or the passcode is asked.
-    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage])
+    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([engineModelSetup, workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage, chatVoiceTurn]).union(voiceRedo).union(mediaConfigurationsWrite)
 
     public static let all = [
-        chatGenerateImage, engineModels,
-        settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPhoto, attachmentUpload,
-        sessionSetOptions, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, chatSend, chatAbort, chatQueue,
+        chatGenerateImage, chatVoiceTurn, voicePhoneOptions, voiceResultFetch, engineModels, engineModelSetup, mediaConfigurationsApply, mediaConfigurationsSave, mediaConfigurationsSetDefault, mediaConfigurationsDelete,
+        chatNarrateRedo, chatNarrateRedoAll, chatNarrateVersion, chatVoiceOverRedo, chatVoiceOverRedoAll, chatVoiceOverVersion, chatVoiceOverFit,
+        settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPage, sessionPhoto, attachmentUpload,
+        sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, voiceWords, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
-        chatEditQueued, sessionFork, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners,
+        chatEditQueued, sessionFork, sessionTruncate, tasksList, taskRunNow, workflowsList, workflowRun, automationsWaiting, automationsFile, workflowAnswer, prSessionList, fleetRunners, fleetOpenSetup, fleetAllocation, fleetSetAllocation,
+        notebookGet, notebookUpdate,
         usageSummary, limitsGet, sessionWatches, sessionCancelWatch, machineSummary, monitorSummary, securityChallenge, appQuit, deviceSignOut, remoteStop,
         providersSealKey, providersSaveSealed, providersSetEnabled,
         serviceStatus, serviceUpdateState, serviceRestart, serviceUpdateCheck, serviceUpdateDownload, serviceUpdateInstall,
@@ -171,6 +228,9 @@ public enum Channels {
         fleetRunners, "sessions:finderText",
         // Allowed for clients that aren't this app: a connected computer's plan changes and model settings.
         "chat:steer", chatInterruptQueued, "engine:settings", "engine:saveModelPreset", "engine:unloadAll", "model:load",
+        // Making and changing automations after the owner's yes on the computer (#5832). No screen here calls them yet.
+        "automations:access", "automations:flow", "task:create", "task:delete", "task:update",
+        "workflow:cancel", "workflow:create", "workflow:delete", "workflow:update",
         // IO-33 FA-3, FA-6 (Terminal.swift).
         TerminalChannels.list, TerminalChannels.tail, TerminalChannels.sshHosts, TerminalChannels.create, TerminalChannels.sshOpen,
         TerminalChannels.write, TerminalChannels.resize, TerminalChannels.signal, TerminalChannels.close,
@@ -183,6 +243,12 @@ public enum Events {
     public static let appearanceUpdated = "appearance:updated"
     /// A fleet CI runner went offline mid-job or into Error; payload `{ id, title, body }`.
     public static let runnerAlert = "runners:fleetAlert"
+    /// Next up's to-dos or notes changed, from any window, a phone or sync; payload is the whole notebook.
+    public static let notebookChanged = "notebook:changed"
+    /// A sign-in's plan limits were read again; payload `{ tokenKey, limits }`.
+    public static let limitsUpdated = "limits:updated"
+    /// An automation or one of its runs changed; payload is the list, without steps or runs.
+    public static let workflowsUpdated = "workflows:updated"
 }
 
 /// `chat:send` errors unless the session names a concrete, enabled model.
@@ -193,7 +259,9 @@ public let autoModelId = "__auto__"
 /// One durable `agent_watch` of a chat as the computer reports it
 /// (`PHONE_WATCH_VIEW`): joined to the arming call by `id`.
 public struct AgentWatch: Equatable, Sendable, Identifiable {
-    public enum Kind: String, Sendable { case timer, pr, clip }
+    /// `background`: a background task of the chat's Claude Code that watches something.
+    public enum Kind: String, Sendable { case timer, pr, clip, background }
+    public enum Checks: String, Sendable { case passing, failing, pending, none }
     public enum Status: String, Sendable { case active, done, cancelled, error }
     public let id: String
     public let kind: Kind
@@ -207,13 +275,27 @@ public struct AgentWatch: Equatable, Sendable, Identifiable {
     public let lastError: String?
     /// A clip's stage as the media job reports it (`waiting`, `loading`, `generating`, `step:3/20`).
     public let clipStage: String?
+    /// A background watcher's name, as Claude Code gave it; empty or nil when it gave none.
+    public let name: String?
+    /// When a background watcher was started. Milliseconds since the epoch.
+    public let startedAt: Int64?
+    /// Armed by Nekko itself on a PR the chat opened, not by the agent.
+    public let auto: Bool
+    /// A PR watch's checks as the computer last read them.
+    public let checks: Checks?
 
-    /// Whether the chat wakes at `deadlineAt`. A clip's deadline is only a safety net: it wakes the
-    /// chat when it ends, so nothing may say "sleeping, will check in" for it.
-    public var isTimedWakeUp: Bool { kind != .clip }
+    /// Whether the chat wakes at `deadlineAt`. A clip's deadline is only a safety net and a
+    /// background watcher has none: they wake the chat when they end, so nothing may say
+    /// "sleeping, will check in" for them.
+    public var isTimedWakeUp: Bool { kind == .timer || kind == .pr }
 
-    public init(id: String, kind: Kind, url: String? = nil, status: Status, deadlineAt: Int64, pending: Bool = false, failures: Int = 0, lastError: String? = nil, clipStage: String? = nil) {
+    public init(id: String, kind: Kind, url: String? = nil, status: Status, deadlineAt: Int64, pending: Bool = false, failures: Int = 0, lastError: String? = nil, clipStage: String? = nil,
+                name: String? = nil, startedAt: Int64? = nil, auto: Bool = false, checks: Checks? = nil) {
         self.clipStage = clipStage
+        self.name = name
+        self.startedAt = startedAt
+        self.auto = auto
+        self.checks = checks
         self.id = id
         self.kind = kind
         self.url = url
@@ -229,7 +311,8 @@ public struct AgentWatch: Equatable, Sendable, Identifiable {
             guard let id = w.str("id"), let kind = w.str("kind").flatMap(Kind.init(rawValue:)),
                   let status = w.str("status").flatMap(Status.init(rawValue:)), let deadline = w.long("deadlineAt") else { return nil }
             return AgentWatch(id: id, kind: kind, url: w.str("url"), status: status, deadlineAt: deadline, pending: w.flag("pending"),
-                              failures: Int(w.long("failures") ?? 0), lastError: w.str("lastError"), clipStage: w.str("clipStage"))
+                              failures: Int(w.long("failures") ?? 0), lastError: w.str("lastError"), clipStage: w.str("clipStage"),
+                              name: w.str("name"), startedAt: w.long("startedAt"), auto: w.flag("auto"), checks: w.str("checks").flatMap(Checks.init(rawValue:)))
         }
     }
 }
@@ -344,6 +427,8 @@ public struct ToolResult: Equatable, Sendable {
     public let isError: Bool
     public let outputChars: Int?
     public let omittedImages: Int
+    /// A drafted automation or a proposed change (`toolResult.automation`, #5804), as the computer sent it to this phone.
+    public var automation: JSONValue? = nil
 
     public static func from(_ v: JSONValue?) -> ToolResult? {
         guard let v, let id = v.str("toolCallId") else { return nil }
@@ -356,7 +441,8 @@ public struct ToolResult: Equatable, Sendable {
         var chars: Int?
         if v.flag("truncated"), let n = v.long("outputChars"), Int(n) > output.count { chars = Int(n) }
         return ToolResult(toolCallId: id, output: output, isError: v.flag("isError"), outputChars: chars,
-                          omittedImages: max(0, Int(v.long("omittedImages") ?? 0)))
+                          omittedImages: max(0, Int(v.long("omittedImages") ?? 0)),
+                          automation: v["automation"].flatMap { $0.object == nil ? nil : $0 })
     }
 }
 
@@ -378,13 +464,16 @@ public struct ChatMessage: Equatable, Sendable {
     public var generated: GeneratedPicture? = nil
     /// The computer’s admitted strategy, present only on a persisted user message.
     public var turnStrategy: TurnStrategy? = nil
+    public var compaction: JSONValue? = nil
+    /// What a Voice chat's reply made: files to play or save, the narration's parts, the transcript.
+    public var voice: VoiceReply? = nil
 
     public static func == (a: ChatMessage, b: ChatMessage) -> Bool {
         a.id == b.id && a.role == b.role && a.content == b.content && a.reasoning == b.reasoning
             && a.createdAt == b.createdAt && a.imageCount == b.imageCount && a.skill?.name == b.skill?.name
             && a.skill?.input == b.skill?.input && a.toolCalls == b.toolCalls && a.toolResult == b.toolResult
             && a.interrupted == b.interrupted && a.images == b.images && a.turnStats == b.turnStats
-            && a.generated == b.generated && a.turnStrategy == b.turnStrategy
+            && a.generated == b.generated && a.voice == b.voice && a.turnStrategy == b.turnStrategy && a.compaction == b.compaction
     }
 
     public static func from(_ v: JSONValue?) -> ChatMessage? {
@@ -400,7 +489,9 @@ public struct ChatMessage: Equatable, Sendable {
             toolResult: ToolResult.from(v["toolResult"]), interrupted: v.flag("interrupted"),
             turnStats: role == "assistant" ? TurnStats.from(v["turnStats"]) : nil,
             generated: role == "assistant" ? GeneratedPicture.from(v["generated"]) : nil,
-            turnStrategy: role == "user" ? TurnStrategy.from(v["turnStrategy"]) : nil)
+            turnStrategy: role == "user" ? TurnStrategy.from(v["turnStrategy"]) : nil,
+            compaction: v["compaction"]?.object.map { .object($0) },
+            voice: role == "assistant" ? VoiceReply.from(v) : nil)
     }
 }
 
@@ -411,9 +502,9 @@ public struct Session: Equatable, Sendable {
     public let modelId: String?
     public let workspaceId: String?
     public let mode: String?
-    public let messages: [ChatMessage]
+    public var messages: [ChatMessage]
     /// Older messages the computer kept back from the phone (only the newest are sent).
-    public let omittedMessages: Int
+    public var omittedMessages: Int
     /// Queued prompts as the composer shows them (a skill's as `/name input`).
     public let queue: [String]
     public let updatedAt: Int64
@@ -435,6 +526,7 @@ public struct Session: Equatable, Sendable {
     /// `image` for an image chat; nil for an ordinary one.
     public var chatType: String?
     public var imageParams: ImageChatParams? = nil
+    public var voiceParams: VoiceChatParams? = nil
     public var executionMode: String?
     public var disabledTools: [String] = []
     /// MCP tools (`mcp__<server>__<tool>`) the user chose to always allow in
@@ -449,13 +541,36 @@ public struct Session: Equatable, Sendable {
     public var claudeCodeWindow: Int64? = nil
     /// The chat's other folders (`supportingWorkspaceIds`), beside its primary `workspaceId`.
     public var supportingWorkspaceIds: [String] = []
+    /// The saved mode the chat was put in (`savedModeId`); nil for one never put in a mode.
+    public var savedModeId: String? = nil
+    /// Auto may move a turn between local and cloud providers (`autoProviderSwitch`); nil when the computer doesn't say.
+    public var autoProviderSwitch: Bool? = nil
+    /// Settings a saved mode compares on that the phone shows but never changes; nil when not sent.
+    public var approachSkills: [String]? = nil
+    public var disabledMcpServers: [String]? = nil
+    public var disabledConnectors: [String]? = nil
+    public var orchestrationMode: String? = nil
+    /// Whether the agent may search and read the person's other chats (`readOtherChats`); nil (unset) is on.
+    public var readOtherChats: Bool? = nil
+    /// The saved prompts this chat's system prompt carries (`savedPromptIds`), in the order added.
+    public var savedPromptIds: [String] = []
+    /// The files attached to the chat (the computer's paths). A Voice chat reads only their names, to offer a file again.
+    public var attachedPaths: [String] = []
+    /// Whether the Configurations panel was left open (`configurationsOpen`); nil when the chat never chose.
+    public var configurationsOpen: Bool? = nil
+    /// Why the turn that ended this chat stopped early (`turnFailure`); read it through `stoppedReply`.
+    public var turnFailure: TurnFailure? = nil
+    /// The notice about it was dismissed on the computer (a saved null).
+    public var turnFailureDismissed = false
+    /// The chat translates between two languages: each message is what one of two people said, each reply its translation.
+    public var interpret: Interpret? = nil
 
     /// A follow-up the person chose to run in a sub-agent (`inSubagent` in shared/orchestration.ts).
     public static func inSubagent(_ text: String) -> String { "Do this in a subagent, then report back:\n\n\(text)" }
 
     /// Whether this chat can hand a follow-up to a sub-agent (`canOfferSubagent` in shared/orchestration.ts).
     public func canOfferSubagent(strategy: String?) -> Bool {
-        strategy != "solo" && chatType != "image"
+        strategy != "solo" && chatType != "image" && chatType != "voice"
             && messages.contains { $0.role == "assistant" }
             && parentSessionId == nil
             && runOptions["incognito"]?.bool != true
@@ -482,13 +597,24 @@ public struct Session: Equatable, Sendable {
             effort: v.str("effort"),
             agentPlan: PlanStep.list(v["agentPlan"]),
             runOptions: RunOption.values(of: v),
-            parentSessionId: v.str("parentSessionId"), chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]), executionMode: v.str("executionMode"),
+            parentSessionId: v.str("parentSessionId"), chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]), voiceParams: VoiceChatParams.from(v["voiceParams"]), executionMode: v.str("executionMode"),
             disabledTools: v["disabledTools"]?.array?.compactMap(\.string) ?? [],
             allowedMcpTools: v["allowedMcpTools"]?.array?.compactMap(\.string) ?? [],
             knownRecipients: v["knownRecipients"]?.array?.compactMap(\.string) ?? [],
             claudeCodeUsed: reported?.long("used").flatMap { $0 >= 0 ? $0 : nil },
             claudeCodeWindow: reported?.long("window").flatMap { $0 > 0 ? $0 : nil },
-            supportingWorkspaceIds: v["supportingWorkspaceIds"]?.array?.compactMap(\.string) ?? [])
+            supportingWorkspaceIds: v["supportingWorkspaceIds"]?.array?.compactMap(\.string) ?? [],
+            savedModeId: v.str("savedModeId"), autoProviderSwitch: v["autoProviderSwitch"]?.bool,
+            approachSkills: SavedModeOptions.strings(v["approachSkills"]),
+            disabledMcpServers: SavedModeOptions.strings(v["disabledMcpServers"]),
+            disabledConnectors: SavedModeOptions.strings(v["disabledConnectors"]),
+            orchestrationMode: v.str("orchestrationMode"),
+            readOtherChats: v["readOtherChats"]?.bool,
+            savedPromptIds: (v["savedPromptIds"]?.array ?? []).compactMap(\.string),
+            attachedPaths: (v["attachedPaths"]?.array ?? []).compactMap(\.string),
+            configurationsOpen: v["configurationsOpen"]?.bool,
+            turnFailure: TurnFailure.from(v["turnFailure"]), turnFailureDismissed: v["turnFailure"]?.isNull ?? false,
+            interpret: Interpret.from(v["interpret"]))
     }
 }
 
@@ -508,10 +634,14 @@ public struct SessionSummary: Equatable, Sendable, Identifiable {
     public let workspaceId: String?
     /// When the chat was archived; nil while active.
     public var archivedAt: Int64?
-    /// Manual position from the desktop sidebar's drag order.
+    /// Position from the desktop's old drag order. Carried through saves, never sorted by (#4557).
     public let order: Double?
     public var pinned: Bool
     public let activeWatchCount: Int64
+    /// Background tasks of its Claude Code that watch something. They wake the chat like a watch, but only Claude Code can end them.
+    public var backgroundWatchCount: Int64 = 0
+    /// Everything that can still wake the chat once it has stopped (the desktop's `wakeSourcesOf`).
+    public var watching: Int64 { activeWatchCount + backgroundWatchCount }
     /// When the chat was created: where a sub-agent lands on its parent's plan.
     public var createdAt: Int64?
     /// A turn is running in it (`activeRun`).
@@ -525,6 +655,15 @@ public struct SessionSummary: Equatable, Sendable, Identifiable {
     public var contextWindow: Int64? = nil
     public var chatType: String? = nil
     public var imageParams: ImageChatParams? = nil
+    public var voiceParams: VoiceChatParams? = nil
+    /// The profile it was made in (profiles, slice 4); nil or unknown is the first (`PhoneProfiles`).
+    public var profileId: String? = nil
+    /// An incognito chat: its row wears the incognito hat.
+    public var incognito = false
+
+    /// Only the original computer can run a chat. Its synced copies name it here.
+    public var homeDeviceId: String? = nil
+    public var isSyncedCopy: Bool { homeDeviceId?.isEmpty == false }
 
     /// Real, top-level chats, active or archived: what the phone lists.
     public var isVisible: Bool { parentSessionId == nil && taskId == nil && trainingRunId == nil }
@@ -537,14 +676,15 @@ public struct SessionSummary: Equatable, Sendable, Identifiable {
             lastReplyText: v.str("lastReplyText"), firstUserText: v.str("firstUserText"), archived: archivedAt != nil,
             parentSessionId: v.str("parentSessionId"), taskId: v.str("taskId"), trainingRunId: v.str("trainingRunId"),
             providerId: v.str("providerId"), workspaceId: v.str("workspaceId"), archivedAt: archivedAt,
-            order: v.dbl("order"), pinned: v.flag("pinned"), activeWatchCount: v.long("activeWatchCount") ?? 0,
+            order: v.dbl("order"), pinned: v.flag("pinned"), activeWatchCount: v.long("activeWatchCount") ?? 0, backgroundWatchCount: v.long("backgroundWatchCount") ?? 0,
             createdAt: v.long("createdAt"), running: v["activeRun"].map { !$0.isNull } ?? false,
             exchangeCount: v.long("exchangeCount"), phase: v.str("phase"),
             prUrls: v["prUrls"]?.array?.compactMap(\.string) ?? [],
             transcriptTokens: v.long("transcriptTokens").flatMap { $0 > 0 ? $0 : nil },
             contextUsed: v.str("modelId") != nil && v["claudeCodeContext"]?.str("modelId") == v.str("modelId") ? v["claudeCodeContext"]?.long("used").flatMap { $0 >= 0 ? $0 : nil } : nil,
             contextWindow: v.str("modelId") != nil && v["claudeCodeContext"]?.str("modelId") == v.str("modelId") ? v["claudeCodeContext"]?.long("window").flatMap { $0 > 0 ? $0 : nil } : nil,
-            chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]))
+            chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]), voiceParams: VoiceChatParams.from(v["voiceParams"]), profileId: v.str("profileId"),
+            incognito: v.flag("incognito"), homeDeviceId: v["home"]?.str("deviceId"))
     }
 
     /// Every chat the computer listed, children and task chats included, as sent.
@@ -574,7 +714,7 @@ public struct ChatGroup: Equatable, Sendable, Identifiable {
     public static let general = "__none"
     public let key: String
     public let name: String
-    /// Active chats: dragged ones in manual order first, then most recent.
+    /// Active chats, most recently updated first.
     public let active: [SessionSummary]
     /// Archived chats, most recently archived first.
     public let archived: [SessionSummary]
@@ -585,14 +725,7 @@ public struct ChatGroup: Equatable, Sendable, Identifiable {
         let byGroup = Dictionary(grouping: chats) { s in s.workspaceId.flatMap { known.contains($0) ? $0 : nil } ?? general }
         func group(_ key: String, _ name: String) -> ChatGroup {
             let all = byGroup[key] ?? []
-            let active = all.filter { !$0.archived }.sorted { a, b in
-                switch (a.order, b.order) {
-                case let (x?, y?) where x != y: return x < y
-                case (.some, .none): return true
-                case (.none, .some): return false
-                default: return a.updatedAt > b.updatedAt
-                }
-            }
+            let active = all.filter { !$0.archived }.sorted { $0.updatedAt > $1.updatedAt }
             let archivedChats = all.filter(\.archived).sorted { ($0.archivedAt ?? 0) > ($1.archivedAt ?? 0) }
             return ChatGroup(key: key, name: name, active: active, archived: archivedChats)
         }
@@ -730,6 +863,10 @@ public struct PcSettings: Equatable, Sendable {
     /// False until the computer has answered on this connection.
     public var known: Bool
     public var voiceEnabled: Bool
+    /// Words, picked-up names to ignore, and commands (`settings.voice`).
+    public var voice = VoiceLists()
+    /// The language the computer listens in (`voice.language`), nil when unset or `auto`.
+    public var voiceLanguage: String?
     /// Whether the computer lets phones read a chat's changes (set on the computer only).
     public var phoneChanges: Bool
     /// The computer's saved prompts (names and text only), for the composer's `/` menu.
@@ -739,10 +876,35 @@ public struct PcSettings: Equatable, Sendable {
     /// How the computer's agents delegate (`solo`, `balanced`, `swarm`); nil from a computer that doesn't say.
     public var defaultWorkspaceIds: [String] = []
     public var orchestrationStrategy: String?
+    /// The computer's saved modes in its order; nil from a computer that has none yet (an older one).
+    public var savedModes: [SavedMode]? = nil
+    /// The starred mode new chats start in; nil when none is starred.
+    public var defaultSavedModeId: String? = nil
+    /// The saved Voice, Photo and Video configurations to list and apply (read only), and the starred one of each mode.
+    public var mediaConfigurations: [MediaConfiguration] = []
+    public var defaultMediaConfigurations: [MediaConfiguration.Mode: String] = [:]
+    /// Whether the computer's answer carried the list at all (an older computer's did not).
+    public var mediaConfigurationsKnown = false
+    /// The computer's MCP servers and connected connectors (by kind), for a chat's Configurations; nil from a
+    /// computer that doesn't send them yet (an older one).
+    public var mcpServers: [McpServerInfo]? = nil
+    public var connectors: [String]? = nil
+    /// The computer shows Fleet (`experimental.fleet`); read only here.
+    public var fleet = false
+    /// The computer's agent can draft and change automations. Every current version says so (`experimental.newAutomations`, from when it was a switch).
+    public var newAutomations = false
+    /// The name of the tone its agents reply in (`Default`, `Friendly`, ...); nil from a computer that
+    /// can't take one from a phone yet. The instructions it lives in are never sent.
+    public var agentTone: String? = nil
+    /// The computer downloads what a photo needs without asking (`installForFiles`); read only here.
+    public var installsForFiles = false
 
     public init(effort: Effort? = nil, defaultChatMode: ChatMode? = nil, chatPaneAction: ChatAction? = nil, skipDeleteConfirmation: Bool? = nil,
                 known: Bool = false, voiceEnabled: Bool = false, phoneChanges: Bool = false, prompts: [SavedPrompt] = [],
-                automationsPaused: Bool = false, orchestrationStrategy: String? = nil, defaultWorkspaceIds: [String] = []) {
+                automationsPaused: Bool = false, orchestrationStrategy: String? = nil, defaultWorkspaceIds: [String] = [],
+                savedModes: [SavedMode]? = nil, defaultSavedModeId: String? = nil) {
+        self.savedModes = savedModes
+        self.defaultSavedModeId = defaultSavedModeId
         self.effort = effort
         self.defaultChatMode = defaultChatMode
         self.chatPaneAction = chatPaneAction
@@ -763,22 +925,38 @@ public struct PcSettings: Equatable, Sendable {
 
     public static func from(_ v: JSONValue?) -> PcSettings {
         guard let v, v.object != nil else { return PcSettings() }
-        return PcSettings(effort: v.str("effort").flatMap(Effort.init(rawValue:)),
+        var out = PcSettings(effort: v.str("effort").flatMap(Effort.init(rawValue:)),
                           defaultChatMode: v.str("defaultChatMode").flatMap(ChatMode.init(rawValue:)),
                           chatPaneAction: v.str("chatPaneAction").flatMap(ChatAction.init(rawValue:)),
                           skipDeleteConfirmation: v["skipDeleteConfirmation"]?.bool, known: true,
                           voiceEnabled: v["voice"]?.flag("enabled") == true, phoneChanges: v.flag("phoneChanges"),
                           prompts: SavedPrompt.list(v["prompts"]), automationsPaused: v.flag("automationsPaused"),
                           orchestrationStrategy: v["orchestration"]?.str("strategy"),
-                          defaultWorkspaceIds: (v["defaultWorkspaceIds"]?.array ?? []).compactMap(\.string))
+                          defaultWorkspaceIds: (v["defaultWorkspaceIds"]?.array ?? []).compactMap(\.string),
+                          savedModes: SavedMode.list(v["savedModes"]), defaultSavedModeId: v.str("defaultSavedModeId"))
+        if v["mcpServers"] != nil { out.mcpServers = McpServerInfo.list(v["mcpServers"]) }
+        if v["connectors"] != nil { out.connectors = (v["connectors"]?.array ?? []).compactMap { $0.str("kind") } }
+        out.fleet = v["experimental"]?.flag("fleet") == true
+        out.newAutomations = v["experimental"]?.flag("newAutomations") == true
+        out.agentTone = v.str("agentTone")
+        out.installsForFiles = v.flag("installForFiles")
+        out.voice = VoiceLists.from(v["voice"])
+        out.voiceLanguage = v["voice"]?.str("language").flatMap { $0 == "auto" ? nil : $0 }
+        if v["mediaConfigurations"] != nil {
+            out.mediaConfigurations = MediaConfiguration.list(v["mediaConfigurations"])
+            out.defaultMediaConfigurations = MediaConfiguration.defaults(v["defaultMediaConfigurations"])
+            out.mediaConfigurationsKnown = true
+        }
+        return out
     }
 
     /// The `settings:update` patch for one change: never more than the phone-settable keys.
-    public static func patch(mode: ChatMode? = nil, action: ChatAction? = nil, skipConfirm: Bool? = nil, icon: String? = nil) -> JSONValue {
+    public static func patch(mode: ChatMode? = nil, action: ChatAction? = nil, skipConfirm: Bool? = nil, icon: String? = nil, tone: String? = nil) -> JSONValue {
         var o: [String: JSONValue] = [:]
         if let mode { o["defaultChatMode"] = .string(mode.rawValue) }
         if let action { o["chatPaneAction"] = .string(action.rawValue) }
         if let skipConfirm { o["skipDeleteConfirmation"] = .bool(skipConfirm) }
+        if let tone { o["agentTone"] = .string(tone) }
         if let icon { o["machineIcon"] = .string(icon) }
         return .object(o)
     }
@@ -912,6 +1090,12 @@ public struct ModelInfo: Equatable, Sendable, Identifiable {
     /// Family, quantization and the like, as text (`details` on the wire).
     public var details: [String: String] = [:]
 
+    /// Native effort reported for this model; nil when the provider did not report it.
+    public var effort: ModelEffort? = nil
+
+    /// Only model load settings intended for display, never provider configuration.
+    public var loadSettings: [String: String] = [:]
+
     /// "8B", from the details a model server or the Nekko engine gives.
     public var parameters: String? { details["parameterSize"] ?? details["params"] }
 
@@ -920,9 +1104,16 @@ public struct ModelInfo: Equatable, Sendable, Identifiable {
             guard let id = m.str("id") else { return nil }
             let name = m.str("name").flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? id
             let details = (m["details"]?.object ?? [:]).compactMapValues { $0.string }
+            let keys = ["contextTokens", "gpuLayers", "kvCacheDtype", "parallelSlots", "draftModelId", "speculative"]
+            let settings = (m["config"]?.object ?? [:]).filter { keys.contains($0.key) }.compactMapValues { value -> String? in
+                if let n = value.int64 { return String(n) }
+                if let b = value.bool { return String(b) }
+                return value.string
+            }
             return ModelInfo(id: id, providerId: m.str("providerId") ?? "", name: name, loaded: m.flag("loaded"),
                              sizeBytes: m.long("sizeBytes").flatMap { $0 > 0 ? $0 : nil },
-                             contextLength: m.long("contextLength").flatMap { $0 > 0 ? $0 : nil }, details: details)
+                             contextLength: m.long("contextLength").flatMap { $0 > 0 ? $0 : nil }, details: details,
+                             effort: ModelEffort.from(m["effort"]), loadSettings: settings)
         }
     }
 }
@@ -932,15 +1123,23 @@ public struct WorkspaceFolder: Equatable, Sendable, Identifiable {
     public let name: String
 
     public let path: String?
+    /// The repository this folder is a clone of; nil for a plain folder.
+    public let repo: WorkspaceRepo?
 
-    public init(id: String, name: String, path: String? = nil) {
+    /// What a chat's folder list calls it: `owner/name` for a repository, else the folder's name.
+    public var label: String { repo?.fullName ?? name }
+
+    public init(id: String, name: String, path: String? = nil, repo: WorkspaceRepo? = nil) {
         self.id = id
         self.name = name
         self.path = path
+        self.repo = repo
     }
 
     public static func list(_ v: JSONValue?) -> [WorkspaceFolder] {
-        (v?.array ?? []).compactMap { w in w.str("id").map { WorkspaceFolder(id: $0, name: w.str("name") ?? "Folder", path: w.str("path")) } }
+        (v?.array ?? []).compactMap { w in
+            w.str("id").map { WorkspaceFolder(id: $0, name: w.str("name") ?? "Folder", path: w.str("path"), repo: WorkspaceRepo.from(w["repo"])) }
+        }
     }
 }
 
@@ -975,9 +1174,17 @@ public let computerIcons = [
 public struct VoiceInstall: Equatable, Sendable {
     public let installed: Bool
     public let installing: Bool
+    /// Apple's speech does it there, not Whisper.
+    public let apple: Bool
+
+    public init(installed: Bool, installing: Bool, apple: Bool = false) {
+        self.installed = installed
+        self.installing = installing
+        self.apple = apple
+    }
 
     public static func from(_ v: JSONValue?) -> VoiceInstall {
-        VoiceInstall(installed: v?.flag("installed") ?? false, installing: v?.flag("installing") ?? false)
+        VoiceInstall(installed: v?.flag("installed") ?? false, installing: v?.flag("installing") ?? false, apple: v?.str("engine") == "apple")
     }
 }
 
@@ -1103,6 +1310,14 @@ public enum AgentEvent: Equatable, Sendable {
     case sessionMeta(sessionId: String)
     case other(sessionId: String, type: String)
 
+    /// The chat list changes with it: a turn ended, a chat was renamed or closed, or Claude Code's background tasks came or went.
+    public var changesList: Bool {
+        switch self {
+        case .done, .sessionMeta, .other(_, "claude_code_background"): true
+        default: false
+        }
+    }
+
     public var sessionId: String {
         switch self {
         case .text(let s, _), .reasoning(let s, _), .toolCall(let s, _), .approvalRequired(let s, _), .toolResult(let s, _),
@@ -1178,12 +1393,14 @@ public func skillCall(name: String, input: String) -> JSONValue { ["name": .stri
 /// `clientMessageId` is the outbox's id for the prompt: the computer answers a
 /// repeat of it without a second turn (exactly-once delivery after a reconnect).
 public func sendOptions(sessionId: String, providerId: String, modelId: String, text: String,
-                        skill: SkillSummary? = nil, images: [String] = [], clientMessageId: String? = nil) -> JSONValue {
+                        skill: SkillSummary? = nil, images: [String] = [], clientMessageId: String? = nil, resume: Bool = false) -> JSONValue {
     var o: [String: JSONValue] = ["sessionId": .string(sessionId), "providerId": .string(providerId),
                                   "modelId": .string(modelId), "text": .string(text)]
     if let skill { o["skill"] = skillCall(name: skill.name, input: text) }
     if !images.isEmpty { o["images"] = .array(images.map { .string($0) }) }
     if let clientMessageId { o["clientMessageId"] = .string(clientMessageId) }
+    // Carry the stopped reply on from the work it saved, with no new message.
+    if resume { o["resume"] = true }
     return .object(o)
 }
 

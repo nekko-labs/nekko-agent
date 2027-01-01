@@ -70,6 +70,9 @@ export interface CloudStatus {
     kinds?: { chats: boolean; library: boolean; reusable?: boolean | null };
     /** Advances when a saved prompt or personal skill was applied to the local store. */
     reusableVersion?: number;
+  chatMetadataVersion?: number;
+    /** Advances when the profile's look or settings came from another device (#4335). */
+    prefsVersion?: number;
     recoveryConfirmed: boolean;
     keyEpoch: number | null;
     lastSyncAt: number | null;
@@ -109,12 +112,20 @@ export interface LibrarySyncFile {
   kind: string;
   /** The chat it came from (its title), or the project of a designs-folder file. */
   chat: string;
+  /** Local cache revision. A missing picture for this same revision keeps the previous one. */
+  thumbnailRevision?: number;
   /**
    * A small thumbnail for the file, as a data URL (base64 PNG or WebP, capped
    * at ~200 KB). The engine embeds it in the sealed record so another computer
    * can show it before the full file is opened (#3044).
    */
   thumbnailData?: string;
+}
+
+export interface LibraryPreviewRequest {
+  id: string;
+  fileRevision: number;
+  previewRevision: number;
 }
 
 /** Another computer's Library file, copied here read-only. */
@@ -132,6 +143,9 @@ export interface LibraryRemoteFile {
   chat: string;
   modifiedAt: number;
   size: number;
+  /** Present together when a compact preview is available on demand. */
+  fileRevision?: number;
+  previewRevision?: number;
   /** The file's small thumbnail from the sealed record (#3044), as a data URL. */
   thumbnailData?: string;
   /** True when only a thumbnail record was pushed (the file was over 8 MB and skipped). */

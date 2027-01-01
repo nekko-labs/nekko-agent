@@ -5,13 +5,12 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through layout-evidence-integration.cjs');
-app.setPath('userData', path.join(out, 'profile'));
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir();
+useProfile(app, out);
 const baseline = process.env.NEKKO_LIBRARY_BASELINE === '1';
 // Escape characters JSON.stringify leaves raw before splicing into evaluated code.
 const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const report = { checks: {}, errors: [], captures: [], listed: [] };
 
 // What the project's designs folder holds: one design a chat also wrote, three nobody's chat mentions, and two files that are not designs.
@@ -54,8 +53,7 @@ const CHATS = [
 ];
 
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session, { devtools: true });
   const win = new BrowserWindow({ width: 1440, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.webContents.on('console-message', e => { if (e.level === 'error') report.errors.push(e.message); });
   win.on('focus', () => report.errors.push('Window took focus'));
@@ -103,17 +101,17 @@ app.whenReady().then(async () => {
     await check(`(layoutFixture.read ?? []).every(p => /\\.(png|jpe?g|gif|webp|svg|md|markdown|txt)$/i.test(p)) && JSON.stringify([...new Set(layoutFixture.listed)].sort()) === ${js(JSON.stringify(['/work', '/work/.scratch', '/work/nekko-designs', '/work/nekko-designs/settings', '/work/office', '/work/reports', '/work/site']))}`, 'folders-are-listed-and-only-images-read');
     await radio('Layout', 'Full cards'); await sleep(600);
     await shot('desktop-cards');
-    await check(`(() => { const tile = t => [...document.querySelectorAll('[data-library-tile]')].find(e => e.querySelector('.library-tile-title').textContent === t); return !/Open chat/.test(tile('Hero').textContent) && /Open file/.test(tile('Hero').textContent) && /Open chat/.test(tile('Checkout design').textContent); })()`, 'folder-card-has-no-chat-to-open');
+    await check(`(() => { const tile = t => [...document.querySelectorAll('[data-library-tile]')].find(e => e.querySelector('.library-tile-title').textContent === t); return /Open file/.test(tile('Hero').textContent) && ![...document.querySelectorAll('[data-library-tile]')].some(t => /Open chat/.test(t.textContent)); })()`, 'cards-have-no-open-chat');
     await radio('Layout', 'List'); await sleep(600);
     await shot('desktop-list');
     await radio('Layout', 'Large icons'); await sleep(600);
     if (!baseline) {
     await run(`${row('Onboarding')}.click()`); await sleep(700);
     await shot('desktop-folder-design-preview');
-    await check(`(() => { const bar = document.querySelector('[data-library-back]').parentElement; const open = [...bar.querySelectorAll('button')].find(b => b.textContent.trim() === 'Open file'); return !/Open chat/.test(bar.textContent) && open.classList.contains('btn-primary'); })()`, 'folder-design-preview-leads-with-open-file');
+    await check(`(() => { const bar = document.querySelector('[data-library-back]').parentElement; const share = bar.querySelector('[data-share-open]'); return !/Open chat/.test(bar.textContent) && !/Copy link/.test(bar.textContent) && share.classList.contains('btn-primary'); })()`, 'design-preview-leads-with-share');
     await run(`${row('Checkout design')}.click()`); await sleep(700);
     await shot('desktop-claude-design-preview');
-    await check(`(() => { const bar = document.querySelector('[data-library-back]').parentElement; return /Open chat/.test(bar.textContent) && bar.textContent.includes('/work/reports/checkout-design.html'); })()`, 'claude-code-design-opens-its-chat');
+    await check(`(() => { const bar = document.querySelector('[data-library-back]').parentElement; return !/Open chat/.test(bar.textContent) && bar.textContent.includes('/work/reports/checkout-design.html'); })()`, 'claude-code-design-opens-without-open-chat');
     await run(`document.querySelector('[data-library-back]').click()`); await sleep(300);
     }
     win.setContentSize(430, 932); await sleep(400);

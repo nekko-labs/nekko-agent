@@ -59,6 +59,44 @@ class AllChatsTest {
         assertEquals("mac", all.owners["m1-kid"])
     }
 
+    @Test fun `the original replaces the active copy together with its owner and children`() {
+        val copy = chat("shared").copy(title = "Stale copy", homeDeviceId = "sync-device")
+        val original = chat("shared").copy(title = "Original")
+        val mac = state.peers.getValue("mac")
+        val s = state.copy(
+            summaries = listOf(chat("p1"), copy),
+            subagents = mapOf("shared" to listOf(chat("copy-child"))),
+            peers = state.peers + ("mac" to mac.copy(
+                summaries = listOf(chat("m1"), original),
+                subagents = mac.subagents + ("shared" to listOf(chat("original-child"))),
+                activity = mac.activity - "shared",
+            )),
+        )
+        val all = AllChats.of(s, emptyList(), emptySet(), false, null, "This phone")
+        assertEquals(listOf("p1", "m1", "shared", "n1"), all.chats.map { it.id })
+        assertEquals(original, all.chats.single { it.id == "shared" })
+        assertEquals("mac", all.owners["shared"])
+        assertEquals("mac", s.chatOwner("shared"))
+        assertNull(all.activity["shared"])
+        assertEquals(listOf("original-child"), all.subagents["shared"]?.map { it.id })
+        assertEquals("mac", all.owners["original-child"])
+        assertNull(all.owners["copy-child"])
+    }
+
+    @Test fun `same-kind candidates keep active-first order and a lone copy keeps its listing host`() {
+        assertEquals("pc", state.chatOwner("shared"))
+        val copy = chat("shared").copy(homeDeviceId = "different-device")
+        val mac = state.peers.getValue("mac").copy(summaries = listOf(copy.copy(title = "Peer copy")))
+        val s = state.copy(summaries = listOf(copy), peers = state.peers + ("mac" to mac))
+        assertEquals("pc", s.chatOwner("shared"))
+        val lone = s.copy(summaries = emptyList())
+        val all = AllChats.of(lone, emptyList(), emptySet(), false, null, "This phone")
+        assertEquals("Peer copy", all.chats.single { it.id == "shared" }.title)
+        assertEquals("mac", all.owners["shared"])
+        assertEquals("mac", lone.chatOwner("shared"))
+        assertNull(lone.chatOwner("not-listed"))
+    }
+
     @Test fun `filtered to one place, the list holds only its chats`() {
         val mac = of(filter = "mac")
         assertEquals(listOf("m1", "shared"), mac.chats.map { it.id })
@@ -82,6 +120,38 @@ class AllChatsTest {
         val phoneOnly = of(filter = ChatPlace.PHONE, phone = listOf(phoneChat))
         assertEquals(listOf("phone:1"), phoneOnly.chats.map { it.id })
         assertNull(phoneOnly.owners["p1"])
+    }
+
+    @Test fun `a newer copy replaces an offline original's saved state, as the original's row`() {
+        // The phone last read the NAS mid-run; it finished, synced, and went to sleep. The Mac's copy is newer.
+        val running = chat("n1", at = 5).copy(title = "Fix it", running = true)
+        val older = chat("n2", at = 5).copy(running = true)
+        val s = state.copy(peers = state.peers + mapOf(
+            "nas" to Peer(conn = RelayState.OFFLINE, savedAt = 5, summaries = listOf(running, older),
+                subagents = mapOf("n1" to listOf(chat("n1-kid", at = 5).copy(running = true))),
+                activity = mapOf("n1" to Activity.RUNNING, "n1-kid" to Activity.RUNNING, "n2" to Activity.RUNNING)),
+            "mac" to Peer(conn = RelayState.ONLINE, summaries = listOf(
+                chat("n1", at = 9).copy(title = "Fixed it", homeDeviceId = "cloud-nas"),
+                chat("n2", at = 3).copy(homeDeviceId = "cloud-nas"))),
+        ))
+        val all = AllChats.of(s, emptyList(), emptySet(), false, null, "This phone")
+        val row = all.chats.single { it.id == "n1" }
+        assertEquals("Fixed it", row.title)
+        assertEquals(false, row.running)
+        assertEquals("still the original's row", false, row.isSyncedCopy)
+        assertEquals("it opens and answers on its own computer", "nas", all.owners["n1"])
+        assertNull(all.activity["n1"])
+        assertNull("its sub-agents' saved state goes too", all.activity["n1-kid"])
+        assertNull(all.subagents["n1"])
+        assertEquals("an older copy changes nothing", Activity.RUNNING, all.activity["n2"])
+        assertEquals(true, all.chats.single { it.id == "n2" }.running)
+        // Answering again, the original is the truth whatever a copy says.
+        val live = AllChats.of(s.copy(peers = s.peers + ("nas" to s.peers.getValue("nas").copy(conn = RelayState.ONLINE))),
+            emptyList(), emptySet(), false, null, "This phone")
+        assertEquals("Fix it", live.chats.single { it.id == "n1" }.title)
+        assertEquals(Activity.RUNNING, live.activity["n1"])
+        // That computer's own list stays as saved.
+        assertEquals("Fix it", AllChats.of(s, emptyList(), emptySet(), false, "nas", "This phone").chats.single { it.id == "n1" }.title)
     }
 
     @Test fun `group order is kept per place shown, a single computer keeping its own`() {

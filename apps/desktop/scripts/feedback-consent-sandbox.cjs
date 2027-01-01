@@ -6,17 +6,15 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through layout-evidence-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir();
 app.disableHardwareAcceleration(); // capturePage throws UnknownVizError on GPU-less hosts otherwise
-app.setPath('userData', path.join(out, 'profile'));
+useProfile(app, out);
 const baseline = process.env.NEKKO_FEEDBACK_BASELINE === '1';
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const report = { baseline, captures: [], checks: [], errors: [] };
 const js = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session, { devtools: true });
   const win = new BrowserWindow({ width: 1280, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -6000, y: -6000, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false, offscreen: true } });
   const run = s => win.webContents.executeJavaScript(s, true);
   const shot = async name => { await run('document.getAnimations().forEach(a => { try { a.finish(); } catch {} })'); await sleep(50); const f = path.join(out, name + '.png'); fs.writeFileSync(f, (await win.capturePage(undefined, { stayHidden: true })).toPNG()); report.captures.push(f); };
@@ -37,7 +35,8 @@ app.whenReady().then(async () => {
     }); layoutFixture.store.setState({settings:{...layoutFixture.settings,guardrails:[],hooks:[],mcpServers:[],telemetry:{enabled:true,installId:'fixture'},voice:{},userName:'Ada Lovelace',userEmail:'ada@example.com'}});
     layoutFixture.bridge.getSettings=async()=>layoutFixture.store.getState().settings; 0;`);
     await sleep(900);
-    await run("document.querySelector('[data-testid=rail-feedback]').click()"); await sleep(250);
+    await run("(document.querySelector('[data-testid=rail-feedback]') ?? document.querySelector('[data-testid=rail-account]')).click()"); await sleep(250);
+    await run("document.querySelector('.rail-menu [data-testid=rail-feedback]')?.click()"); await sleep(250);
     if (!baseline) await check('opening from the rail reports feedback_opened with source rail', "window.reports.some(r => r.event==='feedback_opened' && r.source==='rail')");
     await run("document.querySelector('[data-testid=feedback-kind-improve]').click()"); await sleep(250);
     await shot('feedback-improve');

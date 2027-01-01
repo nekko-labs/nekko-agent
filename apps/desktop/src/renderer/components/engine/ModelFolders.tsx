@@ -6,6 +6,7 @@ import { Toggle } from '../primitives/index.js';
 import { MiddleTruncate } from '../primitives/MiddleTruncate.js';
 import { ChevronIcon, CloseIcon, PlusIcon } from '../../icons.js';
 import { formatBytes } from '../runtimes/verdict.js';
+import { tx, useTexts } from '../../texts.js';
 
 /**
  * Where the library looks for models, folded above the list.
@@ -40,6 +41,7 @@ export function modelsInFolder<T extends Pick<LocalModel, 'path'>>(folder: Pick<
 }
 
 export function ModelFolders({ models, onChanged }: { models: LocalModel[]; onChanged: () => void }) {
+  useTexts();
   const pushToast = useStore((s) => s.pushToast);
   const [report, setReport] = useState<ModelFolderReport | null>(null);
   const [open, setOpen] = useState(false);
@@ -79,7 +81,7 @@ export function ModelFolders({ models, onChanged }: { models: LocalModel[]; onCh
     const path = newPath.trim();
     if (!path) return;
     if (folders.some((f) => norm(f.path) === norm(path))) {
-      pushToast('info', 'That folder is already in the list.');
+      pushToast('info', tx('That folder is already in the list.'));
       return;
     }
     void add({ id: `dir-${Date.now().toString(36)}`, path, enabled: true, custom: true });
@@ -90,8 +92,8 @@ export function ModelFolders({ models, onChanged }: { models: LocalModel[]; onCh
   const scanned = folders.filter((f) => f.enabled && f.exists);
   const summary = report
     ? [
-        `${scanned.length} folder${scanned.length === 1 ? '' : 's'}`,
-        report.suggestions.length ? `${report.suggestions.length} more found` : null,
+        scanned.length === 1 ? tx('1 folder') : tx('{n} folders', { n: scanned.length }),
+        report.suggestions.length ? tx('{n} more found', { n: report.suggestions.length }) : null,
       ]
         .filter(Boolean)
         .join(' · ')
@@ -110,13 +112,13 @@ export function ModelFolders({ models, onChanged }: { models: LocalModel[]; onCh
           className={`h-3.5 w-3.5 shrink-0 text-ink-faint transition-transform duration-(--dur-med) motion-reduce:transition-none ${open ? 'rotate-90' : ''}`}
           aria-hidden="true"
         />
-        <span className="text-sm font-medium">Model folders</span>
+        <span className="text-sm font-medium">{tx('Model folders')}</span>
         {summary && <span className="text-xs text-ink-faint">{summary}</span>}
       </button>
 
       {open && (
         <div id="model-folders-list" className="models-open-in mt-(--q-tight) pl-5">
-          {!report && <p className="text-xs text-ink-faint">Reading folders…</p>}
+          {!report && <p className="text-xs text-ink-faint">{tx('Reading folders…')}</p>}
           <div>
             {folders.map((folder) => (
               <FolderRow
@@ -134,7 +136,7 @@ export function ModelFolders({ models, onChanged }: { models: LocalModel[]; onCh
             <div className="mt-(--q-inline) flex gap-2">
               <input
                 className="quiet-field flex-1 font-mono text-xs"
-                aria-label="Folder path"
+                aria-label={tx('Folder path')}
                 placeholder="D:\models"
                 value={newPath}
                 spellCheck={false}
@@ -146,18 +148,18 @@ export function ModelFolders({ models, onChanged }: { models: LocalModel[]; onCh
                 }}
               />
               <button className="btn btn-ghost py-1 text-xs" onClick={addTyped} disabled={!newPath.trim() || busy}>
-                Add
+                {tx('Add')}
               </button>
             </div>
           ) : (
             <button className="btn btn-ghost mt-(--q-inline) gap-1 py-1 text-xs" data-icon-hover onClick={() => setAdding(true)} disabled={busy}>
-              <PlusIcon className="h-3.5 w-3.5" /> Add a folder
+              <PlusIcon className="h-3.5 w-3.5" /> {tx('Add a folder')}
             </button>
           )}
 
           {report && report.suggestions.length > 0 && (
             <div className="mt-(--q-group)">
-              <h4 className="quiet-group-label">Also on this machine</h4>
+              <h4 className="quiet-group-label">{tx('Also on this machine')}</h4>
               <div className="mt-(--q-heading)">
                 {report.suggestions.map((s) => (
                   <SuggestionRow key={s.path} suggestion={s} busy={busy} onAdd={() => add(folderFor(s))} />
@@ -177,7 +179,7 @@ function folderFor(s: ModelFolderSuggestion): ModelFolder {
 }
 
 function countText(models: number, sizeBytes: number): string {
-  return `${models} model${models === 1 ? '' : 's'}${sizeBytes > 0 ? ` · ${formatBytes(sizeBytes)}` : ''}`;
+  return `${models === 1 ? tx('1 model') : tx('{n} models', { n: models })}${sizeBytes > 0 ? ` · ${formatBytes(sizeBytes)}` : ''}`;
 }
 
 function FolderRow({
@@ -195,9 +197,9 @@ function FolderRow({
 }) {
   const [open, setOpen] = useState(false);
   const meta = folder.provider ? MODEL_FOLDER_PROVIDERS[folder.provider] : undefined;
-  const label = folder.primary ? 'Nekko Agent' : (meta?.label ?? 'Custom folder');
+  const label = folder.primary ? 'Nekko Agent' : (meta?.label ?? tx('Custom folder'));
   const off = !folder.enabled;
-  const state = !folder.exists ? 'Not on disk' : off ? 'Off' : countText(folder.modelCount, folder.sizeBytes);
+  const state = !folder.exists ? tx('Not on disk') : off ? tx('Off') : countText(folder.modelCount, folder.sizeBytes);
 
   return (
     <div data-model-folder={folder.id}>
@@ -216,7 +218,7 @@ function FolderRow({
           <span className="min-w-0 flex-1">
             <span className={`block text-sm font-medium ${off ? 'text-ink-faint' : ''}`}>
               {label}
-              {folder.primary && <span className="ml-2 text-2xs font-normal text-ink-faint">Downloads go here</span>}
+              {folder.primary && <span className="ml-2 text-2xs font-normal text-ink-faint">{tx('Downloads go here')}</span>}
             </span>
             <span className="mt-(--q-tight) flex min-w-0 font-mono text-2xs text-ink-faint"><MiddleTruncate text={folder.path} tail={28} /></span>
           </span>
@@ -226,15 +228,15 @@ function FolderRow({
         </button>
         {!folder.primary && (
           <>
-            <Toggle value={!off} disabled={busy} onChange={onToggle} label={`Scan ${label}`} title={off ? 'Scan this folder again' : 'Keep the row, stop scanning it'} />
-            <button className="btn btn-ghost shrink-0 px-2 py-1 text-ink-faint hover:text-ink" title="Remove this folder from the list" aria-label={`Remove ${label}`} disabled={busy} onClick={onRemove}>
+            <Toggle value={!off} disabled={busy} onChange={onToggle} label={tx('Scan {name}', { name: label })} title={off ? tx('Scan this folder again') : tx('Keep the row, stop scanning it')} />
+            <button className="btn btn-ghost shrink-0 px-2 py-1 text-ink-faint hover:text-ink" title={tx('Remove this folder from the list')} aria-label={tx('Remove {name}', { name: label })} disabled={busy} onClick={onRemove}>
               <CloseIcon className="h-3.5 w-3.5" />
             </button>
           </>
         )}
       </div>
       {open && (
-        <ul className="models-open-in mb-(--q-inline) pl-7" aria-label={`Models in ${label}`}>
+        <ul className="models-open-in mb-(--q-inline) pl-7" aria-label={tx('Models in {name}', { name: label })}>
           {models.map((m) => (
             <li key={m.id} className="flex min-w-0 items-baseline gap-2 py-1 text-xs" data-folder-model={m.id}>
               <MiddleTruncate text={m.name} tail={20} className="flex-1" />
@@ -244,7 +246,7 @@ function FolderRow({
           ))}
           {!models.length && (
             <li className="py-1 text-xs text-ink-faint">
-              {folder.error ?? (!folder.exists ? 'This folder is not on disk.' : off ? 'Switched off, so not scanned.' : 'No models found here.')}
+              {folder.error ?? (!folder.exists ? tx('This folder is not on disk.') : off ? tx('Switched off, so not scanned.') : tx('No models found here.'))}
             </li>
           )}
         </ul>
@@ -263,7 +265,7 @@ function SuggestionRow({ suggestion, busy, onAdd }: { suggestion: ModelFolderSug
       </span>
       <span className="shrink-0 text-xs text-ink-faint">{countText(suggestion.modelCount, suggestion.sizeBytes)}</span>
       <button className="btn btn-ghost shrink-0 py-1 text-xs" onClick={onAdd} disabled={busy}>
-        Add
+        {tx('Add')}
       </button>
     </div>
   );

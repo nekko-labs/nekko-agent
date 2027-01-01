@@ -10,7 +10,7 @@ const info = (url: string) => {
   return { url, owner: 'example', repo: 'project', number, title: `Fixture change ${number}`, state: state[url], isDraft: false, additions: 3, deletions: 1, changedFiles: 1, checks: 'passing', source: 'gh' };
 };
 const reads = { pr: 0, session: 0 };
-const session = { id: 'done-0', title: 'Land three fixes', providerId: 'fixture', modelId: 'gpt-fixture', createdAt: now, updatedAt: now, lastReplyAt: now - 3600000, messageCount: 2, exchangeCount: 1, transcriptTokens: 82000, recentTurns: [], prUrls: urls, imageCount: 0, stalled: false };
+const session = { id: 'done-0', title: 'Land three fixes', providerId: 'fixture', modelId: 'gpt-fixture', createdAt: now, updatedAt: now, lastReplyAt: now - 3600000, messageCount: 2, exchangeCount: 1, transcriptTokens: 82000, prUrls: urls, imageCount: 0, stalled: false };
 (window as any).nekkoChrome = { platform: 'win32', titleBarHeight: 38 };
 (window as any).nekko = new Proxy({
   getPrInfo: async (url: string) => { reads.pr++; return info(url); },

@@ -22,10 +22,16 @@
  * --report-only  write the report but exit 0 even when a budget is missed
  * --invalidation include streaming style/layout invalidation events (diagnostic overhead)
  * --dump-trace   also write the streaming trace (large) to the output directory
+ * --only board-input  measure Agents and Monitors wheel response and prompt paint during a reply
+ * --only busy-panel   type into a chat while other chats keep finishing turns, with 300 chats in the Agents panel
+ *                (--panel-chats <n>, --grid for six live windows, --cpu-slowdown <n> for a loaded machine)
  * --only <part>  run just 'latency' (keypress, switching), 'frames' (streaming),
  *                'memory' (GPU tile memory and leaks, see measureMemory), or one of the
- *                report-only probes: 'long-stream', 'concurrent', 'startup', 'idle'
- *                ('extras' runs all four). They are measured and printed, never gating.
+ *                report-only probes: 'long-stream', 'concurrent', 'startup', 'idle',
+ *                'scroll' ('extras' runs all five). They are measured and printed, never gating.
+ * --board-memory with --page-visits, log post-GC heap and Windows process bytes
+ * --page-visits  after each startup sample, time six Settings/Models/Agents laps
+ * --large-draft  seed an unrelated 2M-character draft in the latency fixture
  * --profile      write a CPU profile and a main-thread trace of each measured phase
  *                and print where the time went
  * --timeline     only the main-thread traces of --profile (no CPU profiler overhead)
@@ -54,12 +60,13 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
+import { boardMemory } from './lib/board-memory.mjs';
 import { connectCdp } from './lib/cdp.mjs';
 import { reportProvenance } from './lib/provenance.mjs';
 import { killTree, launchBrowser } from './lib/browser.mjs';
 import { startMockProvider, STREAM_TRIGGER, LONG_TRIGGER, LONG_REPLY_CHARS } from './lib/mock-provider.mjs';
 import { seedDataDir, chatTitle, lastMarker } from './lib/seed.mjs';
-import { FRAME_PUMP, INSTALL, frameWake, locate } from './lib/probes.mjs';
+import { FRAME_PUMP, INSTALL, frameWake, locate, locateClear } from './lib/probes.mjs';
 import { summarize } from './lib/stats.mjs';
 import { frameWorkFromTrace } from './lib/trace.mjs';
 import { BUDGETS, MEMORY_BUDGETS, REPORT_ONLY_PROBES } from './budgets.mjs';
@@ -84,12 +91,14 @@ const APP_ROOT = resolve(opt('app', ROOT));
 const CFG = {
   // Chat 0 is the 1,000-message chat the composer and streaming budgets use;
   // the rest are switch targets, more of them than the warm set can hold.
-  chats: [1000, ...Array(12).fill(400)],
+  chats: opt('only', null) === 'busy-panel' ? [400, ...Array(Number(opt('panel-chats', 300)) - 1).fill(6)] : [1000, ...Array(12).fill(400)],
   tokensPerSecond: 300,
   replyTokens: 7000,
   keySamples: QUICK ? 40 : 150,
   keyGapMs: 45,
   termSamples: QUICK ? 30 : 100,
+  largeDraft: flag('large-draft'),
+  pageVisits: flag('page-visits'),
   warmSwitches: QUICK ? 10 : 40,
   coldCycles: QUICK ? 1 : 3,
   traceSeconds: QUICK ? 3 : 6,
@@ -97,6 +106,8 @@ const CFG = {
   // The memory phase: wall windows working at once (a Grid shows six), at a
   // HiDPI scale; and laps of switches across chats for the leak check.
   memory: { working: 6, scale: 2, laps: QUICK ? 3 : 5, lapChats: 6 },
+  // The scroll probe: wheel notches up the big chat at 125% scaling.
+  scroll: { scale: 1.25, notches: QUICK ? 40 : 80, notchPx: 100, gapMs: 30 },
   mockPort: Number(opt('mock-port', 4391)),
   appPort: Number(opt('app-port', 4392)),
   cdpPort: Number(opt('cdp-port', 9391)),
@@ -141,7 +152,7 @@ const wallState = (ids) => {
 };
 
 /** One browser on the app, with the handful of gestures the scenarios need. */
-async function openApp({ appUrl, cdpPort, vsync, pump = false, gpu = flag('no-gpu') ? false : true }) {
+async function openApp({ appUrl, cdpPort, vsync, boardInput = false, pump = false, gpu = flag('no-gpu') ? false : true }) {
   const browser = await launchBrowser({ port: cdpPort, ...CFG.viewport, vsync, gpu });
   const cdp = await connectCdp(browser.wsUrl);
   const close = async () => { try { cdp.close(); } catch { /* gone */ } await browser.close(); };
@@ -154,6 +165,12 @@ async function openApp({ appUrl, cdpPort, vsync, pump = false, gpu = flag('no-gp
   }
   await cdp.send('Emulation.setDeviceMetricsOverride', { ...CFG.viewport, deviceScaleFactor: 1, mobile: false });
   const wall = wallState(WALL_IDS);
+  if (boardInput) {
+    wall.dock.show = true;
+    wall.dock.monitors = { running: true, utilization: true, budget: true, hardware: true, git: true };
+    wall.agentPanel = { show: true };
+    await cdp.send('Emulation.setDeviceMetricsOverride', { ...CFG.viewport, height: 450, deviceScaleFactor: 1, mobile: false });
+  }
   const saved = await fetch(new URL('api/settings:update', appUrl), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ args: [{ commandWall: wall }] }) });
   if (!saved.ok) throw new Error(`could not save the board to settings: ${saved.status}`);
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('nekko.commandWall', ${JSON.stringify(JSON.stringify(wall))}); } catch {}` });
@@ -181,10 +198,27 @@ async function openApp({ appUrl, cdpPort, vsync, pump = false, gpu = flag('no-gp
     }
     return at;
   };
+  /**
+   * Clicks an element once it is still under the pointer. Not for the app rail,
+   * which moves its buttons when the pointer reaches it: see pressNav.
+   */
   const clickEl = async (selector, text, what) => {
-    const at = await find(selector, text);
+    let at = await find(selector, text);
+    for (let still = 0, i = 0; at && still < 3 && i < 100; i++) {
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+      await sleep(50);
+      const now = await cdp.call(locate, selector, text ?? null);
+      still = now && now.x === at.x && now.y === at.y ? still + 1 : 0;
+      at = now;
+    }
     if (!at) throw new Error(`could not find ${what ?? `${selector} "${text}"`}`);
     await clickAt(at);
+  };
+  /** Press a button of the app rail without the pointer: the rail opens under one and moves the button away. Setup only, never timed. */
+  const pressNav = async (label) => {
+    const button = `document.querySelector('nav button[aria-label="${label}"]')`;
+    await waitFor(`!!${button}`, `the ${label} nav`);
+    await cdp.evaluate(`${button}.click()`);
   };
 
   /**
@@ -205,6 +239,11 @@ async function openApp({ appUrl, cdpPort, vsync, pump = false, gpu = flag('no-gp
 
   await waitFor(`!!document.querySelector('nav button[aria-label="Agents"]')`, 'the app shell');
   await cdp.evaluate(INSTALL);
+  if (CFG.largeDraft && !vsync) await cdp.call(() => {
+    localStorage.setItem('nekko.composerDrafts', JSON.stringify({
+      other: { text: 'draft', images: ['data:image/png;base64,' + 'A'.repeat(2_000_000)], savedAt: Date.now() },
+    }));
+  });
   // Latency browsers keep their frames flowing (see FRAME_PUMP), unless
   // --no-frame-pump asks for the old behaviour (to show what it changes).
   const pumping = pump && !flag('no-frame-pump');
@@ -226,7 +265,7 @@ async function openApp({ appUrl, cdpPort, vsync, pump = false, gpu = flag('no-gp
   /** Open a seeded chat from the Command Center (setup, not measured). */
   /** `marker` is what the newest reply must contain; '' accepts any (a chat that has grown since seeding). */
   const openChat = async (i, marker = lastMarker(i)) => {
-    await clickEl('nav button[aria-label="Agents"]', null, 'the Command Center nav');
+    await pressNav('Agents');
     const title = chatTitle(i);
     // Setup selects the exact grouped card on Agents; Chat no longer owns this list.
     await waitFor("!!document.querySelector('button[data-sidebar-group]')", 'the Agents sidebar');
@@ -292,7 +331,7 @@ async function openApp({ appUrl, cdpPort, vsync, pump = false, gpu = flag('no-gp
     // Scroll/reflow may move the sidebar row after locate scrolls it. Resolve
     // its final hit point before dispatching the measured input event.
     await cdp.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
-    at = await cdp.call(locate, 'div[role="button"]', title);
+    at = await locateClear(cdp, 'div[role="button"]', title);
     if (!at) throw new Error('sidebar card disappeared before measured switch: ' + title);
     await framePump(true);
     await clickAt(at);
@@ -372,7 +411,7 @@ async function openApp({ appUrl, cdpPort, vsync, pump = false, gpu = flag('no-gp
     }
   };
 
-  return { cdp, browser, close, waitFor, clickEl, openChat, switchTo, startStream, framePump };
+  return { cdp, browser, close, waitFor, clickEl, pressNav, openChat, switchTo, startStream, framePump };
 }
 
 /**
@@ -448,15 +487,7 @@ async function measureLatency({ appUrl, mock, api, bigChat }) {
   if (flag('profile')) await startProfile(app.cdp);
   // Keys arrive every 45 ms, so the pump stays on for the whole run of them.
   await app.framePump(true);
-  const text = 'the quick brown fox jumps over the lazy dog ';
-  for (let k = 0; k < CFG.keySamples; k++) {
-    const ch = text[k % text.length];
-    const code = ch === ' ' ? 'Space' : `Key${ch.toUpperCase()}`;
-    const vk = ch === ' ' ? 32 : ch.toUpperCase().charCodeAt(0);
-    await app.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, code, text: ch, unmodifiedText: ch, windowsVirtualKeyCode: vk });
-    await app.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch, code, windowsVirtualKeyCode: vk });
-    await sleep(CFG.keyGapMs);
-  }
+  await typePrompt(app);
   await app.framePump(false);
   if (flag('profile')) await stopProfile(app.cdp, OUT, 'typing');
   if (typingTimeline) await typingTimeline(OUT, 'typing');
@@ -607,14 +638,14 @@ async function measureMemory({ appUrl, mock, api, ids }) {
 
   // ---- GPU layers: every visible wall window working at once.
   await cdp.send('Emulation.setDeviceMetricsOverride', { ...CFG.viewport, deviceScaleFactor: CFG.memory.scale, mobile: false });
-  // The 3 x 2 grid is Dynamic with Settings' Fixed grid on; it has no shortcut
+  // The even grid is Dynamic with Settings' Fixed grid on; it has no shortcut
   // or toolbar button. Turn it on there, as a person would, then come back: the
   // wall reads its layout when it mounts. Wait on the wall's own attribute.
-  await app.clickEl('nav button[aria-label="Settings"]', null, 'the Settings nav');
+  await app.pressNav('Settings');
   await app.waitFor(`!!document.getElementById('wall-fixed-grid')`, 'the Fixed grid setting');
   await cdp.evaluate(`(() => { const box = document.getElementById('wall-fixed-grid'); if (!box.checked) box.click(); })()`);
   await app.waitFor(`document.getElementById('wall-fixed-grid').checked`, 'the Fixed grid setting to save');
-  await app.clickEl('nav button[aria-label="Agents"]', null, 'the Agents nav');
+  await app.pressNav('Agents');
   await cdp.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit2', key: '@', ctrlKey: true, shiftKey: true, bubbles: true }))`);
   await app.waitFor(`document.querySelector('[data-wall-layout]')?.dataset.wallLayout === 'fixed'`, 'the Fixed grid wall layout', 5000);
   const working = ids.slice(0, CFG.memory.working);
@@ -759,13 +790,13 @@ async function runProbe(name, fn) {
 }
 
 /** Trace the page's main thread until `done()` (or `maxMs`), and return the frame work. */
-async function traceFrames(app, { maxMs, done = () => false, during = null }) {
+async function traceFrames(app, { maxMs, done = () => false, during = null, categories = [] }) {
   const events = [];
   const offData = app.cdp.on('Tracing.dataCollected', (p) => { for (const e of p.value) events.push(e); });
   const traced = new Promise((r) => { const off = app.cdp.on('Tracing.tracingComplete', () => { off(); r(); }); });
   await app.cdp.send('Tracing.start', {
     transferMode: 'ReportEvents',
-    traceConfig: { recordMode: 'recordContinuously', includedCategories: ['toplevel', 'devtools.timeline', 'disabled-by-default-devtools.timeline.frame', '__metadata'] },
+    traceConfig: { recordMode: 'recordContinuously', includedCategories: ['toplevel', 'devtools.timeline', 'disabled-by-default-devtools.timeline.frame', '__metadata', ...categories] },
   });
   const t0 = Date.now();
   const side = during ? during(() => Date.now() - t0 >= maxMs || done()) : Promise.resolve();
@@ -777,7 +808,7 @@ async function traceFrames(app, { maxMs, done = () => false, during = null }) {
   offData();
   const f = frameWorkFromTrace(events);
   const third = Math.floor(f.work.length / 3);
-  return { ...f, seconds, lastThird: f.work.slice(f.work.length - third) };
+  return { ...f, seconds, lastThird: f.work.slice(f.work.length - third), events: categories.length ? events : undefined };
 }
 
 /** The newest reply's rendered text length in the chat that is on screen. */
@@ -839,6 +870,29 @@ async function measureConcurrent({ appUrl, mock, api, ids }) {
   return { browser: app.browser.version, seconds: t.seconds, bCompletions: completions, aStillStreaming, frames: t.frames, work: t.work, busyFraction: t.busyFraction, source: t.source };
 }
 
+// Runs in the scratch renderer. Time the first and repeated DOM clicks to a
+// laid-out destination and one more frame, not completion of remote queries.
+async function pageVisits() {
+  const visits = { Settings: [], Models: [], Agents: [] };
+  const pages = { Settings: '.settings-page', Models: '.models-navigation', Agents: 'main .panel' };
+  for (let lap = 0; lap < 6; lap++) {
+    for (const [name, selector] of Object.entries(pages)) {
+      const button = document.querySelector('nav button[aria-label="' + name + '"]');
+      if (!button) throw new Error('No rail button for ' + name);
+      const start = performance.now();
+      button.click();
+      do {
+        await new Promise(requestAnimationFrame);
+        if (performance.now() - start > 2500) throw new Error('Timed out opening ' + name);
+      } while (!document.querySelector(selector)?.getClientRects().length);
+      await new Promise(requestAnimationFrame);
+      visits[name].push(Math.round(performance.now() - start));
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+  return visits;
+}
+
 /**
  * Probe 3: startup. Each sample is a new browser with a new, empty profile
  * (nothing cached, no service worker) loading the Local Web UI's production
@@ -891,6 +945,17 @@ async function measureStartup({ appUrl }) {
       if (!page.startup?.interactive) throw new Error(`the main view never became interactive (saw ${JSON.stringify(page.startup)})`);
       runs.push(page);
       loaded = page.js;
+      if (CFG.pageVisits) {
+        // Keep the startup sample independent of idle prefetch and later visits.
+        await sleep(3000);
+        if (flag('board-memory')) log('board initial ' + JSON.stringify(await boardMemory(cdp, browser.proc.pid, SERVER_PID)));
+        page.visits = await cdp.call(pageVisits);
+        if (flag('board-memory')) {
+          await sleep(1000);
+          log('board returned ' + JSON.stringify(await boardMemory(cdp, browser.proc.pid, SERVER_PID)));
+        }
+        log('page visits (ms) ' + JSON.stringify(page.visits));
+      }
     } finally {
       try { cdp.close(); } catch { /* gone */ }
       await browser.close();
@@ -909,7 +974,7 @@ async function measureStartup({ appUrl }) {
     loadedJsBytes: loaded.reduce((a, r) => a + (r.decoded || 0), 0),
     loadedJsFiles: loaded.length,
     build: build && { ...build, chunks: markLoaded(build.chunks, loaded.map((r) => r.name)) },
-    perRun: runs.map((r) => ({ fcp: r.startup.fcp, interactive: r.startup.interactive })),
+    perRun: runs.map((r) => ({ fcp: r.startup.fcp, interactive: r.startup.interactive, visits: r.visits })),
   };
 }
 
@@ -968,6 +1033,104 @@ async function measureIdle({ appUrl, mock, api, ids }) {
 }
 
 /**
+ * Probe: scrolling the 1,000-message chat up with the mouse wheel, at 125%
+ * scaling (a 4K display at the Windows default), where Chromium keeps a
+ * transparent scroller on the main thread to keep LCD text unless the app
+ * asks otherwise. A run of wheel notches from the newest message upward, so
+ * rows that have never rendered keep arriving; the trace covers the scroll and
+ * its tail. Frame work is the main thread's busy time per frame: at 240 Hz a
+ * frame has 4.2 ms, at 120 Hz 8.3 ms. `composited` says whether the scroller
+ * got its own compositor layer (scrolled off the main thread).
+ */
+async function measureScroll({ appUrl }) {
+  const app = await openApp({ appUrl, cdpPort: CFG.cdpPort + 7, vsync: true });
+  try {
+    await app.cdp.send('Emulation.setDeviceMetricsOverride', { ...CFG.viewport, deviceScaleFactor: CFG.scroll.scale, mobile: false });
+    await app.openChat(0, '');
+    await sleep(1000);
+    const at = await app.cdp.call(() => {
+      const s = document.querySelector('.panel [data-transcript-scroll]');
+      const r = s?.getBoundingClientRect();
+      return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+    });
+    if (!at) throw new Error('no transcript scroller on screen');
+    const composited = await scrollerComposited(app.cdp);
+    const top0 = await app.cdp.evaluate(`document.querySelector('.panel [data-transcript-scroll]').scrollTop`);
+    const wheel = async (over) => {
+      for (let n = 0; n < CFG.scroll.notches && !over(); n++) {
+        await app.cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY: -CFG.scroll.notchPx });
+        await sleep(CFG.scroll.gapMs);
+      }
+      // The tail: smooth-scroll animation and rows still arriving.
+      await sleep(600);
+    };
+    // Every frame, whether the rendered rows fill the viewport: a frame that
+    // shows the list's spacer padding instead of messages is a blank frame.
+    await app.cdp.evaluate(`(() => {
+      const s = document.querySelector('.panel [data-transcript-scroll]');
+      const st = window.__perfBlank = { frames: 0, blank: 0, worstPx: 0, on: true };
+      const tick = () => {
+        if (!st.on) return;
+        const v = s.getBoundingClientRect();
+        const list = s.querySelector('.vt-list');
+        if (list) {
+          // The spacer padding above and below the rendered rows, where it is in view.
+          const l = list.getBoundingClientRect(), cs = getComputedStyle(list);
+          const seen = (a, b) => Math.max(0, Math.min(b, v.bottom) - Math.max(a, v.top));
+          const gap = Math.max(seen(l.top, l.top + parseFloat(cs.paddingTop)), seen(l.bottom - parseFloat(cs.paddingBottom), l.bottom));
+          st.frames++;
+          if (gap > 1) { st.blank++; st.worstPx = Math.max(st.worstPx, Math.round(gap)); }
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      return true;
+    })()`);
+    const maxMs = CFG.scroll.notches * (CFG.scroll.gapMs + 5) + 1500;
+    let wheelDone = false;
+    const t = await traceFrames(app, { maxMs, done: () => wheelDone, during: (over) => wheel(over).then(() => { wheelDone = true; }), categories: ['benchmark', 'cc'] });
+    // What reached the screen, by Chromium's own frame reporter: each frame
+    // that had something to draw during the trace (the scroll and its tail),
+    // and whether it was presented with every update, presented without the
+    // main thread's part, or dropped. (Its scroll_state flag is set on too few
+    // of a wheel scroll's frames to select by.)
+    const reported = t.events.filter((e) => e.name === 'PipelineReporter' && e.ph === 'b' && e.args?.frame_reporter);
+    const scrolling = reported.map((e) => e.args.frame_reporter).filter((r) => r.state !== 'STATE_NO_UPDATE_DESIRED');
+    const screen = {
+      frames: scrolling.length,
+      presented: scrolling.filter((r) => r.state === 'STATE_PRESENTED_ALL').length,
+      partial: scrolling.filter((r) => r.state === 'STATE_PRESENTED_PARTIAL').length,
+      dropped: scrolling.filter((r) => r.state === 'STATE_DROPPED').length,
+      checkerboarded: scrolling.filter((r) => r.checkerboarded_needs_raster || r.checkerboarded_needs_record).length,
+      intervalMs: reported.length > 1 ? Math.round(((reported[reported.length - 1].ts - reported[0].ts) / (reported.length - 1)) / 10) / 100 : null,
+    };
+    const blank = await app.cdp.evaluate(`(() => { window.__perfBlank.on = false; const { frames, blank, worstPx } = window.__perfBlank; return { frames, blank, worstPx }; })()`);
+    const top1 = await app.cdp.evaluate(`document.querySelector('.panel [data-transcript-scroll]').scrollTop`);
+    return { browser: app.browser.version, scale: CFG.scroll.scale, composited, scrolledPx: Math.round(top0 - top1), blank, screen, seconds: t.seconds, frames: t.frames, work: t.work, busyFraction: t.busyFraction, source: t.source };
+  } finally {
+    await app.close();
+  }
+}
+
+/** Whether the on-screen transcript scroller has a compositor layer of its own. */
+async function scrollerComposited(cdp) {
+  let layers = [];
+  const off = cdp.on('LayerTree.layerTreeDidChange', (p) => { if (p.layers) layers = p.layers; });
+  await cdp.send('DOM.enable');
+  await cdp.send('LayerTree.enable');
+  await cdp.evaluate(`(() => { const i = document.createElement('i'); document.body.appendChild(i); requestAnimationFrame(() => i.remove()); return true; })()`);
+  for (let k = 0; k < 50 && !layers.length; k++) await sleep(100);
+  await sleep(800);
+  off();
+  const { root } = await cdp.send('DOM.getDocument', { depth: 0 });
+  const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '.panel [data-transcript-scroll]' });
+  const ids = new Set();
+  for (const nodeId of nodeIds) ids.add((await cdp.send('DOM.describeNode', { nodeId })).node.backendNodeId);
+  await cdp.send('LayerTree.disable');
+  return layers.some((l) => ids.has(l.backendNodeId));
+}
+
+/**
  * Put a seeded chat back as it was: the streaming phases append a prompt and
  * a reply to it, and the next attempt expects its seeded newest message.
  */
@@ -998,6 +1161,119 @@ function resultsOf(latency, frames) {
     cold_switch_frame: latency ? { samples: latency.coldFrame } : { skipped: 'not run (--only frames)' },
     cold_switch_history: latency ? { samples: latency.coldHistory } : { skipped: 'not run (--only frames)' },
   };
+}
+
+async function typePrompt(app) {
+  const text = 'the quick brown fox jumps over the lazy dog ';
+  for (let k = 0; k < CFG.keySamples; k++) {
+    const ch = text[k % text.length];
+    const code = ch === ' ' ? 'Space' : `Key${ch.toUpperCase()}`;
+    const vk = ch === ' ' ? 32 : ch.toUpperCase().charCodeAt(0);
+    await app.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, code, text: ch, unmodifiedText: ch, windowsVirtualKeyCode: vk });
+    await app.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch, code, windowsVirtualKeyCode: vk });
+    await sleep(CFG.keyGapMs);
+  }
+}
+
+// --only board-input: use real browser input with both side panels open.
+async function measureBoardInput({ appUrl, mock }) {
+  const app = await openApp({ appUrl, cdpPort: CFG.cdpPort, vsync: true, boardInput: true });
+  const { cdp } = app;
+  try {
+    await app.openChat(0, '');
+    await cdp.evaluate("document.querySelector('.monitors-dock-collapsed[data-panel-open=true] button')?.click()");
+    await app.startStream(mock);
+    const samples = {};
+    for (const [name, selector] of [['agents', '.wall-agents-presence'], ['monitors', '.monitors-dock']]) {
+      const point = await cdp.evaluate(`(() => {
+        const el = [...document.querySelectorAll('${selector} *')].find(e =>
+          e.clientHeight && e.scrollHeight > e.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(e).overflowY));
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        window.__boardScroll = el;
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      })()`);
+      if (!point) throw new Error(name + ' panel does not overflow');
+      const times = [];
+      for (let i = 0; i < (QUICK ? 12 : 40); i++) {
+        const before = await cdp.evaluate('window.__boardScroll.scrollTop');
+        const start = performance.now();
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: 0, deltaY: i % 2 ? -60 : 60 });
+        const moved = await cdp.evaluate(`new Promise(resolve => {
+          const end = performance.now() + 1000;
+          function check() {
+            if (window.__boardScroll.scrollTop !== ${before}) resolve(true);
+            else if (performance.now() > end) resolve(false);
+            else requestAnimationFrame(check);
+          }
+          requestAnimationFrame(check);
+        })`);
+        if (!moved) throw new Error(name + ' missed wheel ' + i);
+        times.push(performance.now() - start);
+      }
+      samples[name] = times;
+    }
+    await cdp.evaluate('window.__perf.keys.length = 0');
+    await typePrompt(app);
+    await sleep(300);
+    samples.keys = await cdp.evaluate('window.__perf.keys');
+    if (samples.keys.length !== CFG.keySamples) throw new Error('Lost prompt input: ' + samples.keys.length);
+    const a = await shownReplyChars(cdp);
+    await sleep(500);
+    if (await shownReplyChars(cdp) <= a) throw new Error('Reply stopped growing during board input');
+    for (const [name, values] of Object.entries(samples)) log(name + ' ms ' + JSON.stringify(summarize(values)));
+    return samples;
+  } finally {
+    await app.close();
+  }
+}
+
+/**
+ * --only busy-panel: keypress to paint while the Agents panel keeps changing.
+ * Chat 0 is typed into and idle; five chats that are in the panel but not open
+ * on the board are sent a short prompt in turn, so their starts, ends and titles keep reaching the panel.
+ */
+async function measureBusyPanel({ appUrl, api, ids }) {
+  const app = await openApp({ appUrl, cdpPort: CFG.cdpPort + 7, vsync: true });
+  const { cdp } = app;
+  let over = false;
+  let sent = 0;
+  try {
+    if (!flag('grid')) await app.openChat(0, '');
+    else await sleep(4000);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(opt('cpu-slowdown', 1)) });
+    await app.clickEl('.composer [contenteditable], .composer textarea', null, 'the composer');
+    const run = async (busy) => {
+      await cdp.evaluate('window.__perf.keys.length = 0');
+      over = !busy;
+      const churn = (async () => {
+        for (let k = 0; !over; k++) {
+          await api('chat:send', { sessionId: ids[CFG.memory.working + 1 + (k % 5)], providerId: 'mock', modelId: 'mock-1', text: `quick question ${k}` }).then((r) => r.ok && sent++).catch(() => {});
+          await sleep(150);
+        }
+      })();
+      const timeline = flag('timeline') ? await startTimeline(cdp) : null;
+      if (flag('profile') && busy) await startProfile(cdp);
+      await typePrompt(app);
+      if (flag('profile') && busy) await stopProfile(cdp, OUT, 'busy-panel');
+      if (timeline) await timeline(OUT, busy ? 'busy-panel' : 'quiet-panel');
+      over = true;
+      await churn;
+      await sleep(1500);
+      const keys = await cdp.evaluate('window.__perf.keys');
+      if (keys.length < CFG.keySamples * 0.9) throw new Error(`lost prompt input: ${keys.length} of ${CFG.keySamples}`);
+      return keys;
+    };
+    const quiet = await run(false);
+    const busy = await run(true);
+    log(`cards ${await cdp.evaluate("document.querySelectorAll('.agent-chip-chat').length")}, turns sent ${sent}`);
+    log('typing, quiet panel ms ' + JSON.stringify(summarize(quiet)));
+    log('typing, busy panel ms ' + JSON.stringify(summarize(busy)));
+    return { quiet, busy, sent };
+  } finally {
+    over = true;
+    await app.close();
+  }
 }
 
 async function main() {
@@ -1081,13 +1357,16 @@ async function main() {
   // Report-only probes: measured after the gated phases, never judged.
   const wants = (name) => !only || only === 'extras' || only === name;
   const probes = {};
+  if (only === 'board-input') probes.boardInput = await measureBoardInput({ appUrl, mock });
   if (wants('long-stream')) { probes.long = await runProbe('long-stream', () => measureLongStream({ appUrl, mock, api, ids })); await resetChat(api, ids[0], CFG.chats[0]); }
+  if (only === 'busy-panel') probes.busyPanel = await measureBusyPanel({ appUrl, api, ids });
   if (wants('concurrent')) {
     probes.concurrent = await runProbe('concurrent', () => measureConcurrent({ appUrl, mock, api, ids }));
     for (const i of [0, 1]) await resetChat(api, ids[i], CFG.chats[i]);
   }
   if (wants('startup')) probes.startup = await runProbe('startup', () => measureStartup({ appUrl }));
   if (wants('idle')) { probes.idle = await runProbe('idle', () => measureIdle({ appUrl, mock, api, ids })); await resetChat(api, ids[0], CFG.chats[0]); }
+  if (wants('scroll')) probes.scroll = await runProbe('scroll', () => measureScroll({ appUrl }));
   const probeRows = REPORT_ONLY_PROBES.map(({ measure, ...r }) => {
     const m = probes[r.probe];
     if (!m) return { ...r, skipped: `not run (--only ${only})` };
@@ -1117,11 +1396,15 @@ async function main() {
     // Report-only: nothing here is judged, and nothing here can fail the run.
     reportOnly: {
       rows: probeRows,
+      boardInput: probes.boardInput,
+      busyPanel: probes.busyPanel,
       idle: probes.idle ?? null,
       startup: probes.startup ? { ...probes.startup, build: probes.startup.build ? { ...probes.startup.build } : null } : null,
       longStream: probes.long ? { ...probes.long, work: undefined, lastThird: undefined } : null,
       concurrent: probes.concurrent ? { ...probes.concurrent, work: undefined } : null,
+      scroll: probes.scroll ? { ...probes.scroll, work: undefined } : null,
       samples: {
+        scroll_frame_work: (probes.scroll?.work ?? []).map((v) => Math.round(v * 100) / 100),
         long_stream_frame_work: (probes.long?.work ?? []).map((v) => Math.round(v * 100) / 100),
         concurrent_frame_work: (probes.concurrent?.work ?? []).map((v) => Math.round(v * 100) / 100),
       },

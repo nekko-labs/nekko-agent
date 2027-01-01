@@ -9,10 +9,10 @@ const modules = process.env.NEKKO_TEST_MODULES || path.join(repo, 'node_modules'
 // NEKKO_FIXTURE builds another fixture (and NEKKO_SANDBOX runs another script) on the same harness.
 const fixture = process.env.NEKKO_FIXTURE || 'chat-search-fixture.tsx';
 const out = path.join(repo, '.shots', path.basename(fixture, '-fixture.tsx'));
-// Files outside the renderer that it imports (the What's new list), taken only
+// Files outside the renderer that it imports (the What's new list, Mermaid's themes), taken only
 // when that revision has them, so older revisions still build.
 function baseExtras(rev) {
-  return ['docs/hub/whats-new.json'].filter((p) => {
+  return ['docs/hub/whats-new.json', 'vendor/mermaid'].filter((p) => {
     try { cp.execFileSync('git', ['cat-file', '-e', `${rev}:${p}`], { cwd: repo, stdio: 'ignore', windowsHide: true }); return true; } catch { return false; }
   });
 }

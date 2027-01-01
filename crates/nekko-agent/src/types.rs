@@ -158,6 +158,10 @@ pub struct ModelInfo {
     /// Family / quantization hints, in the order the provider wrote them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub details: Option<Map<String, Value>>,
+    /// What the model loads with when picked (the Nekko engine's saved load
+    /// settings), passed through for the picker's draft-pairing rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_price_per_m: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -332,6 +336,12 @@ pub struct ChatRequest {
     /// suppresses it, `None` leaves the model default.
     #[serde(default)]
     pub think: Option<bool>,
+    /// The most tokens a reply may think, on llama.cpp.
+    #[serde(default)]
+    pub think_max: Option<u32>,
+    /// The reply has to call a tool (`tool_choice`), on local servers.
+    #[serde(default)]
+    pub must_call: bool,
     /// None is enabled; false omits explicit cache requests.
     #[serde(default)]
     pub prompt_caching: Option<bool>,
@@ -384,6 +394,8 @@ pub enum ProviderChunk {
     },
     #[serde(rename_all = "camelCase")]
     Usage {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cost_usd: Option<f64>,
         input_tokens: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cache_read_tokens: Option<u64>,
@@ -399,6 +411,10 @@ pub enum ProviderChunk {
     /// not because the model was done. Thinking counts against the cap, so a
     /// reply can hit it before writing a word.
     OutputLimit,
+    /// The response stopped because the conversation filled the model's
+    /// context window (`model_context_window_exceeded`). Unlike the output cap,
+    /// a lower effort does not help for long: the chat itself has to shrink.
+    ContextLimit,
     Done,
 }
 

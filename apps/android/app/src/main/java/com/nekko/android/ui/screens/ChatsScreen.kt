@@ -22,7 +22,11 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalResources
 import com.nekko.android.R
+import com.nekko.android.ui.components.NextUpButton
+import com.nekko.android.ui.components.nextUpPull
 import com.nekko.protocol.AgentRows
+import com.nekko.protocol.Watchers
+import com.nekko.android.ui.chat.WatcherMenu
 import com.nekko.android.ui.chat.RowChip
 import androidx.compose.material.icons.filled.Outbox
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,6 +58,7 @@ import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Tune
 import com.nekko.android.data.ChatListPrefs
 import com.nekko.protocol.ChatGroupOrder
+import com.nekko.protocol.DraftStore
 import com.nekko.protocol.ChatSections
 import com.nekko.protocol.ChatSection
 import com.nekko.protocol.ChatListView
@@ -102,11 +107,14 @@ import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Monitor
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Edit
+import com.nekko.android.ui.chat.PanelDims
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.foundation.layout.navigationBarsPadding
+import com.nekko.android.ui.chat.composerPanel
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -191,6 +199,17 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PushPin
 import com.nekko.android.ui.chat.RenameChatDialog
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.res.painterResource
+import com.nekko.android.ui.components.ChatRowSwipe
+import com.nekko.android.ui.components.SidePanelHost
+import com.nekko.android.ui.components.panelPull
+import com.nekko.android.ui.components.SidePanelState
+import com.nekko.android.ui.components.SidePanelContent
+import com.nekko.android.ui.components.PanelRow
+import com.nekko.android.ui.components.PanelPlace
+import com.nekko.android.ui.components.PanelAccount
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -219,8 +238,14 @@ fun ChatsScreen(
     onCustomize: (() -> Unit)? = null,
     /** The welcome's Connect with Nekko Cloud (decision 0128). */
     onCloud: () -> Unit = {},
+    /** Opens one of [com.nekko.android.ui.Routes] from the side panel (#4274): Library, Connectors, Logs and the rest. */
+    onRoute: (String) -> Unit = {},
+    onAttachNewChat: () -> Unit = onNewChat,
+    /** The composer is open over this list (ComposerMorph): its own slim bar gives way to the one panel. */
+    barHidden: Boolean = false,
 ) {
     val s by repo.state.collectAsStateWithLifecycle()
+    val drafts by repo.drafts.drafts.collectAsStateWithLifecycle()
     val outbox by repo.outbox.state.collectAsStateWithLifecycle()
     val p = Nekko.palette
     // The computer's monitors: a loaded local model brings them into Simple, the mode pill shows them,
@@ -296,10 +321,12 @@ fun ChatsScreen(
     val onOwner: (SessionSummary, () -> Unit) -> Unit = { chat, then ->
         val owner = all.owners[chat.id]
         if (owner == null || owner == s.activeId || owner == ChatPlace.PHONE) then()
-        else scope.launch { repo.connect(owner); then() }
+        else scope.launch { repo.connect(owner); if (repo.state.value.activeId == owner) then() }
     }
     val openChat: (SessionSummary) -> Unit = { chat ->
-        if (ChatPlace.isPhoneChat(chat.id)) onOpenPhone(chat.id) else onOwner(chat) { onOpenChat(chat.id) }
+        if (ChatPlace.isPhoneChat(chat.id)) onOpenPhone(chat.id)
+        else if (pane != null) onOpenChat(chat.id) // The pane host resolves the owner before changing focus.
+        else scope.launch { if (repo.focusChat(chat.id)) onOpenChat(chat.id) }
     }
     // Long-press on a chat on this phone: it can only be forgotten here.
     var forgetting by remember { mutableStateOf<SessionSummary?>(null) }
@@ -379,6 +406,10 @@ fun ChatsScreen(
             }
         }
     }
+    val hapticView = androidx.compose.ui.platform.LocalView.current
+    val sidePanel = remember(hapticView) { SidePanelState { hapticView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) } }
+    val reduceMotion = com.nekko.android.ui.simple.rememberReduceMotion()
+    val pin: (SessionSummary) -> Unit = { chat -> onOwner(chat) { change(res.getString(R.string.chats_change_failed)) { repo.setPinned(chat.id, !chat.pinned) } } }
     // A chat's running sub-agents, under it (#2509), unless Card details hides them.
     val subagentsOf: (SessionSummary) -> List<SessionSummary> = { c ->
         if (!view.showSubagents || c.archived || ChatPlace.isPhoneChat(c.id)) emptyList() else all.subagents[c.id].orEmpty()
@@ -387,10 +418,15 @@ fun ChatsScreen(
     val activeRow: @Composable (SessionSummary) -> Unit = { summary ->
         val kids = subagentsOf(summary)
         Column {
-            ChatRow(summary, all.activity[summary.id], onLongClick = { press(summary) }, onClick = { openChat(summary) },
-                waiting = outbox.waitingFor(summary.id).size, details = view,
-                prs = rowPrMap[summary.id].orEmpty(), providerKind = providerKindOf(summary), place = placeOfRow(summary), placeIcons = view.showComputerIcons,
-                hasSubagents = kids.isNotEmpty())
+            val row = @Composable {
+                ChatRow(summary, all.activity[summary.id], onLongClick = { press(summary) }, onClick = { openChat(summary) },
+                    waiting = outbox.waitingFor(summary.id).size, details = view,
+                    prs = rowPrMap[summary.id].orEmpty(), providerKind = providerKindOf(summary), place = placeOfRow(summary), placeIcons = view.showComputerIcons,
+                    hasSubagents = kids.isNotEmpty())
+            }
+            // This phone's own chats have no pin on Android: on them the swipe is the list's, and only opens the panel.
+            if (ChatPlace.isPhoneChat(summary.id)) row()
+            else ChatRowSwipe(summary.pinned, onMenu = { scope.launch { sidePanel.settle(true, reduceMotion) } }, onPin = { pin(summary) }, content = row)
             kids.forEachIndexed { i, kid ->
                 SubagentRow(kid, all.activity[kid.id] ?: (if (kid.running) Activity.RUNNING else null), last = i == kids.lastIndex,
                     providerKind = providerKindOf(kid), showModel = view.showModel) { openChat(kid) }
@@ -411,9 +447,25 @@ fun ChatsScreen(
             },
             onPin = {
                 pressed = null
-                onOwner(chat) { change(res.getString(R.string.chats_change_failed)) { repo.setPinned(chat.id, !chat.pinned) } }
+                pin(chat)
             },
             onRename = { pressed = null; renaming = chat },
+            watchers = {
+                val activity = all.activity[chat.id]
+                if (Watchers.canCancel(chat, activity)) {
+                    // Its own computer answers, as for Pin and Rename.
+                    val reach: suspend () -> Unit = { all.owners[chat.id]?.takeIf { it != repo.state.value.activeId && it != ChatPlace.PHONE }?.let { repo.connect(it) } }
+                    WatcherMenu(
+                        load = { reach(); repo.activeWatches(chat.id) },
+                        cancel = { id -> reach(); repo.cancelWatches(chat.id, listOf(id)) },
+                        onDone = if (!Watchers.canMarkDone(chat, activity)) null else ({
+                            pressed = null
+                            onOwner(chat) { change(res.getString(R.string.chats_change_failed)) { repo.cancelWatches(chat.id) } }
+                        }),
+                        onGone = { pressed = null },
+                    )
+                }
+            },
         )
     }
     renaming?.let { chat ->
@@ -479,7 +531,94 @@ fun ChatsScreen(
     // The quit confirmation, for the connection row's ⋮ and the computer menu alike.
     active?.let { SafetyExitDialogs(exits, it.name) }
 
-    Box(Modifier.fillMaxSize()) {
+    // The glass side panel (#4274), as the iPhone's (#4273): every destination, Show chats from, Chats and the account.
+    var sendingFeedback by remember { mutableStateOf(false) }
+    val localMore = remember { MutableStateFlow(false) }
+    val moreOpen by (phonePrefs?.flow(SIDE_PANEL_MORE) ?: localMore).collectAsStateWithLifecycle()
+    val localCode = remember { MutableStateFlow(false) }
+    val codeOpen by (phonePrefs?.flow(SIDE_PANEL_CODE) ?: localCode).collectAsStateWithLifecycle()
+    val cloudView = (LocalContext.current.applicationContext as? com.nekko.android.NekkoApp)
+        ?.let { runCatching { it.cloud }.getOrNull() }?.view?.collectAsStateWithLifecycle()?.value
+
+    @Composable
+    fun PanelContent(close: () -> Unit) {
+        // Leaving the list: the panel closes behind the destination.
+        fun go(action: () -> Unit): () -> Unit = { close(); action() }
+        val online = s.computers.count { s.connOf(it.id) == RelayState.ONLINE }
+        val account = cloudView?.account?.takeIf { cloudView.signedIn }
+        val plan = when (account?.plan) {
+            "team" -> stringResource(R.string.panel_plan_team)
+            "pro" -> stringResource(R.string.panel_plan_pro)
+            else -> stringResource(R.string.panel_plan_free)
+        }
+        val only = all.shown.singleOrNull()
+        val placeRows = buildList {
+            add(PanelPlace(null, stringResource(R.string.chats_all_computers), null, all.shown.size > 1, "chats.from.all") {
+                androidx.compose.foundation.Image(painterResource(R.drawable.panel_nav_computers), contentDescription = null, modifier = Modifier.size(18.dp))
+            })
+            all.places.forEach { pl ->
+                val conn = s.connOf(pl.id)
+                val detail = if (pl.isPhone || conn == RelayState.ONLINE) null else stringResource(connName(conn))
+                add(PanelPlace(pl.id, pl.name, detail, only?.id == pl.id, "chats.from.${pl.id}") {
+                    if (pl.isPhone) androidx.compose.foundation.Image(painterResource(R.drawable.panel_nav_phone), contentDescription = null, modifier = Modifier.size(18.dp))
+                    else Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(if (conn == RelayState.ONLINE) p.success else if (conn == RelayState.OFFLINE) p.warning else p.inkFaint))
+                })
+            }
+        }
+        SidePanelContent(
+            progress = sidePanel.progress.value,
+            opens = sidePanel.opens,
+            onSearch = go { searching = true },
+            onNewChat = go { if (all.shown.singleOrNull()?.isPhone == true) onOpenPhone(null) else onNewChat() },
+            big = listOf(
+                PanelRow(stringResource(R.string.chats_title), R.drawable.panel_nav_chats, "panel.chats", go = close),
+                PanelRow(stringResource(R.string.settings_automations), R.drawable.panel_nav_automations, "panel.automations", go = go { onRoute(com.nekko.android.ui.Routes.AUTOMATIONS) }),
+                // Library lists the artifacts synced through Nekko Cloud (#4388); the file browser is Files, under Code.
+                PanelRow(stringResource(R.string.panel_library), R.drawable.panel_nav_library, "panel.library", go = go { onRoute(com.nekko.android.ui.Routes.LIBRARY) }),
+                // Code opens in place and is remembered, as on the iPhone: Git, Logs and Files.
+                PanelRow(stringResource(R.string.panel_code), R.drawable.panel_code, "panel.code", go = {
+                    if (phonePrefs != null) phonePrefs.set(SIDE_PANEL_CODE, !codeOpen) else localCode.value = !codeOpen
+                }, open = codeOpen, children = listOf(
+                    PanelRow(stringResource(R.string.panel_git), R.drawable.panel_nav_git, "chats.menu.pullRequests", go = go(onPullRequests)),
+                    PanelRow(stringResource(R.string.settings_logs), R.drawable.panel_nav_logs, "computer.logs", go = go { onRoute(com.nekko.android.ui.Routes.LOGS) }),
+                    PanelRow(stringResource(R.string.panel_files), R.drawable.panel_nav_files, "computer.files", go = go { onRoute(com.nekko.android.ui.Routes.FILES) }),
+                )),
+                PanelRow(stringResource(R.string.panel_more), R.drawable.panel_nav_more, "panel.more", go = {
+                    if (phonePrefs != null) phonePrefs.set(SIDE_PANEL_MORE, !moreOpen) else localMore.value = !moreOpen
+                }, open = moreOpen, children = buildList {
+                    add(PanelRow(stringResource(R.string.chats_computers), R.drawable.panel_nav_computers, "panel.computers",
+                        detail = if (s.computers.size > 1) stringResource(R.string.panel_online, online) else null, go = go(onComputers)))
+                    if (phoneState?.available == true) add(PanelRow(stringResource(R.string.panel_models_phone), R.drawable.panel_nav_models, "panel.phoneModels", go = go { onRoute(com.nekko.android.ui.Routes.phoneProviders()) }))
+                    add(PanelRow(stringResource(R.string.panel_connectors), R.drawable.panel_nav_connectors, "panel.connectors", go = go { onRoute(com.nekko.android.ui.Routes.CONNECTORS) }))
+                    add(PanelRow(stringResource(R.string.settings_send_feedback), R.drawable.panel_nav_feedback, "computer.feedback", go = go { sendingFeedback = true }))
+                }),
+            ),
+            places = if (all.places.size > 1) placeRows else emptyList(),
+            onPlace = { id ->
+                close()
+                setFilter(id.orEmpty())
+                // A computer picked: it becomes the active one too, as on the iPhone.
+                if (id != null && id != ChatPlace.PHONE && id != s.activeId) scope.launch { repo.connect(id) }
+            },
+            chats = all.chats.filter { !it.archived }.sortedByDescending { it.updatedAt },
+            activity = all.activity,
+            onChat = { chat -> close(); openChat(chat) },
+            account = PanelAccount(
+                account?.email ?: stringResource(R.string.panel_sign_in),
+                if (account != null) plan else stringResource(R.string.panel_sign_in_detail),
+            ),
+            accountRows = listOf(
+                PanelRow(stringResource(R.string.panel_profile), R.drawable.panel_nav_profile, "chats.menu.account.profile",
+                    go = go { if (account != null) onRoute(com.nekko.android.ui.Routes.ACCOUNT) else onCloud() }),
+                PanelRow(stringResource(R.string.panel_customization), R.drawable.panel_nav_customize, "chats.menu.account.customize",
+                    go = go { onCustomize?.invoke() ?: onRoute(com.nekko.android.ui.Routes.CUSTOMIZE) }),
+                PanelRow(stringResource(R.string.settings_usage), R.drawable.panel_nav_usage, "chats.menu.account.usage", go = go { onRoute(com.nekko.android.ui.Routes.USAGE) }),
+            ),
+            onSettings = go(onSettings),
+        )
+    }
+
+    SidePanelHost(sidePanel, content = { panelProgress -> Box(Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = p.paper,
             topBar = {
@@ -490,20 +629,15 @@ fun ChatsScreen(
                         // A little shorter than the default, so the mode pill sits right under the title.
                         expandedHeight = 56.dp,
                         navigationIcon = {
-                            ComputerPill(
-                                s, all, exits, compact = pane != null,
-                                onSearch = { searching = true },
-                                onComputers = onComputers,
-                                onPullRequests = onPullRequests,
-                                onFilter = { id ->
-                                    setFilter(id.orEmpty())
-                                    // A computer picked: it becomes the active one too, as on the iPhone.
-                                    if (id != null && id != ChatPlace.PHONE && id != s.activeId) scope.launch { repo.connect(id) }
-                                },
-                            )
+                            ComputerPill(s, all, onOpen = { scope.launch { sidePanel.settle(true, reduceMotion) } })
                         },
                         actions = {
                             if (active != null) ChatListViewMenu(view, setView, onReorder = { reordering = true }, places = all.places.size, onCustomize = onCustomize)
+                            // The iPhone's pencil: a new chat from the top bar too, offline included (it starts when the computer is back).
+                            if (active != null) IconButton(onClick = onNewChat, modifier = Modifier.testTag("agents.newChat")) {
+                                Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.chats_new_chat), tint = p.inkSoft)
+                            }
+                            NextUpButton()
                             IconButton(onClick = onSettings) {
                                 Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.chats_settings), tint = p.inkSoft)
                             }
@@ -513,16 +647,32 @@ fun ChatsScreen(
                     if (searching) SearchRow(query, onQuery = { query = it }, onClose = closeSearch)
                 }
             },
-            floatingActionButton = {
-                if (active != null) {
-                    ExtendedFloatingActionButton(
-                        // Filtered to this phone: its own chats start there.
-                        onClick = { if (all.shown.singleOrNull()?.isPhone == true) onOpenPhone(null) else onNewChat() },
-                        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                        text = { Text(newChat) },
-                        containerColor = p.accent,
-                        contentColor = p.accentInk,
-                    )
+            bottomBar = {
+                if (active != null && !searching && !barHidden) {
+                    val onPhone = all.shown.singleOrNull()?.isPhone == true
+                    // The slim bar is the closed composer: the same panel the open one grows from (ComposerMorph).
+                    Row(
+                        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp)
+                            .alpha(1f - panelProgress).composerPanel(clean = true, radius = PanelDims.RADIUS_SLIM.dp)
+                            .height(PanelDims.SLIM.dp).padding(start = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (!onPhone && s.conn == RelayState.ONLINE) {
+                            IconButton(onClick = onAttachNewChat, modifier = Modifier.testTag("agents.attach")) {
+                                Icon(painterResource(R.drawable.composer_plus), stringResource(R.string.agents_add_photos),
+                                    modifier = Modifier.size(com.nekko.android.ui.chat.PLUS_SIZE), tint = p.accent)
+                            }
+                        }
+                        // An unsent message waits here after the composer is minimized; photos alone read as a draft too.
+                        val waiting = drafts[DraftStore.NEW_CHAT]?.takeIf { it.hasContent }
+                        val unsent = waiting?.let { it.text.ifBlank { stringResource(R.string.chats_group_draft) } }
+                        Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button) {
+                            if (onPhone && waiting == null) onOpenPhone(null) else onNewChat()
+                        }.testTag("agents.compose").padding(start = 6.dp, end = 8.dp), contentAlignment = Alignment.CenterStart) {
+                            Text(unsent ?: stringResource(R.string.agents_ask_anything), color = if (unsent != null) p.ink else p.inkSoft,
+                                style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             },
         ) { padding ->
@@ -544,9 +694,9 @@ fun ChatsScreen(
                         modifier = Modifier.fillMaxSize().padding(padding),
                     ) {
                         LazyColumn(
-                            Modifier.fillMaxSize().nestedScroll(pill.scroll).testTag("chats.list"),
+                            Modifier.fillMaxSize().nextUpPull(enabled = !reordering && !searching, listOwnsHorizontalDrag = true).panelPull(sidePanel).nestedScroll(pill.scroll).testTag("chats.list"),
                             state = list,
-                            contentPadding = PaddingValues(top = if (searching) 0.dp else pill.topInset(simple.pill), bottom = 96.dp),
+                            contentPadding = PaddingValues(top = if (searching) 0.dp else pill.topInset(simple.pill), bottom = 20.dp),
                         ) {
                             // One slim row of every computer and its connection; hidden while the list shows only this phone's own chats.
                             if (all.shown.singleOrNull()?.isPhone != true) {
@@ -572,7 +722,7 @@ fun ChatsScreen(
                             if (pendingNew.isNotEmpty()) {
                                 item(key = "pending-header") { SectionHeader(stringResource(R.string.chats_waiting_to_send)) }
                                 items(pendingNew, key = { "pending:${it.chatKey}" }) { item ->
-                                    PendingNewChatRow(item, sending = item.id == outbox.sendingId, onDelete = { repo.outbox.remove(item.id) })
+                                    PendingNewChatRow(item, sending = item.id == outbox.sendingId, onDelete = { repo.outbox.remove(item.id) }, onEdit = { if (repo.outbox.takeBack(item.id) != null) onNewChat() })
                                 }
                             }
                             s.savedListAt?.let { at ->
@@ -588,8 +738,21 @@ fun ChatsScreen(
                             // One place shown: say which. Every place: the rows (or the groups) say it.
                             all.shown.singleOrNull()?.let { only -> item(key = "header") { SectionHeader(stringResource(R.string.chats_on_computer, only.name)) } }
                             actionError?.let { msg -> item(key = "action-error") { Notice(msg, Tone.DANGER, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) } }
+                            // On the phone the slim bar holds the unsent message; the row only shows in a search.
+                            val newDraft = drafts[DraftStore.NEW_CHAT]?.takeIf {
+                                searching && it.hasContent && (query.isBlank() || it.text.contains(query.trim(), ignoreCase = true))
+                            }
+                            if (newDraft != null) {
+                                item(key = "new-draft") {
+                                    Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onNewChat)
+                                        .testTag("chats.newDraft").padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                        Text(stringResource(R.string.chats_group_draft), style = MaterialTheme.typography.labelMedium, color = p.inkSoft)
+                                        Text(newDraft.text.ifBlank { newChat }, maxLines = 1, overflow = TextOverflow.Ellipsis, color = p.ink)
+                                    }
+                                }
+                            }
                             if (query.isNotBlank()) {
-                                if (found.isEmpty()) {
+                                if (found.isEmpty() && newDraft == null) {
                                     item(key = "no-match") {
                                         Text(stringResource(R.string.chats_no_match, query.trim()), style = MaterialTheme.typography.bodyMedium, color = p.inkSoft,
                                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -609,7 +772,7 @@ fun ChatsScreen(
                                 }
                             } else if (all.chats.isEmpty() && s.conn == RelayState.ONLINE && s.summariesLoading) {
                                 item(key = "loading") { RowsSkeleton(Modifier.padding(horizontal = 16.dp)) }
-                            } else if (all.chats.isEmpty()) {
+                            } else if (all.chats.isEmpty() && newDraft == null) {
                                 item(key = "empty") {
                                     Text(
                                         stringResource(
@@ -681,8 +844,15 @@ fun ChatsScreen(
             details = { AgentDetails(hardware, null, computerName, modelName, monitor::unload, monitor.actions) },
             visible = !searching,
         )
-    }
+    } }, panel = { closePanel -> PanelContent(closePanel) })
+    if (sendingFeedback) com.nekko.android.ui.settings.FeedbackSheet { sendingFeedback = false }
 }
+
+/** The side panel's Extras, open or closed, kept on this phone (the iPhone's `sidePanel.more`). */
+private val SIDE_PANEL_MORE = PhonePrefs.boolean("side_panel_more", false)
+
+/** Code, open or closed, kept on this phone (the iPhone's `sidePanel.code`). */
+private val SIDE_PANEL_CODE = PhonePrefs.boolean("side_panel_code", false)
 
 /** The pill's second line once more than one computer is paired: "1 of 2 online" (the iPhone's, #1665). */
 internal fun onlineCaption(online: Int, count: Int, template: String = "%1\$d of %2\$d online"): String? =
@@ -705,34 +875,25 @@ internal fun worstConn(states: List<RelayState>): RelayState =
     states.maxByOrNull { listOf(RelayState.ONLINE, RelayState.CONNECTING, RelayState.IDLE, RelayState.OFFLINE, RelayState.DENIED).indexOf(it) } ?: RelayState.IDLE
 
 /**
- * The pill at the top left: what the list shows (every computer, one, or this phone), its
- * connection dot, and "1 of 2 online" under it when several computers are paired. It opens the
- * menu: Show chats from (with more than one place, #2108), Search chats, Computers (where pairing
- * lives), and Sign out or disconnect (the safety exits, SK-8). No Connect: every paired computer
- * stays connected (the iPhone's #1665).
+ * The button at the top left: three lines and the dot for what the list shows (every computer, one,
+ * or this phone). No name and no "N of N online" (#4387); the screen-reader label still says the
+ * name, the state and how many are online. It opens the
+ * glass side panel (#4274), which holds Show chats from, Search and every destination. The safety
+ * exits (SK-8) stay on the connection row's ⋮ and in Settings → This computer, as on the iPhone.
+ * No Connect: every paired computer stays connected (the iPhone's #1665).
  */
 @Composable
 private fun ComputerPill(
     s: com.nekko.android.data.ComputersState,
     all: AllChats,
-    exits: SafetyExits,
-    /** A folding phone's pane: the name gets less room beside the centred title. */
-    compact: Boolean,
-    onSearch: () -> Unit,
-    onComputers: () -> Unit,
-    onPullRequests: () -> Unit,
-    /** A place id to show only it, or null for every place. */
-    onFilter: (String?) -> Unit,
+    onOpen: () -> Unit,
 ) {
     val p = Nekko.palette
     val only = all.shown.singleOrNull()
     // Every place shown: "Computers"; one: its name. With no computer chosen yet the pill still opens the menu, as on the iPhone.
     val name = only?.name ?: stringResource(R.string.chats_computers)
     val template = stringResource(R.string.chats_n_of_m_online)
-    var open by remember { mutableStateOf(false) }
-    var exitsOpen by remember { mutableStateOf(false) }
     val online = s.computers.count { s.connOf(it.id) == RelayState.ONLINE }
-    val caption = onlineCaption(online, s.computers.size, template)
     // The dot stands for the computers the list shows; this phone is always reachable.
     val conn = when {
         only?.isPhone == true -> RelayState.ONLINE
@@ -747,14 +908,14 @@ private fun ComputerPill(
         RelayState.IDLE -> p.inkFaint
     }
     val description = pillDescription(name, stringResource(connName(conn)), online, s.computers.size, stringResource(R.string.simple_computer_menu), template)
-    val close = { open = false; exitsOpen = false }
     Box {
         Box(
             Modifier
                 .padding(start = 4.dp)
                 .heightIn(min = 48.dp)
+                .widthIn(min = 48.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .clickable(role = Role.Button, onClick = { open = true })
+                .clickable(role = Role.Button, onClick = onOpen)
                 // Before clearAndSetSemantics, which would clear a tag that came after it.
                 .testTag("chats.menu")
                 .clearAndSetSemantics { contentDescription = description },
@@ -765,78 +926,9 @@ private fun ComputerPill(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                Icon(Icons.Filled.Menu, contentDescription = null, tint = p.inkSoft, modifier = Modifier.size(18.dp))
                 Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(dot))
-                Column {
-                    Text(name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = if (compact) 88.dp else 132.dp))
-                    caption?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1) }
-                }
-                Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(18.dp))
             }
-        }
-        DropdownMenu(expanded = open, onDismissRequest = close) {
-            if (exitsOpen) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.simple_sign_out_or_disconnect), fontWeight = FontWeight.SemiBold) },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.simple_back_to_menu)) },
-                    onClick = { exitsOpen = false },
-                )
-                HorizontalDivider(color = p.line)
-                SafetyExitMenuItems(s, exits, onPicked = close)
-                return@DropdownMenu
-            }
-            // Show chats from: every place, or one (the iPhone's #1741), only when there is a choice.
-            if (all.places.size > 1) {
-                Text(
-                    stringResource(R.string.chats_show_chats_from),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = p.inkSoft,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-                @Composable
-                fun place(text: String, detail: String?, on: Boolean, tag: String, lead: @Composable () -> Unit, pick: () -> Unit) = DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, maxLines = 1) }
-                        }
-                    },
-                    leadingIcon = lead,
-                    trailingIcon = { Icon(Icons.Filled.Check, contentDescription = null, tint = if (on) p.accent else Color.Transparent) },
-                    onClick = { close(); pick() },
-                    modifier = Modifier.semantics { selected = on }.testTag(tag),
-                )
-                place(stringResource(R.string.chats_all_computers), caption, all.shown.size > 1, "chats.from.all", { Icon(Icons.Filled.Computer, contentDescription = null, tint = p.inkSoft) }) { onFilter(null) }
-                all.places.forEach { pl ->
-                    val detail = if (pl.isPhone) stringResource(R.string.chats_phone_own_models) else stringResource(connName(s.connOf(pl.id)))
-                    place(pl.name, detail, only?.id == pl.id, "chats.from.${pl.id}", { Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { PlaceMark(pl, true, 18.dp) } }) { onFilter(pl.id) }
-                }
-                HorizontalDivider(color = p.line)
-            }
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.simple_search_chats)) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                onClick = { close(); onSearch() },
-                modifier = Modifier.testTag("chats.menu.search"),
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.prs_menu)) },
-                leadingIcon = { Icon(androidx.compose.ui.res.painterResource(R.drawable.connector_github), contentDescription = null, modifier = Modifier.size(20.dp), tint = androidx.compose.material3.LocalContentColor.current) },
-                onClick = { close(); onPullRequests() },
-                modifier = Modifier.testTag("chats.menu.pullRequests"),
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.chats_computers)) },
-                leadingIcon = { Icon(Icons.Filled.Computer, contentDescription = null) },
-                onClick = { close(); onComputers() },
-            )
-            if (s.active != null) HorizontalDivider(color = p.line)
-            if (s.active != null) DropdownMenuItem(
-                text = { Text(stringResource(R.string.simple_sign_out_or_disconnect)) },
-                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
-                trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                onClick = { exitsOpen = true },
-                modifier = Modifier.testTag("chats.menu.safety"),
-            )
         }
     }
 }
@@ -879,7 +971,7 @@ private fun SearchRow(query: String, onQuery: (String) -> Unit, onClose: () -> U
 
 /**
  * What a long-press offers: the one action the computer is set to (Settings →
- * On <computer>), plus Pin or Unpin and Rename, as on the desktop.
+ * On <computer>), plus Pin or Unpin and Rename, and a watching chat's watchers, as on the desktop.
  */
 @Composable
 private fun ChatActionDialog(
@@ -891,17 +983,20 @@ private fun ChatActionDialog(
     onConfirm: () -> Unit,
     onPin: () -> Unit,
     onRename: () -> Unit,
+    /** **Cancel watchers…** and **Mark as done**, on a chat that is watching something. */
+    watchers: @Composable () -> Unit = {},
 ) {
     val p = Nekko.palette
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     if (delete) stringResource(R.string.chats_action_delete_body, computer)
                     else stringResource(R.string.chats_action_archive_body, computer),
                 )
+                watchers()
                 TextButton(onClick = onPin, modifier = Modifier.testTag("chats.pin")) {
                     Icon(Icons.Filled.PushPin, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text(stringResource(if (pinned) R.string.chats_unpin else R.string.chats_pin), modifier = Modifier.padding(start = 8.dp))
@@ -959,13 +1054,14 @@ internal fun ChatRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.width(22.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { ChatStatusIcon(activity, waiting > 0, s.activeWatchCount) }
+            Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { ChatStatusIcon(activity, waiting > 0, s.watching) }
             // The tree line down to this chat's sub-agents, in the desktop's tree colour.
             if (hasSubagents) Box(Modifier.padding(top = 2.dp).width(1.dp).weight(1f).background(p.ink.copy(alpha = 0.32f)))
         }
         Column(Modifier.weight(1f).padding(bottom = if (hasSubagents) 4.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (s.pinned) Icon(Icons.Filled.PushPin, contentDescription = stringResource(R.string.chats_pinned), tint = p.inkSoft, modifier = Modifier.size(14.dp))
+                if (s.incognito) Icon(painterResource(R.drawable.chat_incognito), contentDescription = stringResource(R.string.chats_incognito), tint = p.inkSoft, modifier = Modifier.size(14.dp).testTag("chats.row.incognito"))
                 Text(
                     plainText(s.title).ifEmpty { stringResource(R.string.chats_new_chat) },
                     style = MaterialTheme.typography.titleMedium,
@@ -1052,7 +1148,7 @@ internal fun SubagentRow(s: SessionSummary, activity: Activity?, last: Boolean, 
             },
         )
         Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.graphicsLayer(scaleX = 0.8f, scaleY = 0.8f)) { ChatStatusIcon(activity, false, s.activeWatchCount) }
+            Box(Modifier.graphicsLayer(scaleX = 0.8f, scaleY = 0.8f)) { ChatStatusIcon(activity, false, s.watching) }
         }
         Text(title, style = MaterialTheme.typography.bodyMedium, color = p.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         model?.let { ModelFact(it, ChatCard.providerMark(providerKind, it)) }
@@ -1066,13 +1162,13 @@ internal fun SubagentRow(s: SessionSummary, activity: Activity?, last: Boolean, 
  * "Zz" when it is idle with a watch armed.
  */
 @Composable
-internal fun ChatStatusIcon(activity: Activity?, waiting: Boolean, activeWatchCount: Long) {
+internal fun ChatStatusIcon(activity: Activity?, waiting: Boolean, watching: Long) {
     val p = Nekko.palette
     val status = when {
         activity == Activity.RUNNING -> R.string.chats_working
         activity == Activity.NEEDS_YOU -> R.string.chats_needs_you
         waiting -> R.string.chats_waiting_to_send
-        activeWatchCount > 0 -> R.string.chats_idle
+        watching > 0 -> R.string.chats_idle
         else -> R.string.chats_status_done
     }
     val label = stringResource(status)
@@ -1323,13 +1419,12 @@ private fun ChatListViewMenu(
             )
             when (page) {
                 ViewPage.MAIN -> {
-                    // Simple / Detailed first, as on the iPhone (#2117): the pill holds only the gauges now.
+                    // Simple / Advanced first, as on the iPhone (#2117): the pill holds only the gauges now.
                     com.nekko.android.ui.simple.ModeMenuItems(onPicked = close)
                     HorizontalDivider(color = p.line)
                     opens(stringResource(R.string.chats_group_by), stringResource(groupName(view.groupBy)), "chats.view.groupBy", ViewPage.GROUP_BY)
                     opens(stringResource(R.string.chats_sort_by), stringResource(sortName(view.sortBy)), "chats.view.sortBy", ViewPage.SORT_BY)
-                    // Manual order has no direction: it is whatever was dragged on the computer.
-                    if (view.sortBy != ChatListView.SortBy.MANUAL) opens(stringResource(R.string.chats_order), orderName, "chats.view.order", ViewPage.ORDER)
+                    opens(stringResource(R.string.chats_order), orderName, "chats.view.order", ViewPage.ORDER)
                     HorizontalDivider(color = p.line)
                     opens(stringResource(R.string.chats_card_details), null, "chats.view.cardDetails", ViewPage.CARD_DETAILS)
                     opens(stringResource(R.string.chats_show), null, "chats.view.show", ViewPage.SHOW)
@@ -1404,7 +1499,6 @@ private fun groupName(g: ChatListView.GroupBy): Int = when (g) {
 
 @StringRes
 private fun sortName(s: ChatListView.SortBy): Int = when (s) {
-    ChatListView.SortBy.MANUAL -> R.string.chats_sort_manual
     ChatListView.SortBy.UPDATED -> R.string.chats_sort_updated
     ChatListView.SortBy.NAME -> R.string.chats_sort_name
 }
@@ -1564,10 +1658,10 @@ private fun savedNote(template: String, savedAt: Long, computer: String, now: Lo
 
 /** A chat started offline (offline mode): its first message, until the computer creates it. */
 @Composable
-private fun PendingNewChatRow(item: OutboxItem, sending: Boolean, onDelete: () -> Unit) {
+private fun PendingNewChatRow(item: OutboxItem, sending: Boolean, onDelete: () -> Unit, /** Back to New chat, with its settings. */ onEdit: () -> Unit) {
     val p = Nekko.palette
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp).testTag("chats.pendingNew"),
+        Modifier.fillMaxWidth().clickable(enabled = !sending, role = androidx.compose.ui.semantics.Role.Button, onClick = onEdit).padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp).testTag("chats.pendingNew"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

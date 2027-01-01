@@ -189,6 +189,15 @@ final class MarkdownTests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(1.5))
             attach(app, "mermaid-\(theme)-3-fullscreen")
             if first {
+                // The same capture harness runs against the pre-picker baseline.
+                let themes = app.buttons["mermaid.theme"].firstMatch
+                if themes.exists {
+                    themes.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                    XCTAssertTrue(app.buttons["Fun"].waitForExistence(timeout: 5))
+                    attach(app, "mermaid-\(theme)-picker")
+                    app.buttons["Fun"].tap()
+                    XCTAssertTrue(done.waitForExistence(timeout: 10))
+                }
                 // A navigation-bar menu: no hit point for XCTest, so tap its centre.
                 app.buttons["mermaid.actions"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
                 XCTAssertTrue(app.buttons["Copy source"].waitForExistence(timeout: 5))

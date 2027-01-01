@@ -7,7 +7,7 @@ struct ResponseMessageRow: View {
     var retry: () -> Void
     var cancel: () -> Void
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
 
     private var status: String {
         switch message.status {
@@ -23,8 +23,7 @@ struct ResponseMessageRow: View {
         HStack(alignment: .top, spacing: 8) {
             Spacer(minLength: 40)
             VStack(alignment: .trailing, spacing: 8) {
-                Text(message.text).foregroundStyle(palette.ink).textSelection(.enabled)
-                    .multilineTextAlignment(.trailing)
+                MarkdownText(text: message.text).foregroundStyle(palette.ink)
                 HStack(spacing: 8) {
                     if message.status == "sending" { ProgressView().controlSize(.mini) }
                     Text(status)
@@ -39,6 +38,10 @@ struct ResponseMessageRow: View {
                 if message.unsent && message.status != "sending" {
                     HStack(spacing: 16) {
                         Button("Retry", action: retry).accessibilityIdentifier("response.retry")
+                            #if DEBUG
+                            // The evidence fixture compares where this is drawn with where accessibility reports it (#5963).
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(DrawnFrames.space)) } action: { DrawnFrames.retry = $0 }
+                            #endif
                         Button("Cancel", role: .destructive, action: cancel).accessibilityIdentifier("response.cancel")
                     }
                     .buttonStyle(.plain).font(.footnote)

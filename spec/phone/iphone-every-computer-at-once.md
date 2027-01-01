@@ -5,7 +5,7 @@ area: phone
 
 # iPhone: every computer at once, and no Connect button (2026-11-04)
 
-`[implemented 2026-11-04, iPhone only: the store's fleet links and the aggregate list are tested in NekkoKit (Linux Swift container); the SwiftUI screens build only on macOS CI and were not run on a device or in the simulator yet. Android keeps a link to every computer since 2026-11-05 (native-android-app.md) but still lists one computer's chats]` Decision: [0047](../../docs/decisions/0047-the-iphone-stays-connected-to-every-paired-computer.md).
+`[implemented 2026-11-04, iPhone only: the store's fleet links and the aggregate list are tested in NekkoKit (Linux Swift container); the SwiftUI screens build only on macOS CI and were not run on a device or in the simulator yet. Android keeps a link to every computer since 2026-11-05 (native-android-app.md) but still lists one computer's chats]` Decision: [0047](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0047-the-iphone-stays-connected-to-every-paired-computer.md).
 
 ## User intent
 
@@ -24,6 +24,14 @@ Philip asked (2026-11-04):
 - **Computers** shows each computer's own state (Online, Connecting, Computer offline, Refused), not only the active one's.
 - **New chat → Run on** is offered whenever more than one computer is paired (before, only for a local model), each with its state; Nekko Cloud stays beside it. New chat starts on the computer the list is filtered to, or with every computer in view on the one used last. Choosing another computer shows its models and folders at once.
 - Swipe and touch-and-hold actions on a row (complete, restore, pin, rename, delete) work on any computer's chat, over that computer's link; a computer that isn't connected says so and nothing is sent.
+
+## Replies to chats synced across computers (#5589)
+
+Implemented in source on iOS and Android. A connected computer can hold a read-only Nekko Cloud copy of another computer's chat. When both list the same chat ID, show the original once in the combined list and open it on its own computer before sending, even if the active computer holds the copy. Prefer the active computer for equivalent listings. Keep a lone copy readable. Reopen the chat after its owner reconnects; an already open chat or pending draft does not silently move computers.
+
+**A newer copy beats a stale original (#5936).** Implemented on iOS and Android, unit-tested; not yet run on a device. Sometimes the only listing of a chat's original is the phone's saved list of a computer that isn't online. If another computer lists a copy that changed after that (a newer `updatedAt`), the combined list shows the copy's title, time and state in the original's row. So a run that ended after the phone last read the original's computer shows as ended, not as Building until that computer answers again. Running and needs-you for that chat, and for the sub-agents the saved list held under it, are read from the copy's computer. The row still opens and answers on its own computer. A live original always wins, an older copy changes nothing, and one computer's own list (filtered to it) stays as saved. Without Nekko Cloud sync no computer holds a copy, so a run that ends while the phone isn't connected still shows its saved state until the computer answers.
+
+A nonempty home device ID marks a copy, including in saved lists. Only paired computers actually listing the chat are candidates. Never use the marker as a relay address, enable a disabled connection, bypass Change access, or create a fork. Physical-device verification with two computers is pending.
 
 ## How it works
 

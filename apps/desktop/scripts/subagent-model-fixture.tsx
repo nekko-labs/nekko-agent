@@ -45,7 +45,7 @@ function Fixture() {
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
       <ModelPicker open={open} onOpenChange={setOpen} providers={providers} providerId="anthropic" modelId="claude-opus-5-5" models={catalog.anthropic} recent={[]}
         onProvider={() => {}} onModel={() => {}}
-        footer={before ? undefined : <div className="mt-1 shrink-0 border-t border-line px-1 pt-1"><SubagentModelControl /></div>} />
+        footer={before ? undefined : <div className="menu-divider mt-1 shrink-0 px-1 pt-1"><SubagentModelControl /></div>} />
     </div>
   </main>;
 }

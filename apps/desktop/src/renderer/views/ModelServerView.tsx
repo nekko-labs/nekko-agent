@@ -7,6 +7,7 @@ import { Engines } from '../components/engine/Engines.js';
 import { EngineSection } from '../components/engine/EngineSection.js';
 import { ModelDetail } from '../components/engine/ModelDetail.js';
 import { hasAppChrome } from '../chrome.js';
+import { tx, useTexts } from '../texts.js';
 
 /** Built-in engine surface, embedded in Models or used by standalone fixtures. */
 export function ModelServerView({ embedded = false, engineEpoch = 0 }: {
@@ -14,6 +15,7 @@ export function ModelServerView({ embedded = false, engineEpoch = 0 }: {
   /** Bumped when the Engines block above an embedded view changes the engine in use. */
   engineEpoch?: number;
 }) {
+  useTexts();
   const [ownEpoch, engineChanged] = useReducer((n: number) => n + 1, 0);
   const queueEnabled = useStore((s) => s.settings?.experimental?.resourceQueue === true);
   const refreshProviders = useStore((s) => s.refreshProviders);
@@ -54,7 +56,7 @@ export function ModelServerView({ embedded = false, engineEpoch = 0 }: {
   return (
     <div className={embedded ? "" : "h-full overflow-y-auto"}>
       <div className={embedded ? "w-full" : "mx-auto max-w-7xl px-4 py-6 sm:px-8 sm:py-8"}>
-        {!embedded && !hasAppChrome && <h1 className="view-title">Model Server</h1>}
+        {!embedded && !hasAppChrome && <h1 className="view-title">{tx('Model Server')}</h1>}
 
 
         {!embedded && <div className="mt-7 space-y-(--q-inline)"><Engines onChanged={engineChanged} /><SystemModels /></div>}

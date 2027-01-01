@@ -103,5 +103,7 @@ export function phoneImageModels(result: unknown): Obj[] {
       kind: 'image',
       format: 'gguf',
       state: r.loaded === true ? 'loaded' : r.lastLoadError ? 'error' : 'available',
+      // The model makes clips (its known companion set lists `video`): a Video chat lists only these.
+      ...(Array.isArray(r.capabilities) && r.capabilities.includes('video') ? { video: true } : {}),
     }));
 }

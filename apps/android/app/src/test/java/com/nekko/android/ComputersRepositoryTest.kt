@@ -54,8 +54,9 @@ class ComputersRepositoryTest {
 
     private fun TestScope.repo(
         store: FakeStore = FakeStore(),
-        remotes: FakeRemotes = FakeRemotes(),
+        remotes: com.nekko.android.data.RemoteFactory = FakeRemotes(),
         signer: com.nekko.protocol.ChangeSigner? = null,
+        stayConnected: Boolean = false,
         offline: com.nekko.protocol.OfflineFiles? = null,
         probe: com.nekko.protocol.ProbeNetwork = object : com.nekko.protocol.ProbeNetwork {
             override suspend fun resolve(host: String, timeoutMs: Long) = listOf("100.101.102.103")
@@ -67,6 +68,7 @@ class ComputersRepositoryTest {
             probeNetwork = probe,
             offlineFiles = offline,
             draftDebounceMs = 0,
+            stayConnected = stayConnected,
             changeSigner = signer,
             onForget = { forgotten += it },
             store = store,
@@ -128,6 +130,54 @@ class ComputersRepositoryTest {
         again.forget(id)
         runCurrent()
         assertNull("forgetting a computer drops its list", lists.lists[id])
+    }
+
+    @Test
+    fun `focus reads the original on its connection and leaves a lone copy readable`() = runTest {
+        val copyRoom = "0102030405060708"
+        val otherHostKey = "BOP1gt+CoYqr5jok7MgkOauZwgSpTkR8Ovnv3COa0MOKvPmEMS6F5LxxwDO04wlYFPkXGCIRdpyrSqvy1UtLGj8="
+        val created = mutableMapOf<String, FakeRemote>()
+        val remotes = com.nekko.android.data.RemoteFactory { config, _ ->
+            val isCopy = config.room == copyRoom
+            FakeRemote(config) { c ->
+                when (c.channel) {
+                    Channels.SESSIONS_SUMMARIES -> Json.parseToJsonElement(if (isCopy) {
+                        """[{"id":"shared","home":{"deviceId":"origin-device"}},{"id":"lone","home":{"deviceId":"unlisted-device"}}]"""
+                    } else """[{"id":"shared"}]""")
+                    Channels.SESSION_GET -> JsonPrimitive(config.room)
+                    else -> FakeRemotes.defaultAnswer(c)
+                }
+            }.also { created[config.room] = it }
+        }
+        val store = FakeStore()
+        val lists = MemoryLists()
+        val repo = repo(store, remotes, stayConnected = true)
+        repo.chatListCache = lists
+        val original = repo.pair(link)
+        val copy = repo.pair(link.copy(room = copyRoom, hostKey = otherHostKey))
+        created.values.forEach { it.goOnline() }
+        runCurrent()
+        assertEquals(copy, repo.state.value.activeId)
+        assertTrue(repo.state.value.summaries.first { it.id == "shared" }.isSyncedCopy)
+
+        assertTrue(repo.focusChat("shared"))
+        assertEquals(original, repo.state.value.activeId)
+        assertEquals(JsonPrimitive(room), repo.chatCaller(original).call(Channels.SESSION_GET, JsonPrimitive("shared")))
+        assertTrue(created.getValue(copyRoom).calls.none { it.channel == Channels.SESSION_GET })
+
+        assertTrue(repo.focusChat("lone"))
+        assertEquals(copy, repo.state.value.activeId)
+        assertEquals(JsonPrimitive(copyRoom), repo.chatCaller(copy).call(Channels.SESSION_GET, JsonPrimitive("lone")))
+
+        // Reopen before either computer answers: apply the same rule to lists read back from disk format.
+        lists.lists.replaceAll { _, list -> SavedChatList.from(list.json())!! }
+        val cached = repo(store, stayConnected = true)
+        cached.chatListCache = lists
+        cached.load()
+        assertEquals(copy, cached.state.value.activeId)
+        assertNotNull(cached.state.value.savedListAt)
+        assertTrue(cached.focusChat("shared"))
+        assertEquals(original, cached.state.value.activeId)
     }
 
     @Test
@@ -1219,6 +1269,77 @@ class ComputersRepositoryTest {
         assertFalse(repo.state.value.summaries.single().pinned)
     }
 
+    /** A computer whose gate wants a signature for the guarded settings and the folders, and a step-up when [stepUp]. */
+    private fun guardedComputer(stepUp: Boolean = false, refuse: Boolean = false) = FakeRemotes { c ->
+        fun deny(code: String): Nothing = throw com.nekko.protocol.RelayException("Not allowed from a paired phone ($code): ${c.channel}")
+        val patch = c.args.getOrNull(1) as? kotlinx.serialization.json.JsonObject
+        when (c.channel) {
+            com.nekko.protocol.ChangeProof.KEY_CHANNEL -> buildJsonObject { put("registered", true) }
+            Channels.SESSION_CREATE -> buildJsonObject { put("id", "made"); put("executionMode", "worktree") }
+            Channels.SESSION_SET_OPTIONS, Channels.SESSION_SET_SUPPORTING_WORKSPACES -> when {
+                refuse -> deny("option-denied")
+                (patch == null || com.nekko.protocol.NewChatStart.needsConfirming(patch)) && c.proof == null -> deny("proof-required")
+                stepUp && c.proof != null && c.stepUp == null -> deny("step-up-required")
+                else -> kotlinx.serialization.json.JsonNull
+            }
+            else -> FakeRemotes.defaultAnswer(c)
+        }
+    }
+
+    private val chosen = com.nekko.android.data.NewChatSpec(
+        "p", "m", "app", mode = "ask", supportingWorkspaceIds = listOf("docs"),
+        options = mapOf("incognito" to JsonPrimitive(true), "offline" to JsonPrimitive(false), "readOtherChats" to JsonPrimitive(false)),
+    )
+
+    @Test
+    fun `New chat's settings go in one signed call with only what the chat doesn't have, then its folders`() = runTest {
+        val remotes = guardedComputer()
+        val repo = repo(remotes = remotes, signer = com.nekko.protocol.SoftwareChangeSigner.generate())
+        repo.pair(link)
+        remotes.last.goOnline()
+        runCurrent()
+        assertEquals("made", repo.createChat(chosen))
+        val sent = remotes.last.calls.filter { it.channel == Channels.SESSION_SET_OPTIONS }
+        assertEquals("plain, then signed", listOf(false, true), sent.map { it.proof != null })
+        assertEquals("""{"incognito":true,"readOtherChats":false,"providerId":"p","modelId":"m","mode":"ask"}""", sent.last().args[1].toString())
+        val folders = remotes.last.calls.single { it.channel == Channels.SESSION_SET_SUPPORTING_WORKSPACES }
+        assertTrue("folders are always signed", folders.proof != null)
+        assertEquals("""["docs"]""", folders.args[1].toString())
+    }
+
+    @Test
+    fun `New chat's settings ask for the step-up the computer wants, and a refusal is never swallowed`() = runTest {
+        val remotes = guardedComputer(stepUp = true)
+        val repo = repo(remotes = remotes, signer = com.nekko.protocol.SoftwareChangeSigner.generate())
+        repo.pair(link)
+        remotes.last.goOnline()
+        runCurrent()
+        var asked = 0
+        repo.createChat(chosen, ask = { call ->
+            try { call(null) } catch (e: com.nekko.protocol.RelayException) {
+                assertTrue(e.refusal!!.asksForStepUp)
+                asked++
+                call(com.nekko.protocol.StepUpProof.Totp("123456"))
+            }
+        })
+        assertEquals("the settings, then the folders", 2, asked)
+        assertTrue(remotes.last.calls.last { it.channel == Channels.SESSION_SET_OPTIONS }.stepUp != null)
+
+        val refusing = guardedComputer(refuse = true)
+        val other = repo(remotes = refusing, signer = com.nekko.protocol.SoftwareChangeSigner.generate())
+        other.pair(link)
+        refusing.last.goOnline()
+        runCurrent()
+        assertTrue("the screen keeps the draft and says why", runCatching { other.createChat(chosen) }.isFailure)
+        // The person cancelled the fingerprint: the same.
+        val unsigned = guardedComputer()
+        val phone = repo(remotes = unsigned)
+        phone.pair(link)
+        unsigned.last.goOnline()
+        runCurrent()
+        assertTrue(runCatching { phone.createChat(chosen) }.isFailure)
+    }
+
     @Test
     fun `a chat's mode is sent plain to lower it and signed when the computer asks`() = runTest {
         val signer = com.nekko.protocol.SoftwareChangeSigner.generate()
@@ -1248,6 +1369,103 @@ class ComputersRepositoryTest {
         assertNull(raise[0].proof)
         assertNotNull(raise[1].proof)
         assertEquals("\"s1\"", raise[1].args[0].toString())
+    }
+
+    private val savedList = buildJsonObject {
+        put("savedModes", kotlinx.serialization.json.buildJsonArray {
+            add(buildJsonObject { put("id", "phils"); put("name", "Phil's"); put("icon", "bolt"); put("options", buildJsonObject { put("executionMode", "worktree"); put("mode", "yolo"); put("offline", false); put("incognito", false) }) })
+            add(buildJsonObject { put("id", "cloud"); put("name", "Cloud only"); put("icon", "cloud"); put("options", buildJsonObject { put("executionMode", "worktree"); put("mode", "guardrails"); put("offline", false); put("incognito", false); put("models", "cloud") }) })
+        })
+        put("defaultSavedModeId", "phils")
+    }
+
+    @Test
+    fun `the computer's saved modes and star are read with its settings`() = runTest {
+        val remotes = FakeRemotes { c -> if (c.channel == Channels.SETTINGS_GET) savedList else FakeRemotes.defaultAnswer(c) }
+        val repo = repo(remotes = remotes)
+        repo.pair(link)
+        remotes.last.goOnline()
+        runCurrent()
+        assertEquals(listOf("phils", "cloud"), repo.state.value.pcSettings.savedModes?.map { it.id })
+        assertEquals("phils", repo.state.value.pcSettings.defaultSavedModeId)
+    }
+
+    @Test
+    fun `putting a chat in a saved mode is sent plain, signed when the computer asks, and says when it needs the computer`() = runTest {
+        val signer = com.nekko.protocol.SoftwareChangeSigner.generate()
+        val remotes = FakeRemotes { c ->
+            when (c.channel) {
+                com.nekko.protocol.ChangeProof.KEY_CHANNEL -> buildJsonObject { put("registered", true) }
+                Channels.SAVED_MODES_APPLY ->
+                    if (c.proof == null && c.args[1].toString() == "\"phils\"") throw com.nekko.protocol.RelayException("Not allowed from a paired phone (proof-required): savedModes:apply")
+                    else buildJsonObject { put("session", buildJsonObject { put("id", "s1"); put("savedModeId", c.args[1].toString().trim('"')) }); if (c.args[1].toString() == "\"risky\"") put("needsComputer", "sandbox") }
+                else -> FakeRemotes.defaultAnswer(c)
+            }
+        }
+        val repo = repo(remotes = remotes, signer = signer)
+        repo.pair(link)
+        remotes.last.goOnline()
+        runCurrent()
+
+        val lowered = repo.applySavedMode("s1", "cloud")
+        assertEquals("cloud", lowered.session?.savedModeId)
+        assertNull(lowered.needsComputer)
+        assertNull(remotes.last.calls.single { it.channel == Channels.SAVED_MODES_APPLY }.proof)
+
+        val raised = repo.applySavedMode("s1", "phils")
+        assertEquals("phils", raised.session?.savedModeId)
+        val applies = remotes.last.calls.filter { it.channel == Channels.SAVED_MODES_APPLY }.drop(1)
+        assertEquals("plain, then signed", 2, applies.size)
+        assertNull(applies[0].proof)
+        assertNotNull(applies[1].proof)
+
+        assertEquals("sandbox", repo.applySavedMode("s1", "risky").needsComputer)
+    }
+
+    @Test
+    fun `editing the saved list is always signed and the new list replaces the old one`() = runTest {
+        val signer = com.nekko.protocol.SoftwareChangeSigner.generate()
+        val remotes = FakeRemotes { c ->
+            when (c.channel) {
+                com.nekko.protocol.ChangeProof.KEY_CHANNEL -> buildJsonObject { put("registered", true) }
+                Channels.SETTINGS_GET -> savedList
+                Channels.SAVED_MODES_EDIT -> buildJsonObject {
+                    put("savedModes", kotlinx.serialization.json.buildJsonArray { add(buildJsonObject { put("id", "cloud"); put("name", "Cloud only"); put("icon", "cloud"); put("options", buildJsonObject {}) }) })
+                    put("defaultSavedModeId", kotlinx.serialization.json.JsonNull)
+                }
+                else -> FakeRemotes.defaultAnswer(c)
+            }
+        }
+        val repo = repo(remotes = remotes, signer = signer)
+        repo.pair(link)
+        remotes.last.goOnline()
+        runCurrent()
+
+        val list = repo.editSavedModes(com.nekko.protocol.SavedModes.delete("phils"))
+        assertEquals(listOf("cloud"), list?.modes?.map { it.id })
+        val edit = remotes.last.calls.single { it.channel == Channels.SAVED_MODES_EDIT }
+        assertNotNull("never sent plain", edit.proof)
+        assertEquals("""{"kind":"delete","modeId":"phils"}""", edit.args[0].toString())
+        assertEquals(listOf("cloud"), repo.state.value.pcSettings.savedModes?.map { it.id })
+        assertNull(repo.state.value.pcSettings.defaultSavedModeId)
+    }
+
+    @Test
+    fun `an older computer refuses the saved-mode channels and nothing crashes`() = runTest {
+        val remotes = FakeRemotes { c ->
+            when (c.channel) {
+                Channels.SAVED_MODES_APPLY -> throw com.nekko.protocol.RelayException("Not allowed from a paired phone (channel-denied): savedModes:apply")
+                Channels.SETTINGS_GET -> buildJsonObject { put("defaultChatMode", "ask") }
+                else -> FakeRemotes.defaultAnswer(c)
+            }
+        }
+        val repo = repo(remotes = remotes)
+        repo.pair(link)
+        remotes.last.goOnline()
+        runCurrent()
+        assertNull("no list: the mode line reads Custom", repo.state.value.pcSettings.savedModes)
+        val e = runCatching { repo.applySavedMode("s1", "phils") }.exceptionOrNull() as com.nekko.protocol.RelayException
+        assertEquals("channel-denied", e.refusal?.code)
     }
 
     @Test

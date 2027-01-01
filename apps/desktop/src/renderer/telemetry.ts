@@ -56,7 +56,7 @@ export function engineLostReason(reason: unknown): boolean {
  * when they are off, keeps only the event's allowed fields and scrubs every
  * string (crates/nekkod/src/telemetry.rs).
  */
-export function capture(event: 'screen_viewed' | 'click' | 'feedback_opened' | 'error', props: Record<string, string>): void {
+export function capture(event: 'screen_viewed' | 'click' | 'feature_used' | 'feature_rated' | 'feedback_opened' | 'error', props: Record<string, string>): void {
   if (useStore.getState().settings?.telemetry?.enabled !== true) return;
   void window.nekko.telemetryCapture?.(event, props).catch(() => {});
 }

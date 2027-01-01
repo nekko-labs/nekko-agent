@@ -1,4 +1,5 @@
 import NekkoKit
+import NekkoProtocol
 import SwiftUI
 import UIKit
 
@@ -63,5 +64,40 @@ private struct ComposerPhoto: View {
             .accessibilityIdentifier("composer.removePhoto.\(index)")
         }
         .task(id: source) { thumbnail = await PhotoThumbnails.shared.load(source).map { UIImage(cgImage: $0) } }
+    }
+}
+
+/// Under the photos, before sending: the picked model can't see them, with a model that can (#6060).
+struct PhotoNoteLine: View {
+    let note: PhotoNote
+    let model: String
+    let use: (ModelInfo) -> Void
+    let choose: () -> Void
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(words).font(.caption).foregroundStyle(note.reason == .downloads ? palette.inkSoft : palette.warning)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("composer.photoNote")
+            if note.reason != .downloads {
+                Button { if let other = note.use { use(other) } else { choose() } } label: {
+                    Text(note.use.map { String(localized: "Use \($0.name)") } ?? String(localized: "Choose another model"))
+                        .font(.caption.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(palette.accent)
+                .accessibilityIdentifier("composer.photoNote.switch")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var words: String {
+        switch note.reason {
+        case .blind: String(localized: "\(model) can’t see photos.")
+        case .needsFile: String(localized: "\(model) needs one more file to see photos. Download it on your computer.")
+        case .downloads: String(localized: "\(model) downloads one more file first, then answers.")
+        }
     }
 }

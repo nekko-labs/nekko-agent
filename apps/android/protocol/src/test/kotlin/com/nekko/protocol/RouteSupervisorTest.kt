@@ -13,6 +13,14 @@ import java.io.File
 
 /** AN-28: which address of a computer's relay to dial. Ported from the iPhone's RouteSupervisorTests. */
 class RouteSupervisorTest {
+    @Test fun hostedRelayBranding() {
+        assertTrue(RelayRoute.isNekkoRelay("wss://nekko-agent-relay.fly.dev/room"))
+        assertTrue(RelayRoute.isNekkoRelay("wss://RELAY.NEKKOAGENT.COM:443"))
+        assertFalse(RelayRoute.isNekkoRelay("wss://relay.example.com"))
+        assertFalse(RelayRoute.isNekkoRelay("wss://studio.ts.net"))
+        assertFalse(RelayRoute.isNekkoRelay("ws://relay.nekkoagent.com"))
+    }
+
     private val lan = "ws://192.168.1.20:4400"
     private val tailnet = "ws://studio.tail1234.ts.net:4400"
     private val hosted = "wss://relay.example.com"
@@ -142,6 +150,42 @@ class RouteSupervisorTest {
         assertEquals("https://relay.example.com/healthz", HealthProber.healthUrl(" WSS://relay.example.com"))
         assertNull(HealthProber.healthUrl("http://relay.example.com"))
         assertEquals("http://192.168.1.20:4400/healthz", HealthProber.healthUrl("ws://192.168.1.20:4400"))
+    }
+
+    @Test fun `the relay fallback is the first internet route after the current one`() {
+        val r = s(hosted, tailnet, lan)
+        assertEquals(lan, r.url)
+        assertEquals(hosted, r.relayFallback?.let { r.routes[it] })
+        assertTrue(r.fallBackToRelay(t0))
+        assertEquals(hosted, r.url)
+        assertNull(r.relayFallback)
+        assertFalse(r.fallBackToRelay(t0))
+        // Nothing hosted: nothing to fall back to.
+        assertNull(s(tailnet, lan).relayFallback)
+        // The skipped routes don't cool down: a new network starts from the LAN again.
+        val back = s(hosted, tailnet, lan)
+        back.fallBackToRelay(t0)
+        back.pathChanged(NetworkPath.LOCAL, t0)
+        assertEquals(lan, back.url)
+    }
+
+    @Test fun `the presence URL is the relay's own with the room only`() {
+        assertEquals("https://nekko-agent-relay.fly.dev/room-presence?room=ab%2Bcd", HttpRoomPresence.presenceUrl("wss://nekko-agent-relay.fly.dev", "ab+cd"))
+        assertEquals("http://192.168.1.20:4400/room-presence?room=r1", HttpRoomPresence.presenceUrl("ws://192.168.1.20:4400/", "r1"))
+        assertEquals("https://relay.example.com/room-presence?room=a%20b", HttpRoomPresence.presenceUrl("wss://relay.example.com//", "a b"))
+        assertNull(HttpRoomPresence.presenceUrl("https://not-a-socket", "r1"))
+        // Unlike the iPhone, never plain HTTP to the open internet (as for /healthz).
+        assertNull(HttpRoomPresence.presenceUrl("ws://relay.example.com:4400", "r1"))
+    }
+
+    @Test fun `only a plain boolean from a 200 is a presence answer`() {
+        assertEquals(true, HttpRoomPresence.parse(200, """{"online":true}"""))
+        assertEquals(false, HttpRoomPresence.parse(200, """{"online":false}"""))
+        assertNull(HttpRoomPresence.parse(401, """{"online":false}"""))
+        assertNull("a relay without the route", HttpRoomPresence.parse(404, null))
+        assertNull(HttpRoomPresence.parse(200, """{"online":"no"}"""))
+        assertNull(HttpRoomPresence.parse(200, """{"online":"true"}"""))
+        assertNull(HttpRoomPresence.parse(200, "not json"))
     }
 
     @Test fun `no plain http health check goes to the open internet`() {

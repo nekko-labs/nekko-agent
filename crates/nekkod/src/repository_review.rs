@@ -67,7 +67,7 @@ pub async fn review(ctx: &Ctx, input: &Value) -> Result<Value, String> {
         "system": POLICY,
         "messages": [{ "id": "repository-review", "role": "user", "content": content, "createdAt": nekko_js::now_ms() }],
         "maxOutputTokens": 2000,
-        "promptCaching": settings.get("promptCaching") != Some(&json!(false)),
+        "promptCaching": true,
     }))
     .map_err(|e| format!("request: {e}"))?;
     let head = input.get("head").and_then(Value::as_str).unwrap_or_default().to_string();

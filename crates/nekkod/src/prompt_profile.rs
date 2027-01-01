@@ -17,11 +17,20 @@ pub struct Choice {
     pub profile: PromptProfile,
     /// Why, for the Context Inspector ("Small: 8k context").
     pub reason: String,
+    pub optimized: bool,
 }
 
 impl Choice {
+    pub fn for_sandbox(mut self, sandbox: bool) -> Self {
+        if sandbox && self.optimized {
+            self.optimized = false;
+            self.reason = "Large: sandbox".into();
+        }
+        self
+    }
+
     pub fn to_json(&self) -> Value {
-        json!({ "profile": self.profile.as_str(), "reason": self.reason })
+        json!({ "profile": self.profile.as_str(), "reason": self.reason, "optimized": self.optimized })
     }
 }
 
@@ -80,21 +89,35 @@ pub fn resolve(
     context_window: Option<f64>,
 ) -> Choice {
     if let Some(profile) = configured(settings, "models", &format!("{provider_id}::{model_id}")) {
-        return Choice { profile, reason: format!("{}: set for this model", label(profile)) };
+        return Choice { optimized: false, profile, reason: format!("{}: set for this model", label(profile)) };
     }
     if let Some(profile) = configured(settings, "providers", provider_id) {
-        return Choice { profile, reason: format!("{}: set for this provider", label(profile)) };
+        return Choice { optimized: false, profile, reason: format!("{}: set for this provider", label(profile)) };
+    }
+    if settings.pointer("/promptProfiles/auto").is_none()
+        && !model_id.is_empty()
+        && !matches!(provider_kind, "claude-code" | "acp-agent")
+    {
+        return Choice { optimized: true, profile: PromptProfile::Large, reason: "Large: Nekko Optimized".into() };
     }
     // Automatic sizing ships off (decision 0095): until the measurement in #2593
     // shows Small beats Medium, only an explicit setting changes a prompt.
     if settings.pointer("/promptProfiles/auto").and_then(Value::as_bool) != Some(true) {
-        return Choice { profile: PromptProfile::Large, reason: "Large: automatic sizing is off".into() };
+        return Choice {
+            optimized: false,
+            profile: PromptProfile::Large,
+            reason: "Large: automatic sizing is off".into(),
+        };
     }
     if model_id.is_empty() {
-        return Choice { profile: PromptProfile::Large, reason: "Large: no model chosen yet".into() };
+        return Choice { optimized: false, profile: PromptProfile::Large, reason: "Large: no model chosen yet".into() };
     }
     if let Some(w) = context_window.filter(|w| *w > 0.0 && *w < SMALL_WINDOW) {
-        return Choice { profile: PromptProfile::Small, reason: format!("Small: {} context", window_label(w)) };
+        return Choice {
+            optimized: false,
+            profile: PromptProfile::Small,
+            reason: format!("Small: {} context", window_label(w)),
+        };
     }
     let model = json!({ "id": model_id, "name": model_id, "providerId": provider_id });
     let tier = auto::tier(&model);
@@ -102,14 +125,14 @@ pub fn resolve(
     let strong = tier >= 5 || matches!(capability.as_deref(), Some("large" | "frontier"));
     let self_hosted = provider_kind.is_empty() || SELF_HOSTED.contains(&provider_kind);
     if strong {
-        return Choice { profile: PromptProfile::Large, reason: "Large: a large model".into() };
+        return Choice { optimized: false, profile: PromptProfile::Large, reason: "Large: a large model".into() };
     }
     if self_hosted && (tier <= 2 || capability.as_deref() == Some("small")) {
-        return Choice { profile: PromptProfile::Small, reason: "Small: a small local model".into() };
+        return Choice { optimized: false, profile: PromptProfile::Small, reason: "Small: a small local model".into() };
     }
     // Cloud models, even the quick ones, have the window and the skill for the working rules.
     let reason = if self_hosted { "Medium: a mid-size local model" } else { "Medium: a cloud model" };
-    Choice { profile: PromptProfile::Medium, reason: reason.into() }
+    Choice { optimized: false, profile: PromptProfile::Medium, reason: reason.into() }
 }
 
 #[cfg(test)]
@@ -127,7 +150,8 @@ mod tests {
             for settings in [json!({}), json!({ "promptProfiles": {} }), json!({ "promptProfiles": { "auto": false } })]
             {
                 let c = resolve(&settings, "p", kind, model, window);
-                assert_eq!((c.profile, c.reason.as_str()), (PromptProfile::Large, "Large: automatic sizing is off"));
+                assert_eq!(c.profile, PromptProfile::Large);
+                assert_eq!(c.optimized, settings.pointer("/promptProfiles/auto").is_none());
             }
         }
     }

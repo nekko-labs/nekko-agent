@@ -39,7 +39,7 @@ async function main() {
   if (!response.ok) throw new Error(`Pricing catalog returned ${response.status}`);
   const { data } = await response.json();
   const snapshot = transformPricingCatalog(data, new Date().toISOString().slice(0, 10));
-  await writeFile(new URL('../packages/shared/src/model-pricing-snapshot.ts', import.meta.url), '// Published standard text-token rates. Refresh with scripts/update-model-pricing.mjs.\nexport const MODEL_PRICING_SNAPSHOT = ' + JSON.stringify(snapshot, null, 2) + ' as const;\n');
+  await writeFile(new URL('../packages/shared/src/model-pricing-snapshot.json', import.meta.url), JSON.stringify(snapshot, null, 2) + '\n');
   console.log(`Saved ${snapshot.models.length} published model rates`);
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

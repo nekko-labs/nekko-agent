@@ -1,19 +1,21 @@
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import React from 'react';
 import type { AppSettings, Profile, SessionSummary } from '@nekko-agent/shared';
-import { activeProfile, addProfilePatch, centreSquare, DEFAULT_PROFILE, deleteProfilePatch, moveChatsToProfile, profileOfChat, profileStatusLine, profilesOf } from './profiles.js';
-import { PROFILE_CATS } from './profileCats.js';
-import { profileShortcutIndex } from './components/profiles/ProfileSwitcher.js';
+import { activeProfile, centreSquare, DEFAULT_PROFILE, deleteProfileWords, moveChatsToProfile, profileOfChat, profileStatusLine, profilesOf, undoMove } from './profiles.js';
+import { useStore } from './store.js';
+import { PROFILE_CATS, PROFILE_CAT_TRAITS, profileCat } from './profileCats.js';
+import { profileShortcutIndex } from './components/profiles/profileDraft.js';
 import { ProfileMark } from './components/profiles/ProfileMark.js';
 
 const work: Profile = { id: 'p_work', name: 'Work', color: 2, icon: { kind: 'cat', id: 'tabler' }, createdAt: 1 };
 const chat = (id: string, extra: Partial<SessionSummary> = {}) => ({ id, title: id, createdAt: 0, updatedAt: 0, messageCount: 1, ...extra }) as SessionSummary;
 
 describe('profiles', () => {
-  it('an install with none has one implicit Personal profile, and adding one writes it out', () => {
+  it('an install with none has one implicit Personal profile', () => {
     expect(profilesOf({} as AppSettings)).toEqual([DEFAULT_PROFILE]);
-    expect(addProfilePatch({} as AppSettings, work).profiles).toEqual([DEFAULT_PROFILE, work]);
   });
 
   it('a chat with no profile, or a deleted one, belongs to the first', () => {
@@ -24,11 +26,12 @@ describe('profiles', () => {
     expect(activeProfile({ profiles: list, activeProfileId: 'p_gone' } as AppSettings).id).toBe('p_personal');
   });
 
-  it('the last profile cannot be deleted, and deleting the active one moves the active', () => {
-    expect(deleteProfilePatch({} as AppSettings, 'p_personal')).toBeNull();
-    const s = { profiles: [DEFAULT_PROFILE, work], activeProfileId: 'p_work' } as AppSettings;
-    expect(deleteProfilePatch(s, 'p_work')).toEqual({ profiles: [DEFAULT_PROFILE], activeProfileId: 'p_personal' });
-    expect(deleteProfilePatch(s, 'p_personal')).toEqual({ profiles: [work] });
+  it('Delete profile says what goes, or where the chats go before profiles have folders', () => {
+    const list = [DEFAULT_PROFILE, work];
+    expect(deleteProfileWords(work, list, 3, true)).toBe('Delete Work? Its 3 chats, settings, saved notes, skills, sign-ins, keys and connectors go with it, and its MCP servers stop. This cannot be undone.');
+    expect(deleteProfileWords(work, list, 0, true)).toMatch(/^Delete Work\? Its settings, saved notes/);
+    expect(deleteProfileWords(work, list, 1, false)).toBe('Delete Work? Its chat moves to Personal.');
+    expect(deleteProfileWords(work, list, 0, false)).toBe('Delete Work? It has no chats.');
   });
 
   it('says what a profile needs in words, counting top-level live chats only', () => {
@@ -37,13 +40,32 @@ describe('profiles', () => {
     expect(profileStatusLine([], new Set(), {}).text).toBe('Idle');
   });
 
-  it('Move to profile takes the sub-agents along', async () => {
-    const setSessionOptions = vi.fn().mockResolvedValue({});
-    vi.stubGlobal('window', { nekko: { setSessionOptions } });
-    await moveChatsToProfile(['a'], 'p_work', [chat('a'), chat('b', { parentSessionId: 'a' }), chat('c', { parentSessionId: 'b' }), chat('x')]);
-    expect(setSessionOptions.mock.calls.map((c) => c[0]).sort()).toEqual(['a', 'b', 'c']);
-    expect(setSessionOptions).toHaveBeenCalledWith('a', { profileId: 'p_work' }, { chatOnly: true });
-    vi.unstubAllGlobals();
+  it('Move to profile goes through the daemon, and Undo moves each chat back with what it dropped', async () => {
+    const moved = { profileId: 'p_work', moved: [
+      { id: 'a', from: 'p_personal', dropped: { workspaceId: 'w1' } },
+      { id: 'b', from: 'p_personal', dropped: {} },
+    ] };
+    const moveSessions = vi.fn().mockResolvedValue(moved);
+    vi.stubGlobal('window', { nekko: { moveSessions } });
+    const refreshSessions = vi.fn(async () => {});
+    const pushToast = vi.fn(() => 't');
+    const prev = useStore.getState();
+    useStore.setState({ refreshSessions, pushToast, settings: { profiles: [DEFAULT_PROFILE, work] } as AppSettings });
+    try {
+      expect(await moveChatsToProfile(['a'], 'p_work', { undo: true })).toEqual(moved);
+      expect(moveSessions).toHaveBeenCalledWith(['a'], 'p_work');
+      expect(refreshSessions).toHaveBeenCalled();
+      const [kind, words, opts] = pushToast.mock.calls[0] as unknown as [string, string, { action: { label: string } }];
+      expect([kind, words, opts.action.label]).toEqual(['info', 'Moved the chat to Work. Add its folders and connectors again there.', 'Undo']);
+      await undoMove(moved);
+      expect(moveSessions).toHaveBeenLastCalledWith(['a', 'b'], 'p_personal', { restore: { a: { workspaceId: 'w1' }, b: {} } });
+      moveSessions.mockRejectedValueOnce(new Error('Stop the chat before moving it to another profile.'));
+      expect(await moveChatsToProfile(['a'], 'p_work')).toBeNull();
+      expect(pushToast).toHaveBeenLastCalledWith('error', 'Stop the chat before moving it to another profile.');
+    } finally {
+      useStore.setState({ refreshSessions: prev.refreshSessions, pushToast: prev.pushToast, settings: prev.settings });
+      vi.unstubAllGlobals();
+    }
   });
 
   it('crops the centred square of a picture', () => {
@@ -60,10 +82,26 @@ describe('profiles', () => {
     expect(profileShortcutIndex(k({ key: '0' }))).toBeNull();
   });
 
-  it('bundles 18 distinct single-colour cats', () => {
-    expect(PROFILE_CATS).toHaveLength(18);
-    expect(new Set(PROFILE_CATS.map((c) => c.id)).size).toBe(18);
-    for (const c of PROFILE_CATS) expect(c.body).not.toMatch(/<script|on\w+=|#[0-9a-f]{3,6}\b/i);
+  it('has 12 cats of its own, each with a name, a trait and something in the profile colour', () => {
+    expect(PROFILE_CATS).toHaveLength(12);
+    for (const key of ['id', 'name', 'trait'] as const) expect(new Set(PROFILE_CATS.map((c) => c[key])).size, key).toBe(12);
+    for (const c of PROFILE_CATS) {
+      expect(c.layers.some((l) => l.color === 'tint'), c.id).toBe(true);
+      expect(PROFILE_CAT_TRAITS, c.id).toContain(c.trait);
+    }
+  });
+
+  it('draws the cat an older icon became, and the first cat for an unknown one', () => {
+    const old = PROFILE_CATS.flatMap((c) => c.was);
+    expect(new Set(old).size).toBe(old.length);
+    expect(old).toHaveLength(18);
+    for (const c of PROFILE_CATS) for (const id of c.was) expect(profileCat(id)).toBe(c);
+    expect(profileCat('from-a-newer-version')).toBe(PROFILE_CATS[0]);
+  });
+
+  it('keeps the drawing the same on desktop, iPhone and Android', () => {
+    const root = fileURLToPath(new URL('../../../../', import.meta.url));
+    execFileSync(process.execPath, [`${root}scripts/build-profile-cats.mjs`, '--check']);
   });
 
   it('draws only an image the app could have made', () => {

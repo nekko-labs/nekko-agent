@@ -10,8 +10,8 @@
 // (dev-signing.cjs), since a local app runs target/release/nekkod too.
 //
 // `--dev` is for `npm run dev`: it builds the `dev-daemon` profile (no LTO,
-// incremental) and stages nothing, because a development app runs the newest
-// build straight out of target/ (findDaemon in engine-process.ts).
+// incremental) and stages nothing. The development app picks the newest
+// local build and on Windows copies it before running it (engine-process.ts).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -112,7 +112,7 @@ if (!existsSync(built)) {
   process.exit(1);
 }
 
-// A development checkout also runs this build straight out of target/release
+// A macOS development checkout can run this build from target/release
 // (findDaemon), so sign it like the dev build before staging the copy. CI
 // packages leave signing to electron-builder (after-pack.cjs, sign-mac.cjs).
 if (!process.env.CI) signDevDaemon(built);
@@ -135,7 +135,9 @@ if (!stageVmHelper([dirname(built), dest]) && process.platform === 'darwin' && p
 // runs a decision model, from Windows itself when it is new enough or from a copy the host
 // downloads then. An older staging run may have left one here; it would be packed, so clear it.
 rmSync(join(dest, 'DirectML.dll'), { force: true });
-const sidecar = /^(lib)?onnxruntime[^/\\]*\.(dll|so(\.\d+)*|dylib)$/;
+//
+// PDFium (crates/nekko-docs/build.rs) sits there too: nekkod reads attached PDFs with it.
+const sidecar = /^(lib)?(onnxruntime[^/\\]*|pdfium)\.(dll|so(\.\d+)*|dylib)$/;
 for (const name of readdirSync(dirname(built))) {
   if (sidecar.test(name)) {
     copyFileSync(join(dirname(built), name), join(dest, name));

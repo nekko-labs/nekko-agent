@@ -17,6 +17,19 @@ export const WORKING_VERBS = [
   'connecting the dots', 'weighing options', 'sketching a plan', 'deliberating',
   'kneading', 'purring over it', 'pouncing on it', 'batting it around', 'chasing the thread',
   'stalking the answer', 'grooming the details', 'whisker-twitching',
+  // Writing and drafting.
+  'scribbling', 'drafting', 'jotting notes', 'polishing a draft', 'sharpening the pencil',
+  'wordsmithing', 'inking it in', 'tidying the prose', 'outlining', 'typing with both paws',
+  // Investigating.
+  'investigating', 'sniffing around', 'following the paw prints', 'digging in', 'dusting for clues',
+  'reading the fine print', 'checking under the couch', 'peeking behind the curtain', 'tracking a lead', 'on the case',
+  // Waiting.
+  'waiting patiently', 'keeping watch', 'perched by the window', 'tail-flicking', 'biding time',
+  'watching the kettle', 'counting whiskers',
+  // Working.
+  'crunching numbers', 'untangling the yarn', 'rolling up sleeves', 'fiddling with the gears', 'assembling the pieces',
+  'on the prowl', 'making biscuits', 'cracking the case', 'herding thoughts', 'chasing the laser dot',
+  'tying up loose ends', 'sorting the yarn bin', 'doing cat math',
 ] as const;
 
 /** A verb chosen by seed, so every row of one turn agrees at a given moment. */

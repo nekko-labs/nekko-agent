@@ -10,6 +10,13 @@ import org.junit.Test
 
 /** Mirrors apps/mobile/src/lib/transcript.test.ts. */
 class TranscriptTest {
+    @Test fun compactionKeepsEmptySummaryAndEventTime() {
+        val message = ChatMessage.from(kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"id":"c","role":"assistant","createdAt":10,"compaction":{"completedAt":20,"summarized":7,"tokensBefore":900,"tokensAfter":120,"estimated":true}}"""
+        ))!!
+        assertEquals(Block.Compaction("c", "", 20L, 7L, 900L, 120L, true), Transcript.fromMessages(listOf(message)).single())
+    }
+
     private fun call(id: String, name: String = "bash", vararg kv: Pair<String, String>) =
         ToolCall(id, name, JsonObject(kv.associate { it.first to JsonPrimitive(it.second) }))
 

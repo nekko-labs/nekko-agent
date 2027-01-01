@@ -195,12 +195,22 @@ pub fn uses_native_effort(model: &str) -> bool {
 
 /// Historical default used only to interpret legacy `normal` settings.
 /// This model-id compatibility rule is not API-derived effort metadata.
+///
+/// Anthropic's effort guide (checked 2026-12-22): Opus 5.6, Opus 5.5, Sonnet
+/// 5.6 and Haiku 5.5 default to `medium`; every other model that takes effort
+/// defaults to `high`.
 pub fn model_default_effort(model: &str) -> EffortLevel {
     if !uses_native_effort(model) {
         return EffortLevel::Normal;
     }
     match parse_claude_model(model) {
-        Some(c) if c.family == Family::Opus && at_least(&c, 5.0, 5.0) => EffortLevel::Medium,
+        Some(c)
+            if (c.family == Family::Opus && at_least(&c, 5.0, 5.0))
+                || (c.family == Family::Sonnet && at_least(&c, 5.0, 6.0))
+                || (c.family == Family::Haiku && at_least(&c, 5.0, 5.0)) =>
+        {
+            EffortLevel::Medium
+        }
         _ => EffortLevel::High,
     }
 }
@@ -614,6 +624,15 @@ mod tests {
         assert_eq!(anthropic_effort("claude-opus-4-6", Some(Xhigh)), Xhigh);
         assert_eq!(anthropic_effort("claude-opus-4-6", Some(Low)), Low);
         assert_eq!(anthropic_effort("claude-opus-4-6", None), High);
+        // Anthropic's effort guide, checked 2026-12-22: these four default to medium.
+        assert_eq!(anthropic_effort("claude-opus-5-6", Some(Normal)), Medium);
+        assert_eq!(anthropic_effort("claude-sonnet-5-6", Some(Normal)), Medium);
+        assert_eq!(anthropic_effort("claude-haiku-5-5", Some(Normal)), Medium);
+        assert_eq!(anthropic_effort("claude-sonnet-5-5", Some(Normal)), High);
+        assert_eq!(anthropic_effort("claude-sonnet-5-6", Some(Max)), Max);
+        assert_eq!(claude_context_window("claude-opus-5-6"), Some(1_000_000));
+        assert_eq!(claude_context_window("claude-sonnet-5-6"), Some(1_000_000));
+        assert_eq!(claude_context_window("anthropic.claude-sonnet-5-6"), Some(1_000_000));
     }
 
     #[test]
@@ -624,11 +643,13 @@ mod tests {
             "claude-fable-5-1",
             "claude-fable-5",
             "claude-mythos-5-2",
+            "claude-opus-5-6",
             "claude-opus-5-5",
             "claude-opus-5",
             "claude-opus-4-8",
             "claude-opus-4-7",
             "claude-opus-4-6",
+            "claude-sonnet-5-6",
             "claude-sonnet-5-5",
             "claude-sonnet-5",
             "claude-sonnet-4-6",

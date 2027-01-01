@@ -23,8 +23,9 @@ use nekko_acp as acp;
 use std::sync::atomic::AtomicUsize;
 use std::time::Instant;
 
-/// A chat's app process is ended after this long without a turn.
-pub const IDLE_REAP: Duration = Duration::from_secs(15 * 60);
+/// A chat's app process is ended after this long without a turn (short, as
+/// for Claude Code: a live process only saves the next turn's launch).
+pub const IDLE_REAP: Duration = Duration::from_secs(5 * 60);
 const REAP_EVERY: Duration = Duration::from_secs(60);
 /// How long Stop waits for the app to answer `session/cancel` before its process tree is ended.
 const CANCEL_GRACE: Duration = Duration::from_secs(5);
@@ -70,7 +71,7 @@ impl AgentApps {
         slot.lock_owned().await
     }
 
-    /// End a chat's app (the chat was deleted, or the daemon is stopping).
+    /// End a chat's app (the chat was deleted or archived, or the daemon is stopping).
     pub async fn close(&self, session_id: &str) {
         let slot = lock(&self.slots).remove(session_id);
         if let Some(slot) = slot {
@@ -169,6 +170,32 @@ pub fn list_apps() -> Value {
     )
 }
 
+/// `acp:signIn`: whether an installed app is signed in, by asking it (see
+/// `nekko_acp::sign_in_state`). Answers `{ installed, signedIn, message? }`;
+/// `signedIn` is null when the app could not be asked.
+pub async fn sign_in_status(app_id: &str) -> Value {
+    let Some(app) = acp::app(app_id) else {
+        return json!({ "installed": false, "signedIn": null, "message": "Nekko does not know that app." });
+    };
+    if acp::which(app.bin).is_none() {
+        return json!({ "installed": false, "signedIn": false });
+    }
+    // A folder of Nekko's own, so the probe's empty session never lands in a project's history.
+    let cwd = std::env::temp_dir().join("nekko-sign-in-check");
+    if let Err(e) = std::fs::create_dir_all(&cwd) {
+        return json!({ "installed": true, "signedIn": null, "message": e.to_string() });
+    }
+    let launch = acp::Launch { command: app.command.iter().map(|s| s.to_string()).collect(), cwd, env: Vec::new() };
+    match tokio::time::timeout(std::time::Duration::from_secs(60), acp::sign_in_state(app.name, launch)).await {
+        Ok(acp::SignIn::SignedIn) => json!({ "installed": true, "signedIn": true }),
+        Ok(acp::SignIn::SignedOut) => json!({ "installed": true, "signedIn": false }),
+        Ok(acp::SignIn::Failed(e)) => json!({ "installed": true, "signedIn": null, "message": e }),
+        Err(_) => {
+            json!({ "installed": true, "signedIn": null, "message": format!("{} did not answer in time.", app.name) })
+        }
+    }
+}
+
 // ---- What the app asks of Nekko ----
 
 struct HostInner {
@@ -235,8 +262,10 @@ fn decide_input(kind: &str, call: &Value) -> (String, Value) {
 impl ChatHost {
     fn guardrails(&self) -> Vec<nekko_tools::GuardrailRule> {
         self.0
-            .turns
+            .shared
+            .stores
             .settings
+            .store
             .get()
             .get("guardrails")
             .cloned()
@@ -265,6 +294,13 @@ impl ChatHost {
         });
         let kind = str_at(&tool_call, "kind").unwrap_or("other");
         let (tool, input) = decide_input(kind, &call);
+        // The protocol's answer has no room for the reason: the app is told only that it may not.
+        if let Some(command) = str_at(&input, "command")
+            && crate::simulators::refuse(&self.0.shared.session_id, command).await.is_some()
+        {
+            self.audit(&tool, &input, "denied", json!({ "via": "simulators" }));
+            return Ok(outcome(false, &options));
+        }
         let mode = self.0.turns.live_mode(&self.0.shared).await;
         let roots = self.roots();
         let decision = crate::harness::decide_as(self.0.app.name, &mode, &tool, &input, &self.guardrails(), &roots);
@@ -281,10 +317,22 @@ impl ChatHost {
                 self.ask(&call, &reason, severity, &folders).await
             }
         };
+        // The protocol's answer has no room for the reason here either.
+        let allow = allow && !self.controls_a_refused_app(&tool, &input).await;
         if allow && kind == "execute" {
             self.0.execute_grants.fetch_add(1, Ordering::SeqCst);
         }
         Ok(outcome(allow, &options))
+    }
+
+    /// Whether the command controls a Mac app the person did not allow (app_control.rs).
+    async fn controls_a_refused_app(&self, tool: &str, input: &Value) -> bool {
+        let Some(command) = str_at(input, "command").filter(|c| !c.is_empty()) else { return false };
+        let no = self.0.turns.app_control_refusal(&self.0.shared, "bash", command, Some(self.0.app.id)).await;
+        if no.is_some() {
+            self.audit(tool, input, "denied", json!({ "via": "system permission" }));
+        }
+        no.is_some()
     }
 
     /// The folders the chat may reach now: the settings' folders as they stand,
@@ -330,7 +378,8 @@ impl ChatHost {
     }
 
     /// `fs/read_text_file` and `fs/write_text_file`: a path outside the chat's
-    /// folders is asked about first (see `folder_gate`). A write may not change git configuration.
+    /// folders is asked about first (see `folder_gate`), and so is a write to a
+    /// file programs run commands from. A write may not change git configuration.
     async fn fs(&self, params: &Value, write: bool) -> Result<Value, acp::RpcError> {
         let path = str_at(params, "path").unwrap_or_default().to_string();
         let tool = if write { "write_file" } else { "read_file" };
@@ -344,6 +393,20 @@ impl ChatHost {
             }
             Ok(())
         };
+        if write
+            && !nekko_tools::gitguard::touches_git_config(&path)
+            && let Some(why) = nekko_tools::gitguard::runs_later(&path)
+            && self.0.turns.live_mode(&self.0.shared).await != "yolo"
+        {
+            let call = json!({
+                "id": format!("write_{}", crate::harness::new_token()), "name": tool, "input": { "path": path },
+                "executedBy": self.0.app.id,
+            });
+            let reason = format!("{} wants to change {path}: {why}.", self.0.app.name);
+            if !self.ask(&call, &reason, "high", &[]).await {
+                return Err(rpc_denied("The user did not allow this change."));
+            }
+        }
         if write { acp::write_text_file(params, &check) } else { acp::read_text_file(params, &check) }
     }
 
@@ -355,7 +418,7 @@ impl ChatHost {
         let _resolved =
             Resolved { shared: self.0.shared.clone(), call_id: str_at(call, "id").unwrap_or_default().to_string() };
         if folders.is_empty() {
-            return self.0.turns.ask_approval(&self.0.shared, call, reason, &json!(severity), false).await;
+            return self.0.turns.ask_approval(&self.0.shared, call, reason, &json!(severity), false, None).await;
         }
         let granted = self.0.turns.request_folder_approval(&self.0.shared, call, reason).await;
         if granted {
@@ -409,6 +472,9 @@ impl ChatHost {
             .unwrap_or_default();
         let line = std::iter::once(command.to_string()).chain(args.iter().cloned()).collect::<Vec<_>>().join(" ");
 
+        if let Some(no) = crate::simulators::refuse(&self.0.shared.session_id, &line).await {
+            return Err(rpc_denied(&no));
+        }
         // The user already allowed a command through the app's permission request, or the mode decides.
         let granted =
             self.0.execute_grants.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok();
@@ -433,6 +499,9 @@ impl ChatHost {
             if !allowed {
                 return Err(rpc_denied("The user did not allow this command."));
             }
+        }
+        if let Some(no) = self.0.turns.app_control_refusal(&self.0.shared, "bash", &line, Some(self.0.app.id)).await {
+            return Err(rpc_denied(&no));
         }
 
         let path = acp::which(command).map_or_else(|| command.to_string(), |p| p.to_string_lossy().into_owned());
@@ -582,9 +651,16 @@ impl acp::Host for ChatHost {
 
 // ---- The turn ----
 
+/// How Nekko draws an app's reply, on each message as Claude Code's design note
+/// is: the app keeps its own system prompt, so this is the only place to say it.
+fn chat_note() -> String {
+    format!("Nekko chat note: {} {}", nekko_context::CHOICES_RULE, nekko_context::SECURE_RUN_RULE)
+}
+
 /// The prompt: the user's message, with attached files the app has not been
-/// given yet first.
-fn prompt(user: &Value, images: bool, attachments: Option<&str>) -> Vec<Value> {
+/// given yet first, and the chat note last (`note`: not for a slash command or a
+/// message to translate).
+fn prompt(user: &Value, images: bool, attachments: Option<&str>, note: bool) -> Vec<Value> {
     let mut blocks = acp::prompt_blocks(user, images);
     if let Some(block) = attachments {
         let files = format!("Files the user attached to this chat:\n\n{block}");
@@ -597,6 +673,9 @@ fn prompt(user: &Value, images: bool, attachments: Option<&str>) -> Vec<Value> {
             Some(b) => b["text"] = json!(files),
             None => blocks.push(json!({ "type": "text", "text": files })),
         }
+    }
+    if note {
+        blocks.push(json!({ "type": "text", "text": chat_note() }));
     }
     blocks
 }
@@ -628,7 +707,7 @@ impl Turns {
         workspaces: &[Value],
         opts: &Value,
         provider: &Value,
-        after_lost: bool,
+        carry_on: Option<CarryOn>,
     ) {
         let session_id = shared.session_id.clone();
         let mut history: Vec<Value> =
@@ -663,6 +742,8 @@ impl Turns {
         let mut slot = self.agent_apps.take(&session_id).await;
         let launched = Launched { app: app.id.into(), cwd: cwd.clone() };
         let reuse = slot.launched.as_ref() == Some(&launched) && slot.agent.as_mut().is_some_and(|a| a.alive());
+        // Whether the app's session is the one this chat's last reply ran in.
+        let mut held = reuse;
         if !reuse {
             slot.agent = None;
             let stored = {
@@ -675,7 +756,19 @@ impl Turns {
                 command: app.command.iter().map(|s| s.to_string()).collect(),
                 cwd: cwd.clone(),
                 // Read-only git in the app's shell must not run programs repository configuration names.
-                env: nekko_tools::gitguard::agent_git_env(),
+                // What it starts names this chat, even once orphaned (owners::CHAT_ENV).
+                // None of the app's own variables (`NEKKO_*`) reach the app or its shell.
+                env: {
+                    let mut env = nekko_tools::procenv::harness_launch_env(None);
+                    env.extend(nekko_tools::gitguard::agent_git_env());
+                    // Its temp folder under the profile's `scratch` (#5400).
+                    env.extend(nekko_tools::procenv::chat_tmp_env(
+                        shared.stores.scope.dir().to_str(),
+                        Some(session_id.as_str()),
+                    ));
+                    env.push((nekko_tools::owners::CHAT_ENV.into(), Some(session_id.to_string())));
+                    env
+                },
             };
             let caps = acp::ClientCaps { fs: true, terminal: self.agent_apps.terminals.get().is_some() };
             // Starting can take a while (an adapter fetched through npx): Stop ends the wait.
@@ -685,6 +778,7 @@ impl Turns {
             };
             match started {
                 Ok(agent) => {
+                    held = stored.as_deref() == Some(agent.session_id.as_str());
                     nekko_tools::owners::note_chat(agent.pid(), Some(&session_id), Some(app.name));
                     slot.base_mode = agent.modes.as_ref().and_then(|m| str_at(m, "currentModeId")).map(str::to_string);
                     slot.in_plan = false;
@@ -757,10 +851,14 @@ impl Turns {
         }
         let Some(agent) = slot.agent.as_mut() else { return };
 
-        // Continue after the internet cut the reply off: the app's session
+        // Continue after the internet cut the reply off, or a Stop: the app's session
         // already holds the prompt and every tool that finished, so it is told
         // to carry on rather than sent the prompt again (as for Claude Code).
-        let user = if after_lost { json!({ "role": "user", "content": CONTINUE_AFTER_LOST }) } else { user };
+        let carry_on = carry_on.and_then(|c| c.message(held));
+        let user = match carry_on {
+            Some(text) => json!({ "role": "user", "content": text }),
+            None => user,
+        };
         let command = str_at(&user, "content").is_some_and(|s| s.trim_start().starts_with('/'));
         let (attachments, attached_seen) = if command {
             (None, Vec::new())
@@ -768,8 +866,10 @@ impl Turns {
             let s = lock(session);
             claude_attachments(&s, &agent.session_id)
         };
+        let framed = nekko_js::interpret::framed(&user);
+        let note = !command && carry_on.is_none() && framed.is_none();
         let input = acp::TurnInput {
-            prompt: prompt(&user, agent.takes_images(), attachments.as_deref()),
+            prompt: prompt(framed.as_ref().unwrap_or(&user), agent.takes_images(), attachments.as_deref(), note),
             cancel: &shared.cancel,
             steering: &shared.steering,
             cancel_grace: CANCEL_GRACE,
@@ -865,6 +965,15 @@ impl Turns {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn sign_in_status_names_only_apps_in_the_table() {
+        let unknown = sign_in_status("not-an-app").await;
+        assert_eq!(unknown["installed"], json!(false));
+        assert_eq!(unknown["signedIn"], Value::Null);
+        // The launch is the table's, with Google's telemetry off.
+        assert_eq!(acp::app("antigravity").unwrap().command, ["agy", "acp", "--disable-telemetry"]);
+    }
+
     #[test]
     fn an_answer_picks_a_one_time_option_never_a_standing_grant() {
         let options = vec![
@@ -935,11 +1044,23 @@ mod tests {
     #[test]
     fn attachments_go_before_the_message() {
         let user = json!({ "content": "look at this" });
-        let blocks = prompt(&user, false, Some("# File: a.txt\nhi"));
+        let blocks = prompt(&user, false, Some("# File: a.txt\nhi"), false);
         assert_eq!(blocks.len(), 1);
         assert_eq!(
             blocks[0]["text"],
             "Files the user attached to this chat:\n\n# File: a.txt\nhi\n\n---\n\nlook at this"
         );
+    }
+
+    #[test]
+    fn the_chat_note_tells_the_app_about_reply_choices_after_the_message() {
+        let user = json!({ "content": "tidy up" });
+        let blocks = prompt(&user, false, None, true);
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0]["text"], "tidy up");
+        let note = blocks[1]["text"].as_str().unwrap();
+        assert!(note.starts_with("Nekko chat note: ") && note.contains(nekko_context::CHOICES_RULE), "{note}");
+        // A slash command goes as typed.
+        assert_eq!(prompt(&json!({ "content": "/compact" }), false, None, false).len(), 1);
     }
 }

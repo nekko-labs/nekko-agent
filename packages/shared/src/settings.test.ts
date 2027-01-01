@@ -7,12 +7,14 @@ describe('command wall settings schema', () => {
     expect(legacy.layout).toBeUndefined();
   });
   it('exports reusable layout and dock defaults', () => {
-    expect(DEFAULT_WALL_LAYOUT).toEqual({ mode: 'focus', cols: 3, rows: 2, fixedGrid: false });
+    expect(DEFAULT_WALL_LAYOUT).toEqual({ mode: 'focus', fixedGrid: false });
     expect(DEFAULT_MONITORS_DOCK.side).toBe('right');
     expect(DEFAULT_MONITORS_DOCK.show).toBe(true);
     expect(DEFAULT_MONITORS_DOCK.minimized).toEqual({
-      running: false, utilization: false, budget: false, hardware: false,
+      running: false, utilization: false, budget: false, hardware: false, git: false,
     });
+    // Git (#4240) comes last.
+    expect(DEFAULT_MONITORS_DOCK.monitorOrder?.at(-1)).toBe('git');
     // Running (which took in Local models and Automations on 2026-12-03) leads, Hardware under it.
     expect(DEFAULT_MONITORS_DOCK.monitorOrder?.[0]).toBe('running');
     expect(DEFAULT_MONITORS_DOCK.monitorOrder?.[1]).toBe('hardware');
@@ -31,11 +33,13 @@ describe('settings backups', () => {
     connectors: [{ kind: 'github', connected: true, token: 'ghp_1' }],
     mcpServers: [{ id: 'm', name: 'M', command: '', args: [], enabled: true, url: 'http://x', token: 'mt' }],
     apiServer: { enabled: true, token: 'api' },
+    messaging: { telegram: { enabled: true, botToken: '123:abc', allowedChatIds: ['42'] } },
   };
 
   it('exports no key or token', () => {
     const backup = withoutSecrets(settings);
-    expect(JSON.stringify(backup)).not.toMatch(/hf_x|sk-1|ghp_1|"mt"|"api"/);
+    expect(JSON.stringify(backup)).not.toMatch(/hf_x|sk-1|ghp_1|"mt"|"api"|123:abc/);
+    expect(backup.messaging.telegram).toEqual({ enabled: true, allowedChatIds: ['42'] });
     expect(backup.providers.map((p) => p.id)).toEqual(['p1', 'p2']);
     expect(settings.providers[0].apiKey).toBe('sk-1');
   });
@@ -60,5 +64,12 @@ describe('updateChecks', () => {
 
   it('keeps the switch off once turned off', () => {
     expect(updateChecks({ ...base, updates: { whatsNew: false } }).whatsNew).toBe(false);
+  });
+
+  it('updates from the weekly stable channel unless nightly is chosen', () => {
+    expect(updateChecks(base).channel).toBe('stable');
+    expect(updateChecks({ ...base, updates: { channel: 'nightly' } }).channel).toBe('nightly');
+    // An unknown value from an older or hand-edited settings file is stable.
+    expect(updateChecks({ ...base, updates: { channel: 'beta' as never } }).channel).toBe('stable');
   });
 });

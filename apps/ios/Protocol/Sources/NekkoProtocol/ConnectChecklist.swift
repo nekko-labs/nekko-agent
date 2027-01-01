@@ -35,13 +35,13 @@ public enum ConnectChecklist {
     }
 
     /// The checklist until the first message is sent and while a row is left; after it,
-    /// the note only when no computer, folder or git provider is connected. Closing hides both.
+    /// the note only when none of the rows are connected. Closing hides both.
     public static func shown(computer: String?, folder: String?, git: String?, tasks: String?,
                              sentBefore: Bool, closed: Bool) -> Shown {
         guard !closed else { return .nothing }
         let all = rows(computer: computer, folder: folder, git: git, tasks: tasks)
         if !sentBefore { return all.allSatisfy(\.isDone) ? .nothing : .checklist(all) }
-        return computer == nil && folder == nil && git == nil ? .note : .nothing
+        return all.contains(where: \.isDone) ? .nothing : .note
     }
 
     /// Whether someone has sent a message before: a chat anywhere with an exchange.

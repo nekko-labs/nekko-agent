@@ -21,6 +21,11 @@ final class CloudSyncTests: XCTestCase {
     final class FakeCloud: CloudHTTP, @unchecked Sendable {
         var account = "acct-1"
         var plan = "pro"
+        var displayName: String?
+        /// The profile's look and its revision (0: nobody chose one).
+        var look: JSONValue = .null
+        var lookRev: Int64 = 0
+        var profileReads = 0
         var keyrings: [UInt32: (recovery: String, wraps: [String: String])] = [:]
         var devices: [(id: String, publicKey: String, label: String, joinTag: String?)] = []
         var objects: [(collection: String, objectId: String, revision: Int64, keyId: UInt32, blob: String, seq: Int64)] = []
@@ -32,6 +37,11 @@ final class CloudSyncTests: XCTestCase {
         var proofs: [UInt32: String] = [:]
         var proven: UInt32?
         var sessions = 0
+        /// The account's feature switches, as `/v1/auth/me` answers them.
+        var features: JSONValue = .object([:])
+        var previewBatches: [Int] = []
+        var previewPayloads = 0
+        var omitPreviewBatch = false
         /// Change an answer before the phone sees it: (method, path, body).
         var rewrite: ((String, String, inout JSONValue) -> Void)?
         let lock = NSLock()
@@ -75,6 +85,9 @@ final class CloudSyncTests: XCTestCase {
                 return (201, .object(["token": .string("nk_test_\(sessions)"), "account": me()]))
             case ("GET", "/v1/auth/me"):
                 return (200, .object(["account": me()]))
+            case ("GET", "/v1/account/profile"):
+                profileReads += 1
+                return (200, ["displayName": displayName.map(JSONValue.string) ?? .null, "look": look, "lookRev": .int(lookRev)])
             case ("GET", "/v1/sync/state"):
                 let ds: [JSONValue] = devices.map {
                     .object(["id": .string($0.id), "publicKey": .string($0.publicKey), "label": .string($0.label), "revokedAt": .null,
@@ -96,7 +109,19 @@ final class CloudSyncTests: XCTestCase {
             case ("GET", "/v1/sync/pull"):
                 let since = Int64(q.first { $0.name == "since" }?.value ?? "0") ?? 0
                 let page = objects.filter { $0.seq > since }.sorted { $0.seq < $1.seq }
-                return (200, .object(["objects": .array(page.map(wire)), "next": .int(page.last?.seq ?? since), "more": .bool(false)]))
+                let deferred = q.contains { $0.name == "previews" && $0.value == "defer" }
+                let rows = page.map { record -> JSONValue in
+                    let row = wire(record)
+                    guard record.collection == "library-preview", case .object(var fields) = row else { return row }
+                    if deferred { fields.removeValue(forKey: "blob") } else { previewPayloads += 1 }
+                    return .object(fields)
+                }
+                return (200, .object(["objects": .array(rows), "next": .int(page.last?.seq ?? since), "more": .bool(false), "previewBatches": .bool(deferred)]))
+            case ("POST", "/v1/sync/previews"):
+                let ids = b["objectIds"]?.array?.compactMap { $0.string } ?? []
+                previewBatches.append(ids.count)
+                let found = objects.filter { !omitPreviewBatch && $0.collection == "library-preview" && ids.contains($0.objectId) }
+                return (200, .object(["objects": .array(found.map(wire))]))
             case ("POST", "/v1/sync/push"):
                 guard proven != nil, proven == keyrings.keys.max() else { return (403, .object(["error": .string("needs-synced-device")])) }
                 var results: [JSONValue] = []
@@ -144,7 +169,8 @@ final class CloudSyncTests: XCTestCase {
         }
 
         func me() -> JSONValue {
-            .object(["id": .string(account), "email": .string("ada@example.com"), "plan": .string(plan), "canSync": .bool(plan != "free")])
+            .object(["id": .string(account), "email": .string("ada@example.com"), "plan": .string(plan), "canSync": .bool(plan != "free"),
+                      "features": features, "lookRev": .int(lookRev)])
         }
     }
 
@@ -201,6 +227,51 @@ final class CloudSyncTests: XCTestCase {
     }
 
     func text(_ p: CloudSync, _ id: String) -> String? { p.chats.first { $0.id == id }?.messages.first?.text }
+
+    func testGreetingUsesOnlyTheCurrentProfilesName() async throws {
+        let fake = FakeCloud()
+        let cloud = phone(fake)
+        fake.displayName = "  Casey Example  "
+        let signedOut = try await cloud.fetchGreetingName()
+        XCTAssertNil(signedOut)
+        try await cloud.finishSignIn(accessToken: "fixture")
+        let named = try await cloud.fetchGreetingName()
+        XCTAssertEqual(named, "Casey")
+        fake.displayName = "  \n "
+        let blank = try await cloud.fetchGreetingName()
+        XCTAssertNil(blank, "The app must not fall back to the email address")
+        fake.displayName = nil
+        let absent = try await cloud.fetchGreetingName()
+        XCTAssertNil(absent)
+    }
+
+    func testTheProfilesLookFollowsTheAccount() async throws {
+        let fake = FakeCloud()
+        let secrets = MemorySecrets()
+        let cloud = phone(fake, secrets: secrets)
+        XCTAssertNil(cloud.look)
+        try await cloud.finishSignIn(accessToken: "fixture")
+        XCTAssertEqual(cloud.look, .first)
+        XCTAssertEqual(fake.profileReads, 0, "Nobody chose a look: nothing to read")
+
+        fake.look = .object(["name": .string("Work"), "color": .int(3), "icon": .object(["kind": .string("cat"), "id": .string("sumi")])])
+        fake.lookRev = 1
+        try await cloud.refresh()
+        XCTAssertEqual(cloud.look, ProfileLook(name: "Work", color: 0x4B98E0, icon: .cat("sumi")))
+        try await cloud.refresh()
+        XCTAssertEqual(fake.profileReads, 1, "Read once for each change")
+        XCTAssertEqual(phone(fake, secrets: secrets).look?.name, "Work", "Shown from launch")
+
+        fake.look = .object(["name": .string("Me"), "color": .string("#a0b1c2"),
+                             "icon": .object(["kind": .string("image"), "dataUrl": .string("data:image/webp;base64,AAAA")])])
+        fake.lookRev = 2
+        try await cloud.refresh()
+        XCTAssertEqual(cloud.look, ProfileLook(name: "Me", color: 0xA0B1C2, icon: .picture(Data([0, 0, 0]))))
+
+        await cloud.signOut()
+        XCTAssertNil(cloud.look)
+        XCTAssertNil(secrets.get("cloud.look"))
+    }
 
     func testSignInThenRestoreWithTheRecoveryKeyReadsTheChats() async throws {
         let fake = FakeCloud()
@@ -632,6 +703,40 @@ final class CloudSyncTests: XCTestCase {
         clock.advance(60)
         counting.reset()
         return (p, counting, clock)
+    }
+
+    func testPullRejectsNonadvancingPagesWithoutCompletingLibraryBackfill() async throws {
+        for empty in [false, true] {
+            let (p, http, _) = try await syncedPhone()
+            http.fake.features = .object(["library-cloud": .bool(true)])
+            var pullCount = 0
+            http.fake.rewrite = { _, path, body in
+                guard path == "/v1/sync/pull", case .object(var page) = body else { return }
+                pullCount += 1
+                // Let an extra request finish normally so a regression can't hang the test.
+                guard pullCount <= 2 else { return }
+                page["more"] = .bool(true)
+                if pullCount == 2, !empty {
+                    // The normal second page is empty, with next equal to the requested cursor.
+                    page["objects"] = .array([.object(["seq": page["next"] ?? .null])])
+                }
+                body = .object(page)
+            }
+
+            do {
+                try await p.sync()
+                XCTFail("Expected the nonadvancing page to fail sync (empty: \(empty))")
+            } catch let error as CloudError {
+                XCTAssertEqual(error.message, "Nekko Cloud sync did not advance. Try again.")
+            }
+            XCTAssertEqual(http.count("/v1/sync/pull"), 2)
+            XCTAssertEqual(p.phase, .error)
+            XCTAssertFalse(p.libraryLoaded)
+
+            http.fake.rewrite = nil
+            try await p.sync()
+            XCTAssertTrue(p.libraryLoaded)
+        }
     }
 
     func testOverlappingSyncsShareOneRun() async throws {

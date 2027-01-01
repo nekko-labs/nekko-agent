@@ -36,7 +36,7 @@ pub mod proc;
 pub mod turn;
 pub mod wire;
 
-pub use agent::{Agent, AgentInfo, ClientCaps, PROTOCOL_VERSION, Started};
+pub use agent::{Agent, AgentInfo, ClientCaps, PROTOCOL_VERSION, SignIn, Started, sign_in_state};
 pub use catalog::{APPS, AppDef, Unattended, app, uses_adapter};
 pub use fs::{read_text_file, write_text_file};
 pub use map::{Mapped, Mapper, Outcome, TurnEnd, USER_STOPPED};

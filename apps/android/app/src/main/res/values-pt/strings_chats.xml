@@ -35,7 +35,7 @@
     <string name="chats_notify_preview_desc">Prévia: uma aprovação com Negar e uma resposta concluída.</string>
     <string name="chats_notify_needs_approval">Precisa da sua aprovação</string>
     <string name="chats_notify_reply_ready">Resposta pronta</string>
-    <string name="chats_notify_preview_text">%1$s · Abra o Nekko para ver.</string>
+    <string name="chats_notify_preview_text">%1$s · Abra o Nekko para ver</string>
     <string name="chats_notify_footer">As notificações dizem só o que aconteceu, nunca o que seus chats dizem. Você pode alterá-las em Configurações.</string>
     <string name="chats_notify_now">Nekko Agent · agora</string>
     <string name="chats_deny">Negar</string>
@@ -86,6 +86,7 @@
     <string name="chats_archive">Arquivar</string>
     <string name="chats_chat_actions">Ações do chat</string>
     <string name="chats_pinned">Fixado</string>
+    <string name="chats_incognito">Chat anônimo</string>
     <string name="chats_working">Em andamento</string>
     <string name="chats_prompts_waiting_one">1 prompt aguardando envio</string>
     <string name="chats_prompts_waiting_other">%1$d prompts aguardando envio</string>
@@ -120,7 +121,6 @@
     <string name="chats_group_status">Status</string>
     <string name="chats_group_date">Data</string>
     <string name="chats_group_none">Nenhum</string>
-    <string name="chats_sort_manual">Manual</string>
     <string name="chats_sort_updated">Última atualização</string>
     <string name="chats_sort_name">Nome</string>
     <string name="chats_move_up">Mover %1$s para cima</string>
@@ -149,6 +149,7 @@
     <string name="chats_change_this_failed">Não foi possível alterar este chat.</string>
     <string name="chats_archive_this_failed">Não foi possível arquivar este chat.</string>
     <string name="chats_chat_empty">Peça ao seu computador para fazer algo. Ele pode usar suas pastas, ferramentas e modelos.</string>
+    <string name="chats_scroll_to_latest">Ir para a última mensagem</string>
     <string name="chats_omitted_one">1 mensagem anterior está no computador.</string>
     <string name="chats_omitted_other">%1$d mensagens anteriores estão no computador.</string>
     <string name="chats_tokens_per_second">%1$s tokens/s</string>
@@ -273,4 +274,7 @@
     <!-- New chat as a composer (#2459). -->
     <string name="chats_photo_unreadable">Não foi possível ler essa imagem.</string>
     <string name="chats_choose_model">Escolher um modelo</string>
+    <string name="chats_load_earlier">Carregar mensagens anteriores</string>
+    <string name="chats_loading_earlier">Carregando mensagens anteriores…</string>
+    <string name="chats_retry_earlier">Tentar novamente</string>
 </resources>

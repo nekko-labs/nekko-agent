@@ -15,6 +15,7 @@ use crate::hub::Hub;
 use nekko_oauth as o;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+#[cfg(test)]
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -84,8 +85,24 @@ fn arg_str(args: &[Value], i: usize) -> String {
 }
 
 impl OAuth {
+    /// The flat layout's sign-ins in `dir` (tests).
+    #[cfg(test)]
     pub fn new(
         dir: PathBuf,
+        settings: Arc<nekko_settings::SettingsStore>,
+        accounts: Arc<crate::accounts::Accounts>,
+        hub: Hub,
+        sign_in: bool,
+        endpoints: Endpoints,
+    ) -> Arc<Self> {
+        let (machine, scope) = (crate::profiles::MachineDir::new(&dir), crate::profiles::ProfileScope::flat(&dir));
+        Self::open(&machine, &scope, settings, accounts, hub, sign_in, endpoints)
+    }
+
+    /// `scope`'s sign-ins: its `tokens.json` and the tokens in its vault namespace.
+    pub fn open(
+        machine: &crate::profiles::MachineDir,
+        scope: &crate::profiles::ProfileScope,
         settings: Arc<nekko_settings::SettingsStore>,
         accounts: Arc<crate::accounts::Accounts>,
         hub: Hub,
@@ -97,7 +114,7 @@ impl OAuth {
         #[cfg(test)]
         let http = http.https_only(false);
         Arc::new(OAuth {
-            tokens: crate::keys::tokens(&dir),
+            tokens: crate::keys::tokens(machine, scope),
             settings,
             accounts,
             hub,
@@ -176,6 +193,11 @@ impl OAuth {
         };
         let token = self.tokens.get(&key);
         o::status(&key, token.as_ref(), if token.is_some() { "success" } else { "missing" }, None, o::now_ms())
+    }
+
+    /// The email a signed-in provider uses, from the saved sign-in.
+    pub fn account_email(&self, provider_id: &str) -> Option<String> {
+        self.provider_status(provider_id).get("accountEmail").and_then(Value::as_str).map(str::to_string)
     }
 
     async fn begin(self: &Arc<Self>, provider: &str) -> Result<Value, String> {
@@ -465,20 +487,26 @@ impl OAuth {
         }
         let gate = lock(&self.renewing).entry(key.to_string()).or_default().clone();
         let _held = gate.lock().await;
-        let token =
-            self.tokens.get(key).ok_or_else(|| format!("No subscription token found for {key}. Sign in again."))?;
+        let token = self.tokens.get(key).ok_or(o::SUBSCRIPTION_SIGN_IN_REQUIRED)?;
         let access = token.get("accessToken").cloned().unwrap_or(Value::Null);
         let expires_at = o::token_expires_at(&token).filter(|e| nekko_js::truthy_number(*e));
-        if !force && expires_at.is_some_and(|e| e - 60_000.0 > o::now_ms()) {
+        let has_refresh = nekko_js::truthy(token.get("refreshToken"));
+        let chatgpt = token.get("provider").and_then(Value::as_str) == Some("chatgpt");
+        // Without a refresh token, a ChatGPT access token still works until its actual expiry.
+        let margin = if chatgpt && !has_refresh { 0.0 } else { 60_000.0 };
+        if !force && expires_at.is_some_and(|e| e - margin > o::now_ms()) {
             return Ok(access);
         }
-        let has_refresh = nekko_js::truthy(token.get("refreshToken"));
-        // An OpenRouter sign-in is a permanent API key: nothing to renew.
+        // OpenRouter has a permanent key; some imported ChatGPT tokens have no known expiry.
         if expires_at.is_none() && !has_refresh {
             return Ok(access);
         }
         if !has_refresh {
-            return Err(format!("Subscription session expired for {key}. Sign in again."));
+            return Err(if chatgpt {
+                o::SUBSCRIPTION_SIGN_IN_REQUIRED.into()
+            } else {
+                format!("Subscription session expired for {key}. Sign in again.")
+            });
         }
         let obtained_at = o::now_ms();
         let (ok, status, text) = self.post(&o::refresh_request(&token)?).await?;

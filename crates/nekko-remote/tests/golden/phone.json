@@ -2730,7 +2730,64 @@
     "voice": {
      "enabled": true,
      "language": "en"
-    }
+    },
+    "experimental": {
+     "newAutomations": true
+    },
+    "savedModes": [
+     {
+      "id": "cloud",
+      "name": "Cloud only",
+      "icon": "cloud",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "cloud",
+       "offline": false
+      }
+     },
+     {
+      "id": "fusion",
+      "name": "Fusion",
+      "icon": "route",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "fusion",
+       "offline": false
+      }
+     },
+     {
+      "id": "local",
+      "name": "Local only",
+      "icon": "laptop",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "local",
+       "offline": true
+      }
+     },
+     {
+      "id": "risky-business",
+      "name": "Risky business",
+      "icon": "box",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "sandbox",
+       "incognito": false,
+       "mode": "ask",
+       "offline": true
+      }
+     }
+    ],
+    "agentTone": "Default"
    }
   },
   {
@@ -2765,7 +2822,64 @@
     "voice": {
      "enabled": true,
      "language": "en"
-    }
+    },
+    "experimental": {
+     "newAutomations": true
+    },
+    "savedModes": [
+     {
+      "id": "cloud",
+      "name": "Cloud only",
+      "icon": "cloud",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "cloud",
+       "offline": false
+      }
+     },
+     {
+      "id": "fusion",
+      "name": "Fusion",
+      "icon": "route",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "fusion",
+       "offline": false
+      }
+     },
+     {
+      "id": "local",
+      "name": "Local only",
+      "icon": "laptop",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "local",
+       "offline": true
+      }
+     },
+     {
+      "id": "risky-business",
+      "name": "Risky business",
+      "icon": "box",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "sandbox",
+       "incognito": false,
+       "mode": "ask",
+       "offline": true
+      }
+     }
+    ],
+    "agentTone": "Default"
    }
   },
   {
@@ -2840,7 +2954,64 @@
     "voice": {
      "enabled": true,
      "language": "en"
-    }
+    },
+    "experimental": {
+     "newAutomations": true
+    },
+    "savedModes": [
+     {
+      "id": "cloud",
+      "name": "Cloud only",
+      "icon": "cloud",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "cloud",
+       "offline": false
+      }
+     },
+     {
+      "id": "fusion",
+      "name": "Fusion",
+      "icon": "route",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "fusion",
+       "offline": false
+      }
+     },
+     {
+      "id": "local",
+      "name": "Local only",
+      "icon": "laptop",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "local",
+       "offline": true
+      }
+     },
+     {
+      "id": "risky-business",
+      "name": "Risky business",
+      "icon": "box",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "sandbox",
+       "incognito": false,
+       "mode": "ask",
+       "offline": true
+      }
+     }
+    ],
+    "agentTone": "Default"
    }
   },
   {
@@ -2883,7 +3054,64 @@
     "voice": {
      "enabled": true,
      "language": "en"
-    }
+    },
+    "experimental": {
+     "newAutomations": true
+    },
+    "savedModes": [
+     {
+      "id": "cloud",
+      "name": "Cloud only",
+      "icon": "cloud",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "cloud",
+       "offline": false
+      }
+     },
+     {
+      "id": "fusion",
+      "name": "Fusion",
+      "icon": "route",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "fusion",
+       "offline": false
+      }
+     },
+     {
+      "id": "local",
+      "name": "Local only",
+      "icon": "laptop",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "local",
+       "offline": true
+      }
+     },
+     {
+      "id": "risky-business",
+      "name": "Risky business",
+      "icon": "box",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "sandbox",
+       "incognito": false,
+       "mode": "ask",
+       "offline": true
+      }
+     }
+    ],
+    "agentTone": "Default"
    }
   },
   {
@@ -2926,7 +3154,64 @@
     "voice": {
      "enabled": true,
      "language": "en"
-    }
+    },
+    "experimental": {
+     "newAutomations": true
+    },
+    "savedModes": [
+     {
+      "id": "cloud",
+      "name": "Cloud only",
+      "icon": "cloud",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "cloud",
+       "offline": false
+      }
+     },
+     {
+      "id": "fusion",
+      "name": "Fusion",
+      "icon": "route",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "fusion",
+       "offline": false
+      }
+     },
+     {
+      "id": "local",
+      "name": "Local only",
+      "icon": "laptop",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "local",
+       "offline": true
+      }
+     },
+     {
+      "id": "risky-business",
+      "name": "Risky business",
+      "icon": "box",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "sandbox",
+       "incognito": false,
+       "mode": "ask",
+       "offline": true
+      }
+     }
+    ],
+    "agentTone": "Default"
    }
   },
   {
@@ -3001,7 +3286,64 @@
     "voice": {
      "enabled": true,
      "language": "en"
-    }
+    },
+    "experimental": {
+     "newAutomations": true
+    },
+    "savedModes": [
+     {
+      "id": "cloud",
+      "name": "Cloud only",
+      "icon": "cloud",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "cloud",
+       "offline": false
+      }
+     },
+     {
+      "id": "fusion",
+      "name": "Fusion",
+      "icon": "route",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "fusion",
+       "offline": false
+      }
+     },
+     {
+      "id": "local",
+      "name": "Local only",
+      "icon": "laptop",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "local",
+       "offline": true
+      }
+     },
+     {
+      "id": "risky-business",
+      "name": "Risky business",
+      "icon": "box",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "sandbox",
+       "incognito": false,
+       "mode": "ask",
+       "offline": true
+      }
+     }
+    ],
+    "agentTone": "Default"
    }
   },
   {
@@ -3819,8 +4161,16 @@
     "s1",
     "m2"
    ],
-   "calls": [],
-   "error": "Not allowed from a paired phone (channel-denied): session:truncate"
+   "calls": [
+    [
+     "session:truncate",
+     [
+      "s1",
+      "m2"
+     ]
+    ]
+   ],
+   "result": null
   },
   {
    "channel": "tasks:list",
@@ -3892,7 +4242,7 @@
     }
    ],
    "calls": [],
-   "error": "Not allowed from a paired phone (channel-denied): task:create"
+   "error": "Not allowed from a paired phone (automations-ask): task:create"
   },
   {
    "channel": "task:update",
@@ -3903,7 +4253,7 @@
     }
    ],
    "calls": [],
-   "error": "Not allowed from a paired phone (channel-denied): task:update"
+   "error": "Not allowed from a paired phone (automations-ask): task:update"
   },
   {
    "channel": "task:delete",
@@ -3911,7 +4261,7 @@
     "t1"
    ],
    "calls": [],
-   "error": "Not allowed from a paired phone (channel-denied): task:delete"
+   "error": "Not allowed from a paired phone (automations-ask): task:delete"
   },
   {
    "channel": "workflows:list",
@@ -3933,14 +4283,18 @@
      "name": "Review PRs",
      "nextRunAt": 4,
      "runCount": 2,
-     "stepCount": 2
+     "stepCount": 2,
+     "shape": [
+      "shell"
+     ]
     },
     {
      "category": "Other",
      "enabled": false,
      "id": "w2",
      "name": "Blank",
-     "stepCount": 0
+     "stepCount": 0,
+     "shape": []
     }
    ]
   },
@@ -3984,7 +4338,7 @@
     {}
    ],
    "calls": [],
-   "error": "Not allowed from a paired phone (channel-denied): workflow:update"
+   "error": "Not allowed from a paired phone (automations-ask): workflow:update"
   },
   {
    "channel": "workflow:delete",
@@ -3992,7 +4346,7 @@
     "w1"
    ],
    "calls": [],
-   "error": "Not allowed from a paired phone (channel-denied): workflow:delete"
+   "error": "Not allowed from a paired phone (automations-ask): workflow:delete"
   },
   {
    "channel": "workflow:event",

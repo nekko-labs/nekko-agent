@@ -9,11 +9,19 @@ export interface DirEntry {
   dir: boolean;
 }
 
+/** Exact bytes from an explicit copy read. Truncated copies never carry bytes. */
+export interface FileCopy {
+  truncated: boolean;
+  bytesBase64?: string;
+}
+
 /** A file's text content for the viewer/editor. */
 export interface FileContent {
   content: string;
   /** Bounded, validated raster image for explicit user-initiated previews. */
   imageDataUrl?: string;
+  /** Complete PDF bytes for the local viewer and download, base64 encoded. */
+  pdfBase64?: string;
   /** True if the file was longer than the read cap and content is partial. */
   truncated: boolean;
   /** True if the file looks binary (not shown as text). */
@@ -101,6 +109,19 @@ export interface ScopedFile {
   mime?: string;
   /** Whole UTF-8 text under 1 MB: a save may replace it. */
   editable: boolean;
+}
+
+/** A file the agent linked in a chat, as `artifact:read` sends it: whole text up to 1 MiB, other bytes up to 4 MiB. */
+export interface LinkedFile {
+  path: string;
+  name: string;
+  mime: string;
+  size: number;
+  mtime: number;
+  kind: 'text' | 'binary';
+  content?: string;
+  base64?: string;
+  truncated: boolean;
 }
 
 export type ScopedWriteResult =

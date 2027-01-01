@@ -44,6 +44,14 @@ class TurnFootersRowsTest {
         assertEquals(listOf("footer:r1", "footer:r2"), opened.filter { it.startsWith("footer") })
     }
 
+    @Test fun `a thought left out keeps the reply's footer, open or folded`() {
+        val shown = transcriptRows(keyed, showSteps = true, running = false, open = emptySet(), footers = footers, reasoning = false)
+        assertEquals(listOf("run", "run", "footer:r1", "run", "run", "footer:r2"), kinds(shown))
+        val folded = transcriptRows(keyed, showSteps = false, running = false, open = emptySet(), footers = footers, reasoning = false)
+        assertEquals(2, folded.filterIsInstance<TranscriptRow.Steps>().single().steps.steps)
+        assertEquals(1, kinds(folded).count { it == "footer:r1" })
+    }
+
     @Test fun `no stats, no footer`() {
         assertEquals(0, kinds(transcriptRows(keyed, showSteps = true, running = false, open = emptySet())).count { it.startsWith("footer") })
     }

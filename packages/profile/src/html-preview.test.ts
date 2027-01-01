@@ -4,7 +4,7 @@ import { rm } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CONTROL_SHIM, EDIT_SHIM, createHtmlPreviewServer, HtmlPreviewRefusal, MAX_SERVED_PAGES, previewPolicy, STORAGE_SHIM, withStorageShim, type HtmlPreviewServer } from './html-preview.js';
+import { CONTROL_SHIM, EDIT_SHIM, createHtmlPreviewServer, HtmlPreviewRefusal, MAX_SERVED_PAGES, previewPolicy, probeLoopbackLink, STORAGE_SHIM, withStorageShim, type HtmlPreviewServer } from './html-preview.js';
 
 const dirs: string[] = [];
 const servers: HtmlPreviewServer[] = [];
@@ -43,6 +43,22 @@ const raw = (port: number, path: string) => new Promise<number>((resolve, reject
 });
 
 describe('html preview server', () => {
+  it('serves authorized text only, with no sibling, edit or internet capability', async () => {
+    const s = server();
+    const source = '<script>document.body.textContent = 42</script>';
+    const { port, path, id } = await s.serve('', { source, internet: true, controls: true, edit: true });
+    const response = await get(port, path);
+    expect(await response.text()).toBe(withStorageShim(source));
+    expect(response.headers.get('content-security-policy')).toContain("connect-src 'none'");
+    expect(response.headers.get('content-security-policy')).toContain('sandbox allow-scripts');
+    expect(s.allowsInternet(id)).toBe(false);
+    expect((await get(port, '/' + id + '/other.html')).status).toBe(404);
+    s.release(id);
+    expect((await get(port, path)).status).toBe(404);
+    await expect(s.serve('index.html', { source, internet: false })).rejects.toThrow(HtmlPreviewRefusal);
+    await expect(s.serve('', { source: 'x'.repeat(5 * 1024 * 1024 + 1), internet: false })).rejects.toThrow(HtmlPreviewRefusal);
+  });
+
   it('serves the page with its folder, and a policy that keeps it local', async () => {
     const { site } = design();
     const s = server();
@@ -363,6 +379,28 @@ describe('viewer control script', () => {
     expect(chord('=', { ctrlKey: true, altKey: true })).toBe(false);
     expect(sent.length).toBe(count);
   });
+
+  it('hands off only a trusted middle-button press and cancels the browser middle-click action', () => {
+    const postMessage = vi.fn();
+    const listeners: Record<string, (event: unknown) => void> = {};
+    const frame = { parent: { postMessage }, requestAnimationFrame: vi.fn(), cancelAnimationFrame: vi.fn() };
+    new Function('window', 'document', 'addEventListener', CONTROL_SHIM.slice(8, -9))(
+      frame, {}, (type: string, listener: (event: unknown) => void) => { listeners[type] = listener; },
+    );
+    const emit = (type: string, extra: Record<string, unknown> = {}) => {
+      const preventDefault = vi.fn();
+      listeners[type]({ pointerType: 'mouse', isTrusted: true, button: 1, clientX: 100, clientY: 200, preventDefault, stopPropagation: vi.fn(), ...extra });
+      return preventDefault;
+    };
+    expect(emit('pointerdown', { button: 0 })).not.toHaveBeenCalled();
+    expect(emit('pointerdown', { isTrusted: false })).not.toHaveBeenCalled();
+    expect(emit('pointerdown', { pointerType: 'touch' })).not.toHaveBeenCalled();
+    expect(postMessage).not.toHaveBeenCalled();
+    expect(emit('pointerdown')).toHaveBeenCalledOnce();
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith({ nekkoPreview: 'pan', x: 100, y: 200 }, '*');
+    expect(emit('auxclick')).toHaveBeenCalledOnce();
+    expect(emit('auxclick', { button: 2 })).not.toHaveBeenCalled();
+  });;
 });
 
 describe('storage stand-in', () => {
@@ -378,5 +416,75 @@ describe('storage stand-in', () => {
     const start = performance.now();
     expect(withStorageShim(hostile).startsWith(STORAGE_SHIM)).toBe(true);
     expect(performance.now() - start).toBeLessThan(500);
+  });
+});
+
+describe('a page in use stays served (#4740)', () => {
+  it('keeps the page being fetched when the set is full, and lets go of the one nobody asks for', async () => {
+    const { site } = design();
+    const s = createHtmlPreviewServer();
+    servers.push(s);
+    const used = await s.serve(join(site, 'index.html'), { internet: false });
+    const idle = await s.serve(join(site, 'index.html'), { internet: false });
+    for (let i = 0; i < MAX_SERVED_PAGES - 2; i++) await s.serve(join(site, 'index.html'), { internet: false });
+    // Asked for after the others: it is now the newest.
+    expect((await get(used.port, used.path)).status).toBe(200);
+    for (let i = 0; i < 2; i++) await s.serve(join(site, 'index.html'), { internet: false });
+    expect(s.hasPage(used.id)).toBe(true);
+    expect(s.hasPage(idle.id)).toBe(false);
+  });
+});
+
+describe('probeLoopbackLink', () => {
+  it('is true for a loopback address something listens on, false once it stops', async () => {
+    const { createServer } = await import('node:http');
+    const srv = createServer((_, res) => res.end('ok'));
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    const port = (srv.address() as { port: number }).port;
+    expect(await probeLoopbackLink(`http://127.0.0.1:${port}/pricing`)).toBe(true);
+    expect(await probeLoopbackLink(`http://localhost:${port}/`)).toBe(true);
+    await new Promise<void>((r) => srv.close(() => r()));
+    expect(await probeLoopbackLink(`http://127.0.0.1:${port}/pricing`, 500)).toBe(false);
+  });
+  it('never connects to anything that is not loopback http(s)', async () => {
+    expect(await probeLoopbackLink('http://example.com:80/')).toBe(false);
+    expect(await probeLoopbackLink('http://192.168.1.5:3000/')).toBe(false);
+    expect(await probeLoopbackLink('http://user:pw@localhost:3000/')).toBe(false);
+    expect(await probeLoopbackLink('ftp://localhost:21/')).toBe(false);
+    expect(await probeLoopbackLink('nonsense')).toBe(false);
+    expect(await probeLoopbackLink(42)).toBe(false);
+  });
+});
+
+describe('contained pages', () => {
+  const start = async (internet: boolean) => {
+    const root = mkdtempSync(join(tmpdir(), 'nekko-contain-'));
+    dirs.push(root);
+    writeFileSync(join(root, 'a b.html'), '<!doctype html><p>mine</p>');
+    writeFileSync(join(root, 'two.html'), '<!doctype html><p>two</p>');
+    const s = createHtmlPreviewServer({ home: join(tmpdir(), 'nekko-not-home'), contain: true });
+    servers.push(s);
+    const { port, path } = await s.serve(join(root, 'a b.html'), { internet });
+    return { get: (p: string) => fetch(`http://127.0.0.1:${port}${p}`), path };
+  };
+
+  it('frames an offline page in one that shows nothing but this server', async () => {
+    const { get, path } = await start(false);
+    const holder = await get(path);
+    const policy = holder.headers.get('content-security-policy')!;
+    expect(policy).toContain("default-src 'none'; frame-src 'self';");
+    expect(policy).not.toMatch(/script-src[^;]*unsafe|https?:/);
+    const html = await holder.text();
+    expect(html).not.toContain('mine');
+    const src = /<iframe sandbox="allow-scripts allow-forms allow-modals" src="([^"]+)"/.exec(html)![1];
+    const page = await get(`${path.slice(0, path.lastIndexOf('/') + 1)}${src}`);
+    expect(await page.text()).toContain('mine');
+    expect(page.headers.get('content-security-policy')).toBe(previewPolicy(false));
+    expect(await (await get(path.replace(/[^/]+$/, 'two.html'))).text()).toContain('two');
+  });
+
+  it('serves a page that may use the internet as it is', async () => {
+    const { get, path } = await start(true);
+    expect(await (await get(path)).text()).toContain('mine');
   });
 });

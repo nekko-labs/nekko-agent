@@ -4,12 +4,18 @@ Run your GitHub Actions jobs on this Mac. Each job gets its own throwaway macOS 
 deleted when the job ends, and your own work comes first: by default the runner only takes jobs
 while you are away and the Mac is plugged in.
 
+## Check resource use in Running
+
+Open **Running** and expand **CI runners** just below **Agents** to see what each
+VM is doing and how much memory and CPU the runner processes use. Click a job or
+VM status to open the CI runners page. The section hides when there’s no activity.
+
 ## Watch runners from Automations
 
 The **Automations** panel on the Agent board shows your connected CI runners even
 when no chat automations are scheduled, in a short form: each runner's name, state,
 settings gear and switch, then only what is happening now, as one flat list: a running job (with its step
-and progress bar), a queued job, a VM starting or being deleted. A VM ready for a job is a
+and progress bar), a queued job, a VM starting, being saved or being deleted. A VM ready for a job is a
 count beside the state ("Running · 1 idle"), not a row. A queued job always shows **Start now**
 and **Skip**, since it is a decision waiting on you. A running job's actions (Cancel/Re-run,
 **Live log**) appear when you hover or Tab to the row, and take no width
@@ -21,7 +27,12 @@ scope, label, mode and keep-awake setting.
 Idle slots, VM names, the Queued/In progress group labels and the Mac's facts (VM size, power,
 network, today's jobs) stay on the CI runners page.
 
-Choose **View CI runners** to open the full CI section in Automations, where you
+On the Automations map, the runner is the line **CI jobs for ...**. Open it and press a step to see
+which repositories it listens to, the GitHub `runs-on` labels or GitLab `tags` for each enabled
+guest OS, what waits and runs now, and the last jobs. The syntax follows the configured provider
+even when the runner is idle.
+
+Choose **View CI runners**, or **CI runners** at the top of Automations, to open their page, where you
 can also connect GitHub and set up this Mac. With no connected runners the panel
 shows a short setup hint. Runners are hidden when the connected service does not
 support them; a temporary service failure shows an error and retries.
@@ -29,7 +40,7 @@ support them; a temporary service failure shows an error and retries.
 ## See your other Macs
 
 With a Nekko Cloud Pro or Enterprise plan, share a Mac with your organization in
-**Settings > Nekko Cloud > Fleet management** (the switch is off until you turn it on). Every
+**Settings > Account > Fleet** (the switch is off until you turn it on). Every
 member then sees, under that Mac in **Computers**, one line per runner while it is online:
 "CI runner nekko-cloud-mac: running a job (1 of 2 VMs)", "ready", "waiting", "off" or "needs
 attention". Only the label, the state and the VM counts are shared, sealed so Nekko Cloud
@@ -43,7 +54,7 @@ running (GitHub reports that job as failed) or when one of its runners stops wit
 Turn these off with the other desktop notifications in Settings.
 
 Your phone hears about the same two things through the computer it is paired with. On the
-iPhone, Nekko Cloud's relay pushes "CI runner alert: A Mac in your organization needs a look.",
+iPhone, Nekko Cloud's relay pushes "CI runner alert: A Mac in your organization needs a look",
 without the Mac's name, because the relay cannot read what your computers say. While the app
 is still connected in the background, the iPhone and Android phones show the full words
 instead. Several of your Macs may send the same alert; the phone shows it once. Tap it to open
@@ -63,7 +74,7 @@ directly on the machine and reports a commit status; this one picks up real `run
 the GitHub Actions queue, each in its own VM.
 
 You find it in **Automations > CI runners**, in the menu at the top left of the page. In Simple
-mode that entry appears once this Mac is a runner; before that, switch to Detailed or use **View
+mode that entry appears once this Mac is a runner; before that, switch to Advanced or use **View
 CI runners** on the Automations panel.
 
 ## Why run jobs on your Mac
@@ -373,10 +384,32 @@ The mode decides when the runner may take a job. You choose it when you
   the moment you need the Mac.
 - **Runner first**. For a docked Mac that mostly runs CI. Jobs finish even when you're busy.
 
-**VMs kept ready** (0, 1 or 2; default 1) is how many VMs stay booted and waiting, so a job starts
-at once instead of after a boot. Each holds its memory while it waits. Apple allows 2 macOS VMs per
+**VMs kept ready** (0, 1 or 2; default 0) is how many VMs stay booted and waiting, so a job starts
+at once. Each holds its memory while it waits. Apple allows 2 macOS VMs per
 Mac, so 2 is the most, and it needs **macOS slots** at 2 (choosing 2 when you connect sets that for
 you). A ready VM still waits for the mode: with Do not disturb it boots only while you're away.
+The Running monitor lists it as **VM ready for a CI job**, with its memory under **Nekko > CI runners**.
+To get that memory back, set **VMs kept ready** to 0: a VM then starts when a job is queued.
+
+**The saved VM** keeps that start short. While the runner is idle, Nekko boots one VM, lets it warm
+up, saves it to disk and powers it off; the runner shows **Preparing a saved VM** meanwhile, for
+about 15 minutes. Each macOS job then starts from its own copy, which is deleted after the job as
+before. It holds no memory, takes about 2 GB of disk, and never had a job or a token in it. Nekko
+makes it again when the image, the VM's CPU or memory, or macOS changes. To save the most time, use
+the newest iPhone Pro simulator the image already has: it was started once before the save, so it
+boots in well under a minute. A simulator your job creates still takes minutes to boot the first
+time. If a copy doesn't start, the job gets a normal boot instead, so there is nothing to set up or
+fix. macOS can't open a saved VM while the screen is locked, so jobs that arrive then boot normally
+too. If your Mac is locked whenever it runs jobs and you want them to start at once, keep 1 VM
+ready.
+
+Your own work comes first while the saved VM is being made. When your apps are busy or the Mac runs
+hot, that VM is paused: it uses no CPU, keeps its memory, and goes on where it was once the Mac is
+free. A waiting job, an image build, tight memory, sleep, a battery below what the mode allows or a
+network you don't trust stops it instead. The runner then says why and when it tries again, for
+example **Stopped making a saved VM (memory is tight). Next try after 14:05.** The wait is 10 minutes
+the first time and doubles each time, up to 4 hours. The same reason and wait are in
+`~/.nekko/nekko-agent/logs/nekkod.log`. Meanwhile jobs boot normally.
 
 ## Keep awake
 

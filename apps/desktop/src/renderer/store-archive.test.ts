@@ -223,6 +223,13 @@ describe('archiving a chat whose sub-agent is still working', () => {
     expect(useStore.getState().workspaces.map((w) => w.id)).toEqual(['ws_old']);
   });
 
+  it('does not stop a chat that resumed before Mark done in Next up', async () => {
+    engine(session, [session.id]);
+    await useStore.getState().archiveChat(session.id, true);
+    expect(window.nekko.abortChat).not.toHaveBeenCalled();
+    expect(window.nekko.setSessionOptions).not.toHaveBeenCalled();
+  });
+
   it('archives nothing when it cannot tell what is running', async () => {
     engine({ ...session, archivedAt: 123 });
     vi.mocked(window.nekko.runningSessions).mockRejectedValue(new Error('engine away'));

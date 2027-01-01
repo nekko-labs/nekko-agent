@@ -163,10 +163,9 @@ struct PullRequestsView: View {
         return Button { filter = role } label: {
             Text("\(title) \(count)")
                 .font(.footnote.weight(.semibold))
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(on ? palette.accent : palette.surface, in: Capsule())
-                .foregroundStyle(on ? palette.onAccent : palette.ink)
-                .overlay(Capsule().stroke(on ? Color.clear : palette.line))
+                .foregroundStyle(on ? palette.accent : palette.ink)
+                .padding(.horizontal, 2)
+                .liftedChip(open: on)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])

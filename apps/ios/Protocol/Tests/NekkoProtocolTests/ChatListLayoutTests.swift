@@ -3,6 +3,27 @@ import XCTest
 @testable import NekkoProtocol
 
 final class ChatListLayoutTests: XCTestCase {
+    func testSnapshotUsesCurrentActivityAndDoesNotDuplicateNeedsYou() throws {
+        let list = try chats("""
+        [{"id":"a","title":"One"},{"id":"b","title":"Two","lastReplyText":"Here is the answer"}]
+        """)
+        let activity: [String: Activity] = ["a": .running, "b": .needsYou]
+        let project = ChatListSnapshot(list, activity: activity, groupBy: .project, query: "", texts: [:])
+        XCTAssertEqual(project.filtered.map { $0.id }, ["a", "b"])
+        XCTAssertEqual(project.needsYou.map { $0.id }, ["b"])
+        XCTAssertEqual(project.activity["a"], .running)
+        let status = ChatListSnapshot(list, activity: activity, groupBy: .status, query: "", texts: [:])
+        XCTAssertTrue(status.needsYou.isEmpty)
+        XCTAssertEqual(status.activity["b"], .needsYou)
+        let search = ChatListSnapshot(list, activity: activity, groupBy: .project, query: "answer", texts: [:])
+        XCTAssertTrue(search.needsYou.isEmpty)
+        XCTAssertEqual(search.filtered.map { $0.id }, ["b"])
+        XCTAssertTrue(try XCTUnwrap(search.snippets["b"]).contains("answer"))
+        let next = ChatListSnapshot(list, activity: ["a": .needsYou], groupBy: .project, query: "", texts: [:])
+        XCTAssertEqual(next.needsYou.map { $0.id }, ["a"])
+        XCTAssertNil(next.activity["b"])
+    }
+
     func testGroupDisclosureDefaultsAndSearch() {
         let project = ChatSection(key: "project", name: "Project", chats: [], activeCount: 0, archivedCount: 0)
         XCTAssertFalse(project.isOpen(opened: [], searching: false))
@@ -17,13 +38,14 @@ final class ChatListLayoutTests: XCTestCase {
     func testGroupHeaderActivityPrioritizesAttentionAndIgnoresArchived() throws {
         let list = try chats("""
         [{"id":"a","title":"A"}, {"id":"b","title":"B","activeWatchCount":2},
-         {"id":"c","title":"C","archivedAt":100,"activeWatchCount":4}]
+         {"id":"c","title":"C","archivedAt":100,"activeWatchCount":4},
+         {"id":"d","title":"D","backgroundWatchCount":1}]
         """)
-        let section = ChatSection(key: "project", name: "Project", chats: list, activeCount: 2, archivedCount: 1)
+        let section = ChatSection(key: "project", name: "Project", chats: list, activeCount: 3, archivedCount: 1)
         XCTAssertEqual(section.headerActivity(["a": .running, "b": .needsYou]), .needsYou)
         XCTAssertEqual(section.headerActivity(["a": .running, "c": .needsYou]), .running)
         XCTAssertNil(section.headerActivity(["c": .running]))
-        XCTAssertEqual(section.watchingCount, 2)
+        XCTAssertEqual(section.watchingCount, 3)
     }
 
     private let day: Int64 = 24 * 60 * 60 * 1000
@@ -46,6 +68,12 @@ final class ChatListLayoutTests: XCTestCase {
         view.groupBy = .project
         view.showEmptyGroups = true
         return view
+    }
+
+    func testAChatWithOnlyABackgroundWatcherIsWatchingUntilItWorksAgain() throws {
+        let chat = try XCTUnwrap(chats(#"[{"id":"w","exchangeCount":1,"activeWatchCount":0,"backgroundWatchCount":1}]"#).first)
+        XCTAssertEqual(ChatSections.statusKey(nil, chat: chat), "status:watching")
+        XCTAssertNotEqual(ChatSections.statusKey(.running, chat: chat), "status:watching")
     }
 
     func testDefaultGroupsMatchDesktopAndHideEmptyGroups() throws {
@@ -82,7 +110,7 @@ final class ChatListLayoutTests: XCTestCase {
         XCTAssertEqual(sections[3].chats.first?.prUrls, ["https://github.com/o/r/pull/8"], "A PR URL alone must not imply Watching")
     }
 
-    func testProjectViewKeepsDraggedOrder() throws {
+    func testProjectViewSortsNewestFirstIgnoringAnOldDragOrder() throws {
         let list = try chats("""
         [{"id":"a","title":"A","updatedAt":5},
          {"id":"b","title":"B","updatedAt":9,"workspaceId":"w1","order":2},
@@ -91,7 +119,7 @@ final class ChatListLayoutTests: XCTestCase {
         """)
         let s = ChatSections.make(list, folders: folders, view: projectView, activity: [:], now: now, calendar: utc)
         XCTAssertEqual(s.map(\.name), ["General", "App", "Empty"])
-        XCTAssertEqual(s[1].chats.map(\.id), ["c", "b", "e"], "active in dragged order, then archived")
+        XCTAssertEqual(s[1].chats.map(\.id), ["b", "c", "e"], "active newest first, whatever was dragged, then archived")
         XCTAssertEqual(s[1].activeCount, 2)
         XCTAssertEqual(s[1].archivedCount, 1)
     }
@@ -185,10 +213,20 @@ final class ChatListLayoutTests: XCTestCase {
         XCTAssertEqual(ChatListView.parse(v.encoded), v)
         let partial = ChatListView.parse(Data(#"{"groupBy":"status","sortBy":"created","showCompleted":false}"#.utf8))
         XCTAssertEqual(partial.groupBy, .status)
-        XCTAssertEqual(partial.sortBy, .manual, "an unknown sort falls back")
+        XCTAssertEqual(partial.sortBy, .updated, "an unknown sort falls back")
         XCTAssertFalse(partial.showArchived)
         XCTAssertEqual(ChatListView.parse(Data("nope".utf8)), .standard)
         XCTAssertEqual(ChatListView.parse(nil), .standard)
+    }
+
+    func testAViewSavedOnTheOldManualSortReadsAsLastUpdatedNewestFirst() {
+        for ascending in [true, false] {
+            let v = ChatListView.parse(Data(#"{"groupBy":"date","sortBy":"manual","ascending":\#(ascending)}"#.utf8))
+            XCTAssertEqual(v.sortBy, .updated)
+            XCTAssertFalse(v.ascending)
+            XCTAssertEqual(v.groupBy, .date)
+        }
+        XCTAssertEqual(ChatListView.SortBy.allCases, [.updated, .name])
     }
 
     func testGroupsByComputerWithEachOnesArchivedChats() throws {

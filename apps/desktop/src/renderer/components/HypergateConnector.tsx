@@ -45,6 +45,7 @@ export function HypergateRow({
   onOpen: () => void;
   onDisconnect: () => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const busy = BUSY[phase];
   const status = (tone: 'success' | 'warning' | 'neutral', words: string) => (
     <span className="flex min-w-0 items-center gap-1 text-ink-soft">
@@ -97,12 +98,23 @@ export function HypergateRow({
             <span className="truncate text-sm font-medium">Hypergate</span>
             <NekkoLabsTag />
           </span>
-          <span key={phase} className="truncate text-xs text-ink-faint fade-in" title={typeof detail === 'string' ? detail : undefined}>
+          <span role="status" className="truncate text-xs text-ink-faint fade-in" title={typeof detail === 'string' ? detail : undefined}>
             {detail}
           </span>
         </span>
-        <span className="flex shrink-0 items-center gap-1">{actions}</span>
+        {saved && info && !busy && (
+          <button className="btn btn-ghost py-1 text-xs" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>Details</button>
+        )}
+        {(!saved || !info || busy) && <span className="flex shrink-0 items-center gap-1">{actions}</span>}
       </div>
+      {saved && info && !busy && (
+        <div className={`collapse-wrap ${expanded ? '' : 'collapsed'}`} inert={!expanded} aria-hidden={!expanded}>
+          <div className="min-h-0 overflow-hidden pl-12 text-xs text-ink-soft">
+            <p>Local port {info.port}{info.agent && ` · ${info.agent}`}</p>
+            <div className="flex gap-2 py-2">{actions}</div>
+          </div>
+        </div>
+      )}
       {error && (
         <p className="pb-2 text-2xs" style={{ color: 'var(--danger-text)', paddingLeft: 48 }} role="alert">
           {error}
@@ -215,15 +227,19 @@ export function McpServersGroup({ list }: { list: McpServerConfig[] | undefined 
         <div className="grid grid-cols-1 gap-x-5 @3xl:grid-cols-2 @6xl:grid-cols-3">
           {/* The connector rows' layout, so the names line up with the groups above. */}
           {shown.map((m) => (
-            <div key={m.id} className="flex min-w-0 items-center gap-3 py-3" data-mcp-server={m.id}>
+            <details key={m.id} className="min-w-0 py-3" data-mcp-server={m.id}>
+              <summary className="flex min-w-0 cursor-pointer items-center gap-3">
               <span className="grid h-9 w-9 shrink-0 place-items-center text-ink-soft">
                 <PlugIcon className="h-4 w-4" />
               </span>
               <span className="flex min-w-0 flex-1 flex-col" style={{ gap: 'var(--q-tight)' }}>
                 <span className={`truncate text-sm font-medium ${m.enabled ? '' : 'text-ink-faint'}`}>{m.name}</span>
-                <span className="truncate text-xs text-ink-faint">{m.enabled ? mcpServerWhere(m) : 'Turned off in Settings'}</span>
+                <span className="flex items-center gap-1 text-xs text-ink-soft"><StatusDot size={6} />{m.enabled ? 'Enabled' : 'Turned off in Settings'}</span>
               </span>
-            </div>
+              <span className="text-xs text-ink-soft">Details</span>
+              </summary>
+              <p className="fade-in break-all pl-12 pt-2 text-xs text-ink-soft">{mcpServerWhere(m)}</p>
+            </details>
           ))}
         </div>
       )}

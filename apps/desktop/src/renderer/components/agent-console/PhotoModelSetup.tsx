@@ -1,3 +1,4 @@
+import { resolveCatalogLabel, stoppedReason } from '../engine/catalogLabel.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_IMAGE_CHAT_PARAMS,
@@ -230,7 +231,7 @@ export function PhotoModelSetup({
         const res = await window.nekko.engineInstall(status.diffusionInstall?.recommended?.id, 'diffusion');
         if (!res.ok) throw new Error(res.message);
       }
-      const res = await window.nekko.engineDownloadModel(choice.repo, choice.downloadLabel);
+      const res = await window.nekko.engineDownloadModel(choice.repo, await resolveCatalogLabel(choice.repo, choice.downloadLabel, choice.files));
       if (!res.ok) throw new Error(res.message);
     } catch (e) {
       pushToast('error', (e as Error).message);
@@ -359,7 +360,7 @@ export function PhotoSetupSteps({
       {phase.kind === 'failed' && (
         <p role="alert" className="photo-setup-alert">
           <span className="mt-0.5 shrink-0" style={{ color: 'var(--danger)' }}><WarningIcon className="h-4 w-4" /></span>
-          <span>The download stopped: {phase.message} Press the button to try again; it picks up where it left off.</span>
+          <span>The download stopped. {stoppedReason(phase.message)} Press the button to try again; it picks up where it left off.</span>
         </p>
       )}
       {none ? (

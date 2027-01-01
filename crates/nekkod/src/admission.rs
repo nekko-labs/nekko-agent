@@ -102,6 +102,11 @@ impl Admission {
         self.pending.lock().unwrap_or_else(|e| e.into_inner()).contains_key(id)
     }
 
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    pub(crate) fn any_admitting(&self) -> bool {
+        !self.pending.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+    }
+
     fn begin(self: &Arc<Self>, id: &str) -> Result<AdmissionGuard, String> {
         let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         if pending.contains_key(id) {
@@ -229,15 +234,6 @@ pub(crate) fn turn_provider_allowed(provider: &Value) -> bool {
     nekko_agent::is_external_agent_kind(s(provider, "kind")) || provider_endpoint(provider).is_some()
 }
 
-/// `clampMaxOutputTokens`: no limit unless the user set one (unset, 0 or not
-/// a number means none), otherwise their value kept within 256–200,000.
-fn clamp_max_output_tokens(n: Option<&Value>) -> Option<f64> {
-    match n.and_then(Value::as_f64) {
-        Some(n) if n.is_finite() && n > 0.0 => Some((n + 0.5).floor().clamp(256.0, 200_000.0)),
-        _ => None,
-    }
-}
-
 fn effort_name(e: &nekko_agent::EffortLevel) -> &str {
     e.as_str()
 }
@@ -324,6 +320,9 @@ enum Admit {
 }
 
 async fn ended(ctx: &Ctx, session_id: &str, message: &str) -> Result<Admit, String> {
+    // A refusal here leaves nothing in the chat or its audit (the turn never
+    // began), so the log is the only trace of why a prompt was not taken.
+    eprintln!("nekkod: chat {session_id} refused a turn before it began: {message}");
     fail(ctx, session_id, message).await?;
     Ok(Admit::Ended)
 }
@@ -366,7 +365,7 @@ pub async fn send(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>) -> Result<V
         None => None,
     };
     if let Some(cid) = &client_id {
-        let store = ctx.sessions.clone();
+        let store = ctx.sessions_of(s(&opts, "sessionId"));
         let id = s(&opts, "sessionId").to_string();
         let session = tokio::task::spawn_blocking(move || store.get(&id)).await.map_err(|e| e.to_string())?;
         let ids = session.as_ref().and_then(|v| v.get("clientMessageIds"));
@@ -383,7 +382,7 @@ pub async fn send(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>) -> Result<V
 /// The computer a chat synced from another computer belongs to, or `None` for this computer's
 /// own chats (their files name no home: nekko-cloud strips it from this computer's records).
 async fn synced_home(ctx: &Ctx, session_id: &str) -> Option<String> {
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(session_id);
     let id = session_id.to_string();
     let meta = tokio::task::spawn_blocking(move || store.meta(&id)).await.ok()??;
     let home = meta.get("home")?;
@@ -394,7 +393,7 @@ async fn synced_home(ctx: &Ctx, session_id: &str) -> Option<String> {
 
 /// Whether a chat was imported from another provider's export (#2259): read-only history.
 async fn imported(ctx: &Ctx, session_id: &str) -> bool {
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(session_id);
     let id = session_id.to_string();
     tokio::task::spawn_blocking(move || store.is_imported(&id)).await.unwrap_or(false)
 }
@@ -417,7 +416,7 @@ async fn send_with(ctx: &Ctx, adm: &Arc<Admission>, opts: Value, queued: Option<
     let attended = !crate::claude_policy::is_unattended(&opts);
     let _attended = attended.then(|| adm.begin_attended());
     let _attended_local = if attended {
-        let settings = crate::settings::current(ctx).await;
+        let settings = crate::settings::of_chat(ctx, &session_id).await;
         let provider = settings
             .get("providers")
             .and_then(Value::as_array)
@@ -452,11 +451,13 @@ const INTERRUPT_SETTLE: Duration = Duration::from_secs(30);
 /// prompt at `index` at once, on the model picked for it, claiming it from
 /// the queue in the same write as its user message (host.ts
 /// `interruptQueuedPrompt`).
-pub async fn interrupt_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>) -> Result<Value, String> {
+/// `chat:sendQueued` starts the same saved item but must never stop another reply.
+/// A separate route makes a Send now click safe even against an older engine.
+pub async fn start_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>, interrupt: bool) -> Result<Value, String> {
     let session_id = args.first().and_then(Value::as_str).unwrap_or_default().to_string();
     let index = args.get(1).cloned().unwrap_or(Value::Null);
     let brain = args.get(2).cloned().unwrap_or(Value::Null);
-    let (st, id) = (ctx.sessions.clone(), session_id.clone());
+    let (st, id) = (ctx.sessions_of(&session_id), session_id.clone());
     let session = tokio::task::spawn_blocking(move || st.get(&id)).await.map_err(|e| e.to_string())?;
     let session = session.ok_or("Session not found.")?;
     let index = nekko_turn::variants::queued_index_valid(&session, &index).ok_or("Queued prompt not found.")?;
@@ -466,7 +467,7 @@ pub async fn interrupt_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>)
     if adm.is_compacting(&session_id) {
         return Err("This chat is being compacted.".into());
     }
-    let settings = crate::settings::current(ctx).await;
+    let settings = crate::settings::of_chat(ctx, &session_id).await;
     let (opts, item) = nekko_turn::variants::interrupt_queued_plan(&session, index, &brain, &settings)?;
     let _interrupting = adm.begin_interrupt(&session_id);
 
@@ -479,16 +480,22 @@ pub async fn interrupt_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>)
         }
     };
     if busy(ctx, adm, session_id.clone()).await {
+        if !interrupt {
+            return Err("This chat is already running. The message is still queued.".into());
+        }
         // The UI's Stop, then wait for the reply to let go of the chat.
+        ctx.turns.set_interrupted(&session_id, true);
         crate::routes::stop_chat(ctx, &session_id).await?;
         let until = tokio::time::Instant::now() + INTERRUPT_SETTLE;
         while busy(ctx, adm, session_id.clone()).await {
             if tokio::time::Instant::now() > until {
+                // The new message never started, so this ends as a plain Stop.
+                ctx.turns.set_interrupted(&session_id, false);
                 return Err("The running reply did not stop. Try again when it finishes.".into());
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-    } else if ctx.image_turns.abort(&session_id) {
+    } else if interrupt && ctx.image_turns.abort(&session_id) {
         return Err("Image turn is still stopping. Try again when it finishes.".into());
     }
     if adm.is_compacting(&session_id) {
@@ -519,7 +526,7 @@ async fn admit(
     child_route: Option<(&Value, Option<&str>)>,
 ) -> Result<Admit, String> {
     let session_id = s(&opts, "sessionId").to_string();
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(&session_id);
     let session = {
         let (st, id) = (store.clone(), session_id.clone());
         tokio::task::spawn_blocking(move || st.get(&id)).await.map_err(|e| e.to_string())?
@@ -529,7 +536,7 @@ async fn admit(
     if !chained && adm.is_compacting(&session_id) {
         return ended(ctx, &session_id, "This chat is being compacted. Wait or move to a new chat.").await;
     }
-    let settings = crate::settings::current(ctx).await;
+    let settings = crate::settings::of_chat(ctx, &session_id).await;
     let provider = settings
         .get("providers")
         .and_then(Value::as_array)
@@ -539,6 +546,19 @@ async fn admit(
     };
     if child_route.is_some_and(|(checked, _)| checked != &provider) {
         return ended(ctx, &session_id, "Delegation provider changed after its route was checked.").await;
+    }
+    let Some(mut session) = session else { return ended(ctx, &session_id, "Session not found.").await };
+    let managed = match crate::dependency_manager::check_route(&session, &settings, s(&provider, "kind"), true) {
+        Ok(managed) => managed,
+        Err(message) => return ended(ctx, &session_id, &message).await,
+    };
+    if managed && ctx.profiles.is_flat() && ctx.profiles.ids().len() > 1 {
+        return ended(
+            ctx,
+            &session_id,
+            "Restart Nekko Agent to finish separating profile settings before running a managed chat.",
+        )
+        .await;
     }
     // Using an LM Studio model is the one time a closed LM Studio is opened;
     // the Models page only asks (#2961).
@@ -554,7 +574,6 @@ async fn admit(
     if let Err(message) = crate::turns::agent_app::gate_turn(&provider, &opts) {
         return ended(ctx, &session_id, &message).await;
     }
-    let Some(mut session) = session else { return ended(ctx, &session_id, "Session not found.").await };
     if nekko_js::truthy(session.get("claudeCodeSubagent")) {
         return ended(ctx, &session_id, SUBAGENT_READ_ONLY).await;
     }
@@ -568,7 +587,15 @@ async fn admit(
     if mode_name == "worktree"
         && !incognito
         && !offline
-        && let Err(message) = provision(ctx, &store, &mut session, &settings, cancel).await
+        && let Err(message) = provision(
+            (&ctx.turns, &ctx.hub),
+            !matches!(s(&provider, "kind"), "claude-code" | "acp-agent"),
+            &store,
+            &mut session,
+            &settings,
+            cancel,
+        )
+        .await
     {
         return ended(ctx, &session_id, &message).await;
     }
@@ -616,16 +643,8 @@ async fn admit(
     };
 
     let text = s(&opts, "text").to_string();
-    let connected = settings
-        .get("connectors")
-        .and_then(Value::as_array)
-        .is_some_and(|cs| cs.iter().any(|c| nekko_js::truthy(c.get("connected")) && nekko_js::truthy(c.get("token"))));
-    // Context is not silently read from host connectors or indices for a sandbox chat.
-    let connector_snippets = if offline || !connected || sandbox {
-        json!([])
-    } else {
-        Value::Array(crate::connectors::snippets(ctx, Some(&text), &session).await)
-    };
+    let connector_snippets =
+        if sandbox { json!([]) } else { Value::Array(crate::connectors::chat_defaults(&settings, &session)) };
     let has_worktrees = session.get("gitWorktrees").and_then(Value::as_object).is_some_and(|m| !m.is_empty());
     let ids = crate::worktrees::session_workspace_ids(&session);
     let index_snippets =
@@ -638,7 +657,7 @@ async fn admit(
     let turn_id = daemon_turn_id();
     let resolution = tokio::select! {
         _ = cancel.cancelled() => return stopped(ctx, &session_id).await,
-        result = crate::providers::resolve(ctx, &provider) => result,
+        result = crate::providers::resolve_for(ctx, &session_id, &provider) => result,
     };
     let model_id = s(&opts, "modelId");
     // Claude Code's levels need no catalog snapshot, so a first turn resolves like any other.
@@ -666,6 +685,9 @@ async fn admit(
     };
     let kind = s(&provider, "kind");
 
+    // The chat's own profile holds its plugins, servers and hooks.
+    let profile_stores = ctx.profiles.stores_of(&session_id);
+    let profile_dir = profile_stores.scope.dir();
     let mut facts = Map::new();
     facts.insert(
         "workspaces".into(),
@@ -673,17 +695,19 @@ async fn admit(
     );
     facts.insert(
         "mcpServers".into(),
-        if offline || sandbox {
+        if offline || sandbox || managed {
             json!([])
         } else {
-            settings.get("mcpServers").filter(|v| !v.is_null()).cloned().unwrap_or(json!([]))
+            // The person's servers and the connectors plugins that are on bring (#4329).
+            crate::plugins::mcp_servers(profile_dir, &settings)
         },
     );
     facts.insert("decide".into(), json!(!decide_with.is_null()));
     facts.insert("decideWith".into(), decide_with.clone());
     // Tool hooks run here (turns.rs, nekko-tools `hooks`); a sandbox chat runs none.
-    if !sandbox {
-        facts.insert("hookRules".into(), settings.get("hooks").filter(|h| h.is_array()).cloned().unwrap_or(json!([])));
+    if !sandbox && !managed {
+        // The person's hooks and the ones plugins that are on bring (#4330).
+        facts.insert("hookRules".into(), crate::plugins::hook_rules(profile_dir, &settings));
     }
     // Opt-in usage reports: the provider's kind (never its name), the model id,
     // modes and counts. Never the prompt, folders or connector accounts.
@@ -701,19 +725,34 @@ async fn admit(
         .or_else(|| settings.get("defaultChatMode").and_then(Value::as_str))
         .unwrap_or("guardrails");
     // Attribution follows only the exact route admission validated. Managed
-    // Local Model Server ids are path-derived, and a provider can choose later;
-    // those cases get a fixed missing reason rather than an inferred model.
-    let managed_local =
-        kind == "llamacpp" && host_provider_config(ctx, &provider).get("managedCachePrompt") == Some(&json!(true));
-    let reported_model = crate::telemetry::model_attribution(kind, model_id, managed_local);
+    // Local Model Server ids are path-derived, so the model is named by the
+    // model list or its file's header; a provider that chooses later is named
+    // by what it is set to use, when that is readable. Looked up only while
+    // reports are on.
+    let reporting = crate::telemetry::enabled();
+    let managed_local = if reporting
+        && kind == "llamacpp"
+        && host_provider_config(ctx, &provider).get("managedCachePrompt") == Some(&json!(true))
+    {
+        let row = ctx.library.find(model_id).await.ok().flatten().unwrap_or(Value::Null);
+        let feed = ctx.machine.feed();
+        let listed = row["path"]
+            .as_str()
+            .map(nekko_machine::measured::file_key)
+            .and_then(|file| crate::speed_snapshot::known_build(&feed, &file).map(|(m, _)| m.id.clone()));
+        Some(crate::telemetry::managed_model_label(listed.as_deref(), &row))
+    } else {
+        None
+    };
+    let provider_default = (reporting && kind == "claude-code" && model_id.trim().is_empty())
+        .then(|| crate::telemetry::claude_code_default(crate::artifacts::home_dir().as_deref()))
+        .flatten();
+    let reported_model =
+        crate::telemetry::model_attribution(kind, model_id, managed_local.as_deref(), provider_default);
     let subagent = session.get("parentSessionId").is_some_and(|parent| !parent.is_null());
     // The chat's Fusion strategy (only in Fusion) and the orchestration strategy (solo, balanced, swarm).
     let fusion_strategy = crate::turns::fusion_strategy_of(&session, &settings);
-    let orchestration = settings
-        .pointer("/orchestration/strategy")
-        .and_then(Value::as_str)
-        .filter(|s| matches!(*s, "solo" | "balanced" | "swarm"))
-        .unwrap_or("balanced");
+    let orchestration = crate::orchestrate_state::strategy(&session, &settings);
     crate::telemetry::capture_turn(
         (!incognito).then_some(session_id.as_str()),
         &json!({
@@ -740,12 +779,6 @@ async fn admit(
     // Execution and reply stats must describe the same resolved choice.
     facts.insert("effort".into(), json!(effort_name(&stats_effort)));
     facts.insert("statsEffort".into(), json!(effort_name(&stats_effort)));
-    if is_local(kind)
-        && let Some(cap) = clamp_max_output_tokens(settings.get("maxOutputTokens"))
-    {
-        facts.insert("maxOutputTokens".into(), nekko_oauth::num(cap));
-    }
-    facts.insert("promptCaching".into(), json!(settings.get("promptCaching") != Some(&json!(false))));
     let mut thinking = true;
     if let Some(p) = &resolved
         && p.get("managedCachePrompt") == Some(&json!(true))
@@ -758,7 +791,8 @@ async fn admit(
     facts.insert("contextWindow".into(), json!(crate::providers::context_window_for(ctx, &provider, model_id).await));
     // The system prompt profile for this model (decision 0095).
     let window = facts.get("contextWindow").and_then(Value::as_f64);
-    let choice = crate::prompt_profile::resolve(&settings, s(&provider, "id"), kind, model_id, window);
+    let choice =
+        crate::prompt_profile::resolve(&settings, s(&provider, "id"), kind, model_id, window).for_sandbox(sandbox);
     facts.insert("promptProfile".into(), choice.to_json());
     // False for a model the provider lists without image input: pictures go as a note.
     facts.insert("imageInput".into(), json!(crate::providers::image_input_for(ctx, &provider, model_id).await));
@@ -772,7 +806,7 @@ async fn admit(
     if kind == "anthropic" && s(&provider, "auth") != "subscription" && nekko_js::truthy(provider.get("apiKey")) {
         facts.insert("apiLimitsKey".into(), json!(format!("provider:{}", s(&provider, "id"))));
     }
-    facts.insert("spawn".into(), json!(!sandbox));
+    facts.insert("spawn".into(), json!(!sandbox && !managed));
     let mut account = pick(&provider, &["auth", "kind", "tokenKey"]);
     // Claude Code authenticates inside its own process. Record that billing
     // route now so reconfiguring the login can't rewrite the turn's cost later.
@@ -805,11 +839,60 @@ async fn admit(
             "privacyTerms",
         ],
     );
+    if session.get("orchestrationMode").is_some() {
+        spec_settings["orchestration"]["strategy"] = json!(orchestration);
+    }
     // Carry only the selected overlay; other models' instructions are not turn inputs.
     if !sandbox
         && let Some(text) = crate::prompt_profile::model_instructions(&settings, s(&provider, "id"), kind, model_id)
     {
         spec_settings["modelSystemInstructions"] = json!(text);
+    }
+    // The saved prompts this chat picked (`Session.savedPromptIds`) ride in the turn, not the whole
+    // library: the turn's settings are this short list, so `prompts` must be named here or the
+    // system prompt never sees them.
+    if !sandbox {
+        let picked = nekko_turn::plan::picked_prompts(session.get("savedPromptIds"), settings.get("prompts"));
+        if !picked.is_empty() {
+            spec_settings["prompts"] = Value::Array(picked);
+        }
+    }
+    // The saved skills this chat always runs (`Session.approachSkills`) go into the system prompt, like
+    // saved prompts, so every send reaches them (a phone's, an automation's). Only the picked skills' text
+    // rides in the turn, resolved against the user's library here; a name the library lacks adds nothing.
+    if !sandbox && session.get("approachSkills").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
+        let dir = profile_dir.to_path_buf();
+        let roots: Vec<String> = crate::worktrees::chat_workspaces(Some(&session), &settings)
+            .iter()
+            .filter_map(|w| w.get("path").and_then(Value::as_str).map(str::to_string))
+            .collect();
+        let home = nekko_js::home_dir_string();
+        let defs =
+            tokio::task::spawn_blocking(move || nekko_workspace::skills::resolve_skill_defs(&dir, &home, &roots))
+                .await
+                .unwrap_or_default();
+        let picked = nekko_turn::plan::picked_skills(session.get("approachSkills"), &defs);
+        if !picked.is_empty() {
+            spec_settings["approachSkills"] = Value::Array(picked);
+        }
+    }
+    // However much the chat picked, the prompt takes at most 16 KB from each text and 64 KB in all.
+    if !sandbox {
+        let mut skills = spec_settings.get("approachSkills").and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut prompts = spec_settings.get("prompts").and_then(Value::as_array).cloned().unwrap_or_default();
+        for note in nekko_turn::plan::limit_picked(&mut skills, &mut prompts) {
+            eprintln!("nekkod: picked context trimmed: {note}");
+        }
+        if !skills.is_empty() {
+            spec_settings["approachSkills"] = Value::Array(skills);
+        } else if spec_settings.get("approachSkills").is_some() {
+            spec_settings.as_object_mut().map(|o| o.remove("approachSkills"));
+        }
+        if !prompts.is_empty() {
+            spec_settings["prompts"] = Value::Array(prompts);
+        } else if spec_settings.get("prompts").is_some() {
+            spec_settings.as_object_mut().map(|o| o.remove("prompts"));
+        }
     }
     // Carry only the routing decision, never the gateway URL or bearer token in the prompt.
     if !sandbox && crate::hypergate::enabled(&settings) {
@@ -849,22 +932,29 @@ async fn drive_chain(ctx: &Ctx, spec: Value) -> Result<(), String> {
 /// A worktree chat's checkouts before its turn: made (or restored) and
 /// saved, each new one's setup command run with its output in the chat's
 /// agent terminal and its progress in the checkout's notice.
-async fn provision(
-    ctx: &Ctx,
+pub(crate) async fn provision(
+    runtime: (&Arc<crate::turns::Turns>, &crate::hub::Hub),
+    defer: bool,
     store: &Arc<nekko_store::SessionStore>,
     session: &mut Value,
     settings: &Value,
     cancel: &Cancel,
 ) -> Result<(), String> {
+    let (turns, hub) = runtime;
+    let _foreground = crate::dependency_manager::pilots::reserve_foreground(turns.dependency_setup.clone()).await;
+    let managed_before = crate::dependency_manager::managed(session, settings)?;
     let before = nekko_js::stringify(session.get("gitWorktrees").unwrap_or(&Value::Null));
     let (mut s2, set) = (session.clone(), settings.clone());
     let (made, created) = tokio::task::spawn_blocking(move || {
-        let created = crate::worktrees::prepare(&mut s2, &set);
+        let created = crate::worktrees::prepare_turn(&mut s2, &set, defer);
         (s2, created)
     })
     .await
     .map_err(|e| e.to_string())?;
     let created = created?;
+    if managed_before {
+        crate::dependency_manager::verify_prepared(session, &made, settings)?;
+    }
     *session = made;
     let id = s(session, "id").to_string();
     let announce = |session: &Value| {
@@ -875,10 +965,13 @@ async fn provision(
     };
     if nekko_js::stringify(session.get("gitWorktrees").unwrap_or(&Value::Null)) != before {
         announce(session).await;
-        emit(ctx, json!({ "type": "session_meta", "sessionId": id })).await;
+        hub.publish("agent:event", json!({ "type": "session_meta", "sessionId": id }), false);
     }
     let workspaces = settings.get("workspaces").and_then(Value::as_array).cloned().unwrap_or_default();
     for (folder_id, checkout) in created {
+        if checkout.get("managedProjectId").is_some() {
+            continue;
+        }
         let command = workspaces
             .iter()
             .find(|w| s(w, "id") == folder_id)
@@ -901,12 +994,12 @@ async fn provision(
         };
         set_notice(session, &format!("Running setup: {command}"));
         announce(session).await;
-        emit(ctx, json!({ "type": "session_meta", "sessionId": id })).await;
+        hub.publish("agent:event", json!({ "type": "session_meta", "sessionId": id }), false);
         let folder = json!(folder_id);
-        ctx.turns.command_output(&id, &folder, &format!("\r\n$ {command}  (worktree setup in {path})\r\n"));
+        turns.command_output(&id, &folder, &format!("\r\n$ {command}  (worktree setup in {path})\r\n"));
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
         let writer = {
-            let (turns, id, folder) = (ctx.turns.clone(), id.clone(), folder.clone());
+            let (turns, id, folder) = (turns.clone(), id.clone(), folder.clone());
             tokio::spawn(async move {
                 while let Some(text) = rx.recv().await {
                     turns.command_output(&id, &folder, &text);
@@ -935,9 +1028,48 @@ async fn provision(
             },
         );
         announce(session).await;
-        emit(ctx, json!({ "type": "session_meta", "sessionId": id })).await;
+        hub.publish("agent:event", json!({ "type": "session_meta", "sessionId": id }), false);
     }
     Ok(())
+}
+
+/// Run only the exact reviewed recipe from the person-only prepare route.
+pub(crate) async fn run_managed_setup(
+    turns: &crate::turns::Turns,
+    session: &str,
+    folder: &str,
+    cwd: &str,
+    command: &str,
+    cancel: &nekko_tools::Cancel,
+    launch: &nekko_tools::ManagedLaunch,
+) -> bool {
+    use nekko_tools::{BashLimits, CommandRunner, RunRequest, ShellRunner};
+    let folder = json!(folder);
+    let log = |text: &str| turns.command_output(session, &folder, &terminal_text(text));
+    if cancel.is_cancelled() {
+        return false;
+    }
+    log(&format!("\n$ {command}  (requested dependency setup)\n"));
+    let result = ShellRunner
+        .run(RunRequest {
+            command,
+            cwd,
+            limits: BashLimits { timeout: SETUP_LIMIT, ..Default::default() },
+            cancel,
+            on_output: &log,
+            env: &launch.env,
+            owner: Some(session),
+            confine: Some(&launch.confinement),
+        })
+        .await;
+    if let Some(failure) = result.failure {
+        log(&format!(
+            "\nDependency setup did not finish successfully ({failure:?}). Inspect the output before retrying.\n"
+        ));
+        false
+    } else {
+        true
+    }
 }
 
 /// What the agent terminal is sent of a setup command's output: printable
@@ -1019,13 +1151,7 @@ mod tests {
     }
 
     #[test]
-    fn output_caps_and_index_words_follow_the_ts_rules() {
-        assert_eq!(clamp_max_output_tokens(None), None);
-        assert_eq!(clamp_max_output_tokens(Some(&json!(0))), None);
-        assert_eq!(clamp_max_output_tokens(Some(&json!(10))), Some(256.0));
-        assert_eq!(clamp_max_output_tokens(Some(&json!(1_000_000))), Some(200_000.0));
-        assert_eq!(clamp_max_output_tokens(Some(&json!(1000.5))), Some(1001.0));
-        assert_eq!(clamp_max_output_tokens(Some(&json!("4096"))), None);
+    fn index_words_follow_the_ts_rules() {
         assert!(has_index_words("fix the auth bug"));
         assert!(!has_index_words("hi, ok?"));
         assert_eq!(terminal_text("a\u{1b}[0mb\nc"), "a[0mb\r\nc");

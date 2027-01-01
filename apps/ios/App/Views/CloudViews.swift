@@ -50,6 +50,7 @@ struct CloudView: View {
         .navigationTitle("Nekko Cloud")
         .navigationBarTitleDisplayMode(.inline)
         .task { if cloud.signedIn { await run { try await cloud.sync() } } }
+        .passkeyOffer()
         .confirmationDialog("Sign out of Nekko Cloud?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await cloud.signOut() } }
                 .accessibilityIdentifier("cloud.signOut.confirm")
@@ -192,60 +193,99 @@ struct CloudView: View {
 
 /// Sign in to Nekko Cloud: Apple, GitHub or Google in a browser sheet, or an emailed code.
 struct CloudSignInView: View {
+    /// Inside another sheet (Share, #5711): the fields only, with no page, card or mark of its own.
+    var inSheet = false
+    /// Whether the code's field is showing, for that sheet's title.
+    var codeSent: Binding<Bool>?
+    var onSignedIn: () -> Void = {}
     @Environment(CloudSync.self) private var cloud
     @Environment(\.palette) private var palette
     @Environment(\.webAuthenticationSession) private var webAuth
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.openURL) private var openURL
     @State private var email = ""
     @State private var code = ""
     @State private var sent = false
     @State private var busy = false
     @State private var error: String?
     @FocusState private var codeFocused: Bool
+    @State private var passkeys = SystemPasskeys()
+    /// Set when the API says this account is not available (waitlist mode).
+    @State private var showComingSoon = false
 
     var body: some View {
+        if showComingSoon {
+            comingSoonBody
+        } else if inSheet {
+            sheetBody
+        } else {
+            signInBody
+        }
+    }
+
+    private var sheetBody: some View {
+        VStack(spacing: 12) {
+            if sent {
+                Text("We sent a 6-digit code to \(email).").font(.subheadline).foregroundStyle(palette.inkSoft)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            fields
+            if let error { errorText(error) }
+        }
+        .task(id: sent) { if !sent { await passkeySignIn(autofill: true) } }
+        .onDisappear { passkeys.cancel() }
+        .onChange(of: sent) { _, on in codeSent?.wrappedValue = on }
+    }
+
+    private func errorText(_ text: String) -> some View {
+        Text(text).font(.footnote).foregroundStyle(palette.danger).multilineTextAlignment(.center)
+            .accessibilityIdentifier("cloud.signin.error")
+    }
+
+    private var comingSoonBody: some View {
         ScrollView {
             VStack(spacing: 18) {
-                CatMark().frame(width: 44, height: 44).foregroundStyle(palette.accent)
-                    .padding(14).background(palette.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 18))
+                CatMark().frame(width: 56, height: 56).foregroundStyle(palette.accent)
+                VStack(spacing: 6) {
+                    Text("Nekko Cloud is coming soon").font(.title2.weight(.semibold)).foregroundStyle(palette.ink)
+                    Text("Join the waitlist and get an early-access offer when we open.")
+                        .font(.subheadline).foregroundStyle(palette.inkSoft).multilineTextAlignment(.center)
+                }
+                Button {
+                    openURL(URL(string: "https://nekkoagent.com/beta?source=ios")!)
+                } label: {
+                    Text("Join the waitlist").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(PrismButtonStyle())
+                .accessibilityIdentifier("cloud.joinWaitlist")
+                Button("I already have an account") {
+                    showComingSoon = false
+                }
+                .font(.footnote).foregroundStyle(palette.inkSoft)
+            }
+            .padding(24)
+            .background {
+                RoundedRectangle(cornerRadius: 24).fill(.ultraThinMaterial)
+                    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(prism.opacity(0.6), lineWidth: 1))
+                    .shadow(color: palette.accent.opacity(0.25), radius: 30, y: 16)
+            }
+            .padding(.horizontal, 18).padding(.vertical, 28)
+        }
+        .background(PrismLight().ignoresSafeArea())
+    }
+
+    private var signInBody: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                // No plate behind the mark (docs/design-system.md, Icons).
+                CatMark().frame(width: 56, height: 56).foregroundStyle(palette.accent)
                 VStack(spacing: 6) {
                     Text(sent ? "Check your email" : "Sign in to Nekko Cloud").font(.title2.weight(.semibold)).foregroundStyle(palette.ink)
                     Text(sent ? "We sent a 6-digit code to \(email)." : "Keep your chats on every device.")
                         .font(.subheadline).foregroundStyle(palette.inkSoft).multilineTextAlignment(.center)
                 }
-                if sent {
-                    TextField("123456", text: $code)
-                        .textContentType(.oneTimeCode).keyboardType(.numberPad)
-                        .font(.system(.title, design: .monospaced).weight(.semibold)).tracking(10)
-                        .multilineTextAlignment(.center).padding(.vertical, 12)
-                        .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(codeFocused ? palette.accent : palette.line))
-                        .focused($codeFocused).accessibilityLabel("Sign-in code").accessibilityIdentifier("cloud.code")
-                        .onChange(of: code) { _, v in
-                            code = String(v.filter(\.isNumber).prefix(6))
-                            if code.count == 6 { Task { await verify() } }
-                        }
-                    Button { Task { await verify() } } label: { Text(busy ? "Signing in…" : "Sign in").frame(maxWidth: .infinity) }
-                        .buttonStyle(PrismButtonStyle()).disabled(busy || code.count < 6)
-                    Button("Use a different email") { sent = false; code = "" }.font(.footnote).foregroundStyle(palette.inkSoft)
-                } else {
-                    VStack(spacing: 10) {
-                        ProviderButton(title: "Continue with Apple", brand: .apple) { await oauth("apple") }
-                        ProviderButton(title: "Continue with GitHub", brand: .github) { await oauth("github") }
-                        ProviderButton(title: "Continue with Google", brand: .google) { await oauth("google") }
-                    }
-                    .disabled(busy)
-                    HStack { Rectangle().fill(palette.line).frame(height: 1); Text("OR").font(.caption2).foregroundStyle(palette.inkFaint); Rectangle().fill(palette.line).frame(height: 1) }
-                    TextField("you@example.com", text: $email)
-                        .textContentType(.emailAddress).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .padding(12).background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.line))
-                        .accessibilityIdentifier("cloud.email")
-                    Button { Task { await sendCode() } } label: { Text(busy ? "Sending…" : "Email me a sign-in code").frame(maxWidth: .infinity) }
-                        .buttonStyle(PrismButtonStyle()).disabled(busy || !email.contains("@"))
-                        .accessibilityIdentifier("cloud.sendCode")
-                }
-                if let error { Text(error).font(.footnote).foregroundStyle(palette.danger).multilineTextAlignment(.center) }
+                fields
+                if let error { errorText(error) }
                 Label("Your chats are encrypted on your devices before they're uploaded. Signing in only tells Nekko Cloud who you are.", systemImage: "lock")
                     .font(.footnote).foregroundStyle(palette.inkFaint).padding(.top, 6)
             }
@@ -258,6 +298,54 @@ struct CloudSignInView: View {
             .padding(.horizontal, 18).padding(.vertical, 28)
         }
         .background(PrismLight().ignoresSafeArea())
+        // The email field offers this person's passkeys (AutoFill-assisted request) while the code isn't sent yet.
+        .task(id: sent) { if !sent { await passkeySignIn(autofill: true) } }
+        .onDisappear { passkeys.cancel() }
+    }
+
+    /// The code's field once it is sent; before that, every way to sign in.
+    @ViewBuilder private var fields: some View {
+        if sent {
+            TextField("123456", text: $code)
+                .textContentType(.oneTimeCode).keyboardType(.numberPad)
+                .font(.system(.title, design: .monospaced).weight(.semibold)).tracking(10)
+                .multilineTextAlignment(.center).padding(.vertical, 12)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(codeFocused ? palette.accent : palette.line))
+                .focused($codeFocused).accessibilityLabel("Sign-in code").accessibilityIdentifier("cloud.code")
+                .onChange(of: code) { _, v in
+                    code = String(v.filter(\.isNumber).prefix(6))
+                    if code.count == 6 { Task { await verify() } }
+                }
+            Button { Task { await verify() } } label: { Text(busy ? "Signing in…" : "Sign in").frame(maxWidth: .infinity) }
+                .buttonStyle(PrismButtonStyle()).disabled(busy || code.count < 6)
+            Button("Use a different email") { sent = false; code = "" }.font(.footnote).foregroundStyle(palette.inkSoft)
+        } else {
+            VStack(spacing: 10) {
+                ProviderButton(title: "Continue with Apple", brand: .apple) { await oauth("apple") }
+                ProviderButton(title: "Continue with GitHub", brand: .github) { await oauth("github") }
+                ProviderButton(title: "Continue with Google", brand: .google) { await oauth("google") }
+            }
+            .disabled(busy)
+            Button { Task { await passkeySignIn() } } label: {
+                Label(PasskeyCopy.signIn, systemImage: "key").font(.body.weight(.medium)).frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .foregroundStyle(palette.ink)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.line))
+            .disabled(busy)
+            .accessibilityIdentifier("cloud.passkeySignIn")
+            HStack { Rectangle().fill(palette.line).frame(height: 1); Text("OR").font(.caption2).foregroundStyle(palette.inkFaint); Rectangle().fill(palette.line).frame(height: 1) }
+            TextField("you@example.com", text: $email)
+                // .username is what lets the system list passkeys in this field (AutoFill-assisted sign-in).
+                .textContentType(.username).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                .padding(12).background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.line))
+                .accessibilityIdentifier("cloud.email")
+            Button { Task { await sendCode() } } label: { Text(busy ? "Sending…" : "Email me a sign-in code").frame(maxWidth: .infinity) }
+                .buttonStyle(PrismButtonStyle()).disabled(busy || !email.contains("@"))
+                .accessibilityIdentifier("cloud.sendCode")
+        }
     }
 
     private var prism: LinearGradient {
@@ -273,7 +361,29 @@ struct CloudSignInView: View {
     private func verify() async {
         guard !busy else { return }
         busy = true; defer { busy = false }
-        do { try await cloud.verifyCode(email: email.trimmingCharacters(in: .whitespaces), code: code); error = nil } catch { self.error = msg(error); code = "" }
+        do { try await cloud.verifyCode(email: email.trimmingCharacters(in: .whitespaces), code: code); error = nil; onSignedIn() }
+        catch let e as CloudError where e.code == "account-not-available" { showComingSoon = true; code = "" }
+        catch { self.error = msg(error); code = "" }
+    }
+
+    /// Signs in with a passkey: the button, or (`autofill`) waiting quietly for the email field's suggestion.
+    /// A closed sheet is not an error. A passkey is exactly as strong as a completed email code, and no stronger.
+    private func passkeySignIn(autofill: Bool = false) async {
+        if !autofill { busy = true }
+        defer { if !autofill { busy = false } }
+        do {
+            try await cloud.signInWithPasskey(using: passkeys, autofill: autofill)
+            error = nil
+            onSignedIn()
+        } catch is PasskeyCancelled {
+            if !autofill { error = nil }
+        } catch let e as CloudError where e.code == "account-not-available" {
+            showComingSoon = true
+        } catch is URLError where autofill {
+            // Nobody asked for this one: what they do next says so if Nekko Cloud can't be reached.
+        } catch {
+            self.error = msg(error)
+        }
     }
 
     private func oauth(_ provider: String) async {
@@ -283,8 +393,11 @@ struct CloudSignInView: View {
             let callback = try await webAuth.authenticate(using: url, callbackURLScheme: "nekko-agent", preferredBrowserSession: .ephemeral)
             try await cloud.finishOAuth(callback: callback, verifier: verifier)
             error = nil
+            onSignedIn()
         } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
             error = nil
+        } catch let e as CloudError where e.code == "account-not-available" {
+            showComingSoon = true
         } catch {
             self.error = msg(error)
         }
@@ -327,7 +440,7 @@ private struct ProviderButton: View {
     }
 }
 
-private struct PrismButtonStyle: ButtonStyle {
+struct PrismButtonStyle: ButtonStyle {
     @Environment(\.palette) private var palette
     @Environment(\.isEnabled) private var enabled
 
@@ -358,7 +471,7 @@ struct SyncPicture: View {
     let phase: CloudSync.Phase
     let others: Int
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
 
     var body: some View {
         let moving = phase == .syncing && !reduceMotion

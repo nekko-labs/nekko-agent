@@ -2,7 +2,6 @@
 <!-- Translated from values/strings_connection.xml. -->
 <resources>
     <string name="conn_tailscale">Tailscale</string>
-    <string name="conn_word_tailscale_off">Tailscale apagado</string>
     <string name="conn_word_offline">sin conexión</string>
     <string name="conn_word_no_answer">sin respuesta</string>
     <string name="conn_word_not_found">no encontrado</string>
@@ -22,7 +21,7 @@
     <string name="conn_details">Detalles</string>
     <string name="conn_names_and">%1$s y %2$s</string>
     <string name="conn_names_list">%1$s, %2$s</string>
-    <string name="conn_tailscale_line">Activa Tailscale para llegar a %1$s.</string>
+    <string name="conn_tailscale_fix">Si está encendido, activa Tailscale para llegar a él.</string>
     <string name="conn_waits_one">1 mensaje espera para enviarse.</string>
     <string name="conn_waits_other">%1$d mensajes esperan para enviarse.</string>
     <string name="conn_stopped_line">Detuviste el acceso remoto aquí.</string>

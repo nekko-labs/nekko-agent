@@ -21,6 +21,7 @@ export const TOOL_LABELS: Readonly<Record<string, string>> = {
   spawn_agent: 'Delegate to an agent',
   ask_user: 'Ask a question',
   request_secret: 'Ask for a secret',
+  request_system_permission: 'Ask to control an app',
   report_experiment: 'Report an experiment',
   update_plan: 'Update the plan',
   report_artifact: 'Report an artifact',
@@ -30,6 +31,12 @@ export const TOOL_LABELS: Readonly<Record<string, string>> = {
   complete_session: 'Archive this chat',
   remember: 'Remember something about you',
   recall_memory: 'Look up what I remember about you',
+  search_chats: 'Search your other chats',
+  read_chat: 'Read another chat',
+  todos: 'Your to-dos and reminders',
+  propose_automation: 'Draft an automation',
+  validate_plugin: 'Check a plugin',
+  simulator: 'Reserve a simulator',
 };
 
 function humanize(name: string): string {

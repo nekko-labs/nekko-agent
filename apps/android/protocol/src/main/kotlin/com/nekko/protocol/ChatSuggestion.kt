@@ -42,6 +42,7 @@ enum class NewChatKind(val wire: String, val chatType: String?) {
     AGENT("agent", null),
     PHOTO("photo", "image"),
     VIDEO("video", "video"),
+    VOICE("voice", "voice"),
     ;
 
     /** Pictures and videos are made on a paired computer: nothing is queued for later. */
@@ -50,5 +51,8 @@ enum class NewChatKind(val wire: String, val chatType: String?) {
     companion object {
         /** A saved or passed kind; anything unknown (or an older draft with none) is an ordinary agent. */
         fun parse(wire: String?): NewChatKind = entries.firstOrNull { it.wire == wire } ?: AGENT
+
+        /** The kind of an open chat, by the computer's `chatType`. */
+        fun ofChatType(chatType: String?): NewChatKind = entries.firstOrNull { it.chatType != null && it.chatType == chatType } ?: AGENT
     }
 }

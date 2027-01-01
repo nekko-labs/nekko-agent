@@ -1,25 +1,12 @@
 import { useStore } from './store.js';
-
-/** Languages we ship UI translations for. */
-export const LANGUAGES = [
-  { code: 'en', label: 'English', badge: 'EN' },
-  { code: 'es', label: 'Español', badge: 'ES' },
-  { code: 'fr', label: 'Français', badge: 'FR' },
-  { code: 'de', label: 'Deutsch', badge: 'DE' },
-  { code: 'pt', label: 'Português', badge: 'PT' },
-  { code: 'ja', label: '日本語', badge: 'あ' },
-  { code: 'zh', label: '简体中文', badge: '中' },
-] as const;
-
-export type Language = typeof LANGUAGES[number]['code'];
-const languageCodes: ReadonlySet<string> = new Set(LANGUAGES.map(({ code }) => code));
-export const isLanguage = (value: string): value is Language => languageCodes.has(value);
+import { isShipped, packOf, pickLanguage, type Language, type ShippedLanguage } from '../languages.js';
+export { languageChoices, LANGUAGES, supportedLanguage, type Language } from '../languages.js';
 
 // An empty string survives the settings JSON transport and means follow the system.
 export const languagePatch = (value: Language | '') => ({ language: value });
 
 // English defines the keys each shipped locale must provide.
-const en = {
+export const en = {
   'settings.languageAndHelp': 'Language and help',
   'settings.showTips': 'Show tips',
   'settings.setupWizard': 'Setup wizard',
@@ -36,7 +23,11 @@ const en = {
   'nav.models': 'Models',
   'nav.modelserver': 'Model Server',
   'nav.connectors': 'Connectors',
+  'nav.plugins': 'Plugins',
+  'nav.git': 'Git',
   'nav.memory': 'Memory',
+  'nav.code': 'Code',
+  'nav.fleet': 'Fleet',
   'nav.settings': 'Settings',
   'nav.feedback': 'Send feedback',
 
@@ -88,7 +79,11 @@ const es: Dict = {
   'nav.models': 'Modelos',
   'nav.modelserver': 'Servidor de modelos',
   'nav.connectors': 'Conectores',
+  'nav.plugins': 'Plugins',
+  'nav.git': 'Git',
   'nav.memory': 'Memoria',
+  'nav.code': 'Código',
+  'nav.fleet': 'Flota',
   'nav.settings': 'Ajustes',
   'nav.feedback': 'Enviar comentarios',
   'settings.title': 'Ajustes',
@@ -136,7 +131,11 @@ const fr: Dict = {
   'nav.models': 'Modèles',
   'nav.modelserver': 'Serveur de modèles',
   'nav.connectors': 'Connecteurs',
+  'nav.plugins': 'Plugins',
+  'nav.git': 'Git',
   'nav.memory': 'Mémoire',
+  'nav.code': 'Code',
+  'nav.fleet': 'Flotte',
   'nav.settings': 'Paramètres',
   'nav.feedback': 'Envoyer un avis',
   'settings.title': 'Paramètres',
@@ -184,7 +183,11 @@ const de: Dict = {
   'nav.models': 'Modelle',
   'nav.modelserver': 'Modellserver',
   'nav.connectors': 'Konnektoren',
-  'nav.memory': 'Speicher',
+  'nav.plugins': 'Plugins',
+  'nav.git': 'Git',
+  'nav.memory': 'Gedächtnis',
+  'nav.code': 'Code',
+  'nav.fleet': 'Flotte',
   'nav.settings': 'Einstellungen',
   'nav.feedback': 'Feedback senden',
   'settings.title': 'Einstellungen',
@@ -232,7 +235,11 @@ const pt: Dict = {
   'nav.models': 'Modelos',
   'nav.modelserver': 'Servidor de modelos',
   'nav.connectors': 'Conectores',
+  'nav.plugins': 'Plugins',
+  'nav.git': 'Git',
   'nav.memory': 'Memória',
+  'nav.code': 'Código',
+  'nav.fleet': 'Frota',
   'nav.settings': 'Configurações',
   'nav.feedback': 'Enviar feedback',
   'settings.title': 'Configurações',
@@ -280,7 +287,11 @@ const ja: Dict = {
   'nav.models': 'モデル',
   'nav.modelserver': 'モデルサーバー',
   'nav.connectors': 'コネクタ',
+  'nav.plugins': 'プラグイン',
+  'nav.git': 'Git',
   'nav.memory': 'メモリ',
+  'nav.code': 'コード',
+  'nav.fleet': 'フリート',
   'nav.settings': '設定',
   'nav.feedback': 'フィードバックを送信',
   'settings.title': '設定',
@@ -328,7 +339,11 @@ const zh: Dict = {
   'nav.models': '模型',
   'nav.modelserver': '模型服务器',
   'nav.connectors': '连接器',
+  'nav.plugins': '插件',
+  'nav.git': 'Git',
   'nav.memory': '记忆',
+  'nav.code': '代码',
+  'nav.fleet': '设备群',
   'nav.settings': '设置',
   'nav.feedback': '发送反馈',
   'settings.title': '设置',
@@ -359,7 +374,7 @@ const zh: Dict = {
   'theme.system': '系统',
 };
 
-const DICTS: Record<Language, Dict> = { en, es, fr, de, pt, ja, zh };
+const DICTS: Record<ShippedLanguage, Dict> = { en, es, fr, de, pt, ja, zh };
 
 function preferredLanguages(): readonly string[] {
   const native = typeof window === 'undefined' ? undefined : window.nekkoChrome?.systemLanguages;
@@ -367,42 +382,50 @@ function preferredLanguages(): readonly string[] {
   return typeof navigator === 'undefined' ? [] : [...(navigator.languages ?? []), navigator.language];
 }
 
-export function supportedLanguage(tag?: string): Language | undefined {
-  const base = tag?.trim().toLowerCase().split(/[-_]/)[0];
-  return base && isLanguage(base) ? base : undefined;
-}
-
 /** An explicit choice wins, then the first supported computer language, then English. */
 export function resolveLang(setting?: string, preferences = preferredLanguages()): Language {
-  const explicit = supportedLanguage(setting);
-  if (explicit) return explicit;
-  for (const preference of preferences) {
-    const system = supportedLanguage(preference);
-    if (system) return system;
-  }
-  return 'en';
+  return pickLanguage(setting, preferences);
 }
 
+let lastChoice: { setting: unknown; system: unknown; lang: Language } | undefined;
+
+/** `resolveLang` for the many texts of one drawing: worked out again only when the setting or the computer's languages change. */
+export function currentLang(setting?: string): Language {
+  const system = (typeof window === 'undefined' ? undefined : window.nekkoChrome?.systemLanguages) ?? (typeof navigator === 'undefined' ? undefined : navigator.languages);
+  if (!lastChoice || lastChoice.setting !== setting || lastChoice.system !== system) lastChoice = { setting, system, lang: resolveLang(setting) };
+  return lastChoice.lang;
+}
+
+/** The plugins' languages changed: work the language out again. */
+export function forgetLanguage(): void { lastChoice = undefined; }
+
 export function useLanguage(): Language {
+  // A plugin's language arrives or leaves with its plugin.
+  useStore((s) => s.textsVersion);
   return resolveLang(useStore((s) => s.settings?.language));
 }
 
-export function syncDocumentLanguage() {
+/** Keeps the page's `lang` in step, and tells `onLanguage` the language in use, now and after a change. */
+export function syncDocumentLanguage(onLanguage?: (lang: Language) => void) {
   const apply = (setting?: string) => {
     const next = resolveLang(setting);
     if (document.documentElement.lang !== next) document.documentElement.lang = next;
+    onLanguage?.(next);
   };
   apply(useStore.getState().settings?.language);
   return useStore.subscribe((state, prev) => {
-    if (state.settings?.language !== prev.settings?.language) apply(state.settings?.language);
+    if (state.settings?.language !== prev.settings?.language || state.packsVersion !== prev.packsVersion) apply(state.settings?.language);
   });
 }
 
 export type MessageKey = keyof Dict;
 
 export function translate(lang: string, key: string): string {
-  const dict = isLanguage(lang) ? DICTS[lang] : en;
-  return Object.hasOwn(dict, key) ? dict[key as MessageKey] : key;
+  const dict = isShipped(lang) ? DICTS[lang] : en;
+  if (!Object.hasOwn(dict, key)) return key;
+  const text = dict[key as MessageKey];
+  // A plugin's language goes by the English, like `tx`.
+  return packOf(lang)?.texts[text] ?? text;
 }
 
 /** Hook: returns a `t(key)` bound to the user's current language. */

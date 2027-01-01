@@ -20,4 +20,22 @@
     <string name="folders_add">フォルダを追加</string>
     <string name="folders_cancelled">何も追加されませんでした。フォルダを選ぶか、別の回答を選んでください。</string>
     <string name="folders_add_failed">フォルダを追加できませんでした。</string>
+    <string name="folders_heading">フォルダ</string>
+    <string name="folders_in_chat">このチャット</string>
+    <string name="folders_main">メイン</string>
+    <string name="folders_main_row">メインのフォルダ</string>
+    <string name="folders_main_fixed">メインのフォルダはチャットの開始時に決まります。</string>
+    <string name="folders_change">追加または変更</string>
+    <string name="folders_more">ほか %1$d 件</string>
+    <string name="folders_starred">スター付きのものは新しいチャットすべてに接続されます。</string>
+    <string name="folders_new">フォルダを追加</string>
+    <string name="folders_new_repo">リポジトリを追加</string>
+    <string name="folders_remove">%1$s をこのチャットから外す</string>
+    <string name="folders_join">%1$s をこのチャットに追加</string>
+    <string name="folders_star">新しいチャットを %1$s で始める</string>
+    <string name="folders_unstar">新しいチャットを %1$s で始めるのをやめる</string>
+    <string name="folders_busy">フォルダは返信が終わると変更できます。</string>
+    <string name="folders_unknown">保存済みフォルダ</string>
+    <string name="folders_no">フォルダなし</string>
+    <string name="folders_add_short">追加</string>
 </resources>

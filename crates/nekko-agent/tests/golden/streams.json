@@ -2959,7 +2959,7 @@
       [
         {
           "type": "error",
-          "message": "chatgpt 401: nope"
+          "message": "ChatGPT sign-in expired or was rejected. Sign in again."
         }
       ]
     ],
@@ -2975,7 +2975,7 @@
       [
         {
           "type": "error",
-          "message": "This ChatGPT sign-in is missing an account id. Sign out and sign in again so it can be captured (sessions signed in before this version may lack one)."
+          "message": "ChatGPT sign-in expired or was rejected. Sign in again."
         }
       ]
     ],

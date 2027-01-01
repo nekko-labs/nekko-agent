@@ -16,6 +16,7 @@ final class SavedChatListTests: XCTestCase {
         let raw: JSONValue = [
             "id": "s1", "title": "Fix the build", "updatedAt": 5, "workspaceId": "w", "archivedAt": 7, "order": 1.5,
             "pinned": true, "lastReplyText": "secret reply", "firstUserText": "secret prompt", "modelId": "m", "providerId": "p",
+            "activeWatchCount": 1, "backgroundWatchCount": 2,
         ]
         let s = try XCTUnwrap(SessionSummary.from(raw))
         let list = SavedChatList(savedAt: 42, summaries: [s], folders: [WorkspaceFolder(id: "w", name: "App")])
@@ -32,7 +33,19 @@ final class SavedChatListTests: XCTestCase {
         XCTAssertTrue(b.archived)
         XCTAssertEqual(b.order, 1.5)
         XCTAssertTrue(b.pinned)
+        XCTAssertEqual([b.activeWatchCount, b.backgroundWatchCount], [1, 2], "a watching chat is still under Watching offline")
         XCTAssertNil(b.lastReplyText)
+    }
+
+    func testSavedListDistinguishesASyncedCopyFromAnOriginal() throws {
+        let rows = SessionSummary.visible([
+            ["id": "copy", "home": ["deviceId": "elsewhere", "device": "Private name"]],
+            ["id": "original"], ["id": "empty", "home": ["deviceId": ""]],
+        ])
+        let saved = SavedChatList(savedAt: 1, summaries: rows, folders: []).json
+        let restored = try XCTUnwrap(SavedChatList.from(saved))
+        XCTAssertEqual(restored.summaries.filter { $0.isSyncedCopy }.map { $0.id }, ["copy"])
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(saved), as: UTF8.self).contains("Private name"))
     }
 
     func testAnotherVersionIsIgnored() {

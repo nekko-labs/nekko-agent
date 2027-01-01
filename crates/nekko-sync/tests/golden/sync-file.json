@@ -1,0 +1,277 @@
+{
+  "format": 1,
+  "chunkBytes": 4194304,
+  "tagBytes": 16,
+  "maxFileBytes": 2147483648,
+  "plaintext": "the byte at file offset i is i mod 251",
+  "contentKey": "oMxTiWjD3pXohzFGF7eSid4PmZ54yPfu-UlGOpYFW1I",
+  "chunkKey": "egv_lLWScuxdQ0XhlIKDa9QvkwiAqxT3DRozFHDkOc0",
+  "shapes": [
+    {
+      "size": 0,
+      "chunks": 1,
+      "sealedLength": 272,
+      "lastChunk": {
+        "index": 0,
+        "sealedOffset": 0,
+        "sealedLength": 272,
+        "fileOffset": 0,
+        "fileLength": 0
+      }
+    },
+    {
+      "size": 1,
+      "chunks": 1,
+      "sealedLength": 272,
+      "lastChunk": {
+        "index": 0,
+        "sealedOffset": 0,
+        "sealedLength": 272,
+        "fileOffset": 0,
+        "fileLength": 1
+      }
+    },
+    {
+      "size": 256,
+      "chunks": 1,
+      "sealedLength": 272,
+      "lastChunk": {
+        "index": 0,
+        "sealedOffset": 0,
+        "sealedLength": 272,
+        "fileOffset": 0,
+        "fileLength": 256
+      }
+    },
+    {
+      "size": 257,
+      "chunks": 1,
+      "sealedLength": 288,
+      "lastChunk": {
+        "index": 0,
+        "sealedOffset": 0,
+        "sealedLength": 288,
+        "fileOffset": 0,
+        "fileLength": 257
+      }
+    },
+    {
+      "size": 4194303,
+      "chunks": 1,
+      "sealedLength": 4194320,
+      "lastChunk": {
+        "index": 0,
+        "sealedOffset": 0,
+        "sealedLength": 4194320,
+        "fileOffset": 0,
+        "fileLength": 4194303
+      }
+    },
+    {
+      "size": 4194304,
+      "chunks": 1,
+      "sealedLength": 4194320,
+      "lastChunk": {
+        "index": 0,
+        "sealedOffset": 0,
+        "sealedLength": 4194320,
+        "fileOffset": 0,
+        "fileLength": 4194304
+      }
+    },
+    {
+      "size": 4194305,
+      "chunks": 2,
+      "sealedLength": 4325408,
+      "lastChunk": {
+        "index": 1,
+        "sealedOffset": 4194320,
+        "sealedLength": 131088,
+        "fileOffset": 4194304,
+        "fileLength": 1
+      }
+    },
+    {
+      "size": 10000000,
+      "chunks": 3,
+      "sealedLength": 10223664,
+      "lastChunk": {
+        "index": 2,
+        "sealedOffset": 8388640,
+        "sealedLength": 1835024,
+        "fileOffset": 8388608,
+        "fileLength": 1611392
+      }
+    },
+    {
+      "size": 1073741825,
+      "chunks": 264,
+      "sealedLength": 1107300480,
+      "lastChunk": {
+        "index": 263,
+        "sealedOffset": 1103106160,
+        "sealedLength": 4194320,
+        "fileOffset": 1073741825,
+        "fileLength": 0
+      }
+    },
+    {
+      "size": 1503238553,
+      "chunks": 360,
+      "sealedLength": 1509955200,
+      "lastChunk": {
+        "index": 359,
+        "sealedOffset": 1505760880,
+        "sealedLength": 4194320,
+        "fileOffset": 1503238553,
+        "fileLength": 0
+      }
+    },
+    {
+      "size": 2147483647,
+      "chunks": 512,
+      "sealedLength": 2147491840,
+      "lastChunk": {
+        "index": 511,
+        "sealedOffset": 2143297520,
+        "sealedLength": 4194320,
+        "fileOffset": 2143289344,
+        "fileLength": 4194303
+      }
+    },
+    {
+      "size": 2147483648,
+      "chunks": 512,
+      "sealedLength": 2147491840,
+      "lastChunk": {
+        "index": 511,
+        "sealedOffset": 2143297520,
+        "sealedLength": 4194320,
+        "fileOffset": 2143289344,
+        "fileLength": 4194304
+      }
+    }
+  ],
+  "files": [
+    {
+      "size": 0,
+      "aad": "nekko-sync/v1 file\n1\n0",
+      "chunks": [
+        {
+          "index": 0,
+          "fileOffset": 0,
+          "fileLength": 0,
+          "sealedOffset": 0,
+          "sealedLength": 272,
+          "nonce": "000000000000000000000001",
+          "sha256": "459e867ed8d5020a92a2c6c1b7d3ef14ad976fd97007a0fb33192a9af98c9903"
+        }
+      ],
+      "sealed": "GJ8b93v2OWeeOKdB4k-fdejvXjofVba0fkuYOaQLAi1uVcpZo7c1hWKKqghpm8Dpys7KoqTgsSwdV_CC9l2AXpSTgNKA6sDdOg9KXJL1MAFosofjKQ2iF1xPbIiZ7t5J2Mz19LFyIu1chhw3f3gdb66G9ptaZS2yeEaFzu7XwP6O6pVk7LaOz4LQCTj0YT1xtlXvw6q_l--rx4Ok_O8LqfKF8bZaIII5wzaiBbUnd5rci-JWl7nr8WO9haKNZj2i3Ka_CxASMB0Xlpu2JtGj6KdeEZMPHddKtMwqZG9r1x2os_vUqBfKR-R05pCumaYfkgNtNeHJ07K2hEvYlFgwijzV71ECB6B8lUviao6jn0Q"
+    },
+    {
+      "size": 5,
+      "aad": "nekko-sync/v1 file\n1\n5",
+      "chunks": [
+        {
+          "index": 0,
+          "fileOffset": 0,
+          "fileLength": 5,
+          "sealedOffset": 0,
+          "sealedLength": 272,
+          "nonce": "000000000000000000000001",
+          "sha256": "d4abb92858747ec1599746d8e9f719a7267dfc0cff0fc1a28f38b50c1db1dc89"
+        }
+      ],
+      "sealed": "GJ4Z9H_2OWeeOKdB4k-fdejvXjofVba0fkuYOaQLAi1uVcpZo7c1hWKKqghpm8Dpys7KoqTgsSwdV_CC9l2AXpSTgNKA6sDdOg9KXJL1MAFosofjKQ2iF1xPbIiZ7t5J2Mz19LFyIu1chhw3f3gdb66G9ptaZS2yeEaFzu7XwP6O6pVk7LaOz4LQCTj0YT1xtlXvw6q_l--rx4Ok_O8LqfKF8bZaIII5wzaiBbUnd5rci-JWl7nr8WO9haKNZj2i3Ka_CxASMB0Xlpu2JtGj6KdeEZMPHddKtMwqZG9r1x2os_vUqBfKR-R05pCumaYfkgNtNeHJ07K2hEvYlFgwigCsHtoGvOVCYV4sj0sB-JQ"
+    },
+    {
+      "size": 300,
+      "aad": "nekko-sync/v1 file\n1\n300",
+      "chunks": [
+        {
+          "index": 0,
+          "fileOffset": 0,
+          "fileLength": 300,
+          "sealedOffset": 0,
+          "sealedLength": 320,
+          "nonce": "000000000000000000000001",
+          "sha256": "17a3c4f8f46d7a88114952648408b9b9e4ed1a6ca6f3522302619730fb15f1bc"
+        }
+      ],
+      "sealed": "GJ4Z9H_zP2CWMa1K7kKRevj-TCkLQKCjZlKCIrgWHDJOdOh6h5ITokqjgCNFtu7G-v_4kZDVhxslbsq5ymC-YdTSwpHEr4aackYAF964fk4449WwfVj0QAQWNtPFs4AWuK2Xl9UXRIo073ZcExVzAN73hOguEFvFAD__tZKqvoEOaxfnaDMISApZg7N47LP-JsR9UD4qAXgzXhk_YHKVNlIkUxX-hSSea58IrhmK2TVsOlDlIwxdRtsEPxkx24MdHGd9yNTX9trfX1F96hxtJ3ePw0DbyAGdbBXwv7O2CcJIUhk3TPIsoAydDHtCdEjwYvKfxhU8JUVOfbHYlVozjlecuBoMDlg-FOdOahzfMWe232W7z3RhPvXEY-8CD1SoUHa3ivc3a2Q_kxAxsZz_zFgumE6mXy9vDsY3LI3gxXw"
+    },
+    {
+      "size": 4194304,
+      "aad": "nekko-sync/v1 file\n1\n4194304",
+      "chunks": [
+        {
+          "index": 0,
+          "fileOffset": 0,
+          "fileLength": 4194304,
+          "sealedOffset": 0,
+          "sealedLength": 4194320,
+          "nonce": "000000000000000000000001",
+          "sha256": "8033da209074bba1e3659c0ed9d1af2ab2a18f5e3f0d93ddab3e82fdbda25186"
+        }
+      ]
+    },
+    {
+      "size": 4194305,
+      "aad": "nekko-sync/v1 file\n1\n4194305",
+      "chunks": [
+        {
+          "index": 0,
+          "fileOffset": 0,
+          "fileLength": 4194304,
+          "sealedOffset": 0,
+          "sealedLength": 4194320,
+          "nonce": "000000000000000000000000",
+          "sha256": "ade8ccfc5a2be154481796393eb99644afa4853bd7597e902dea0ad0173be167"
+        },
+        {
+          "index": 1,
+          "fileOffset": 4194304,
+          "fileLength": 1,
+          "sealedOffset": 4194320,
+          "sealedLength": 131088,
+          "nonce": "000000000000000000000101",
+          "sha256": "62ec1f4a3e1bb37ae21c96ffbd79bc8fd800fa38450b3f17201b0ba86c1ffd26"
+        }
+      ]
+    },
+    {
+      "size": 10000000,
+      "aad": "nekko-sync/v1 file\n1\n10000000",
+      "chunks": [
+        {
+          "index": 0,
+          "fileOffset": 0,
+          "fileLength": 4194304,
+          "sealedOffset": 0,
+          "sealedLength": 4194320,
+          "nonce": "000000000000000000000000",
+          "sha256": "8dd1134c14b3c047a39e1c64891cfc8f6bf196774bb23de2365391c7cef23b45"
+        },
+        {
+          "index": 1,
+          "fileOffset": 4194304,
+          "fileLength": 4194304,
+          "sealedOffset": 4194320,
+          "sealedLength": 4194320,
+          "nonce": "000000000000000000000100",
+          "sha256": "b2c336819497da6ae811688432bd72d42e1620a7d6e4757d36b9762f882e7b6a"
+        },
+        {
+          "index": 2,
+          "fileOffset": 8388608,
+          "fileLength": 1611392,
+          "sealedOffset": 8388640,
+          "sealedLength": 1835024,
+          "nonce": "000000000000000000000201",
+          "sha256": "33270427e74f37594d81b3d623a24bd2bc18923192b9a2f5491be09063c63483"
+        }
+      ]
+    }
+  ]
+}

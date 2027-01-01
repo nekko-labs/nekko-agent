@@ -11,7 +11,7 @@ struct PairSuccessView: View {
     var dismiss: () -> Void
     @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     /// The dotted line from the phone to the computer is drawn.
     @State private var linked = false

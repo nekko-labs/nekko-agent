@@ -1,12 +1,12 @@
 import XCTest
 
-/// New chat and the chat composer laid out like the desktop, with the context ring on both and
+/// New chat and the chat composer laid out like the desktop, with the context meter on both and
 /// its breakdown sheet (nekko-designs/phone-chat-like-desktop-design.html). In-memory fixtures only.
 @MainActor
 final class ContextBreakdownEvidenceTests: XCTestCase {
     func testContextRingEvidence() { run(expert: false) }
 
-    /// Expert writes the count beside the ring.
+    /// Detailed writes the count over its bar.
     func testContextRingExpertEvidence() { run(expert: true) }
 
     private func run(expert: Bool) {
@@ -16,8 +16,7 @@ final class ContextBreakdownEvidenceTests: XCTestCase {
         XCTAssertTrue(newChat.textViews["newChat.prompt"].waitForExistence(timeout: 15))
         let newRing = newChat.buttons["chat.context"]
         if newRing.waitForExistence(timeout: 10) {
-            XCTAssertTrue(newChat.buttons["newChat.folder"].exists, "the folder sits in the box")
-            XCTAssertTrue(newChat.buttons["newChat.tools"].exists, "and the mode after it")
+            XCTAssertTrue(newChat.buttons["newChat.configurations"].exists)
         }
         attach(newChat, "context-new-chat\(tag)")
         if newRing.exists {

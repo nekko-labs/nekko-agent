@@ -10,6 +10,7 @@ const none = new Set<string>();
 describe('isUntouchedChat', () => {
   it('is true for a brand new chat', () => expect(isUntouchedChat(chat())).toBe(true));
   it.each([
+    ['a draft on the host', { hasComposerDraft: true }],
     ['a message', { messageCount: 1, exchangeCount: 1 }],
     ['a queued message', { queue: [{ id: 'q', text: 'hi' }] }],
     ['a running turn', { activeRun: { startedAt: 1 } }],

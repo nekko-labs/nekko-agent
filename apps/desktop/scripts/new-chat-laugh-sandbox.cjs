@@ -1,15 +1,12 @@
 // Synthetic full App; hidden, isolated profile, no network, OS input or real host.
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs'), path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Use layout-evidence-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Use layout-evidence-integration.cjs');
 const before = process.env.NEKKO_BEFORE === '1';
-app.setPath('userData', path.join(out, 'profile'));
-app.setPath('sessionData', path.join(out, 'profile'));
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+useProfile(app, out, { sessionData: true });
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((r, done) => done({ cancel: !/^(file:|data:|blob:)/.test(r.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ title: 'New chat laugh isolated verification', width: 1280, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -10000, y: -10000, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   const report = { checks: [], captures: [], errors: [] };
   win.on('show', () => report.errors.push('Window shown'));

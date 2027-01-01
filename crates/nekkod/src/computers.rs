@@ -1,14 +1,19 @@
 //! Other computers this one is connected to (Settings > Computers): one
 //! always-on relay link per computer, the way a phone reaches a computer, and
 //! `computers.json`, which holds no secrets. The room secret and the device's
-//! private key are in the OS key store (`scoped_vault`).
+//! private key are in the OS key store, in the profile's namespace (keys.rs).
 //!
 //! `computers:*` is answered for the desktop window only (wire.rs): an agent's
 //! tools, the CLI's API and the Local Web UI never reach a paired machine.
+//!
+//! Per profile (decision 0131): each profile's store set holds its own
+//! `Computers`, opened from its folder, with its own links, its own listener
+//! for the connected Model Servers, its account's computers from its own Nekko
+//! Cloud sign-in, and its providers written into its own settings only.
 
 use crate::federation;
 use crate::hub::Hub;
-use nekko_cloud::vault::{FileVault, Vault, scoped_vault};
+use nekko_cloud::vault::{FileVault, Vault};
 use nekko_remote::client::{Client, Config, SigningKey, State, Status};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -50,6 +55,8 @@ const PAIR_LIMIT: Duration = Duration::from_secs(30);
 const REFRESH_EVERY: Duration = Duration::from_secs(60);
 const REFRESH_DEBOUNCE: Duration = Duration::from_millis(250);
 const CALL_LIMIT: Duration = Duration::from_secs(120);
+/// A clone over there may take its own 15 minutes (`repos.rs`), and a little to answer.
+const CLONE_LIMIT: Duration = Duration::from_secs(16 * 60);
 /// How long the Agents refresh button waits on one computer. A link that looks
 /// online but stopped answering would otherwise hold it for five calls of
 /// `CALL_LIMIT` each; past this the computer is named as not refreshed, and
@@ -57,6 +64,17 @@ const CALL_LIMIT: Duration = Duration::from_secs(120);
 const REFRESH_LIMIT: Duration = Duration::from_secs(15);
 /// `chat:send` answers when the turn is over, which may be hours.
 const TURN_LIMIT: Duration = Duration::from_secs(12 * 60 * 60);
+/// How many of a computer's most recent chats are kept saved here while it is
+/// online, so they open while it is away. A chat opened here is saved too.
+const SAVE_RECENT: usize = 12;
+/// How often a chat that could not be read for its saved copy is asked for
+/// again before it changes.
+const SAVE_TRIES: u8 = 2;
+/// How long a link that dropped still shows as online while it redials. The
+/// window lists a computer's live chats while it is online and their synced
+/// copies while it is not, so a shorter blip would swap every row and back.
+/// Under the client's handshake wait, so a call made meanwhile goes through.
+const BLIP: Duration = Duration::from_secs(10);
 
 /// One paired computer, as `computers.json` holds it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -75,6 +93,13 @@ pub struct Paired {
     /// Empty: a computer of this account, from its `reach` record (decision 0128).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fleet: Option<String>,
+    /// This machine's own id in the pair's own terms: the id a code pairing
+    /// gave it, or its account device id when reached through the fleet. A
+    /// picker hides a Model Server whose `computerId` is another machine's,
+    /// and this is how it knows which one is its own. Saved with the pairing;
+    /// absent on links made before it was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_id: Option<String>,
 }
 
 impl Paired {
@@ -145,17 +170,27 @@ pub struct Computers {
     seen: Mutex<HashMap<String, Seen>>,
     /// Refresh this computer's lists soon; several `done`s coalesce.
     refresh: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
-    /// The daemon, for the generated Model Server providers.
+    /// The daemon, for the network advert of a pairing lobby.
     ctx: std::sync::OnceLock<crate::routes::Ctx>,
+    /// The profile's settings, where its connected Model Servers' providers go.
+    settings: std::sync::OnceLock<Arc<crate::settings::Settings>>,
     /// Where those providers point: this run's listener and its token.
     tunnel: std::sync::OnceLock<(u16, Arc<str>)>,
     /// Nekko Cloud, for computers of this account found in an org's fleet.
-    cloud: std::sync::OnceLock<Arc<nekko_cloud::Cloud>>,
+    cloud: Arc<std::sync::OnceLock<Arc<nekko_cloud::Cloud>>>,
+    /// The account key the links' proofs were made under, once looked at (`redial_owned`).
+    proved_under: Mutex<Option<Option<u32>>>,
     /// The pairing lobby this computer has open, if any: one at a time.
     lobby: Mutex<Option<HostLobby>>,
     /// Each account computer's link (#3795): how it was dialled and when, so a
     /// changed `reach` record or a refused link is dialled again.
     account_dials: Mutex<HashMap<String, (nekko_cloud::ConnectInfo, std::time::Instant)>>,
+    /// The computers whose recent chats are being saved right now (save_recent).
+    saving: Mutex<std::collections::HashSet<String>>,
+    /// Chats whose copy could not be read: their `updatedAt` then, and how many times.
+    unsaved: Mutex<HashMap<String, (f64, u8)>>,
+    /// When each link that is redialling after being online dropped ([`BLIP`]).
+    dropped: Mutex<HashMap<String, std::time::Instant>>,
 }
 
 struct HostLobby {
@@ -163,6 +198,15 @@ struct HostLobby {
     /// The owner's Pair or Don't pair, while the host is asking.
     answer: Option<tokio::sync::oneshot::Sender<bool>>,
     stop: Arc<tokio::sync::Notify>,
+}
+
+/// Whether a connected computer's chat started there. A copy it holds of
+/// another computer's chat (one naming a `home`, decision 0112) is left out:
+/// this computer has that chat already, as its own, live from its computer,
+/// or as its own synced copy, and listing the other's copy too shows one chat
+/// twice under the wrong computer.
+fn belongs_there(chat: &Value) -> bool {
+    chat.get("home").and_then(|h| h.get("deviceId")).and_then(Value::as_str).is_none_or(str::is_empty)
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -225,6 +269,8 @@ fn status_value(p: &Paired, s: Option<Status>) -> Value {
         o.insert("route".into(), json!(s.as_ref().and_then(|s| s.route.clone())));
         o.insert("read".into(), json!(on("read")));
         o.insert("change".into(), json!(on("change")));
+        // It knows this computer as one of its own account's: its models can be managed from here.
+        o.insert("owner".into(), json!(s.as_ref().is_some_and(|s| s.device["owner"] == true)));
         // A computer of this account reached with no pairing (decision 0128, #3795).
         if p.is_account() {
             o.remove("fleet");
@@ -248,16 +294,26 @@ fn pair_refusal(state: &State, host: &str) -> String {
 }
 
 impl Computers {
-    pub fn new(dir: PathBuf, hub: Hub) -> Arc<Self> {
-        let file = dir.join("computers-secrets.json");
+    /// `scope`'s connected computers (decision 0131): their keys in the
+    /// profile's vault namespace (keys.rs), else its `computers-secrets.json`;
+    /// their Model Server providers in `settings`, the profile's own.
+    pub fn of_scope(
+        machine: &crate::profiles::MachineDir,
+        scope: &crate::profiles::ProfileScope,
+        hub: Hub,
+        settings: Arc<crate::settings::Settings>,
+    ) -> Arc<Self> {
+        let file = scope.join("computers-secrets.json");
         let vault: Box<dyn Vault> = if cfg!(debug_assertions) && std::env::var("NEKKO_FILE_VAULT").as_deref() == Ok("1")
         {
             // Tests: a test run writes nothing to the login keychain.
             Box::new(FileVault::new(file))
         } else {
-            scoped_vault(&dir, "computers", file)
+            crate::keys::profile_keystore(machine, scope, "computers").unwrap_or_else(|| Box::new(FileVault::new(file)))
         };
-        Self::with_vault(dir, hub, vault)
+        let me = Self::with_vault(scope.dir().to_path_buf(), hub, vault);
+        let _ = me.settings.set(settings);
+        me
     }
 
     pub fn with_vault(dir: PathBuf, hub: Hub, vault: Box<dyn Vault>) -> Arc<Self> {
@@ -282,10 +338,15 @@ impl Computers {
             seen: Mutex::new(seen),
             refresh: Mutex::default(),
             ctx: std::sync::OnceLock::new(),
+            settings: std::sync::OnceLock::new(),
             tunnel: std::sync::OnceLock::new(),
-            cloud: std::sync::OnceLock::new(),
+            cloud: Arc::default(),
+            proved_under: Mutex::default(),
             lobby: Mutex::default(),
             account_dials: Mutex::default(),
+            saving: Mutex::default(),
+            unsaved: Mutex::default(),
+            dropped: Mutex::default(),
         })
     }
 
@@ -305,11 +366,16 @@ impl Computers {
 
     /// A provider for each connected computer's Model Server, in settings like
     /// any other, so a chat here, or a phone connected here, can pick one.
+    /// Written into this profile's settings only, never the active profile's:
+    /// another profile's chats never see these computers nor the listener's token.
     async fn sync_providers(self: &Arc<Self>) {
         const PREFIX: &str = "computer:";
-        let Some(ctx) = self.ctx.get() else { return };
+        let Some(store) = self.settings.get().cloned() else { return };
         let paired = lock(&self.list).clone();
-        let settings = crate::settings::current(ctx).await;
+        let settings = {
+            let store = store.store.clone();
+            tokio::task::spawn_blocking(move || store.get()).await.unwrap_or(Value::Null)
+        };
         let held = settings.get("providers").and_then(Value::as_array).cloned().unwrap_or_default();
         let ours = |p: &Value| p.get("id").and_then(Value::as_str).is_some_and(|id| id.starts_with(PREFIX));
         if paired.is_empty() && !held.iter().any(ours) {
@@ -341,11 +407,16 @@ impl Computers {
                 "enabled": true,
                 // What makes it another machine, though its address is loopback.
                 "computerId": p.id,
+                // This machine's own id in the pair: a picker hides a Model
+                // Server whose computerId is another machine's, and this is
+                // how it knows which one is its own. Absent on a link made
+                // before own ids were recorded, which then lists as before.
+                "ownComputerId": p.own_id.clone(), // omitted when the link predates own ids
             })
         });
         let next: Vec<Value> = held.iter().filter(|p| !ours(p)).cloned().chain(rows).collect();
         if next != held {
-            let _ = crate::settings::update(ctx, json!({ "providers": next })).await;
+            let _ = crate::settings::route(&store, "settings:update", &[json!({ "providers": next })]).await;
         }
     }
 
@@ -374,6 +445,14 @@ impl Computers {
             .map_err(|e| e.to_string())
     }
 
+    /// Says on a paired link that this computer is of the same account, when it
+    /// is signed in and unlocked. Read at each handshake: Nekko Cloud attaches
+    /// after the first links open.
+    fn owner_signer(&self) -> nekko_remote::fleet::FleetSigner {
+        let cloud = self.cloud.clone();
+        Arc::new(move |b| crate::fleet::signer(cloud.get()?.clone(), String::new())(b))
+    }
+
     fn config(&self, p: &Paired) -> Option<Config> {
         let s: Secrets = serde_json::from_str(&self.vault.get(&p.id)?).ok()?;
         let key = SigningKey::from_slice(&unhex(&s.device_key)?).ok()?;
@@ -387,6 +466,7 @@ impl Computers {
             key,
             pair_code: None,
             fleet: None,
+            owner: Some(self.owner_signer()),
         })
     }
 
@@ -400,9 +480,20 @@ impl Computers {
         // Each welcome: read its lists, and catch up on turns already running.
         let (me, computer, mut changes) = (self.clone(), id.to_string(), client.watch());
         tokio::spawn(async move {
+            let mut was_online = false;
             while changes.changed().await.is_ok() {
+                let state = changes.borrow().state.clone();
+                let online = state == State::Online;
+                if was_online && state == State::Connecting {
+                    was_online = false;
+                    me.dropped_now(&computer);
+                    continue;
+                }
+                was_online = online;
+                if state != State::Connecting {
+                    lock(&me.dropped).remove(&computer);
+                }
                 me.hub.publish(UPDATED, json!({}), false);
-                let online = changes.borrow().state == State::Online;
                 if online && me.refreshed(&computer).await {
                     me.catch_up(&computer).await;
                 }
@@ -440,9 +531,69 @@ impl Computers {
         client
     }
 
+    /// A link that was online is redialling: the window hears of it only if it
+    /// isn't back within [`BLIP`].
+    fn dropped_now(self: &Arc<Self>, id: &str) {
+        let at = std::time::Instant::now();
+        lock(&self.dropped).insert(id.to_string(), at);
+        let (me, id) = (self.clone(), id.to_string());
+        tokio::spawn(async move {
+            tokio::time::sleep(BLIP).await;
+            if lock(&me.dropped).get(&id) == Some(&at) {
+                lock(&me.dropped).remove(&id);
+                me.hub.publish(UPDATED, json!({}), false);
+            }
+        });
+    }
+
+    /// Whether a chat's copy failed [`SAVE_TRIES`] times as it stands.
+    fn gave_up(&self, chat: &str, updated: f64) -> bool {
+        lock(&self.unsaved).get(chat).is_some_and(|(at, tries)| *at == updated && *tries >= SAVE_TRIES)
+    }
+
+    fn copy_failed(&self, chat: &str, updated: f64) {
+        let mut unsaved = lock(&self.unsaved);
+        let e = unsaved.entry(chat.to_string()).or_insert((updated, 0));
+        *e = if e.0 == updated { (updated, e.1.saturating_add(1)) } else { (updated, 1) };
+    }
+
     /// Whether any computer is paired: with none, no call pays for this.
     pub fn any(&self) -> bool {
         !lock(&self.list).is_empty()
+    }
+
+    /// Whether computer `id` is one of these.
+    pub fn has(&self, id: &str) -> bool {
+        lock(&self.list).iter().any(|p| p.id == id)
+    }
+
+    /// Take out of `settings`' providers every connected computer's Model
+    /// Server that is not one of these: what a chat of this profile may
+    /// delegate to is its own profile's computers only.
+    pub fn keep_own_providers(&self, settings: &mut Value) {
+        if let Some(providers) = settings.get_mut("providers").and_then(Value::as_array_mut) {
+            providers.retain(|p| p.get("computerId").and_then(Value::as_str).is_none_or(|id| self.has(id)));
+        }
+    }
+
+    /// Connected computers available for a cross-computer hygiene query:
+    /// `(id, name, client)` triples for computers that are online. The caller
+    /// decides the timeout; the read switch is not checked here because
+    /// `gitPanel:worktreesByRepo` is in `COMPUTER_ACCESS.read` and the remote
+    /// gate enforces it.
+    pub fn online_for_hygiene(&self) -> Vec<(String, String, Client)> {
+        let list = lock(&self.list);
+        let links = lock(&self.links);
+        list.iter()
+            .filter_map(|p| {
+                let client = links.get(&p.id)?;
+                if client.status().state == State::Online {
+                    Some((p.id.clone(), p.name.clone(), client.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     /// Read a computer's chat list. False when it could not be read.
@@ -489,7 +640,61 @@ impl Computers {
         }
         self.keep(id);
         self.hub.publish(UPDATED, json!({}), false);
+        self.save_recent(id, summaries.as_array().cloned().unwrap_or_default());
         true
+    }
+
+    /// Bring the saved copies of computer `id`'s most recent chats up to date,
+    /// one at a time and only those that changed, so they open while it is away
+    /// (#5097). That computer trims each before sending it (`saved_copy`). Copies of chats it no longer lists go. One run per computer at a time.
+    fn save_recent(self: &Arc<Self>, id: &str, summaries: Vec<Value>) {
+        let Some(saved) = self.saved(id) else { return };
+        if !lock(&self.saving).insert(id.to_string()) {
+            return;
+        }
+        let (me, computer) = (self.clone(), id.to_string());
+        tokio::spawn(async move {
+            let saved = Arc::new(saved);
+            let listed: Vec<String> =
+                summaries.iter().filter_map(|c| c.get("id").and_then(Value::as_str).map(str::to_string)).collect();
+            let s = saved.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                s.keep_only(&listed.iter().map(String::as_str).collect::<Vec<_>>())
+            })
+            .await;
+            let mut recent: Vec<&Value> = summaries
+                .iter()
+                .filter(|c| belongs_there(c) && c.get("incognito") != Some(&Value::Bool(true)))
+                .filter(|c| c.get("archivedAt").is_none_or(Value::is_null))
+                .collect();
+            let updated = |c: &Value| c.get("updatedAt").and_then(Value::as_f64).unwrap_or(0.0);
+            recent.sort_by(|a, b| updated(b).total_cmp(&updated(a)));
+            for chat in recent.into_iter().take(SAVE_RECENT) {
+                let Some(qualified) = chat.get("id").and_then(Value::as_str) else { continue };
+                let Some((_, raw)) = federation::split(qualified) else { continue };
+                let (s, q) = (saved.clone(), qualified.to_string());
+                let have = tokio::task::spawn_blocking(move || s.updated_at(&q)).await.ok().flatten();
+                if have.is_some_and(|at| at >= updated(chat)) || me.gave_up(qualified, updated(chat)) {
+                    continue;
+                }
+                let Ok(client) = me.client(&computer) else { break };
+                if client.status().state != State::Online {
+                    break;
+                }
+                let Ok(mut session) = client.call("session:get", json!([raw, { "copy": true }])).await else {
+                    me.copy_failed(qualified, updated(chat));
+                    continue;
+                };
+                lock(&me.unsaved).remove(qualified);
+                if !session.is_object() {
+                    continue;
+                }
+                federation::qualify_chats(&computer, &mut session);
+                let s = saved.clone();
+                let _ = tokio::task::spawn_blocking(move || s.save(&session)).await;
+            }
+            lock(&me.saving).remove(&computer);
+        });
     }
 
     /// What survives a restart, without the chats a person marked incognito.
@@ -528,20 +733,137 @@ impl Computers {
         }
     }
 
-    /// A chat's call, on the computer it belongs to.
-    pub async fn forward(&self, id: &str, channel: &str, args: Vec<Value>) -> Result<Value, String> {
-        let client = self.client(id)?;
+    /// The saved copies of computer `id`'s chats (saved_chats.rs): a paired
+    /// computer's, or one of this account's. None for an org's computer, whose
+    /// chats are someone else's and are kept nowhere here.
+    fn saved(&self, id: &str) -> Option<crate::saved_chats::SavedChats> {
+        if lock(&self.list).iter().any(|p| p.id == id && p.fleet.is_some() && !p.is_account()) {
+            return None;
+        }
+        Some(crate::saved_chats::SavedChats::new(&self.dir.join("computers").join(id)))
+    }
+
+    /// Delete an account computer's saved chats: its record is gone, or this
+    /// computer signed out of the account or locked it.
+    fn drop_saved(&self, id: &str) {
+        let _ = std::fs::remove_dir_all(self.dir.join("computers").join(id).join("chats"));
+    }
+
+    /// A chat's call, on the computer it belongs to. A chat read while that
+    /// computer is away answers from its saved copy when there is one (#5097).
+    pub async fn forward(&self, id: &str, channel: &str, mut args: Vec<Value>) -> Result<Value, String> {
+        let chat = matches!(channel, "session:get" | "session:delete")
+            .then(|| args.first().and_then(Value::as_str).map(|raw| federation::qualify(id, raw)))
+            .flatten();
+        let status = self.client(id).map(|c| c.status()).ok();
+        let online = status.as_ref().is_some_and(|s| s.state == State::Online);
+        federation::fit_version(channel, &mut args, status.as_ref().map_or(&[], |s| s.features.as_slice()));
+        // A chat opened a page at a time. An older version there is read as before (its newest 300 messages), and
+        // while it is away the saved copy is shown; neither has earlier pages to ask for.
+        if channel == "session:page" && args.get(1).is_none_or(Value::is_null) {
+            let pages = status.as_ref().is_some_and(|s| s.features.iter().any(|f| f == channel));
+            let chat = json!([args.first().cloned().unwrap_or_default()]);
+            let get = || Box::pin(self.forward(id, "session:get", chat.as_array().cloned().unwrap_or_default()));
+            if !online || !pages {
+                return get().await;
+            }
+            let client = self.client(id)?;
+            let Ok(mut page) = client.call(channel, Value::Array(args)).await else { return get().await };
+            federation::qualify_chats(id, &mut page);
+            if let Some(o) = page.as_object_mut() {
+                o.insert("earlierPages".into(), json!(true));
+            }
+            return Ok(page);
+        }
+        let saved_copy = || async {
+            let (saved, chat) = (self.saved(id), chat.clone().filter(|_| channel == "session:get")?);
+            tokio::task::spawn_blocking(move || saved.and_then(|s| s.load(&chat))).await.ok().flatten()
+        };
+        if !online && let Some(copy) = saved_copy().await {
+            return Ok(copy);
+        }
+        let patch = (channel == "session:setOptions").then(|| args.get(1).cloned()).flatten();
         let limit = if federation::LONG.contains(&channel) { TURN_LIMIT } else { CALL_LIMIT };
-        let mut reply = client.call_for(channel, Value::Array(args), limit).await.map_err(|e| e.to_string())?;
-        federation::qualify_chats(id, &mut reply);
+        let called = match self.client(id) {
+            Ok(client) => client.call_for(channel, Value::Array(args), limit).await.map_err(|e| e.to_string()),
+            Err(e) => Err(e),
+        };
+        let mut reply = match called {
+            Ok(reply) => reply,
+            Err(e) => return saved_copy().await.ok_or(e),
+        };
+        if channel == "models:list" {
+            // A model's own id is the provider's identifier. The composer compares it
+            // to the chat's modelId and sends it back unchanged. Only providerId is scoped.
+            federation::qualify_ids(id, &mut reply);
+        } else {
+            federation::qualify_chats(id, &mut reply);
+        }
+        if channel == "session:setOptions" {
+            self.note_options(id, patch.as_ref(), &reply);
+        } else if channel == "session:delete"
+            && let Some(chat) = &chat
+            && let Some(seen) = lock(&self.seen).get_mut(id)
+        {
+            seen.summaries.retain(|c| c.get("id").and_then(Value::as_str) != Some(chat));
+        }
+        if let (Some(saved), Some(chat)) = (self.saved(id), chat) {
+            if channel == "session:delete" {
+                let _ = tokio::task::spawn_blocking(move || saved.drop_chat(&chat)).await;
+            } else if reply.is_object() {
+                let copy = reply.clone();
+                let _ = tokio::task::spawn_blocking(move || saved.save(&copy)).await;
+            }
+        }
         Ok(reply)
     }
 
+    /// Put what a chat's computer just saved (`reply`, for the options in `patch`) into the list
+    /// kept of it. The window reads that list right after the call, and the computer's own is read
+    /// again only a moment later (or a minute, from a version that doesn't announce the change), so
+    /// an unpinned or archived chat stayed where it was. That read, asked for here, brings the rest:
+    /// the sub-agents archived with a chat.
+    fn note_options(&self, id: &str, patch: Option<&Value>, reply: &Value) {
+        let (Some(patch), Some(saved)) = (patch.and_then(Value::as_object), reply.as_object()) else { return };
+        let listed: Vec<&String> =
+            patch.keys().filter(|k| crate::routes::LISTED_OPTIONS.contains(&k.as_str())).collect();
+        if listed.is_empty() {
+            return;
+        }
+        if let Some(row) = lock(&self.seen)
+            .get_mut(id)
+            .and_then(|s| s.summaries.iter_mut().find(|c| c.get("id") == saved.get("id")))
+            .and_then(Value::as_object_mut)
+        {
+            for key in listed {
+                row.insert(key.clone(), saved.get(key).cloned().unwrap_or(Value::Null));
+            }
+        }
+        if let Some(soon) = lock(&self.refresh).get(id) {
+            soon.notify_one();
+        }
+    }
+
     /// A list the window reads, with every computer's added to this one's.
+    #[cfg(test)]
     pub fn merged(&self, channel: &str, local: Value) -> Value {
+        self.merged_for(channel, local, None)
+    }
+
+    /// [`Self::merged`], each of these computers' chats marked as `profile`'s
+    /// (the profile whose computers these are), so the wall and the agent
+    /// panel put it with that profile.
+    pub fn merged_for(&self, channel: &str, local: Value, profile: Option<&str>) -> Value {
         if !matches!(channel, "sessions:summaries" | "chat:running" | "chat:pending") || !self.any() {
             return local;
         }
+        let mark = |c: &Value| {
+            let mut c = c.clone();
+            if let (Some(p), Some(o)) = (profile, c.as_object_mut()) {
+                o.insert("profileId".into(), json!(p));
+            }
+            c
+        };
         let seen = lock(&self.seen);
         match (channel, local) {
             ("chat:pending", Value::Object(mut all)) => {
@@ -553,7 +875,7 @@ impl Computers {
                 Value::Array(all)
             }
             ("sessions:summaries", Value::Array(mut all)) => {
-                all.extend(seen.values().flat_map(|s| s.summaries.clone()));
+                all.extend(seen.values().flat_map(|s| s.summaries.iter().filter(|c| belongs_there(c)).map(mark)));
                 Value::Array(all)
             }
             (_, other) => other,
@@ -585,12 +907,19 @@ impl Computers {
         let links = lock(&self.links);
         let list = lock(&self.list);
         let seen = lock(&self.seen);
+        let dropped = lock(&self.dropped);
         let row = |p: &Paired| {
             let mut v = status_value(p, links.get(&p.id).map(Client::status));
+            if v["state"] == "connecting" && dropped.get(&p.id).is_some_and(|at| at.elapsed() < BLIP) {
+                v["state"] = json!("online");
+            }
             // Newer than the welcome: the switches can change while linked.
             if let (Some(a), Some(o)) = (seen.get(&p.id).and_then(|s| s.access.as_ref()), v.as_object_mut()) {
                 o.insert("read".into(), a.get("read").cloned().unwrap_or(json!(true)));
                 o.insert("change".into(), a.get("change").cloned().unwrap_or(json!(true)));
+                if let Some(owner) = a.get("owner") {
+                    o.insert("owner".into(), owner.clone());
+                }
             }
             if let (Some(i), Some(o)) = (seen.get(&p.id).and_then(|s| s.icon.as_ref()), v.as_object_mut()) {
                 o.insert("icon".into(), json!(i));
@@ -656,6 +985,7 @@ impl Computers {
             key,
             pair_code: Some(code),
             fleet: None,
+            owner: Some(self.owner_signer()),
         };
         let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
         let client = Client::start(cfg.clone(), tx);
@@ -684,10 +1014,20 @@ impl Computers {
         let name: String = name.chars().take(60).collect();
         let platform = info.get("platform").and_then(Value::as_str).map(str::to_string);
         let at = nekko_remote::system_clock()();
-        let secrets = Secrets { room, secret, host_key, device_id, device_key: key_text };
+        let secrets = Secrets { room, secret, host_key, device_id: device_id.clone(), device_key: key_text };
         self.vault.set(&id, &serde_json::to_string(&secrets).map_err(|e| e.to_string())?)?;
         let color = lock(&self.list).len() as u32;
-        let paired = Paired { id: id.clone(), name, platform, relay_url, alts, paired_at: at, color, fleet: None };
+        let paired = Paired {
+            id: id.clone(),
+            name,
+            platform,
+            relay_url,
+            alts,
+            paired_at: at,
+            color,
+            fleet: None,
+            own_id: Some(device_id.clone()),
+        };
         lock(&self.list).push(paired.clone());
         self.save()?;
         self.open(&id, Config { pair_code: None, ..cfg });
@@ -734,6 +1074,7 @@ impl Computers {
             key,
             pair_code: None,
             fleet: Some(crate::fleet::signer(cloud.clone(), org_id.to_string())),
+            owner: None,
         };
         let name = target.name.clone();
         let mut state = self.try_fleet(&cfg).await;
@@ -765,6 +1106,7 @@ impl Computers {
             paired_at: at,
             color,
             fleet: Some(org_id.to_string()),
+            own_id: Some(cloud.fleet_device().unwrap_or_default()),
         };
         lock(&self.list).push(paired.clone());
         self.open(&id, cfg);
@@ -789,6 +1131,7 @@ impl Computers {
         let mut changed = !gone.is_empty();
         for id in gone {
             self.unlink(&id);
+            self.drop_saved(&id);
         }
         let paired_rooms: Vec<String> = {
             let list = lock(&self.list).clone();
@@ -843,6 +1186,7 @@ impl Computers {
                 key,
                 pair_code: None,
                 fleet: Some(crate::fleet::signer(cloud.clone(), String::new())),
+                owner: None,
             };
             let color = color.unwrap_or_else(|| lock(&self.list).len() as u32);
             let paired = Paired {
@@ -854,6 +1198,7 @@ impl Computers {
                 paired_at: nekko_remote::system_clock()(),
                 color,
                 fleet: Some(String::new()),
+                own_id: Some(target.device_id.clone()),
             };
             lock(&self.list).push(paired);
             lock(&self.account_dials).insert(id.clone(), (target.connect.clone(), std::time::Instant::now()));
@@ -890,6 +1235,7 @@ impl Computers {
         lock(&self.list).retain(|p| p.id != id);
         lock(&self.seen).remove(id);
         lock(&self.refresh).remove(id);
+        lock(&self.dropped).remove(id);
     }
 
     /// One fleet dial, until it is in or refused.
@@ -909,17 +1255,41 @@ impl Computers {
         all.as_array()?.iter().find(|r| r["id"] == id).cloned()
     }
 
+    /// A paired link says whose account this is only in its handshake, so a
+    /// sign-in, a sign-out or a new account key connects those links again. The
+    /// first look only does so for links that opened before the account was read.
+    async fn redial_owned(self: &Arc<Self>, key: Option<u32>) {
+        let before = lock(&self.proved_under).replace(key);
+        if before == Some(key) || (before.is_none() && key.is_none()) {
+            return;
+        }
+        let paired: Vec<Paired> = lock(&self.list).iter().filter(|p| p.fleet.is_none()).cloned().collect();
+        for p in paired {
+            let Some(s) = lock(&self.links).get(&p.id).map(Client::status) else { continue };
+            if s.state != State::Online || (before.is_none() && s.device["owner"] == true) {
+                continue;
+            }
+            let Some(cfg) = self.config(&p) else { continue };
+            let old = lock(&self.links).remove(&p.id);
+            if let Some(c) = old {
+                c.stop();
+            }
+            self.open(&p.id, cfg);
+        }
+    }
+
     /// Drop every fleet link once this desktop is signed out or locked: what
     /// opened them is gone, so they go too (fleet.rs runs this).
     pub async fn drop_fleet_unless_ready(self: &Arc<Self>) {
-        let ready = match self.cloud.get() {
+        let key = match self.cloud.get() {
             Some(c) => {
                 let c = c.clone();
-                tokio::task::spawn_blocking(move || c.fleet_ready()).await.unwrap_or(false)
+                tokio::task::spawn_blocking(move || c.fleet_key()).await.unwrap_or(None)
             }
-            None => false,
+            None => None,
         };
-        if ready {
+        self.redial_owned(key).await;
+        if key.is_some() {
             return;
         }
         let ids: Vec<(String, bool)> =
@@ -927,6 +1297,7 @@ impl Computers {
         for (id, account) in ids {
             if account {
                 self.unlink(&id);
+                self.drop_saved(&id);
                 self.hub.publish(UPDATED, json!({}), false);
             } else {
                 let _ = self.forget(&id).await;
@@ -1019,7 +1390,8 @@ impl Computers {
             }
             "computers:call" => {
                 let channel = arg(1).as_str().ok_or("A channel is required.")?;
-                self.client(id)?.call(channel, arg(2).clone()).await.map_err(|e| e.to_string())
+                let limit = if channel == "repos:clone" { CLONE_LIMIT } else { CALL_LIMIT };
+                self.client(id)?.call_for(channel, arg(2).clone(), limit).await.map_err(|e| e.to_string())
             }
             "computers:catalog" => self.catalog(id).await,
             "computers:stats" => {
@@ -1030,7 +1402,12 @@ impl Computers {
             }
             "computers:createSession" => {
                 let folder = arg(1).as_str().and_then(federation::split).map(|(_, raw)| json!(raw));
-                self.forward(id, "session:create", folder.into_iter().collect()).await
+                let made = self.forward(id, "session:create", folder.into_iter().collect()).await;
+                // Its list is a cache read every minute: re-read it now, so the new chat is in the list the window asks for next.
+                if made.is_ok() {
+                    let _ = tokio::time::timeout(Duration::from_secs(3), self.refreshed(id)).await;
+                }
+                made
             }
             "computers:setIcon" => {
                 // It lives on that machine, so every device that connects shows the same one.
@@ -1042,6 +1419,105 @@ impl Computers {
             _ => Err(format!("No handler for {channel}")),
         }
     }
+}
+
+// ------------------------------------------------------------ per profile
+
+/// Every profile's connected computers, the active profile's first, each with
+/// its profile's id (`None` in the flat layout, where there is one set).
+pub fn of_profiles(profiles: &crate::profiles::Profiles) -> Vec<(Option<String>, Arc<Computers>)> {
+    let (_, active) = profiles.active_stores();
+    let mut out = vec![(active.scope.id().map(str::to_string), active.computers.clone())];
+    for stores in profiles.each() {
+        if !out.iter().any(|(_, c)| Arc::ptr_eq(c, &stores.computers)) {
+            out.push((stores.scope.id().map(str::to_string), stores.computers.clone()));
+        }
+    }
+    out
+}
+
+/// The connected computers that hold computer `id`: the active profile's
+/// when it has it, else the profile's that does, else the active profile's
+/// (where the call reads as no such computer).
+pub fn holding(profiles: &crate::profiles::Profiles, id: &str) -> Arc<Computers> {
+    let all = of_profiles(profiles);
+    all.iter().find(|(_, c)| c.has(id)).map(|(_, c)| c.clone()).unwrap_or_else(|| all[0].1.clone())
+}
+
+/// Every profile's connected computers as rows, each with the set that reaches
+/// it: what the window lists, and so what Fleet may send work to.
+pub fn roster(profiles: &crate::profiles::Profiles) -> Vec<(Value, Arc<Computers>)> {
+    let mut rows = Vec::new();
+    for (profile, computers) in of_profiles(profiles) {
+        for mut row in computers.list().as_array().cloned().unwrap_or_default() {
+            if let (Some(p), Some(o)) = (&profile, row.as_object_mut()) {
+                o.insert("profileId".into(), json!(p));
+            }
+            rows.push((row, computers.clone()));
+        }
+    }
+    rows
+}
+
+/// Whether any profile has a connected computer: with none, no call pays for this.
+pub fn any_of(profiles: &crate::profiles::Profiles) -> bool {
+    profiles.each().iter().any(|s| s.computers.any())
+}
+
+/// `computers:*` from the window. A call naming a computer goes to the
+/// profile whose computer it is; pairing, a lobby and an org's fleet link go
+/// to the active profile; the list is every profile's, each row with its
+/// `profileId` so Settings > Computers shows the active profile's and the
+/// wall can name any computer whose chats it shows.
+pub async fn route_profiles(
+    profiles: &crate::profiles::Profiles,
+    channel: &str,
+    args: &[Value],
+) -> Result<Value, String> {
+    if channel == "computers:createSession"
+        && let Some(expected) = args.get(2).and_then(|v| v.get("expectedProfile")).and_then(Value::as_str)
+        && expected != profiles.active()
+    {
+        return Err("fleet-profile-changed".into());
+    }
+    match channel {
+        "computers:list" => Ok(Value::Array(roster(profiles).into_iter().map(|(row, _)| row).collect())),
+        "computers:refresh" => {
+            let mut unavailable = Vec::new();
+            for (_, computers) in of_profiles(profiles) {
+                let out = computers.route(channel, args).await?;
+                unavailable.extend(out.as_array().cloned().unwrap_or_default());
+            }
+            Ok(Value::Array(unavailable))
+        }
+        "computers:pair"
+        | "computers:nearby"
+        | "computers:lobbyOpen"
+        | "computers:lobbyAnswer"
+        | "computers:lobbyClose"
+        | "computers:lobbyJoin"
+        | "computers:connectFleet" => profiles.active_stores().1.computers.route(channel, args).await,
+        _ => {
+            let id = args.first().and_then(Value::as_str).unwrap_or_default();
+            holding(profiles, id).route(channel, args).await
+        }
+    }
+}
+
+/// A list the window reads, with every profile's computers' added, each
+/// computer's chats marked with the profile whose computer it is.
+pub fn merged_profiles(profiles: &crate::profiles::Profiles, channel: &str, mut local: Value) -> Value {
+    for (profile, computers) in of_profiles(profiles) {
+        local = computers.merged_for(channel, local, profile.as_deref());
+    }
+    local
+}
+
+/// Take out of a chat's settings every connected computer's Model Server that
+/// is not one of its own profile's computers: a chat in Work delegates only
+/// to Work's computers, whatever its settings say.
+pub fn keep_chat_s_own(ctx: &crate::routes::Ctx, chat_id: &str, settings: &mut Value) {
+    ctx.profiles.stores_of(chat_id).computers.keep_own_providers(settings);
 }
 
 /// How long before the one retry of a fleet link the computer refused for
@@ -1083,8 +1559,12 @@ impl Computers {
         if !nekko_net::allowed("network-visibility") {
             return Err(nekko_net::blocked_message("network-visibility"));
         }
+        // Nothing found while the app says why the system is about to ask; looking again after that works.
+        if nekko_net::ask::wait_for_ok("network-visibility") {
+            return Ok(json!([]));
+        }
         let own = lock(&self.lobby).as_ref().map(|l| l.id.clone());
-        let found = crate::mdns::browse(Duration::from_millis(1500)).await;
+        let found = crate::mdns::browse(Duration::from_millis(1500)).await?;
         Ok(Value::Array(found.into_iter().filter(|f| f["lobby"].as_str() != own.as_deref()).collect()))
     }
 
@@ -1102,7 +1582,7 @@ impl Computers {
         let id = crate::pair_lobby::new_lobby();
         let ticket = if nekko_remote::route::is_cloud_relay(&relay) {
             let cloud = self.cloud.get().ok_or("Sign in to Nekko Cloud to use its relay.")?;
-            Some(crate::fleet::relay_tickets(cloud.clone())(id.clone())().await?.ticket)
+            Some(crate::fleet::relay_tickets(cloud.clone())(id.clone())(None).await?.ticket)
         } else {
             None
         };
@@ -1231,7 +1711,80 @@ mod tests {
             paired_at: 5.0,
             color: 0,
             fleet: None,
+            own_id: Some("dev-self".into()),
         }
+    }
+
+    #[test]
+    fn a_chat_that_cannot_be_copied_is_not_asked_for_until_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = computers(dir.path());
+        assert!(!c.gave_up("@ab:s_big", 5.0));
+        c.copy_failed("@ab:s_big", 5.0);
+        assert!(!c.gave_up("@ab:s_big", 5.0), "one failure may be the network");
+        c.copy_failed("@ab:s_big", 5.0);
+        assert!(c.gave_up("@ab:s_big", 5.0));
+        assert!(!c.gave_up("@ab:s_big", 6.0), "it changed, so it is asked for again");
+        c.copy_failed("@ab:s_big", 6.0);
+        assert!(!c.gave_up("@ab:s_big", 6.0), "and counted afresh");
+    }
+
+    #[tokio::test]
+    async fn a_short_drop_keeps_a_computer_online_in_the_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = computers(dir.path());
+        lock(&c.list).push(paired("ab12cd34"));
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        // Nothing listens there, so the link stays on Connecting.
+        let cfg = Config {
+            routes: vec!["ws://127.0.0.1:9".into()],
+            room: "room".into(),
+            secret: "secret".into(),
+            host_key: String::new(),
+            device_id: "d".into(),
+            name: "n".into(),
+            key: new_key().unwrap().0,
+            pair_code: None,
+            fleet: None,
+            owner: None,
+        };
+        lock(&c.links).insert("ab12cd34".into(), Client::start(cfg, tx));
+        assert_eq!(c.list()[0]["state"], "connecting", "never online: shown as it is");
+        c.dropped_now("ab12cd34");
+        assert_eq!(c.list()[0]["state"], "online");
+        let earlier = std::time::Instant::now().checked_sub(BLIP).unwrap();
+        lock(&c.dropped).insert("ab12cd34".into(), earlier);
+        assert_eq!(c.list()[0]["state"], "connecting", "not back in time");
+        c.stop();
+    }
+
+    #[tokio::test]
+    async fn an_offline_computer_s_chat_opens_from_its_saved_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = computers(dir.path());
+        lock(&c.list).push(paired("ab12cd34"));
+        // No link at all: it has never answered since this computer started.
+        let err = c.forward("ab12cd34", "session:get", vec![json!("s_abc")]).await.unwrap_err();
+        assert!(!err.is_empty(), "nothing saved yet, so the call fails as before");
+        c.saved("ab12cd34").unwrap().save(&json!({
+            "id": "@ab12cd34:s_abc", "updatedAt": 3, "messages": [{ "id": "m1", "role": "user", "content": "hi" }]
+        }));
+        let copy = c.forward("ab12cd34", "session:get", vec![json!("s_abc")]).await.unwrap();
+        assert_eq!(copy["id"], "@ab12cd34:s_abc");
+        assert_eq!(copy["messages"][0]["content"], "hi");
+        assert!(copy["savedCopy"]["at"].is_u64());
+        // Only reading a chat answers from a copy.
+        assert!(c.forward("ab12cd34", "session:setOptions", vec![json!({ "sessionId": "s_abc" })]).await.is_err());
+        // An org's computer keeps no copies; this account's own computers do.
+        lock(&c.list).push(Paired { fleet: Some("org".into()), ..paired("f7e1f0a9") });
+        assert!(c.saved("f7e1f0a9").is_none());
+        lock(&c.list).push(Paired { fleet: Some(String::new()), ..paired("a0a0a0a0") });
+        c.saved("a0a0a0a0")
+            .unwrap()
+            .save(&json!({ "id": "@a0a0a0a0:s", "updatedAt": 1, "messages": [{ "id": "m", "content": "x" }] }));
+        assert!(c.saved("a0a0a0a0").unwrap().load("@a0a0a0a0:s").is_some());
+        c.drop_saved("a0a0a0a0");
+        assert!(c.saved("a0a0a0a0").unwrap().load("@a0a0a0a0:s").is_none(), "signing out deletes them");
     }
 
     #[test]
@@ -1265,6 +1818,23 @@ mod tests {
         let text = std::fs::read_to_string(dir.path().join("computers.json")).unwrap();
         assert!(!text.contains("s3cret") && !text.contains("r00m") && !text.contains("k3y"));
         assert_eq!(*lock(&computers(dir.path()).list), vec![paired("ab12cd34")]);
+    }
+
+    #[test]
+    fn a_computers_copies_of_other_computers_chats_are_not_listed_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = computers(dir.path());
+        lock(&c.list).push(paired("ab12cd34"));
+        lock(&c.seen).entry("ab12cd34".into()).or_default().summaries = vec![
+            json!({ "id": "@ab12cd34:s_mine" }),
+            json!({ "id": "@ab12cd34:s_empty", "home": { "deviceId": "", "device": "" } }),
+            // Its synced copy of this computer's own chat, and of a third computer's.
+            json!({ "id": "@ab12cd34:s_here", "home": { "deviceId": "dev-here", "device": "Desk" } }),
+            json!({ "id": "@ab12cd34:s_third", "home": { "deviceId": "dev-3", "device": "Laptop" } }),
+        ];
+        let merged = c.merged("sessions:summaries", json!([{ "id": "s_here" }]));
+        let ids: Vec<&str> = merged.as_array().unwrap().iter().filter_map(|s| s["id"].as_str()).collect();
+        assert_eq!(ids, ["s_here", "@ab12cd34:s_mine", "@ab12cd34:s_empty"]);
     }
 
     #[tokio::test]
@@ -1374,5 +1944,127 @@ mod tests {
         assert_eq!(r("fleet-off"), "gomi stopped sharing with this organization.");
         assert_eq!(r("fleet-device"), "gomi doesn't trust this computer yet. Try again in a minute.");
         assert_eq!(r("update-required"), "Update Nekko Agent on gomi.");
+    }
+
+    /// Home and Work in folders of their own, each with its own connected
+    /// computers (decision 0131): Home has `ab12cd34`, Work `cd56ef78`.
+    fn two_profiles(data: &std::path::Path) -> Arc<crate::profiles::Profiles> {
+        use crate::profiles::registry_tests::profile_stores_at;
+        let home = profile_stores_at(data, "p_home", &[("s_home", Some("p_home"))]);
+        let work = profile_stores_at(data, "p_work", &[("s_work", Some("p_work"))]);
+        home.settings
+            .store
+            .update(&json!({ "profiles": [{ "id": "p_home" }, { "id": "p_work" }], "activeProfileId": "p_home" }))
+            .unwrap();
+        lock(&home.computers.list).push(paired("ab12cd34"));
+        lock(&work.computers.list).push(Paired { name: "office".into(), ..paired("cd56ef78") });
+        let registry = home.settings.store.clone();
+        let sets = HashMap::from([("p_home".to_string(), home), ("p_work".to_string(), work)]);
+        crate::profiles::Profiles::per_profile(registry, sets)
+    }
+
+    fn computer_rows(settings: &Value) -> Vec<String> {
+        settings["providers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| p["computerId"].as_str().map(str::to_string))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_synced_model_server_carries_this_machine_s_own_id() {
+        let data = tempfile::tempdir().unwrap();
+        let profiles = two_profiles(data.path());
+        let work = profiles.stores("p_work");
+        work.computers.sync_providers().await;
+        let row = &work.settings.store.get()["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["computerId"].as_str() == Some("cd56ef78"))
+            .cloned()
+            .unwrap();
+        // A picker hides a Model Server whose computerId is another machine's:
+        // the synced row must say which id this machine is, so it can tell.
+        assert_eq!(row["ownComputerId"].as_str(), Some("dev-self"));
+    }
+
+    #[tokio::test]
+    async fn each_profile_s_computers_go_into_that_profile_s_settings_only() {
+        let data = tempfile::tempdir().unwrap();
+        let profiles = two_profiles(data.path());
+        let (home, work) = (profiles.stores("p_home"), profiles.stores("p_work"));
+        // Home is active, and Work's computers sync their Model Servers.
+        work.computers.sync_providers().await;
+        assert_eq!(computer_rows(&work.settings.store.get()), ["cd56ef78"]);
+        let home_settings = home.settings.store.get();
+        assert!(computer_rows(&home_settings).is_empty(), "never into the active profile: {home_settings}");
+        let token = work.computers.tunnel.get().unwrap().1.clone();
+        assert!(!home_settings.to_string().contains(&*token), "Work's tunnel token stays in Work");
+        home.computers.sync_providers().await;
+        assert_eq!(computer_rows(&home.settings.store.get()), ["ab12cd34"]);
+        assert_eq!(computer_rows(&work.settings.store.get()), ["cd56ef78"]);
+        assert_ne!(home.computers.tunnel.get().unwrap().0, work.computers.tunnel.get().unwrap().0, "a listener each");
+    }
+
+    #[test]
+    fn a_chat_delegates_only_to_its_own_profile_s_computers() {
+        let data = tempfile::tempdir().unwrap();
+        let profiles = two_profiles(data.path());
+        // Settings naming both computers (a hand-edited file, say): a Work chat keeps Work's only.
+        let both = json!({ "providers": [
+            { "id": "p1", "kind": "openai" },
+            { "id": "computer:ab12cd34", "computerId": "ab12cd34" },
+            { "id": "computer:cd56ef78", "computerId": "cd56ef78" },
+        ] });
+        let mut work = both.clone();
+        profiles.stores_of("s_work").computers.keep_own_providers(&mut work);
+        assert_eq!(computer_rows(&work), ["cd56ef78"]);
+        assert_eq!(work["providers"][0]["id"], "p1", "other providers stay");
+        let mut home = both;
+        profiles.stores_of("s_home").computers.keep_own_providers(&mut home);
+        assert_eq!(computer_rows(&home), ["ab12cd34"]);
+    }
+
+    #[tokio::test]
+    async fn the_window_lists_every_profile_s_computers_and_routes_each_to_its_own() {
+        let data = tempfile::tempdir().unwrap();
+        let profiles = two_profiles(data.path());
+        let list = route_profiles(&profiles, "computers:list", &[]).await.unwrap();
+        let rows: Vec<(String, String)> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| (r["id"].as_str().unwrap().to_string(), r["profileId"].as_str().unwrap().to_string()))
+            .collect();
+        assert_eq!(rows, [("ab12cd34".into(), "p_home".into()), ("cd56ef78".into(), "p_work".into())], "active first");
+        // Fleet's Allocation reads the same list, and asks each through the profile that holds it.
+        let asked: Vec<bool> = roster(&profiles)
+            .iter()
+            .map(|(row, c)| Arc::ptr_eq(c, &holding(&profiles, row["id"].as_str().unwrap())))
+            .collect();
+        assert_eq!(asked, [true, true]);
+        // A bound caller's is its own profile's.
+        assert_eq!(roster(&profiles.bound_to("p_work")).len(), 1);
+        // A rename names the computer: it goes to the profile whose computer it is.
+        route_profiles(&profiles, "computers:rename", &[json!("cd56ef78"), json!("studio")]).await.unwrap();
+        assert_eq!(lock(&profiles.stores("p_work").computers.list)[0].name, "studio");
+        assert!(Arc::ptr_eq(&holding(&profiles, "cd56ef78"), &profiles.stores("p_work").computers));
+        assert!(Arc::ptr_eq(&holding(&profiles, "nope"), &profiles.stores("p_home").computers));
+        // The agent panel: each computer's chats are marked with the profile whose computer it is.
+        lock(&profiles.stores("p_work").computers.seen).entry("cd56ef78".into()).or_default().summaries =
+            vec![json!({ "id": "@cd56ef78:s_far", "profileId": "p_their_own" })];
+        lock(&profiles.stores("p_home").computers.seen).entry("ab12cd34".into()).or_default().summaries =
+            vec![json!({ "id": "@ab12cd34:s_near" })];
+        let merged =
+            merged_profiles(&profiles, "sessions:summaries", json!([{ "id": "s_home", "profileId": "p_home" }]));
+        let marks: Vec<(&str, &str)> = merged
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| (c["id"].as_str().unwrap(), c["profileId"].as_str().unwrap()))
+            .collect();
+        assert_eq!(marks, [("s_home", "p_home"), ("@ab12cd34:s_near", "p_home"), ("@cd56ef78:s_far", "p_work")]);
     }
 }

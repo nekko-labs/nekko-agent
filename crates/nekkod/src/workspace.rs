@@ -20,6 +20,8 @@ mod project_icon_publish;
 /// Channels served here whatever the edition.
 pub const CHANNELS: &[&str] = &[
     "file:read",
+    "file:imageThumbnail",
+    "file:imageThumbnails",
     "file:write",
     "dir:list",
     // Files in a chat's folder, relative to it (IO-33 FA-1, nekko-workspace scoped.rs).
@@ -37,6 +39,8 @@ pub const CHANNELS: &[&str] = &[
     // A saved folder's own icon, for the project avatar on agent rows.
     "workspace:icon",
     "workspace:projectKey",
+    // Where a file a link names is when its folder lost it: other worktrees, then git (read only).
+    "repo:locate",
     "workspace:chatProject",
     "workspace:previewProjectIconPublish",
     "workspace:publishProjectIcon",
@@ -88,8 +92,6 @@ pub const DATA_CHANNELS: &[&str] = &[
     "skills:targets",
     "skill:install",
     "skill:uninstall",
-    "vaizer:catalog",
-    "vaizer:skillMd",
     "bench:results",
     "spec:path",
     "spec:readDocs",
@@ -103,14 +105,23 @@ pub const DATA_CHANNELS: &[&str] = &[
 /// from holding the call forever.
 const DESIGN_TIMEOUT_MS: u64 = 10 * 60 * 1000;
 
+/// The active profile's workspace: what the Files, Skills, Memory and Git
+/// screens show. The screens ask with the active profile's folder ids.
+pub fn active(ctx: &Ctx) -> Arc<Workspace> {
+    ctx.profiles.active_stores().1.workspace.clone()
+}
+
 pub struct Workspace {
-    data_dir: PathBuf,
+    /// The profile's notes, skills, comments, designs and linked files.
+    scope: crate::profiles::ProfileScope,
+    /// This computer's id for local checkouts (`project-identity`).
+    machine: crate::profiles::MachineDir,
     project_device: std::sync::Mutex<Option<String>>,
     index: Arc<Index>,
     prs: Arc<Prs>,
     git: Git,
     ops: GitOps,
-    vaizer: skills::Vaizer,
+    locator: nekko_workspace::locate::Locator,
     benchmarks: nekko_workspace::benchmarks::Benchmarks,
 }
 
@@ -119,7 +130,11 @@ impl Workspace {
     /// `NEKKO_GITHUB_API_URL` for the Local Web UI, whose server writes the
     /// config). Tests point it at a loopback server, with `NEKKO_GH_PATH`
     /// naming a `gh` that does not exist so the REST fallback runs.
-    pub fn new(data_dir: PathBuf, github_api: Option<&str>) -> Self {
+    pub fn new(
+        scope: crate::profiles::ProfileScope,
+        machine: crate::profiles::MachineDir,
+        github_api: Option<&str>,
+    ) -> Self {
         let gh = std::env::var("NEKKO_GH_PATH").unwrap_or_else(|_| "gh".into());
         let api = github_api
             .map(str::to_string)
@@ -127,20 +142,21 @@ impl Workspace {
             .unwrap_or_else(|| "https://api.github.com".into());
         let prs = Arc::new(Prs::new(&gh, &api));
         Self {
-            data_dir,
+            scope,
+            machine,
             project_device: Default::default(),
             index: Arc::new(Index::new()),
             git: Git::new(prs.clone()),
             ops: GitOps::default(),
+            locator: Default::default(),
             prs,
-            vaizer: skills::Vaizer::default(),
             benchmarks: nekko_workspace::benchmarks::Benchmarks::default(),
         }
     }
 
-    /// The data directory.
-    pub fn data_dir(&self) -> &std::path::Path {
-        &self.data_dir
+    /// The profile's folder.
+    fn profile_dir(&self) -> PathBuf {
+        self.scope.dir().to_path_buf()
     }
 
     /// The PR reads and their caches, shared with the stacked-PR channels.
@@ -148,10 +164,17 @@ impl Workspace {
         &self.prs
     }
 
-    /// `getVaizerCatalog(refresh)` (`refreshVaizerCatalog` with `true`), for
-    /// the update checks.
-    pub async fn vaizer_catalog(&self, refresh: bool) -> Value {
-        self.vaizer.catalog(&self.data_dir, refresh).await
+    /// While the Hypergate pairing is on and its CLI is installed, every gh
+    /// call (the Git page, PR chips, merges) runs through `hypergate run`, so
+    /// GitHub access comes from Hypergate's vault rather than gh's own login.
+    /// Read at each call, so pairing or unpairing takes effect at once.
+    pub fn route_gh_through_hypergate(&self, settings: Arc<nekko_settings::SettingsStore>) {
+        self.prs.route().set_router(move || {
+            if !crate::hypergate::enabled(&settings.get()) {
+                return None;
+            }
+            crate::hypergate::find_cli(|k| std::env::var(k).ok(), |p| p.is_file())
+        });
     }
 }
 
@@ -176,7 +199,7 @@ async fn folders(ctx: &Ctx) -> Vec<Value> {
 /// reads `messages` should use: a long chat is megabytes of transcript and
 /// screenshots, and `workspace:gitStatus` asks every 15 s per card.
 async fn session_meta(ctx: &Ctx, id: &str) -> Value {
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(id);
     let id = id.to_string();
     blocking(move || store.meta(&id).map(nekko_store::Meta::into_value).unwrap_or(Value::Null))
         .await
@@ -225,12 +248,43 @@ fn native_path(path: &str) -> std::borrow::Cow<'_, str> {
     path.into()
 }
 
-/// Which folder inside `scope` the chat worked in. Its commands win, newest
-/// first, skipping the saved folder itself and anything outside it; a repo its
-/// title names (anywhere) wins among those, so "help me continue the nekko
-/// agent work" that also visited hypergate stays nekko-agent. With no command
-/// evidence, a folder its title starts with. The bool is "from the title only".
-fn chat_folder(scope: &std::path::Path, chat: &Value, title: &str) -> Option<(PathBuf, bool)> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProjectSource {
+    Request,
+    Command,
+    Title,
+}
+
+fn container_name(name: &str) -> bool {
+    matches!(name.to_ascii_lowercase().as_str(), "code" | "projects" | "repos" | "repositories" | "workspaces")
+}
+
+fn normalized_name(name: &str) -> String {
+    name.to_lowercase().replace(['-', '_'], " ")
+}
+
+/// A standalone project heading survives a generated title and incidental
+/// visits to other repos. Only consider unambiguous, in-scope Git checkouts.
+fn request_folder(scope: &std::path::Path, chat: &Value) -> Option<PathBuf> {
+    let first = chat["messages"].as_array()?.iter().find(|m| m["role"] == "user")?;
+    let line = first["content"].as_str()?.trim_start().lines().next()?.trim().trim_end_matches(':').trim_end();
+    if !(3..=255).contains(&line.len()) || container_name(line) {
+        return None;
+    }
+    let name = normalized_name(line);
+    let mut exact = title_folders(scope, line, false)
+        .into_iter()
+        .filter(|path| path.file_name().is_some_and(|n| normalized_name(&n.to_string_lossy()) == name));
+    let dir = exact.next()?.canonicalize().ok()?;
+    (exact.next().is_none() && dir.starts_with(scope) && dir.join(".git").exists()).then_some(dir)
+}
+
+/// Otherwise use the newest command (preferring one corroborated by the
+/// title), then a leading title match. The caller verifies the Git root.
+fn chat_folder(scope: &std::path::Path, chat: &Value, title: &str) -> Option<(PathBuf, ProjectSource)> {
+    if let Some(dir) = request_folder(scope, chat) {
+        return Some((dir, ProjectSource::Request));
+    }
     let worked: Vec<PathBuf> = chat_command_cwds(chat)
         .into_iter()
         .filter_map(|c| scope.join(native_path(c).as_ref()).canonicalize().ok())
@@ -242,9 +296,10 @@ fn chat_folder(scope: &std::path::Path, chat: &Value, title: &str) -> Option<(Pa
         worked.iter().find(|c| c.starts_with(&n)).cloned()
     });
     if let Some(cwd) = confirmed.or_else(|| worked.into_iter().next()) {
-        return Some((cwd, false));
+        return Some((cwd, ProjectSource::Command));
     }
-    Some((title_folders(scope, title, false).into_iter().next()?.canonicalize().ok()?, true))
+    let dir = title_folders(scope, title, false).into_iter().next()?;
+    (!container_name(dir.file_name()?.to_str()?)).then_some((dir.canonicalize().ok()?, ProjectSource::Title))
 }
 
 /// The folder in a command that starts `cd <folder> &&` (or `;`), unquoted.
@@ -259,7 +314,7 @@ fn leading_cd(command: &str) -> Option<&str> {
 /// "nekko agent fix the …" starts with `nekko-agent`. With `anywhere`, a name
 /// counts at any word boundary, not only at the start. One directory listing.
 fn title_folders(scope: &std::path::Path, title: &str, anywhere: bool) -> Vec<PathBuf> {
-    let norm = |s: &str| s.to_lowercase().replace(['-', '_'], " ");
+    let norm = normalized_name;
     let title = norm(title);
     let names_at = |at: usize, name: &str| {
         let before = title[..at].chars().next_back();
@@ -341,7 +396,7 @@ impl Workspace {
         // different machine. Do not put either the filesystem path or home name on the chat.
         let mut device = self.project_device.lock().unwrap_or_else(|e| e.into_inner());
         if device.is_none() {
-            let file = self.data_dir.join("project-identity");
+            let file = self.machine.join("project-identity");
             let id = std::fs::read_to_string(&file)
                 .ok()
                 .filter(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()));
@@ -400,7 +455,11 @@ async fn checkout_project_key(
 
 async fn saved_project(ctx: &Ctx, folder: &Value) -> Option<Value> {
     let root = PathBuf::from(folder["path"].as_str()?);
-    let key = checkout_project_key(&ctx.workspace, &root, &folder["repo"], true).await?;
+    // Plain folders are for navigation, not a chat project.
+    if folder["repo"].is_null() && !root.join(".git").exists() {
+        return None;
+    }
+    let key = checkout_project_key(&active(ctx), &root, &folder["repo"], true).await?;
     let icon = blocking(move || nekko_workspace::icon::cached_project_icon(&root)).await.ok()?;
     Some(
         json!({ "name": folder["name"], "workspaceId": folder["id"], "projectKey": key, "repo": folder["repo"], "nested": false, "icon": icon }),
@@ -431,7 +490,7 @@ async fn chat_project(ctx: &Ctx, sid: String) -> Option<Value> {
         kept["icon"] = Value::Null;
     }
     if meta["chatProject"] != kept && !meta.is_null() {
-        let store = ctx.sessions.clone();
+        let store = ctx.sessions_of(&sid);
         let _ = blocking(move || store.set_chat_project(&sid, &kept)).await;
     }
     found
@@ -445,7 +504,7 @@ async fn resolve_nested_checkout(
     meta: &Value,
     sid: String,
     saved: &[Value],
-) -> Option<(PathBuf, bool, bool)> {
+) -> Option<(PathBuf, bool, ProjectSource)> {
     if !meta["sandbox"].is_null()
         || !meta["home"].is_null()
         || meta["sandboxRepos"].as_array().is_some_and(|repos| !repos.is_empty())
@@ -453,14 +512,14 @@ async fn resolve_nested_checkout(
         return None;
     }
     let scope = folder_path(saved, meta["workspaceId"].as_str()?)?;
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(&sid);
     let title = meta["title"].as_str().unwrap_or_default().to_string();
-    let (scope, cwd, from_title) = blocking(move || {
+    let (scope, cwd, source) = blocking(move || {
         let scope = PathBuf::from(scope).canonicalize().ok()?;
         let chat = store.get_refs(&sid)?;
         // The commands it ran win; failing those, the project its title names.
-        let (cwd, from_title) = chat_folder(&scope, &chat, &title)?;
-        (cwd != scope && cwd.starts_with(&scope) && cwd.is_dir()).then_some((scope, cwd, from_title))
+        let (cwd, source) = chat_folder(&scope, &chat, &title)?;
+        (cwd != scope && cwd.starts_with(&scope) && cwd.is_dir()).then_some((scope, cwd, source))
     })
     .await
     .ok()
@@ -496,12 +555,12 @@ async fn resolve_nested_checkout(
     .await
     .ok()
     .flatten()?;
-    Some((root, can_read_origin, from_title))
+    Some((root, can_read_origin, source))
 }
 
 async fn resolve_chat_project(ctx: &Ctx, meta: &Value, sid: String) -> Option<Value> {
     let saved = folders(ctx).await;
-    let (root, can_read_origin, from_title) = resolve_nested_checkout(ctx, meta, sid, &saved).await?;
+    let (root, can_read_origin, source) = resolve_nested_checkout(ctx, meta, sid, &saved).await?;
     let (folder, icon) = {
         let root = root.clone();
         blocking(move || {
@@ -513,14 +572,15 @@ async fn resolve_chat_project(ctx: &Ctx, meta: &Value, sid: String) -> Option<Va
         .await
         .ok()?
     };
-    let key = checkout_project_key(&ctx.workspace, &root, &folder["repo"], can_read_origin).await;
+    let key = checkout_project_key(&active(ctx), &root, &folder["repo"], can_read_origin).await;
     Some(json!({
         "name": root.file_name()?.to_str()?,
         "workspaceId": folder["id"],
         "projectKey": key,
         "repo": folder["repo"],
         "icon": icon,
-        "fromTitle": from_title,
+        "fromTitle": source == ProjectSource::Title,
+        "fromRequest": source == ProjectSource::Request,
     }))
 }
 
@@ -531,7 +591,7 @@ const SESSION_LIST_MANY_MAX: usize = 64;
 /// the store keeps (no transcript is read or parsed): the chat's own first,
 /// then the ones rolled up from its children. Empty for no such chat.
 async fn session_pr_urls(ctx: &Ctx, id: &str) -> Vec<String> {
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(id);
     let id = id.to_string();
     let summary = blocking(move || store.summary(&id)).await.ok().flatten();
     summary
@@ -551,7 +611,7 @@ async fn settings(ctx: &Ctx) -> Value {
 
 /// A chat, from the daemon's store or else the host.
 async fn session(ctx: &Ctx, id: &str) -> Value {
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(id);
     let id = id.to_string();
     blocking(move || store.get(&id).unwrap_or(Value::Null)).await.unwrap_or(Value::Null)
 }
@@ -669,6 +729,7 @@ async fn scoped(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, Str
                 let limit = arg(&args, 2).and_then(Value::as_u64).map(|n| n as usize);
                 Ok(scope.search(&text(&args, 1), limit, listed))
             }
+            "files:read" if opt("copy").and_then(Value::as_bool) == Some(true) => scope.read_copy(&text(&args, 1)),
             "files:read" => scope.read(&text(&args, 1), opt("maxBytes").and_then(Value::as_u64).map(|n| n as usize)),
             "files:write" => {
                 let Some(Value::String(content)) = arg(&args, 2) else {
@@ -706,16 +767,76 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     Ok(board)
 }
 
+// A reply may display many screenshots at once. Bound concurrent decodes on the host.
+static IMAGE_THUMBNAILS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
 async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
-    let ws = &ctx.workspace;
+    let ws = &active(ctx);
     let args = args.to_vec();
     match channel {
+        "file:read" if arg(&args, 1).and_then(|o| o.get("copy")).and_then(Value::as_bool) == Some(true) => {
+            let data = ws.scope.dir().to_path_buf();
+            blocking(move || files::read_file_copy(&crate::kept_files::or_kept(&data, text(&args, 0)))).await?
+        }
+        // A card in a chat shows what the reply showed. Anything else is told the file is gone, so the
+        // file pane looks for where it went (`repo:locate`) before it opens a copy.
+        "file:read" if arg(&args, 1).and_then(|o| o.get("kept")).and_then(Value::as_bool) == Some(true) => {
+            let data = ws.scope.dir().to_path_buf();
+            blocking(move || files::read_file(&crate::kept_files::or_kept(&data, text(&args, 0)))).await?
+        }
         "file:read" => blocking(move || files::read_file(&text(&args, 0))).await?,
+        "file:imageThumbnails" => {
+            // The same local-only decode and semaphore as the single-image route.
+            // Four chat cards can already mean 2 MB of high-resolution stills.
+            let paths = args.first().and_then(Value::as_array).filter(|a| a.len() <= 4).ok_or("Invalid image batch")?;
+            let paths = paths.clone();
+            let data = ws.scope.dir().to_path_buf();
+            let _permit = IMAGE_THUMBNAILS.acquire().await.map_err(|e| e.to_string())?;
+            blocking(move || {
+                Value::Array(
+                    paths
+                        .into_iter()
+                        .map(|item| {
+                            crate::kept_files::thumbnail(
+                                &data,
+                                item["path"].as_str().unwrap_or_default(),
+                                item["chat"].as_str().unwrap_or_default(),
+                            )
+                            .unwrap_or(Value::Null)
+                        })
+                        .collect(),
+                )
+            })
+            .await
+        }
+        "file:imageThumbnail" => {
+            let _permit = IMAGE_THUMBNAILS.acquire().await.map_err(|e| e.to_string())?;
+            let data = ws.scope.dir().to_path_buf();
+            blocking(move || files::read_image_thumbnail(&crate::kept_files::or_kept(&data, text(&args, 0)))).await?
+        }
         "file:write" => {
             blocking(move || files::write_file(&text(&args, 0), arg(&args, 1).unwrap_or(&Value::Null))).await??;
             Ok(Value::Null)
         }
         "dir:list" => blocking(move || files::list_dir(&text(&args, 0))).await?,
+        "repo:locate" => {
+            let cache = ws.scope.join(nekko_workspace::locate::CACHE_FOLDER);
+            let asked = arg(&args, 0).cloned().unwrap_or(Value::Null);
+            let found = ws.locator.locate(&cache, &asked).await;
+            if found.as_ref().is_ok_and(|f| f.get("found") == Some(&Value::Bool(true))) {
+                return found;
+            }
+            // Nowhere on disk or in git: the copy kept when the reply showed it.
+            let data = ws.scope.dir().to_path_buf();
+            let path = asked.get("path").and_then(Value::as_str).unwrap_or_default().to_string();
+            match blocking(move || crate::kept_files::find(&data, &path)).await? {
+                Some(copy) => Ok(json!({
+                    "found": true, "source": "kept", "path": copy.to_string_lossy().replace('\\', "/"),
+                    "label": "The copy kept with the chat, the original is gone", "readOnly": true,
+                })),
+                None => found,
+            }
+        }
         "files:list" | "files:search" | "files:read" | "files:write" => scoped(ctx, channel, args).await,
         "workspace:indexStatus" => Ok(ws.index.status(&text(&args, 0))),
         "workspace:files" => {
@@ -763,7 +884,7 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
                 return Ok(Value::Null);
             };
             let Some(path) = folder["path"].as_str() else { return Ok(Value::Null) };
-            Ok(json!(checkout_project_key(&ctx.workspace, std::path::Path::new(path), &folder["repo"], true).await))
+            Ok(json!(checkout_project_key(&active(ctx), std::path::Path::new(path), &folder["repo"], true).await))
         }
         "workspace:chatProject" => Ok(chat_project(ctx, text(&args, 0)).await.unwrap_or(Value::Null)),
         "workspace:previewProjectIconPublish" | "workspace:publishProjectIcon" => {
@@ -822,21 +943,25 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
         "workspace:remove" => remove_folder(ctx, &text(&args, 0)).await,
         "skills:installed" | "skills:targets" | "skill:install" | "skill:uninstall" | "skills:external"
         | "skills:runnable" | "workflow:skillDefs" => {
-            let dir = ws.data_dir.clone();
+            let dir = ws.profile_dir();
             let roots: Vec<String> = if matches!(channel, "skills:external" | "skills:runnable" | "workflow:skillDefs")
             {
                 folders(ctx).await.iter().filter_map(|w| w.get("path").map(nekko_js::display)).collect()
             } else {
                 Vec::new()
             };
-            let channel = channel.to_string();
-            blocking(move || skills_route(&dir, &channel, &args, &roots)).await?
+            let name = channel.to_string();
+            // A Marketplace skill in Nekko Agent is a plugin too (#5462): windows that list plugins follow.
+            let skill = matches!(channel, "skill:install" | "skill:uninstall").then(|| text(&args, 0));
+            let out = blocking(move || skills_route(&dir, &name, &args, &roots)).await?;
+            if let (Some(id), Ok(_)) = (skill, &out) {
+                ctx.hub.publish(crate::plugins::CHANGED, json!({ "id": id }), false);
+            }
+            out
         }
-        "vaizer:catalog" => Ok(ws.vaizer.catalog(&ws.data_dir, nekko_js::truthy(arg(&args, 0))).await),
-        "vaizer:skillMd" => Ok(ws.vaizer.skill_md(&text(&args, 0)).await),
         "bench:results" => {
             let refresh = nekko_js::truthy(arg(&args, 0));
-            let mut feed = ws.benchmarks.feed(&ws.data_dir, refresh).await;
+            let mut feed = ws.benchmarks.feed(ws.scope.dir(), refresh).await;
             // Determine this machine's hardware class from the first GPU.
             let gpu_name = ctx
                 .machine
@@ -874,7 +999,7 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
         "spec:path" | "spec:readDocs" | "spec:setMethodology" | "spec:toggleTask" => {
             let sid = text(&args, 0);
             let (session, settings) = (session(ctx, &sid).await, settings(ctx).await);
-            let store = ctx.sessions.clone();
+            let store = ctx.sessions_of(&sid);
             let channel = channel.to_string();
             blocking(move || {
                 let wid = |i: usize| arg(&args, i).and_then(Value::as_str).map(str::to_string);
@@ -901,16 +1026,16 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
         }
         "spec:build" | "spec:buildDoc" => build_spec(ctx, args).await,
         "design:addPage" => {
-            let dir = ws.data_dir.clone();
+            let dir = ws.profile_dir();
             let folder = folder_path(&folders(ctx).await, &arg(&args, 0).map(nekko_js::display).unwrap_or_default());
             blocking(move || design::add_page(&dir, arg(&args, 0), arg(&args, 1), arg(&args, 2), folder.as_deref()))
                 .await?
         }
-        "design:generate" => generate_design(ctx, ws.data_dir.clone(), args).await,
+        "design:generate" => generate_design(ctx, ws.profile_dir(), args).await,
         // The board follows the project's designs folder; a folder that cannot
         // be read still opens the board as it was saved.
         "design:get" => {
-            let dir = ws.data_dir.clone();
+            let dir = ws.profile_dir();
             let folder = folder_path(&folders(ctx).await, &arg(&args, 0).map(nekko_js::display).unwrap_or_default());
             blocking(move || {
                 design::follow_folder(&dir, arg(&args, 0), folder.as_deref())
@@ -918,7 +1043,7 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
             })
             .await
         }
-        _ => data_route(ws.data_dir.clone(), channel, args).await,
+        _ => data_route(ws.profile_dir(), channel, args).await,
     }
 }
 
@@ -949,7 +1074,7 @@ pub async fn index_snippets(ctx: &Ctx, workspace_ids: &[String], text: &str) -> 
     let saved = if workspace_ids.is_empty() { Vec::new() } else { folders(ctx).await };
     let found: Vec<(String, bool)> =
         workspace_ids.iter().map(|id| (id.clone(), folder_path(&saved, id).is_some())).collect();
-    let (index, query) = (ctx.workspace.index.clone(), text.to_string());
+    let (index, query) = (active(ctx).index.clone(), text.to_string());
     blocking(move || index.snippets(&found, &query)).await.unwrap_or_default()
 }
 
@@ -996,7 +1121,7 @@ pub async fn add_folder_with(ctx: &Ctx, path: Option<&Value>, repo: Option<Value
     let mut workspaces = current;
     workspaces.push(folder);
     crate::settings::update(ctx, json!({ "workspaces": workspaces })).await?;
-    let (index, hub, root) = (ctx.workspace.index.clone(), ctx.hub.clone(), path.clone());
+    let (index, hub, root) = (active(ctx).index.clone(), ctx.hub.clone(), path.clone());
     tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         let _ = index_now(index, hub, id, root).await;
@@ -1026,7 +1151,8 @@ fn busy_chats(ctx: &Ctx) -> Vec<String> {
 /// `removeWorkspace(id)`: revoke saved access only, never touching the
 /// folder. Refused while a chat using it runs; chats using it lose it.
 async fn remove_folder(ctx: &Ctx, id: &str) -> Result<Value, String> {
-    let store = ctx.sessions.clone();
+    // The folder is the active profile's (Settings lists that profile's), and so are the chats using it.
+    let store = ctx.active_sessions();
     let wid = id.to_string();
     let affected: Vec<String> = blocking({
         let store = store.clone();
@@ -1066,7 +1192,7 @@ async fn remove_folder(ctx: &Ctx, id: &str) -> Result<Value, String> {
     let kept: Vec<Value> =
         folders(ctx).await.into_iter().filter(|w| w.get("id").and_then(Value::as_str) != Some(id)).collect();
     let saved = crate::settings::update(ctx, json!({ "workspaces": kept })).await?;
-    ctx.workspace.index.forget(id);
+    active(ctx).index.forget(id);
     Ok(saved.get("workspaces").cloned().unwrap_or(json!([])))
 }
 
@@ -1074,12 +1200,19 @@ async fn remove_folder(ctx: &Ctx, id: &str) -> Result<Value, String> {
 fn skills_route(dir: &std::path::Path, channel: &str, args: &[Value], roots: &[String]) -> Result<Value, String> {
     let home = nekko_js::home_dir_string();
     match channel {
-        "skills:installed" => Ok(Value::Array(skills::list_installed(dir))),
+        "skills:installed" => {
+            skills::migrate_catalog_installs(dir)?;
+            crate::plugins::move_skills(dir);
+            Ok(Value::Array(skills::list_installed(dir)))
+        }
         "skills:targets" => Ok(skills::targets(&home)),
         "skill:install" => {
+            // The plugins' lock first, as `plugins:remove` takes them.
+            let _plugins = crate::plugins::LOCK.lock().unwrap_or_else(|e| e.into_inner());
             skills::install(dir, &home, arg(args, 0).unwrap_or(&Value::Null), arg(args, 1), arg(args, 2))
         }
         "skill:uninstall" => {
+            let _plugins = crate::plugins::LOCK.lock().unwrap_or_else(|e| e.into_inner());
             skills::uninstall(dir, arg(args, 0).unwrap_or(&Value::Null), arg(args, 1)).map(Value::Array)
         }
         "skills:external" => Ok(Value::Array(skills::external_skills(dir, &home, roots))),
@@ -1094,7 +1227,8 @@ fn skills_route(dir: &std::path::Path, channel: &str, args: &[Value], roots: &[S
 /// host, the model call on the Rust providers, then the file written.
 async fn build_spec(ctx: &Ctx, args: Vec<Value>) -> Result<Value, String> {
     let sid = text(&args, 0);
-    let (session, settings) = (session(ctx, &sid).await, settings(ctx).await);
+    // The chat's profile's settings and providers: the spec is the chat's.
+    let (session, settings) = (session(ctx, &sid).await, crate::settings::of_chat(ctx, &sid).await);
     let plan = {
         let (sid, session, settings, args) = (sid.clone(), session.clone(), settings.clone(), args.clone());
         blocking(move || {
@@ -1107,7 +1241,7 @@ async fn build_spec(ctx: &Ctx, args: Vec<Value>) -> Result<Value, String> {
         Ok(plan) => plan,
         Err(refusal) => return Ok(refusal),
     };
-    let resolved = match resolved_provider(ctx, plan.provider_id.as_str().unwrap_or_default()).await {
+    let resolved = match resolved_provider(ctx, Some(&sid), plan.provider_id.as_str().unwrap_or_default()).await {
         Ok(v) => v,
         Err(e) => return Ok(json!({ "ok": false, "message": e })),
     };
@@ -1116,7 +1250,7 @@ async fn build_spec(ctx: &Ctx, args: Vec<Value>) -> Result<Value, String> {
         "system": plan.system,
         "messages": [{ "id": "spec", "role": "user", "content": plan.prompt, "createdAt": nekko_workspace_now() }],
         "temperature": 0.3,
-        "promptCaching": resolved.get("promptCaching").cloned().unwrap_or(json!(true)),
+        "promptCaching": true,
     });
     let spec_call = json!({ "provider": resolved.get("provider").cloned().unwrap_or(Value::Null), "request": request, "timeoutMs": DESIGN_TIMEOUT_MS });
     let raw = match crate::sideband::complete(&spec_call).await {
@@ -1134,7 +1268,7 @@ async fn git_route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     let Some(dir) = git_folder(ctx, &id).await.filter(|p| !p.is_empty()) else {
         return Err("This workspace has no folder to run git in.".into());
     };
-    let ops = &ctx.workspace.ops;
+    let ops = &active(ctx).ops;
     let paths = || -> Result<Vec<String>, String> {
         let list = arg(args, 1).and_then(Value::as_array).ok_or("Pass the paths as a list.")?;
         list.iter()
@@ -1161,7 +1295,7 @@ async fn git_route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         channel,
         "git:stage" | "git:unstage" | "git:commit" | "git:push" | "git:switch" | "git:mergeAbort" | "pr:create"
     ) {
-        ctx.workspace.git.invalidate(&dir);
+        active(ctx).git.invalidate(&dir);
         // Cards showing this folder's git state read it again now instead of at their next poll.
         ctx.hub.publish("git:changed", json!({ "path": dir }), false);
     }
@@ -1171,7 +1305,7 @@ async fn git_route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
 /// `git:commitMessage`: a commit message for what is staged, written by the
 /// default provider and model from the file list and the (capped) diff.
 async fn commit_message(ctx: &Ctx, dir: &str) -> Result<Value, String> {
-    let (stat, patch, cut) = ctx.workspace.ops.staged_for_message(dir).await?;
+    let (stat, patch, cut) = active(ctx).ops.staged_for_message(dir).await?;
     let chosen = design_provider(ctx).await?;
     let provider = chosen.get("provider").cloned().unwrap_or(Value::Null);
     let model = chosen.get("model").cloned().unwrap_or(Value::Null);
@@ -1184,7 +1318,7 @@ async fn commit_message(ctx: &Ctx, dir: &str) -> Result<Value, String> {
             "temperature": 0.2,
             "maxOutputTokens": 400,
             "think": false,
-            "promptCaching": chosen.get("promptCaching").cloned().unwrap_or(json!(true)),
+            "promptCaching": true,
         },
         "timeoutMs": 60_000,
         "usageOnFailure": true,
@@ -1192,7 +1326,7 @@ async fn commit_message(ctx: &Ctx, dir: &str) -> Result<Value, String> {
     let out = crate::sideband::complete(&request).await.map_err(|e| format!("Writing the message failed: {e}"))?;
     if let Some(usage) = out.get("usage").and_then(Value::as_array).filter(|u| !u.is_empty()) {
         let who = json!({ "id": provider.get("id"), "kind": provider.get("kind"), "auth": provider.get("auth") });
-        ctx.accounts.side_usage(&who, Some(&model), "", usage);
+        ctx.active_accounts().side_usage(&who, Some(&model), "", usage);
     }
     if let Some(e) = out.get("error") {
         return Err(format!("Writing the message failed: {}", nekko_js::display(e)));
@@ -1220,7 +1354,7 @@ async fn create_pr(ctx: &Ctx, dir: &str, opts: Option<&Value>) -> Result<Value, 
     }
     let base = get("base").and_then(Value::as_str).filter(|b| !b.is_empty()).map(gitops::safe_ref).transpose()?;
     let draft = nekko_js::truthy(get("draft"));
-    let ops = &ctx.workspace.ops;
+    let ops = &active(ctx).ops;
     let Some(branch) = ops.current_branch(dir).await? else {
         return Ok(json!({ "ok": false, "message": "Not on a branch (detached HEAD). Switch to a branch first." }));
     };
@@ -1229,22 +1363,28 @@ async fn create_pr(ctx: &Ctx, dir: &str, opts: Option<&Value>) -> Result<Value, 
         None => None,
     };
     let token = github_token(&settings(ctx).await);
-    let prs = &ctx.workspace.prs;
+    let prs = &active(ctx).prs;
     Ok(prs.create(dir, &branch, slug.as_deref(), &title, &body, base.as_deref(), draft, token.as_deref()).await)
 }
 
 /// `fetchPrInfo(url)`: one PR's live state, read now (gh, else the REST API
-/// with the GitHub token), `null` when it cannot be read. For agent watches.
-pub async fn pr_info(ctx: &Ctx, url: &str) -> Value {
-    let token = github_token(&settings(ctx).await);
-    ctx.workspace.prs.fetch_info(url, token.as_deref()).await
+/// with the GitHub token of chat `chat`'s profile, else the active one's),
+/// `null` when it cannot be read. For agent watches.
+pub async fn pr_info(ctx: &Ctx, url: &str, chat: Option<&str>) -> Value {
+    let token = github_token(&crate::settings::of_chat_or_active(ctx, chat).await);
+    let workspace = match chat.filter(|c| !c.is_empty()) {
+        Some(chat) => ctx.profiles.stores_of(chat).workspace.clone(),
+        None => active(ctx),
+    };
+    workspace.prs.fetch_info(url, token.as_deref()).await
 }
 
 /// `resolvedProvider(providerId)`: a saved provider, signed in (a subscription
 /// token refreshed) and ready for the Rust providers, with the prompt-caching
-/// setting. What a spec doc is built with.
-async fn resolved_provider(ctx: &Ctx, provider_id: &str) -> Result<Value, String> {
-    let settings = settings(ctx).await;
+/// setting. What a spec doc is built with: chat `chat`'s profile's, else the
+/// active profile's.
+async fn resolved_provider(ctx: &Ctx, chat: Option<&str>, provider_id: &str) -> Result<Value, String> {
+    let settings = crate::settings::of_chat_or_active(ctx, chat).await;
     let known = settings
         .get("providers")
         .and_then(Value::as_array)
@@ -1252,10 +1392,9 @@ async fn resolved_provider(ctx: &Ctx, provider_id: &str) -> Result<Value, String
     if !known {
         return Err("Pick a provider and model, then chat first.".into());
     }
-    let provider = crate::providers::resolve_provider(ctx, provider_id).await?;
+    let provider = crate::providers::resolve_provider_in(ctx, chat, provider_id).await?;
     Ok(json!({
         "provider": crate::admission::host_provider_config(ctx, &provider),
-        "promptCaching": settings.get("promptCaching") != Some(&json!(false)),
     }))
 }
 
@@ -1272,7 +1411,7 @@ async fn design_provider(ctx: &Ctx) -> Result<Value, String> {
     if !known {
         return Err(missing());
     }
-    let mut out = resolved_provider(ctx, id).await?;
+    let mut out = resolved_provider(ctx, None, id).await?;
     out["model"] = json!(model);
     Ok(out)
 }
@@ -1300,7 +1439,7 @@ async fn generate_design(ctx: &Ctx, dir: PathBuf, args: Vec<Value>) -> Result<Va
             "system": design::DESIGN_SYSTEM,
             "messages": [message],
             "temperature": 0.6,
-            "promptCaching": chosen.get("promptCaching").cloned().unwrap_or(json!(true)),
+            "promptCaching": true,
         },
         "timeoutMs": DESIGN_TIMEOUT_MS,
     });
@@ -1398,9 +1537,12 @@ mod tests {
             }
             serde_json::json!({ "messages": messages })
         };
-        let name = |found: Option<(std::path::PathBuf, bool)>| {
-            found.map(|(p, from_title)| {
-                (p.strip_prefix(&scope).unwrap().to_string_lossy().replace('\\', "/"), from_title)
+        let name = |found: Option<(std::path::PathBuf, super::ProjectSource)>| {
+            found.map(|(p, source)| {
+                (
+                    p.strip_prefix(&scope).unwrap().to_string_lossy().replace('\\', "/"),
+                    source == super::ProjectSource::Title,
+                )
             })
         };
         let worked = chat(&[scope.join("nekko-agent/.worktrees/fix"), scope.join("hypergate"), scope.clone()]);

@@ -15,17 +15,20 @@ struct ChatsView: View {
     @Environment(ComputersStore.self) private var store
     @Environment(PhoneChats.self) private var phone
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var query = ""
     /// Read the shared preference directly so recreated lists and iPad panes agree.
     private var opened: Set<String> { prefs.openedChatGroups }
     /// Groups showing every chat, past the first few recent ones.
     @State private var expanded: Set<String> = []
+    @State private var subagentFolds = SubagentFolds()
     @State private var reorderingGroups = false
     @State private var sendingFeedback = false
     /// The heading a dragged group is over.
     @State private var dropTarget: String?
     @State private var renaming: SessionSummary?
+    /// The chat whose watchers are being chosen from (**Cancel watchers…**).
+    @State private var watchersOf: SessionSummary?
     @State private var renameText = ""
     @State private var confirmDelete: SessionSummary?
     @State private var actionError: String?
@@ -41,15 +44,33 @@ struct ChatsView: View {
     @Environment(Prefs.self) private var prefs
     /// Pull to refresh, played by the toolbar mascot.
     @State private var pull = PawPull()
+    @State private var syncPill = SyncPillState()
+    /// The slim bar's open composer: it grows from the bar in place, and Agents fades behind it.
+    /// RootView's, so it outlives this list when a large iPhone turns and the list is rebuilt in a pane.
+    @Environment(ComposerMorph.self) private var hosted: ComposerMorph?
+    @State private var ownMorph = ComposerMorph()
+    @State private var keptSections = LastAnswer<SectionInput, [ChatSection]>()
+    private var morph: ComposerMorph { hosted ?? ownMorph }
+    private var phoneBar: Bool { UIDevice.current.userInterfaceIdiom == .phone && selection == nil }
 
     var body: some View {
+        // Resolve the combined list once per render. Keep these reads observable
+        // so updates from a running agent reach the list on the next render.
+        let summaries = listSummaries
+        let list = ChatListSnapshot(summaries, activity: listActivity, groupBy: view.groupBy,
+                                    query: query, texts: query.isEmpty ? [:] : store.finderTexts)
+        let sections = sections(for: list)
         Group {
             if let selection {
-                List(selection: selection) { rows.listRowSeparator(.hidden).listSectionSeparator(.hidden) }
+                List(selection: selection) { rows(list, sections: sections, empty: summaries.isEmpty).listRowSeparator(.hidden).listSectionSeparator(.hidden) }
             } else {
-                List { rows.listRowSeparator(.hidden).listSectionSeparator(.hidden) }
+                List { rows(list, sections: sections, empty: summaries.isEmpty).listRowSeparator(.hidden).listSectionSeparator(.hidden) }
             }
         }
+        // What scrolls toward the slim bar dissolves before it, and the last row can still rest clear of the fade.
+        .contentMargins(.bottom, phoneBar && !searching ? FloatingBarFade.reach : nil, for: .scrollContent)
+        .modifier(FloatingBarFade(bar: phoneBar && !searching, open: morph.mounted))
+        .modifier(GivesWay(morph: morph))
         // Quiet surfaces (docs/design-system.md): flat rows straight on the
         // ground, kept apart by space and type, never a rule, on iPhone and iPad.
         .listStyle(.plain)
@@ -58,28 +79,38 @@ struct ChatsView: View {
         .animation(reduceMovement ? nil : .smooth(duration: 0.35), value: sections)
         .appBackground()
         // Room for the floating pill under the large title, while it sits there.
-        .contentMargins(.top, searching ? 0 : AgentPillLayer.room(prefs.pillPlacement, gauges: gauges), for: .scrollContent)
+        .contentMargins(.top, searching ? 0 : AgentPillLayer.room(prefs.pillPlacement, gauges: gauges) + (syncPill.look == nil ? 0 : SyncPill.room), for: .scrollContent)
+        .animation(reduceMovement ? nil : .smooth(duration: 0.3), value: syncPill.look == nil)
         .hidesPillOnScroll($pillHidden)
+        .modifier(PanelPull())
         .pawRefreshable(pull) {
             await store.refresh()
             await store.refreshFleet()
         }
         // The rows' PR states: looked up as chats name PRs or move on, and every few minutes.
-        .task(id: rowPrsKey) { await store.loadRowPrs(listSummaries) }
+        .task(id: rowPrsKey(summaries)) { await store.loadRowPrs(summaries) }
         // What the chats said, from each chat's computer, only while someone searches (#3448).
-        .task(id: finderKey) {
+        .task(id: finderKey(summaries)) {
             guard !query.isEmpty else { return }
-            await store.loadFinderTexts(listSummaries)
+            await store.loadFinderTexts(summaries)
         }
-        .navigationTitle("Chats")
+        // The desktop calls them agents; so does the side panel (2026-12-07).
+        .navigationTitle("Agents")
         .toolbar {
-            RootMascot(working: listActivity.values.contains(.running), pull: pull)
-            ToolbarItem(placement: .topBarLeading) { ComputerMenu(path: $path, feedback: $sendingFeedback, search: { searching = true }) }
-            ToolbarItem(placement: .topBarTrailing) { viewMenu }
+            RootMascot(working: list.activity.values.contains(.running), pull: pull)
+            ToolbarItem(placement: .topBarLeading) {
+                MenuOrMinimize(morph: morph, minimize: minimizeComposer) {
+                    ComputerMenu(path: $path, feedback: $sendingFeedback, search: { searching = true }, newChat: { newChat() })
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) { NextUpButton().disabled(morph.mounted) }
+            // Native toolbar glass stays visible, so disable the actions without fading out their icons.
+            ToolbarItem(placement: .topBarTrailing) { viewMenu.disabled(morph.mounted) }
             ToolbarItem(placement: .topBarTrailing) {
                 // Offline too: a chat started now begins when the computer is back.
                 Button { newChat() } label: { Image(systemName: "square.and.pencil") }
                     .accessibilityLabel("New chat")
+                    .disabled(morph.mounted)
             }
         }
         // Search (from the computer menu) under the title; the pill steps aside meanwhile.
@@ -88,15 +119,56 @@ struct ChatsView: View {
         }
         // The minimal monitor while the hardware shows, floating under the title.
         .agentPill(gauges: gauges, monitor: monitor, hidden: searching || pillHidden, expanded: $showPanel)
+        // While the computers are read again, the rows keep their last known state and Nekko says so.
+        .modifier(SyncPillLayer(sync: listSync, state: syncPill, hidden: searching || morph.mounted,
+                                top: pillHidden ? 0 : AgentPillLayer.room(prefs.pillPlacement, gauges: gauges)))
         .modifier(MonitorFollow(monitor: $monitor, ids: ["hardware", "ph-monitors"], panelOpen: showPanel, paused: !onScreen))
         .onAppear { onScreen = true }
         .onDisappear { onScreen = false }
-        .overlay(alignment: .top) { if store.summariesLoading && listSummaries.isEmpty { RowsSkeleton().padding(.horizontal, 20).padding(.top, 80) } }
+        .overlay(alignment: .top) { if store.summariesLoading && summaries.isEmpty && visibleNewDraft == nil { RowsSkeleton().padding(.horizontal, 20).padding(.top, 80) } }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if phoneBar && !searching && !morph.mounted {
+                // The slim bar: the closed composer. An unsent message waits in it.
+                let draft = waitingText
+                HStack(spacing: 4) {
+                    Button { beginComposer(.photos) } label: {
+                        ComposerGlyph(name: "plus", size: ComposerGlyph.plus).foregroundStyle(palette.accent).frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Add photos")
+                    .accessibilityIdentifier("agents.attach")
+                    Button { beginComposer(.text) } label: {
+                        Text(draft.isEmpty ? String(localized: "Ask anything") : draft).lineLimit(1)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("agents.compose")
+                }
+                .buttonStyle(.plain).foregroundStyle(palette.inkSoft)
+                .padding(.horizontal, 8).composerPanel(.glass, radius: 26)
+                .padding(.horizontal, 16).padding(.bottom, 4)
+            }
+        }
+        .overlay {
+            if morph.mounted {
+                NewChatView(path: $path, opened: { id in morph.finish(); open(.chat(id)) }, morph: morph)
+            }
+        }
+        .onChange(of: app.composerEntry, initial: true) { _, entry in
+            guard let entry, phoneBar else { return }
+            app.composerEntry = nil
+            morph.open(entry)
+        }
+        .onChange(of: reduceMotion, initial: true) { _, r in morph.reduceMotion = r }
+        .onChange(of: morph.mounted) { _, mounted in if mounted { searching = false } }
         .modifier(dialogs)
         .sheet(isPresented: $reorderingGroups) {
             ReorderGroupsSheet(groups: sections.filter { $0.key != ChatGroup.general }.map { GroupName(key: $0.key, name: $0.name) }) { setGroupOrder($0) }
         }
         .sheet(isPresented: $sendingFeedback) { FeedbackSheet() }
+        .sheet(item: $watchersOf) { s in
+            WatcherPickerSheet(title: s.title, load: { try await store.activeWatches(of: s.id, on: owner(s)) },
+                               cancel: { try await store.cancelWatches(of: s.id, [$0], on: owner(s)) })
+        }
     }
 
     /// The readings the floating pill shows, while the hardware shows; no pill otherwise.
@@ -105,7 +177,7 @@ struct ChatsView: View {
     }
 
     private func open(_ r: Route) {
-        if let selection { selection.wrappedValue = r } else { path.append(r) }
+        if let selection { selection.wrappedValue = r } else { app.inPlace(r) { path.append(r) } }
     }
 
     private var dialogs: ChatDialogs {
@@ -115,19 +187,44 @@ struct ChatsView: View {
                     computer: confirmDelete.flatMap { s in place(of: s)?.name } ?? store.active?.name ?? "your computer")
     }
 
-    @ViewBuilder private var rows: some View {
+    // A local New draft isn't a session summary or a queued chat. Settings
+    // alone can be saved by a fresh composer, so require something to send.
+    static func newDraft(in drafts: DraftStore, query: String) -> Draft? {
+        let draft = drafts.draft(DraftStore.newChat)
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard draft.hasContent, term.isEmpty || draft.text.localizedCaseInsensitiveContains(term) else { return nil }
+        return draft
+    }
+
+    /// What the slim bar says is waiting: the words, or "Draft" for photos, a skill or files alone; empty for none.
+    private var waitingText: String {
+        let draft = store.drafts.draft(DraftStore.newChat)
+        let words = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !words.isEmpty { return words }
+        return draft.hasContent || !app.newChatFiles.files.isEmpty ? String(localized: "Draft") : ""
+    }
+
+    private var visibleNewDraft: Draft? {
+        // On iPhone the slim bar holds the unsent message.
+        if phoneBar && !searching { return nil }
+        return Self.newDraft(in: store.drafts, query: query)
+    }
+
+    @ViewBuilder private func rows(_ list: ChatListSnapshot, sections: [ChatSection], empty: Bool) -> some View {
+            let draft = visibleNewDraft
             if computersInView {
                 // Every paired computer and its connection, in one slim row; a problem opens to its fix.
                 ConnectionStrip(details: { open(.connection) })
                     .listRowSeparator(.hidden).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
             }
-            if filter == nil || filter == store.activeId, let at = store.savedListAt {
+            // Not while the pill says it: one of them at a time.
+            if filter == nil || filter == store.activeId, listSync.phase != .syncing || syncPill.gaveUp, syncPill.look == nil, let at = store.savedListAt {
                 Label(SavedListNote.text(savedAt: at, computer: store.active?.name ?? "your computer"), systemImage: "clock.arrow.circlepath")
                     .font(.footnote).foregroundStyle(palette.inkSoft)
                     .listRowSeparator(.hidden).listRowBackground(Color.clear)
                     .accessibilityIdentifier("chats.savedList")
             }
-            if listSummaries.isEmpty && store.summariesLoaded && !store.summariesLoading, filter == nil || filter == store.activeId, let e = store.lastError {
+            if empty && store.summariesLoaded && !store.summariesLoading, filter == nil || filter == store.activeId, let e = store.lastError {
                 // A list that failed to load is not an empty one.
                 VStack(spacing: 10) {
                     Label("Couldn’t load the chats", systemImage: "exclamationmark.triangle")
@@ -140,7 +237,7 @@ struct ChatsView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 32)
                 .listRowBackground(Color.clear)
-            } else if listSummaries.isEmpty && scopeLoaded && !store.summariesLoading {
+            } else if draft == nil && empty && scopeLoaded && !store.summariesLoading {
                 // Not ContentUnavailableView: its fixed layout clips at large text sizes.
                 VStack(spacing: 10) {
                     Image(systemName: "bubble.left.and.bubble.right").font(.largeTitle).foregroundStyle(palette.inkSoft)
@@ -157,7 +254,20 @@ struct ChatsView: View {
                 .padding(.vertical, 32)
                 .listRowBackground(Color.clear)
             }
-            if !query.isEmpty && filtered.isEmpty {
+            if let draft {
+                Button(action: newChat) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Draft").font(.caption).foregroundStyle(palette.inkSoft)
+                        Text(draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? String(localized: "New chat") : draft.text)
+                            .lineLimit(1).foregroundStyle(palette.ink)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .listRowBackground(Color.clear)
+                .accessibilityIdentifier("chats.newDraft")
+            }
+            if draft == nil && !query.isEmpty && list.filtered.isEmpty {
                 Text("No chats match “\(query)”.").font(.subheadline).foregroundStyle(palette.inkSoft)
                     .frame(maxWidth: .infinity).padding(.vertical, 24).listRowBackground(Color.clear)
             }
@@ -169,14 +279,14 @@ struct ChatsView: View {
                 }
             }
             // Status groups lead with their own Needs you group.
-            if !needsYou.isEmpty && query.isEmpty && view.groupBy != .status {
-                Section { ForEach(needsYou) { row($0) } } header: { GroupHeading("Needs you", count: "\(needsYou.count)") }
+            if !list.needsYou.isEmpty {
+                Section { ForEach(list.needsYou) { row($0, list: list) } } header: { GroupHeading("Needs you", count: "\(list.needsYou.count)") }
             }
-            ForEach(query.isEmpty || !filtered.isEmpty ? sections : []) { g in
+            ForEach(query.isEmpty || !list.filtered.isEmpty ? sections : []) { g in
                 Section {
-                    if g.isOpen(opened: opened, searching: !query.isEmpty) { sectionRows(g) }
+                    if g.isOpen(opened: opened, searching: !query.isEmpty) { sectionRows(g, list: list) }
                 } header: {
-                    if g.key != ChatGroup.general && g.key != "all" { sectionHeading(g) }
+                    if g.key != ChatGroup.general && g.key != "all" { sectionHeading(g, activity: list.activity, sections: sections) }
                 }.listSectionSeparator(.hidden)
             }
             // The computer's Monitors (FD-5): hardware, running chats, what needs you, the next automations.
@@ -192,13 +302,13 @@ struct ChatsView: View {
     }
 
     /// A group's chats: the recent few unless it was expanded or a search is on, then Show more / Show fewer.
-    @ViewBuilder private func sectionRows(_ g: ChatSection) -> some View {
-        let split = ChatSections.split(g, activity: listActivity, now: nowMs)
+    @ViewBuilder private func sectionRows(_ g: ChatSection, list: ChatListSnapshot) -> some View {
+        let split = ChatSections.split(g, activity: list.activity, now: nowMs)
         let all = !query.isEmpty || expanded.contains(g.key)
         if g.chats.isEmpty {
             Text("No active agents").font(.footnote).foregroundStyle(palette.inkFaint).listRowBackground(Color.clear)
         }
-        ForEach(all ? g.chats : split.shown) { row($0) }
+        ForEach(all ? g.chats : split.shown) { row($0, list: list) }
         if query.isEmpty && split.hidden > 0 {
             Button {
                 withAnimation { flip(&expanded, g.key) }
@@ -214,9 +324,10 @@ struct ChatsView: View {
     }
 
     /// A group's heading: tap to fold it, and on project groups, drag it to a new place.
-    @ViewBuilder private func sectionHeading(_ g: ChatSection) -> some View {
+    @ViewBuilder private func sectionHeading(_ g: ChatSection, activity: [String: Activity], sections: [ChatSection]) -> some View {
         let open = g.isOpen(opened: opened, searching: !query.isEmpty)
-        let live = g.key == "status:watching" ? g.watchingCount > 0 : ["status:building", "status:verifying"].contains(g.key) && g.headerActivity(listActivity) == .running
+        let live = g.key == "status:watching" ? g.watchingCount > 0 : ["status:building", "status:verifying"].contains(g.key) && g.headerActivity(activity) == .running
+            && g.chats.contains { confirmed($0) }
         let heading = Button {
             // Search reveals matching rows temporarily, without changing the saved choice.
             guard query.isEmpty else { return }
@@ -279,13 +390,43 @@ struct ChatsView: View {
     /// Reset appears only when the view differs from the defaults.
     private var viewMenu: some View {
         Menu {
-            // The quick Simple / Detailed switch atop the menu (#2055), as one compact row.
+            // The quick Simple / Advanced switch atop the menu (#2055), as one compact row.
             Picker("Agent output", selection: Binding(get: { prefs.expertMode }, set: { prefs.expertMode = $0 })) {
                 Text("Simple").tag(false)
-                Text("Detailed").tag(true)
+                Text("Advanced").tag(true)
             }
             .pickerStyle(.palette)
             .accessibilityIdentifier("chats.view.mode")
+            // Whose agents the list shows, here with the other filters (moved from the side panel, 2026-12-07).
+            if places.count > 1 {
+                Section {
+                    Menu {
+                        Picker("Show chats from", selection: Binding(get: { filter }, set: showFrom)) {
+                            Label { Text("All computers") } icon: { Image("nav-computers") }.tag(String?.none)
+                            ForEach(store.computers) { c in
+                                // A menu reads the two texts as title and subtitle: the subtitle is its connection.
+                                Label {
+                                    Text(c.name)
+                                    Text(stateName(store.state(of: c.id)))
+                                } icon: { ComputerGlyph(icon: c.icon, size: 16) }
+                                .tag(Optional(c.id))
+                            }
+                            if places.contains(where: \.phone) {
+                                Label {
+                                    Text(ChatPlace.phoneName)
+                                    Text("Its own models")
+                                } icon: { Image("nav-phone") }
+                                .tag(Optional(PhoneProviders.computerId))
+                            }
+                        }
+                        .pickerStyle(.inline).labelsHidden()
+                    } label: {
+                        Text("Show chats from")
+                        Text(filter.flatMap { f in places.first { $0.id == f }?.name } ?? String(localized: "All computers"))
+                    }
+                    .accessibilityIdentifier("chats.view.from")
+                }
+            }
             // Each row names the setting with its current value under it (a menu's
             // subtitle); its choices open in the system's submenu.
             Section {
@@ -312,18 +453,15 @@ struct ChatsView: View {
                     Text(Self.sortName(view.sortBy))
                 }
                 .accessibilityIdentifier("chats.view.sortBy")
-                // Manual order has no direction: it is whatever was dragged on the computer.
-                if view.sortBy != .manual {
-                    Menu {
-                        Picker("Order", selection: bind(\.ascending)) {
-                            Text(orderName(ascending: true)).tag(true)
-                            Text(orderName(ascending: false)).tag(false)
-                        }
-                        .pickerStyle(.inline).labelsHidden()
-                    } label: {
-                        Text("Order")
-                        Text(orderName(ascending: view.ascending))
+                Menu {
+                    Picker("Order", selection: bind(\.ascending)) {
+                        Text(orderName(ascending: true)).tag(true)
+                        Text(orderName(ascending: false)).tag(false)
                     }
+                    .pickerStyle(.inline).labelsHidden()
+                } label: {
+                    Text("Order")
+                    Text(orderName(ascending: view.ascending))
                 }
             }
             Section {
@@ -395,7 +533,6 @@ struct ChatsView: View {
 
     static func sortName(_ s: ChatListView.SortBy) -> String {
         switch s {
-        case .manual: String(localized: "Manual")
         case .updated: String(localized: "Last updated")
         case .name: String(localized: "Name")
         }
@@ -421,11 +558,34 @@ struct ChatsView: View {
         return reduceMotion
     }
 
-    private var sections: [ChatSection] {
-        ChatSections.make(filtered, folders: listFolders, view: view, activity: listActivity,
-                          groupOrder: app.prefs.groupOrder[groupOrderKey] ?? [],
-                          sources: placesInView.map { ChatSource(id: $0.id, name: $0.name) },
-                          sourceOf: { placeId(of: $0) }, now: nowMs)
+    /// What the groups are made from. Chats are compared by list, which costs nothing while neither has changed.
+    private struct SectionInput: Equatable {
+        let chats, phoneChats: [SessionSummary]
+        let query: String
+        let texts: [String: FinderChat]
+        let folders: [WorkspaceFolder]
+        let view: ChatListView
+        let activity: [String: Activity]
+        let groupOrder: [String]
+        let sources: [ChatSource]
+        let activeId: String?
+        /// The date groups move on at midnight.
+        let today: Date
+    }
+
+    /// The groups, made again only when something in them changed: sorting every chat on every redraw held up
+    /// the composer over this list (#5956).
+    private func sections(for list: ChatListSnapshot) -> [ChatSection] {
+        let input = SectionInput(chats: computerSummaries, phoneChats: phoneSummaries, query: query, texts: query.isEmpty ? [:] : store.finderTexts,
+                                 folders: listFolders, view: view, activity: list.activity,
+                                 groupOrder: app.prefs.groupOrder[groupOrderKey] ?? [],
+                                 sources: placesInView.map { ChatSource(id: $0.id, name: $0.name) },
+                                 activeId: store.activeId, today: Calendar.current.startOfDay(for: Date()))
+        return keptSections.of(input) {
+            ChatSections.make(list.filtered, folders: input.folders, view: input.view, activity: input.activity,
+                              groupOrder: input.groupOrder, sources: input.sources,
+                              sourceOf: { placeId(of: $0) }, now: nowMs)
+        }
     }
 
     private func flip(_ set: inout Set<String>, _ key: String) {
@@ -437,18 +597,8 @@ struct ChatsView: View {
         dropTarget = nil
     }
 
-    /// Every word of the search, in the title, first prompt or last reply, archived chats too, and
-    /// in what the chats said once their computer sends it (#3448).
-    private var hits: [ChatHit] { FinderSearch.hits(listSummaries, query, texts: store.finderTexts) }
-    private var filtered: [SessionSummary] { hits.map(\.chat) }
-    /// The line that matched, for a chat found beyond its title.
-    private var snippets: [String: String] {
-        guard !query.isEmpty else { return [:] }
-        return Dictionary(hits.compactMap { h in h.snippet.map { (h.chat.id, $0) } }, uniquingKeysWith: { a, _ in a })
-    }
-
     /// Changes when the search starts or stops, or a listed chat moves on.
-    private var finderKey: String {
+    private func finderKey(_ listSummaries: [SessionSummary]) -> String {
         query.isEmpty ? "" : listSummaries.map { "\($0.id):\($0.updatedAt)" }.joined(separator: ",")
     }
 
@@ -462,6 +612,12 @@ struct ChatsView: View {
 
     /// Every place chats run: the paired computers, and this iPhone when it runs chats (decision 0050).
     private var places: [ChatPlace] { ChatPlace.all(store: store, phone: phone) }
+
+    /// Show one place's agents (a computer becomes the active one too, for New chat), this iPhone's, or every place's (nil).
+    private func showFrom(_ id: String?) {
+        app.prefs.chatsFilter = id
+        if let id, id != store.activeId, id != PhoneProviders.computerId { store.connect(id) }
+    }
     /// The places the list shows now: every one, or the one it is filtered to.
     private var placesInView: [ChatPlace] { filter.map { f in places.filter { $0.id == f } } ?? places }
     /// This iPhone's own chats are in the list.
@@ -470,11 +626,16 @@ struct ChatsView: View {
     private var computerFilter: String? { filter == PhoneProviders.computerId ? nil : filter }
     private var computersInView: Bool { filter != PhoneProviders.computerId && !store.computers.isEmpty }
 
+    private var computerSummaries: [SessionSummary] { computersInView ? store.chats(on: computerFilter) : [] }
+    private var phoneSummaries: [SessionSummary] { phoneInView ? phone.summaries : [] }
     private var listSummaries: [SessionSummary] {
-        (computersInView ? store.chats(on: computerFilter) : []) + (phoneInView ? phone.summaries : [])
+        let onPhone = phoneSummaries
+        return onPhone.isEmpty ? computerSummaries : computerSummaries + onPhone
     }
     private var listActivity: [String: Activity] {
-        (computersInView ? store.activity(on: computerFilter) : [:]).merging(phoneInView ? phone.activity : [:]) { a, _ in a }
+        let theirs = computersInView ? store.listActivity(on: computerFilter) : [:]
+        let onPhone = phoneInView ? phone.activity : [:]
+        return onPhone.isEmpty ? theirs : theirs.merging(onPhone) { a, _ in a }
     }
     private var listFolders: [WorkspaceFolder] { computersInView ? store.folders(on: computerFilter) : [] }
 
@@ -502,6 +663,17 @@ struct ChatsView: View {
     static let allComputersKey = "*"
 
     /// The computer a chat is on, from the lists the phone holds (nil: none holds it, so the active one).
+    private var listSync: ListSync {
+        computersInView ? store.listSync(on: computerFilter) : ListSync(places: [])
+    }
+
+    /// The row's state: the events', else the list's own word that a turn runs (one that began
+    /// while this phone was away), so a chat under Building never wears the Done check.
+    private func rowActivity(_ s: SessionSummary, in list: ChatListSnapshot) -> Activity? { list.activity[s.id] ?? (s.running ? .running : nil) }
+
+    /// Its computer has said so since it connected; otherwise the row shows the last known state.
+    private func confirmed(_ s: SessionSummary) -> Bool { PhoneProviders.isPhoneChat(s.id) || store.confirms(owner(s)) }
+
     private func owner(_ s: SessionSummary) -> String? { store.computerId(ofChat: s.id) }
 
     /// Where a chat runs: this iPhone, the computer that listed it, else the active one.
@@ -521,10 +693,21 @@ struct ChatsView: View {
         return store.providers.first { $0.id == id }?.kind
     }
 
+    private func beginComposer(_ entry: AppModel.ComposerEntry) {
+        if let filter, filter != store.activeId, filter != PhoneProviders.computerId { store.connect(filter) }
+        morph.open(entry)
+    }
+
+    private func minimizeComposer() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        morph.close()
+    }
+
     /// New chat runs on the place in view; with every place in view, on the computer used last.
     private func newChat() {
         if let filter, filter != store.activeId, filter != PhoneProviders.computerId { store.connect(filter) }
-        open(.newChat)
+        // The pencil, the menus and the empty state open it with the bar's own motion.
+        if phoneBar { morph.open(.text) } else { open(.newChat) }
     }
 
     // A chat's actions, on the computer it runs on or on this iPhone.
@@ -557,10 +740,8 @@ struct ChatsView: View {
         return parts.joined(separator: " · ")
     }
 
-    private var needsYou: [SessionSummary] { listSummaries.filter { listActivity[$0.id] == .needsYou } }
-
     /// Changes when a row's PRs may have: a chat naming PRs moved on, a computer came online, or the five-minute mark passed.
-    private var rowPrsKey: String {
+    private func rowPrsKey(_ listSummaries: [SessionSummary]) -> String {
         let chats = listSummaries.filter { !$0.prUrls.isEmpty }.map { "\($0.id):\($0.updatedAt):\($0.prUrls.count)" }
         let tick = nowMs / ComputersStore.rowPrsFresh
         return chats.joined(separator: ",") + "|\(store.conn)|\(store.peers.values.filter { $0.conn == .online }.count)|\(tick)"
@@ -574,35 +755,49 @@ struct ChatsView: View {
     }
 
     /// A chat, then one row for each sub-agent it spawned, as the desktop sidebar lists them.
-    @ViewBuilder private func row(_ s: SessionSummary) -> some View {
+    /// A Done chat's sub-agents start folded (the desktop's `collapseDoneSubagents`); the
+    /// "N sub-agents" line under any chat that has them shows or hides them.
+    @ViewBuilder private func row(_ s: SessionSummary, list: ChatListSnapshot) -> some View {
         let kids = subagents(of: s)
-        chatRow(s, hasSubagents: !kids.isEmpty)
-        ForEach(Array(kids.enumerated()), id: \.element.id) { i, kid in
-            subagentRow(kid, last: i == kids.count - 1)
+        let done = ChatSections.statusKey(list.activity[s.id], chat: s) == "status:done"
+        let hidden = subagentFolds.hidden(s.id, done: done)
+        chatRow(s, list: list, hasSubagents: !kids.isEmpty && !hidden)
+        if !kids.isEmpty {
+            SubagentFoldRow(count: kids.count, open: !hidden) {
+                withAnimation { subagentFolds.toggle(s.id, done: done) }
+            }
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: hidden ? 6 : 0, trailing: 16))
+            .listRowBackground(Color.clear)
+            if !hidden {
+                ForEach(Array(kids.enumerated()), id: \.element.id) { i, kid in
+                    subagentRow(kid, list: list, last: i == kids.count - 1)
+                }
+            }
         }
     }
 
     /// A sub-agent: opens its own chat, on the computer its parent runs on.
-    private func subagentRow(_ kid: SessionSummary, last: Bool) -> some View {
+    private func subagentRow(_ kid: SessionSummary, list: ChatListSnapshot, last: Bool) -> some View {
         NavigationLink(value: Route.chat(kid.id)) {
-            ChatSubagentRow(summary: kid, activity: listActivity[kid.id] ?? (kid.running ? .running : nil), last: last,
+            ChatSubagentRow(summary: kid, activity: rowActivity(kid, in: list), confirmed: confirmed(kid), last: last,
                         providerKind: providerKind(of: kid), showModel: view.showModel)
         }
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-        .listRowBackground(RowBackground(needsYou: listActivity[kid.id] == .needsYou,
+        .listRowBackground(RowBackground(needsYou: list.activity[kid.id] == .needsYou,
                                          selected: selection.map { $0.wrappedValue == .chat(kid.id) } ?? (highlighted == kid.id)))
         .accessibilityIdentifier("chats.subagent")
     }
 
     /// A chat on any computer in view. Opening one on another computer makes that
     /// computer active (`ChatView`), over the link the phone already holds to it.
-    private func chatRow(_ s: SessionSummary, hasSubagents: Bool) -> some View {
+    private func chatRow(_ s: SessionSummary, list: ChatListSnapshot, hasSubagents: Bool) -> some View {
         let on = owner(s)
-        let snippet = snippets[s.id]
+        let snippet = list.snippets[s.id]
         return NavigationLink(value: Route.chat(s.id)) {
             VStack(alignment: .leading, spacing: 4) {
-                ChatRow(summary: s, activity: listActivity[s.id], waiting: on == store.activeId ? store.outbox.count(for: s.id) : 0,
+                ChatRow(summary: s, activity: rowActivity(s, in: list), confirmed: confirmed(s), waiting: on == store.activeId ? store.outbox.count(for: s.id) : 0,
                         place: showsComputer ? place(of: s) : nil, showPlaceIcon: view.showComputerIcons,
                         prs: view.showPullRequests ? store.rowPrs[s.id] ?? [] : [], providerKind: providerKind(of: s),
                         showModel: view.showModel, showContext: view.showContext, showUpdated: view.showUpdated,
@@ -615,11 +810,12 @@ struct ChatsView: View {
                 }
             }
         }
+        .modifier(ChatRowSwipe(pinned: s.pinned) { pin(s) })
         // Straight on the ground like the rest of the list, with the attention bar on a chat that needs you.
         // A chat with sub-agents meets their rows, so its tree line runs on into them.
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: hasSubagents ? 0 : 6, trailing: 16))
-        .listRowBackground(RowBackground(needsYou: listActivity[s.id] == .needsYou,
+        .listRowBackground(RowBackground(needsYou: list.activity[s.id] == .needsYou,
                                          selected: selection.map { $0.wrappedValue == .chat(s.id) } ?? (highlighted == s.id)))
         .accessibilityIdentifier("chats.row")
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -633,14 +829,15 @@ struct ChatsView: View {
                     .tint(palette.success)
             }
         }
-        .swipeActions(edge: .leading) {
-            Button { pin(s) } label: {
-                Label(s.pinned ? "Unpin" : "Pin", systemImage: s.pinned ? "pin.slash" : "pin")
-            }.tint(palette.warning)
-        }
         .contextMenu {
             Button { renameText = s.title; renaming = s } label: { Label("Rename", systemImage: "pencil") }
             Button { pin(s) } label: { Label(s.pinned ? "Unpin" : "Pin", systemImage: "pin") }
+            if Watchers.canCancel(s, activity: list.activity[s.id]) {
+                Button { watchersOf = s } label: { Label("Cancel watchers…", systemImage: "eye.slash") }
+                if Watchers.canMarkDone(s, activity: list.activity[s.id]) {
+                    Button { act { try await store.cancelWatches(of: s.id, on: owner(s)) } } label: { Label("Mark as done", systemImage: "checkmark") }
+                }
+            }
             if s.archived {
                 Button { restore(s) } label: { Label("Restore", systemImage: "arrow.uturn.backward") }
             } else {
@@ -661,6 +858,59 @@ struct ChatsView: View {
     }
 }
 
+/// Agents gives way as the bar opens into the composer, and comes back as it minimizes. It reads the motion here,
+/// so a frame of it redraws this and not the whole list.
+private struct GivesWay: ViewModifier {
+    let morph: ComposerMorph
+
+    func body(content: Content) -> some View {
+        let p = clamp01(morph.p)
+        content
+            .opacity(clamp01(1 - morph.p * 1.25))
+            .modifier(StepsBack(p: p).ignoredByLayout())
+            .allowsHitTesting(!morph.mounted)
+    }
+}
+
+/// 10 pt up and 2% smaller, only where it is drawn: moving the list itself changes its safe area, which lays every row
+/// out again on every frame of a swipe.
+private struct StepsBack: GeometryEffect {
+    var p: CGFloat
+    var animatableData: CGFloat {
+        get { p }
+        set { p = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let scale = 1 - 0.02 * p
+        return ProjectionTransform(CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: size.width * (1 - scale) / 2, ty: size.height * (1 - scale) / 2 - 10 * p))
+    }
+}
+
+/// The computer menu, and in its place while the composer is open the way back for anyone not swiping: the down arrow.
+/// Both live in one view that is always in the toolbar. An arrow added as a view of its own never followed the
+/// motion there, and stayed invisible.
+private struct MenuOrMinimize<Menu: View>: View {
+    let morph: ComposerMorph
+    var minimize: () -> Void
+    @ViewBuilder var menu: Menu
+
+    var body: some View {
+        let arrow = clamp01((morph.p - 0.5) * 2.5)
+        ZStack {
+            menu
+                .opacity(clamp01(1 - morph.p * 1.25))
+                .allowsHitTesting(!morph.mounted)
+            if morph.mounted {
+                Button(action: minimize) { Image(systemName: "chevron.down").font(.body.weight(.semibold)) }
+                    .opacity(arrow)
+                    .accessibilityLabel("Minimize to Agents")
+                    .accessibilityIdentifier("newChat.minimize")
+            }
+        }
+    }
+}
+
 /// One chat in the list, in the quiet style (docs/design-system.md): the title
 /// and one line of facts, kept apart from its neighbours by space, never a rule.
 ///
@@ -676,6 +926,8 @@ struct ChatsView: View {
 struct ChatRow: View {
     let summary: SessionSummary
     let activity: Activity?
+    /// False while `activity` is only the last known state.
+    var confirmed = true
     /// Prompts for this chat waiting on the phone (the outbox).
     var waiting = 0
     /// Where it runs, named when the list shows several places (a computer, or this iPhone).
@@ -696,7 +948,7 @@ struct ChatRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(spacing: 0) {
-                ChatStatusIcon(activity: activity, archived: summary.archived, waiting: waiting > 0, activeWatchCount: summary.activeWatchCount)
+                ChatStatusIcon(activity: activity, archived: summary.archived, waiting: waiting > 0, watching: summary.watching, confirmed: confirmed)
                     .frame(width: 22, height: 22)
                 if hasSubagents { SubagentTrunk().frame(maxHeight: .infinity) }
             }
@@ -704,6 +956,10 @@ struct ChatRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     if summary.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(palette.inkSoft).accessibilityLabel("Pinned") }
+                    if summary.incognito {
+                        Image("chat-incognito").resizable().frame(width: 14, height: 14).foregroundStyle(palette.inkSoft)
+                            .accessibilityLabel("Incognito chat").accessibilityIdentifier("chats.row.incognito")
+                    }
                     Text(title).font(.body.weight(.medium)).foregroundStyle(summary.archived ? palette.inkSoft : palette.ink)
                         .lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
@@ -774,6 +1030,8 @@ struct ChatRow: View {
 struct ChatSubagentRow: View {
     let summary: SessionSummary
     let activity: Activity?
+    /// False while `activity` is only the last known state.
+    var confirmed = true
     /// The last of its chat's sub-agents: the tree turns the corner here.
     let last: Bool
     var providerKind: String? = nil
@@ -783,7 +1041,7 @@ struct ChatSubagentRow: View {
     var body: some View {
         HStack(spacing: 8) {
             SubagentBranch(last: last).frame(width: 12).frame(maxHeight: .infinity)
-            ChatStatusIcon(activity: activity, activeWatchCount: summary.activeWatchCount)
+            ChatStatusIcon(activity: activity, watching: summary.watching, confirmed: confirmed)
                 .scaleEffect(0.8).frame(width: 16, height: 16)
             Text(title).font(.subheadline).foregroundStyle(palette.inkSoft).lineLimit(1)
             Spacer(minLength: 6)
@@ -804,6 +1062,56 @@ struct ChatSubagentRow: View {
     private var accessibilityText: String {
         guard showModel, let model = summary.modelId else { return String(localized: "Sub-agent \(title)") }
         return String(localized: "Sub-agent \(title), on \(ChatCard.modelName(model))")
+    }
+}
+
+/// Which chats' sub-agents are folded: a Done chat's start folded, the rest open
+/// (the desktop's `collapseDoneSubagents`). Only taps that differ from that default are kept.
+struct SubagentFolds: Equatable {
+    var hiddenIds: Set<String> = []
+    var shownIds: Set<String> = []
+
+    func hidden(_ id: String, done: Bool) -> Bool { hiddenIds.contains(id) || (done && !shownIds.contains(id)) }
+
+    mutating func toggle(_ id: String, done: Bool) {
+        if hidden(id, done: done) {
+            hiddenIds.remove(id)
+            if done { shownIds.insert(id) }
+        } else {
+            shownIds.remove(id)
+            if !done { hiddenIds.insert(id) }
+        }
+    }
+}
+
+/// "2 sub-agents" under a chat: shows or hides the sub-agent rows, as the desktop
+/// card's sub-agent chip does. Open, the tree line runs through it into the rows.
+struct SubagentFoldRow: View {
+    let count: Int
+    let open: Bool
+    var toggle: () -> Void
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 10) {
+                Group { if open { SubagentTrunk().frame(maxHeight: .infinity) } else { Color.clear } }
+                    .frame(width: 22)
+                Image(systemName: "chevron.right").font(.caption2.weight(.bold))
+                    .rotationEffect(.degrees(open ? 90 : 0))
+                Text(count == 1 ? String(localized: "1 sub-agent") : String(localized: "\(count) sub-agents"))
+                    .font(.footnote)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(palette.inkSoft)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(count == 1 ? String(localized: "1 sub-agent") : String(localized: "\(count) sub-agents"))
+        .accessibilityValue(open ? String(localized: "Shown") : String(localized: "Hidden"))
+        .accessibilityHint(open ? String(localized: "Hides this chat's sub-agents") : String(localized: "Shows this chat's sub-agents"))
+        .accessibilityIdentifier("chats.subagentFold")
     }
 }
 
@@ -1072,154 +1380,49 @@ struct PendingChatRow: View {
     }
 
     private func sendNow() {
-        if store.conn == .online { store.flushOutbox() } else { store.reconnect() }
+        if store.conn == .online { store.flushOutbox(asking: true) } else { store.reconnect() }
     }
 }
 
-/// Whose chats the list shows (every computer, or one), search the chats, open
-/// settings, send feedback. Every paired computer stays connected on its own,
-/// so there is nothing to connect here (2026-11-04); pairing another computer,
-/// and forgetting one, are on the Computers page.
+/// The chat list's leading button: the computers in view and their state, and
+/// the way into the glass side panel (#4273), which holds whose chats the list
+/// shows, search, every destination, settings and the account. Every paired
+/// computer stays connected on its own, so there is nothing to connect here
+/// (2026-11-04); pairing another computer, and forgetting one, are on the Computers page.
 struct ComputerMenu: View {
     @Binding var path: [Route]
     /// Presents *Send feedback*; the sheet hangs on the chat list, not on the toolbar item.
     @Binding var feedback: Bool
     /// Shows the chat list's search field; nil where there is no list to search.
     var search: (() -> Void)?
+    /// The chat list's New chat, offered at the top of the panel.
+    var newChat: (() -> Void)?
+    /// The glass side panel this button opens (#4273); RootView hosts it.
+    @Environment(SidePanel.self) private var panel: SidePanel?
     @Environment(AppModel.self) private var app
     @Environment(ComputersStore.self) private var store
     @Environment(PhoneChats.self) private var phone
-    @Environment(CloudSync.self) private var cloud
     @Environment(\.palette) private var palette
 
     var body: some View {
-        Menu {
-            // The two independent controls stay at the top, in a compact icon bar.
-            // They do not depend on a computer or Cloud account.
-            ControlGroup {
-                if let search {
-                    Button(action: search) { Label("Search", systemImage: "magnifyingglass") }
-                        .accessibilityIdentifier("chats.menu.search")
-                }
-                Button { path.append(.settings) } label: { Label("Settings", systemImage: "gearshape") }
-                    .accessibilityIdentifier("chats.menu.settings")
-            }
-            if places.count > 1 {
-                Picker("Show chats from", selection: Binding(get: { filter }, set: show)) {
-                    Label("All computers", systemImage: "square.stack.3d.up").tag(String?.none)
-                    ForEach(store.computers) { c in
-                        // A menu reads the two texts as title and subtitle: the subtitle is its connection.
-                        Label {
-                            Text(c.name)
-                            Text(stateName(store.state(of: c.id)))
-                        } icon: {
-                            if let icon = c.icon { Image("computer-\(icon)") } else { Image(systemName: "desktopcomputer") }
-                        }
-                        .tag(Optional(c.id))
-                    }
-                    if places.contains(where: \.phone) {
-                        Label {
-                            Text(ChatPlace.phoneName)
-                            Text("Its own models")
-                        } icon: { Image(systemName: "iphone") }
-                        .tag(Optional(PhoneProviders.computerId))
-                    }
-                }
-                .pickerStyle(.inline)
-                .accessibilityIdentifier("chats.menu.filter")
-            }
-            Button { path.append(.computers) } label: { Label("Computers", systemImage: "desktopcomputer") }
-            Divider()
-            Button { path.append(.automations) } label: { Label("Automations", systemImage: "bolt.badge.clock") }
-            Button { path.append(.pullRequests) } label: { Label("Pull requests", systemImage: "arrow.triangle.pull") }
-                .accessibilityIdentifier("chats.menu.pullRequests")
-            Button { path.append(.files) } label: { Label("Files", systemImage: "folder") }
-                .accessibilityIdentifier("computer.files")
-            Button { path.append(.logs) } label: { Label("Logs", systemImage: "doc.text.magnifyingglass") }
-                .accessibilityIdentifier("computer.logs")
-            Button { feedback = true } label: { Label("Send feedback", systemImage: "envelope") }
-                .accessibilityIdentifier("computer.feedback")
-            Divider()
-            // CloudSync owns one account today. This disclosure names that real account and
-            // opens destinations whose state already follows it; it never pretends to switch
-            // the engine, providers, chats or keys to another profile.
-            Menu {
-                Button { path.append(.cloud) } label: { Label("Profile", systemImage: "person.crop.circle") }
-                    .accessibilityIdentifier("chats.menu.account.profile")
-                Button { path.append(.customize) } label: { Label("Customization", systemImage: "slider.horizontal.3") }
-                    .accessibilityIdentifier("chats.menu.account.customize")
-                Button { path.append(.usage) } label: { Label("Usage and limits", systemImage: "gauge.with.dots.needle.33percent") }
-                    .accessibilityIdentifier("chats.menu.account.usage")
-                Button { path.append(.connectors) } label: { Label("Connectors", systemImage: "point.3.connected.trianglepath.dotted") }
-                    .accessibilityIdentifier("chats.menu.account.connectors")
-            } label: {
-                Label {
-                    Text(accountTitle)
-                    Text(accountDetail)
-                } icon: {
-                    Image(systemName: cloud.signedIn ? "person.crop.circle.fill" : "person.crop.circle.badge.plus")
-                }
-            }
-            .accessibilityLabel("Account, \(accountTitle), \(accountDetail)")
-            .accessibilityIdentifier("chats.menu.account")
-            // Exit actions stay on the affected computer's page or in Profile (#3687).
+        Button {
+            panel?.settle(open: true)
         } label: {
-            // The computers in view are the title's companion: their state, the name, and a chevron into the menu.
+            // Only the panel's glyph and the computers' state: the names are in the panel (Philip, 2026-12-07, #4387).
             HStack(spacing: 6) {
+                Image(systemName: "line.3.horizontal").font(.footnote.weight(.semibold)).foregroundStyle(palette.inkSoft)
                 Circle().fill(dot).frame(width: 8, height: 8)
-                if showsPhone {
-                    Image(systemName: "iphone").font(.footnote).foregroundStyle(palette.inkSoft).accessibilityHidden(true)
-                } else {
-                    ComputerGlyph(icon: shown?.icon, size: 14).foregroundStyle(palette.inkSoft)
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    // Every computer reads "Computers", not "All computers": the wider pill pushed
-                    // Nekko off the centre of the title bar (ChatStatusTests, run 41844125733).
-                    // The menu's Show chats from still says All computers.
-                    // A long computer name (a CI Mac's is 40 characters with no spaces) widened the
-                    // pill until iOS 26 folded the whole toolbar, New chat included, into More.
-                    // The phone reads "iPhone", not the full device name, for the same reason: the
-                    // iphone icon plus "This iPhone" pushes Nekko off-centre (ChatStatusTests, 2026-11).
-                    Text(showsPhone ? String(localized: "iPhone") : shown?.name ?? String(localized: "Computers")).font(.subheadline.weight(.semibold)).foregroundStyle(palette.ink).lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: 150, alignment: .leading)
-                    if shown == nil, !showsPhone, let online = Self.online(states.filter { $0 == .online }.count, of: states.count) {
-                        Text(online).font(.caption2).foregroundStyle(palette.inkSoft).lineLimit(1)
-                    }
-                }
-                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(palette.inkFaint)
             }
             .modifier(PillChrome())
-            // One element with one label: the name inside the pill must not be read
-            // (or matched by the UI tests) as a second label beside the menu's own.
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            // One element with one label, which the UI tests read the state from.
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
         }
         .accessibilityLabel(label)
         .accessibilityIdentifier("chats.menu")
-    }
-
-    private var accountTitle: String {
-        cloud.account?.email ?? String(localized: "Sign in to Nekko Cloud")
-    }
-
-    private var accountDetail: String {
-        guard let account = cloud.account, cloud.signedIn else {
-            return String(localized: "Keep chats on every device")
-        }
-        let plan = account.plan == "team" ? String(localized: "Enterprise") : account.plan == "pro" ? String(localized: "Pro") : String(localized: "Free")
-        let sync: String
-        switch cloud.phase {
-        case .idle: sync = String(localized: "Up to date")
-        case .syncing: sync = String(localized: "Syncing…")
-        case .needsJoin: sync = String(localized: "Add this iPhone")
-        case .awaitingApproval: sync = String(localized: "Waiting for approval")
-        case .needsPlan: sync = String(localized: "Sync isn’t included")
-        case .notSetUp: sync = String(localized: "Turn sync on on your computer")
-        case .error: sync = String(localized: "Needs attention")
-        case .signedOut: sync = ""
-        }
-        return sync.isEmpty ? plan : "\(plan) · \(sync)"
+        .onAppear { panel?.offer(search: search, feedback: { feedback = true }, newChat: newChat) }
     }
 
     /// The filter as the list applies it: a forgotten computer's falls back to every computer.
@@ -1233,13 +1436,6 @@ struct ComputerMenu: View {
     /// The pill names this iPhone: the list is filtered to it, or it is the only place.
     private var showsPhone: Bool {
         filter == PhoneProviders.computerId || (filter == nil && store.computers.isEmpty && places.contains(where: \.phone))
-    }
-
-    /// Show one computer's chats (it becomes the active one, for the menu's other
-    /// items and New chat), this iPhone's, or every place's (nil).
-    private func show(_ id: String?) {
-        app.prefs.chatsFilter = id
-        if let id, id != store.activeId, id != PhoneProviders.computerId { store.connect(id) }
     }
 
     /// The one computer the pill names: the filtered one, or the only one paired; nil for every computer.
@@ -1374,22 +1570,24 @@ struct ChatDialogs: ViewModifier {
     }
 }
 
-/// The line above a saved chat list, and above the composer of a saved chat:
-/// when it was saved, and that it isn't live.
+/// The line above a saved chat list: when it was saved, and that it isn't live.
 enum SavedListNote {
     static func text(savedAt ms: Int64, computer: String, now: Date = .now, calendar: Calendar = .current) -> String {
         "Saved list from \(when(ms, now: now, calendar: calendar)). It updates when \(computer) answers."
     }
 
-    /// A chat read from the phone's saved copy (OF-5).
-    static func copy(savedAt ms: Int64, computer: String, now: Date = .now, calendar: Calendar = .current) -> String {
-        "Updated last on \(when(ms, now: now, calendar: calendar))"
-    }
-
-    private static func when(_ ms: Int64, now: Date, calendar: Calendar) -> String {
+    static func when(_ ms: Int64, now: Date = .now, calendar: Calendar = .current) -> String {
         let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
         return calendar.isDate(date, inSameDayAs: now)
             ? date.formatted(date: .omitted, time: .shortened)
             : date.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    /// The time today, else only the day: the pill has no room for both.
+    static func brief(_ ms: Int64, now: Date = .now, calendar: Calendar = .current) -> String {
+        let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
+        return calendar.isDate(date, inSameDayAs: now)
+            ? date.formatted(date: .omitted, time: .shortened)
+            : date.formatted(.dateTime.month(.abbreviated).day())
     }
 }

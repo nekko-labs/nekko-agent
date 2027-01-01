@@ -106,6 +106,16 @@ object PreviewUrls {
     const val CONTENT_SECURITY_POLICY = "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'; " +
         "connect-src 'self'; frame-src 'self' data: blob:; form-action 'self'; base-uri 'self'"
 
+    /**
+     * On every answer, refusals and errors too: a frame showing an answer without the
+     * policy shares the page's origin but not its limits, so the page could connect through it.
+     */
+    val RESPONSE_HEADERS: Map<String, String> = mapOf(
+        "Content-Security-Policy" to CONTENT_SECURITY_POLICY,
+        "Cache-Control" to "no-store",
+        "X-Content-Type-Options" to "nosniff",
+    )
+
     /** `/Users/a/x y.html` → `https://artifact.nekko.invalid/Users/a/x%20y.html`; `C:/x/y.html` → `…/C:/x/y.html`. */
     fun artifactUrl(path: String): String = "https://$ARTIFACT_HOST" + ChatLinks.encodePath(if (path.startsWith("/")) path else "/$path")
 

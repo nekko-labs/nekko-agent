@@ -18,9 +18,11 @@ import android.webkit.WebViewClient
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
+import com.nekko.protocol.ChatArtifacts
 import com.nekko.protocol.ChatLinkTarget
 import com.nekko.protocol.ChatLinks
 import com.nekko.protocol.ChatPreviewLink
+import com.nekko.protocol.LibraryEntry
 import com.nekko.protocol.PreviewUrls
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -38,7 +40,33 @@ import java.io.ByteArrayInputStream
 // is cancelled (a tapped web link opens in the browser instead).
 
 /** What a chat gives the replies in it: where a tapped file or page opens, and the reads behind cards. */
-class ChatPreviews(val sessionId: String, val loader: PreviewLoader, val open: (ChatPreviewLink) -> Unit)
+class ChatPreviews(
+    val sessionId: String,
+    val loader: PreviewLoader,
+    val open: (ChatPreviewLink) -> Unit,
+    /** The chat's folder on the computer: relative links and named paths resolve against it; null leaves them text. */
+    val folder: String? = null,
+    /** What the phone's Library holds, for Open in Library and synced thumbnails; null outside a signed-in chat. */
+    val library: ChatLibrary? = null,
+) {
+    fun with(folder: String?, library: ChatLibrary?) = ChatPreviews(sessionId, loader, open, folder, library)
+}
+
+/** The phone's Library as a chat sees it (#5181): its records, the chat's computer, and how a record's thumbnail and viewer open. */
+class ChatLibrary(
+    val entries: List<LibraryEntry>,
+    val computerId: String?,
+    val computerName: String?,
+    /** The synced thumbnail's bytes, read from the phone's own storage (no relay read). */
+    val thumbnail: suspend (LibraryEntry) -> ByteArray?,
+    /** Opens Library's own viewer for the record. */
+    val open: (LibraryEntry) -> Unit,
+) {
+    fun find(path: String): LibraryEntry? = ChatArtifacts.libraryEntry(entries, path, computerId, computerName)
+}
+
+/** Set around the app's screens: opens Library on a record's key (Open in Library); null in tests and previews. */
+val LocalOpenInLibrary = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 /** Set by the chat screen around its messages; null elsewhere, where links to files stay text. */
 val LocalChatPreviews = staticCompositionLocalOf<ChatPreviews?> { null }
@@ -135,12 +163,7 @@ object PreviewWeb {
                         if (upstream != null) source.loader.fetch(source.sessionId, upstream) else null
                     }
                 } ?: return refused(403)
-                val headers = mapOf(
-                    "Content-Security-Policy" to PreviewUrls.CONTENT_SECURITY_POLICY,
-                    "Cache-Control" to "no-store",
-                    "X-Content-Type-Options" to "nosniff",
-                )
-                WebResourceResponse(body.mime, body.charset, statusOf(body.status), reasonOf(body.status), headers, ByteArrayInputStream(body.data))
+                WebResourceResponse(body.mime, body.charset, statusOf(body.status), reasonOf(body.status), PreviewUrls.RESPONSE_HEADERS, ByteArrayInputStream(body.data))
             } catch (e: CancellationException) {
                 failed(request, "Your computer didn’t answer in time.")
             } catch (e: Exception) {
@@ -150,11 +173,11 @@ object PreviewWeb {
 
         private fun failed(request: WebResourceRequest, message: String): WebResourceResponse {
             if (request.isForMainFrame) post(PreviewWebState.Failed(message))
-            return WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(ByteArray(0)))
+            return WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", PreviewUrls.RESPONSE_HEADERS, ByteArrayInputStream(ByteArray(0)))
         }
 
         private fun refused(status: Int) =
-            WebResourceResponse("text/plain", "utf-8", status, if (status == 405) "Method Not Allowed" else "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            WebResourceResponse("text/plain", "utf-8", status, if (status == 405) "Method Not Allowed" else "Forbidden", PreviewUrls.RESPONSE_HEADERS, ByteArrayInputStream(ByteArray(0)))
 
         // WebResourceResponse refuses 3xx (the loader already turns them into errors) and odd codes.
         private fun statusOf(s: Int) = if (s in 100..299 || s in 400..599) s else 200

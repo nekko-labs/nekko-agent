@@ -84,7 +84,7 @@ async function main() {
       p.on('pageerror', (e) => errors.push(String(e)));
       p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
       await p.goto(`http://127.0.0.1:4371/index.html?theme=${theme}&${query}`);
-      await p.waitForSelector('[data-testid=sync-sign-in]');
+      await p.waitForSelector('[data-testid=account-sign-in]');
       return { p, ctx };
     };
     const shot = async (p, name, settle = 900) => { await p.waitForTimeout(settle); await p.screenshot({ path: path.join(out, `${name}.png`) }); };
@@ -94,7 +94,7 @@ async function main() {
       // First sign-in on a Pro account, through the emailed code.
       const { p, ctx } = await open('plan=pro', theme);
       await shot(p, `${theme}-00-settings`, 400);
-      await p.click('[data-testid=sync-sign-in]');
+      await p.click('[data-testid=account-sign-in]');
       await step(p, 'welcome');
       await shot(p, `${theme}-01-welcome`, 1400);
       await p.click('[data-testid=cw-create]');
@@ -182,7 +182,7 @@ async function main() {
 
       // Refused: the invite-only answer shows under the choices.
       const r = await open('', theme);
-      await r.p.click('[data-testid=sync-sign-in]');
+      await r.p.click('[data-testid=account-sign-in]');
       await r.p.click('[data-testid=cw-have-account]');
       await r.p.fill('[data-testid=cloud-email]', 'blocked@example.com');
       await r.p.click('[data-testid=cloud-send-code]');
@@ -194,7 +194,7 @@ async function main() {
 
       // A later sign-in on this device: straight to Account, no Welcome, at a narrow width.
       const n = await open('welcomed=1', theme, { width: 400, height: 760 });
-      await n.p.click('[data-testid=sync-sign-in]');
+      await n.p.click('[data-testid=account-sign-in]');
       await step(n.p, 'account');
       if (await n.p.locator('.cw-dots').count()) throw new Error('a later sign-in showed the step dots');
       await shot(n.p, `${theme}-16-returning-narrow`, 1100);
@@ -205,7 +205,7 @@ async function main() {
     if (process.env.NO_VIDEO) return;
     const v = await open('plan=pro', 'light', { width: 900, height: 760 }, true);
     await v.p.waitForTimeout(600);
-    await v.p.click('[data-testid=sync-sign-in]');
+    await v.p.click('[data-testid=account-sign-in]');
     await v.p.waitForTimeout(2600);
     await v.p.click('[data-testid=cw-create]');
     await v.p.waitForTimeout(1500);
@@ -232,7 +232,7 @@ async function main() {
     fs.renameSync(vfile, path.join(out, 'walkthrough-light.webm'));
 
     const c = await open('plan=free', 'dark', { width: 900, height: 760 }, true);
-    await c.p.click('[data-testid=sync-sign-in]');
+    await c.p.click('[data-testid=account-sign-in]');
     await c.p.click('[data-testid=cw-have-account]');
     await c.p.fill('[data-testid=cloud-email]', 'sam@nekkolabs.com');
     await c.p.click('[data-testid=cloud-send-code]');

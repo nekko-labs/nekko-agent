@@ -61,4 +61,18 @@
     <string name="newchat_q_start">我们从哪里开始?</string>
     <string name="newchat_q_hand">需要我帮你做什么?</string>
     <string name="context_new_chat_folder">文件夹的指南在聊天开始后计入。</string>
+    <string name="chat_skills_menu">技能</string>
+    <string name="chat_saved_prompts_menu">已保存的提示词</string>
+    <string name="chats_route_changed">电脑连接已更改。请在目标电脑上重试。</string>
+    <string name="newchat_q_next_named">%1$s，接下来做什么？</string>
+    <string name="newchat_q_mind_named">%1$s，你在想什么？</string>
+    <string name="newchat_q_start_named">%1$s，我们从哪里开始？</string>
+    <string name="agents_ask_anything">随便问</string>
+    <string name="agents_minimize">最小化到智能体</string>
+    <string name="agents_add_photos">添加照片</string>
+    <string name="photo_note_blind">%1$s 无法查看照片。</string>
+    <string name="photo_note_needs_file">%1$s 还需要一个文件才能查看照片。请在电脑上下载。</string>
+    <string name="photo_note_downloads">%1$s 会先下载一个文件,然后回答。</string>
+    <string name="photo_note_use">使用 %1$s</string>
+    <string name="photo_note_choose">选择其他模型</string>
 </resources>

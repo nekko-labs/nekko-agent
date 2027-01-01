@@ -117,7 +117,7 @@ class ChatGptSignInTest {
 
     @Test fun theModelListIsThePlansOwn() {
         val req = PhoneProviders.modelsRequest(provider, tokens.encode())!!
-        assertEquals("https://chatgpt.com/backend-api/codex/models?client_version=0.171.0", req.url)
+        assertEquals("https://chatgpt.com/backend-api/codex/models?client_version=0.177.3", req.url)
         assertEquals("GET", req.method)
         assertEquals("acct-123", req.headers["chatgpt-account-id"])
         val models = PhoneProviders.models("""{"models":[

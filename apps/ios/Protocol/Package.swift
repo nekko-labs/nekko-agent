@@ -27,7 +27,8 @@ let package = Package(
     targets: [
         .target(name: "NekkoProtocol", dependencies: cryptoDeps),
         // The app's state (computers, connection, chats) without UIKit/SwiftUI, so it is tested here too.
-        .target(name: "NekkoKit", dependencies: ["NekkoProtocol"]),
+        // It opens shared Library files itself (SharedLink.swift), so it takes the crypto too.
+        .target(name: "NekkoKit", dependencies: ["NekkoProtocol"] + cryptoDeps),
         .testTarget(name: "NekkoKitTests", dependencies: ["NekkoKit"], resources: [.copy("Fixtures")], linkerSettings: kitLinker),
         .testTarget(name: "NekkoProtocolTests", dependencies: ["NekkoProtocol"], resources: [.copy("Fixtures")]),
     ]

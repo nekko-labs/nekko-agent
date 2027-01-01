@@ -1,5 +1,7 @@
 # Android voice parity (#2110): parent integration handoff
 
+> Update 2026-12-23: the modal `VoiceConversationSheet` described below is gone. Talk is now an inline bar (`TalkBar`) wired in `ChatVoiceControls`, driven by `ChatViewModel.talk`; a first-use sheet (`VoiceFirstUse`) comes before the first dictation or Talk. Words, your commands and translation are specified in `spec/phone/voice-words-commands-translate.md`. The notes on the removed sheet are history.
+
 ## Status / specification supplement
 
 Implemented here, **not yet wired into the app's chat screens**:

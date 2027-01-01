@@ -6,10 +6,17 @@
 //!   tasks (a reap would end them). The chat stores Claude Code's session id
 //!   (`claudeCodeSessionId`), so the next turn after a reap, a crash or an app
 //!   restart continues the conversation with `--resume`.
-//! - A change of model, effort, permission mode or folders relaunches the child
-//!   (with `--resume`): those are launch flags. A change of Claude Code
-//!   account relaunches it too, as a new Claude Code session, since the old
-//!   one lives in the other account's folder (turns.rs).
+//! - An incognito chat's child is private ([`LaunchSpec::private`]): Claude Code
+//!   saves no transcript and uses no auto-memory, so nothing can resume it. It
+//!   holds the only copy of what Claude Code knows of the chat, so it is never
+//!   reaped for being idle, and every change it can take live is made live.
+//! - A change of model or permission mode applies to the live child, with
+//!   Claude Code's own `set_model` / `set_permission_mode` control requests
+//!   ([`Wanted::live_switch`], [`switch_live`]). A change of effort or folders,
+//!   or a switch Claude Code refuses, relaunches the child (with `--resume`):
+//!   those are launch flags. A change of Claude Code account relaunches it
+//!   too, as a new Claude Code session, since the old one lives in the other
+//!   account's folder (turns.rs).
 //! - The child inherits the user's environment as it is, plus
 //!   `CLAUDE_CONFIG_DIR` when the provider names a second Claude Code account
 //!   ([`provider_account`]). Nekko never reads Claude Code's credentials and
@@ -18,7 +25,11 @@
 //! - Between turns the child is watched ([`Harness::idle`]): Claude Code
 //!   wakes on its own when a background command or sub-agent finishes, and
 //!   that work becomes a Nekko turn (turns.rs `wake`), so its permission
-//!   prompts have a turn to wait in and the chat shows it working. A wake-up
+//!   prompts have a turn to wait in and the chat shows it working.
+//! - Permission prompts come on the child's own stream: it is launched with
+//!   `--permission-prompt-tool stdio`, so each one is a `can_use_tool`
+//!   control request the turn answers (turns.rs `claude_code_ask`), as the
+//!   Agent SDK does. The tool bridge below carries only Nekko's own tools. A wake-up
 //!   reads the child that woke whatever flags it was launched with.
 //! - The number of background tasks each child runs is published as it
 //!   changes (`claude_code_background`) and kept for `claude:backgroundTasks`,
@@ -35,13 +46,23 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{Notify, OwnedMutexGuard};
 
-/// A chat's Claude Code child is ended after this long without a turn.
-pub const IDLE_REAP: Duration = Duration::from_secs(15 * 60);
+/// A chat's Claude Code child is ended after this long without a turn. Short:
+/// a live child only saves the next turn's launch (the prompt cache lives on
+/// the server), and each one holds Claude Code, the user's MCP servers and,
+/// where Nekko's tools are offered, the tool bridge in memory.
+pub const IDLE_REAP: Duration = Duration::from_secs(5 * 60);
 /// How often the reaper looks.
 const REAP_EVERY: Duration = Duration::from_secs(60);
+/// How long a live model or permission-mode switch may take before the child
+/// is relaunched with the new flags instead.
+pub const SWITCH_WITHIN: Duration = Duration::from_secs(5);
 /// How long Stop waits for Claude Code to answer the interrupt before the
 /// process tree is ended.
 pub const INTERRUPT_GRACE: Duration = Duration::from_secs(5);
+/// How long a child launched for a turn may print nothing before it is ended
+/// as hung. A cold start runs the user's hooks and MCP servers and can take
+/// about a minute on a loaded machine; three minutes leaves room for that.
+pub const STARTUP_SILENCE: Duration = Duration::from_secs(180);
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -51,6 +72,8 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[derive(Default)]
 pub struct Slot {
     pub session: Option<Session>,
+    pub usage_account: Option<String>,
+    pub idle_usage: Option<Box<dyn Fn(serde_json::Value) + Send + Sync>>,
     pub last_used: Option<Instant>,
 }
 
@@ -107,13 +130,14 @@ pub struct Harness {
     /// Plan usage each Claude Agent provider's Claude Code last reported in its
     /// own stream (`rate_limit_event`, `/usage`), by provider id. Shown only
     /// where the `usage_limits` policy row allows (`claude:planUsage`).
-    plan_usage: Mutex<HashMap<String, serde_json::Value>>,
+    plan_usage: Mutex<HashMap<String, PlanSnapshot>>,
+    plan_usage_path: Option<PathBuf>,
     /// Background tasks each chat's Claude Code still runs, by chat id
     /// (`claude:backgroundTasks`); a chat with none is not listed.
     background: Mutex<HashMap<String, usize>>,
-    /// How many of those tasks are watchers, by chat id, for the chat summaries;
-    /// a chat with none is not listed.
-    watchers: Mutex<HashMap<String, usize>>,
+    /// Which of those tasks are watchers, by chat id, for the chat summaries and
+    /// `session:watches`; a chat with none is not listed.
+    watchers: Mutex<HashMap<String, Vec<nekko_harness::Watcher>>>,
     /// Sub-agents still running, by parent chat and delegating call. They
     /// outlive a turn when they run in the background (subagents.rs).
     subagents: Mutex<HashMap<String, HashMap<String, crate::subagents::Run>>>,
@@ -122,10 +146,13 @@ pub struct Harness {
 #[derive(Debug, Clone)]
 pub struct BridgeEntry {
     pub session_id: String,
+    /// The chat's profile when the bridge was made: the token answers only
+    /// while the chat is still that profile's (`Caller::HarnessBridge`).
+    pub profile: String,
     pub roots: Vec<PathBuf>,
-    /// The Nekko tools this launch's bridge offers Claude Code (beside
-    /// `approve`), as the Claude policy allowed them at launch. A call is
-    /// checked against the policy again when it arrives.
+    /// The Nekko tools this launch's bridge offers Claude Code, as the Claude
+    /// policy allowed them at launch. A call is checked against the policy
+    /// again when it arrives.
     pub tools: Vec<String>,
 }
 
@@ -186,6 +213,19 @@ pub struct Wanted {
     /// `CLAUDE_CODE_SUBAGENT_MODEL`, from the sub-agent model preference
     /// (#2487); `None` leaves Claude Code's own default.
     pub subagent_model: Option<String>,
+    /// An incognito chat: Claude Code saves nothing of it.
+    pub private: bool,
+    /// The folder's own Claude Code settings are left out, since the user has
+    /// trusted it neither in Claude Code nor in Nekko. Only a launch can set it.
+    pub own_settings_only: bool,
+    /// The chat's own variables on top of the launch environment: its temp
+    /// folder under the profile's `scratch` (#5400). Not part of [`Wanted::matches`]:
+    /// it is the same for every turn of a chat.
+    pub chat_env: Vec<nekko_tools::gitguard::EnvChange>,
+    /// Nekko's note after Claude Code's own system prompt
+    /// (`--append-system-prompt`), where the Claude policy allows it
+    /// (`context_note`). Only a launch can set it, so a change relaunches.
+    pub system_note: Option<String>,
 }
 
 /// The Claude Code account a Claude Agent provider names
@@ -203,7 +243,39 @@ impl Wanted {
             && spec.effort == self.effort
             && spec.permission_mode == self.permission_mode
             && spec.config_dir == self.config_dir
-            && subagent_env(spec) == self.subagent_model.as_deref()
+            && self.keeps(spec)
+    }
+
+    /// Whether a child launched as `spec` may stay, by what only a launch can
+    /// set. Incognito turned on needs a private child. A private child stays
+    /// when Incognito is turned off, and keeps the sub-agent model it has:
+    /// relaunching it would lose the conversation.
+    fn keeps(&self, spec: &LaunchSpec) -> bool {
+        spec.private
+            || (!self.private
+                && spec.own_settings_only == self.own_settings_only
+                && subagent_env(spec) == self.subagent_model.as_deref()
+                && spec.append_system_prompt == self.system_note)
+    }
+
+    /// What a running child would need changed to match, when every launch
+    /// flag but the model and the permission mode already does and at least
+    /// one of those differs: both apply to the live session. A private child
+    /// takes a new effort live too, since a relaunch would lose its conversation.
+    pub fn live_switch(&self, spec: &LaunchSpec) -> Option<LiveSwitch> {
+        let same_launch = spec.cwd == self.cwd
+            && spec.add_dirs == self.add_dirs
+            && (spec.private || spec.effort == self.effort)
+            && spec.config_dir == self.config_dir
+            && self.keeps(spec);
+        let effort = (spec.effort != self.effort).then(|| self.effort.clone());
+        let model = (spec.model != self.model).then(|| self.model.clone());
+        let mode = (spec.permission_mode != self.permission_mode).then_some(self.permission_mode);
+        (same_launch && (model.is_some() || mode.is_some() || effort.is_some())).then_some(LiveSwitch {
+            model,
+            mode,
+            effort,
+        })
     }
 
     /// The launch, continuing `stored` when the chat has one.
@@ -225,15 +297,63 @@ impl Wanted {
             config_dir: self.config_dir.clone(),
             // Claude Code runs read-only git without asking: keep repository
             // configuration from naming programs those commands run.
+            // None of the app's own variables (`NEKKO_*`): Claude Code's shell
+            // inherits whatever it gets.
             env: {
-                let mut env = nekko_tools::gitguard::agent_git_env();
+                let mut env = nekko_tools::procenv::harness_launch_env(None);
+                env.extend(nekko_tools::gitguard::agent_git_env());
+                env.extend(self.chat_env.iter().cloned());
                 if let Some(m) = &self.subagent_model {
                     env.push((SUBAGENT_MODEL_ENV.into(), Some(m.clone())));
                 }
                 env
             },
+            private: self.private,
+            own_settings_only: self.own_settings_only,
+            append_system_prompt: self.system_note.clone(),
         }
     }
+}
+
+/// A change a running child takes without a relaunch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSwitch {
+    /// The model to switch to (`Some(None)`: Claude Code's default).
+    pub model: Option<Option<String>>,
+    pub mode: Option<PermissionMode>,
+    /// The effort to switch to (`Some(None)`: what it was launched with).
+    pub effort: Option<Option<String>>,
+}
+
+/// Apply `switch` to the live child. True once Claude Code took every part,
+/// and the child's recorded launch says so; false means relaunch (anything
+/// not taken stays as it was launched, so the relaunch applies it).
+pub async fn switch_live(child: &mut Session, switch: &LiveSwitch) -> bool {
+    if let Some(model) = &switch.model {
+        if child.control(nekko_harness::set_model_request(model.as_deref()), SWITCH_WITHIN).await.is_err() {
+            return false;
+        }
+        child.spec.model = model.clone();
+    }
+    if let Some(mode) = switch.mode {
+        if child.control(nekko_harness::set_permission_mode_request(mode), SWITCH_WITHIN).await.is_err() {
+            return false;
+        }
+        child.spec.permission_mode = mode;
+    }
+    if let Some(effort) = &switch.effort {
+        if child.control(nekko_harness::set_effort_request(effort.as_deref()), SWITCH_WITHIN).await.is_err() {
+            return false;
+        }
+        child.spec.effort = effort.clone();
+    }
+    true
+}
+
+/// Whether ending an idle child would lose something: background tasks it
+/// runs, or a private chat's conversation, which only it holds.
+fn must_stay(child: &Session) -> bool {
+    child.has_background_tasks() || child.spec.private
 }
 
 /// Claude Code's variable for the model its sub-agents run on.
@@ -244,38 +364,80 @@ fn subagent_env(spec: &LaunchSpec) -> Option<&str> {
     spec.env.iter().rev().find(|(k, _)| k == SUBAGENT_MODEL_ENV).and_then(|(_, v)| v.as_deref())
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct PlanSnapshot {
+    /// Fingerprint of the verified login, not a credential or raw identity.
+    account: Option<String>,
+    limits: serde_json::Value,
+}
+
 impl Harness {
+    #[cfg(test)]
     pub fn new() -> Arc<Self> {
         Arc::new(Self::default())
     }
 
-    /// Fold one plan-usage event from a provider's Claude Code, in a chat on
-    /// `model`, into what it last reported.
-    pub fn note_plan_usage(&self, provider_id: &str, model: Option<&str>, event: &serde_json::Value) {
+    pub fn with_plan_usage(dir: &std::path::Path) -> Arc<Self> {
+        let path = dir.join("harness").join("plan-usage.json");
+        let saved: HashMap<String, PlanSnapshot> =
+            std::fs::read(&path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+        let saved = saved.into_iter().filter(|(_, entry)| entry.account.is_some()).collect();
+        Arc::new(Self { plan_usage: Mutex::new(saved), plan_usage_path: Some(path), ..Self::default() })
+    }
+
+    pub fn has_saved_plan_usage(&self, provider_id: &str) -> bool {
+        lock(&self.plan_usage).get(provider_id).is_some_and(|entry| entry.account.is_some())
+    }
+
+    /// Record and publish a report together so concurrent chats on one plan
+    /// cannot deliver older snapshots after newer ones.
+    pub fn note_plan_usage(
+        &self,
+        provider_id: &str,
+        account: Option<&str>,
+        model: Option<&str>,
+        event: &serde_json::Value,
+        publish: impl FnOnce(&serde_json::Value),
+    ) {
         let mut all = lock(&self.plan_usage);
         let now = nekko_oauth::now_ms() as f64;
-        if let Some(next) = nekko_usage::parse_claude_code_usage(event, all.get(provider_id), model, now) {
-            all.insert(provider_id.to_string(), next);
-        }
-    }
-
-    /// What a provider's Claude Code last reported about plan usage, if anything,
-    /// with any window whose reset time has passed read as fresh.
-    pub fn plan_usage(&self, provider_id: &str) -> Option<serde_json::Value> {
-        let now = nekko_oauth::now_ms() as f64;
-        lock(&self.plan_usage).get(provider_id).map(|l| nekko_usage::roll_over_reset_windows(l, now))
-    }
-
-    /// A chat's Claude Code now runs `n` background tasks, `watchers` of them watchers.
-    pub fn note_background(&self, session_id: &str, n: usize, watchers: usize) {
-        for (all, count) in [(&self.background, n), (&self.watchers, watchers)] {
-            let mut all = lock(all);
-            if count == 0 {
-                all.remove(session_id);
-            } else {
-                all.insert(session_id.to_string(), count);
+        let previous = all.get(provider_id).filter(|entry| entry.account.as_deref() == account);
+        let Some(next) = nekko_usage::parse_claude_code_usage(event, previous.map(|entry| &entry.limits), model, now)
+        else {
+            return;
+        };
+        publish(&nekko_usage::roll_over_reset_windows(&next, now));
+        all.insert(provider_id.to_string(), PlanSnapshot { account: account.map(str::to_string), limits: next });
+        if let Some(path) = &self.plan_usage_path {
+            let saved: HashMap<_, _> = all.iter().filter(|(_, entry)| entry.account.is_some()).collect();
+            let result = serde_json::to_vec(&saved)
+                .map_err(std::io::Error::other)
+                .and_then(|bytes| nekko_js::fs::atomic_write(path, &bytes, nekko_js::fs::AtomicWrite::PRIVATE));
+            if let Err(err) = result {
+                eprintln!("nekkod: could not save Claude usage snapshot: {err}");
             }
         }
+    }
+
+    pub fn plan_usage(&self, provider_id: &str, account: Option<&str>) -> Option<serde_json::Value> {
+        let now = nekko_oauth::now_ms() as f64;
+        lock(&self.plan_usage)
+            .get(provider_id)
+            .filter(|entry| entry.account.as_deref() == account)
+            .map(|entry| nekko_usage::roll_over_reset_windows(&entry.limits, now))
+    }
+
+    /// A chat's Claude Code now runs `n` background tasks, `watchers` among them.
+    pub fn note_background(&self, session_id: &str, n: usize, watchers: &[nekko_harness::Watcher]) {
+        fn put<T>(all: &Mutex<HashMap<String, T>>, id: &str, value: Option<T>) {
+            let mut all = lock(all);
+            match value {
+                Some(value) => all.insert(id.to_string(), value),
+                None => all.remove(id),
+            };
+        }
+        put(&self.background, session_id, (n > 0).then_some(n));
+        put(&self.watchers, session_id, (!watchers.is_empty()).then(|| watchers.to_vec()));
     }
 
     pub fn add_subagent(&self, parent: &str, call_id: &str, run: crate::subagents::Run) {
@@ -328,7 +490,26 @@ impl Harness {
     /// How many background watchers each chat's Claude Code runs, for the
     /// chats that run any.
     pub fn background_watchers(&self) -> HashMap<String, usize> {
-        lock(&self.watchers).clone()
+        lock(&self.watchers).iter().map(|(id, all)| (id.clone(), all.len())).collect()
+    }
+
+    /// Whether `id` is a background watcher the chat's Claude Code still runs.
+    pub fn has_background_watcher(&self, session_id: &str, id: &str) -> bool {
+        lock(&self.watchers).get(session_id).is_some_and(|all| all.iter().any(|w| w.id == id))
+    }
+
+    /// The chat's background watchers as `session:watches` lists them, after
+    /// the durable ones. They wake the chat when they end, so they have no
+    /// deadline, and go with the Claude Code child.
+    pub fn background_watcher_views(&self, session_id: &str) -> Vec<serde_json::Value> {
+        let all = lock(&self.watchers);
+        let views = all.get(session_id).into_iter().flatten().map(|w| {
+            serde_json::json!({
+                "id": w.id, "kind": "background", "name": w.name, "status": "active", "startedAt": w.started_at,
+                "deadlineAt": 0, "nextPollAt": 0, "pending": false, "failures": 0,
+            })
+        });
+        views.collect()
     }
 
     /// The chat's slot (made on first use).
@@ -349,7 +530,7 @@ impl Harness {
         slot.lock_owned().await
     }
 
-    /// End a chat's child (the chat was deleted, or the daemon is stopping).
+    /// End a chat's child (the chat was deleted or archived, or the daemon is stopping).
     pub async fn close(&self, session_id: &str) {
         let entry = lock(&self.slots).remove(session_id);
         if let Some((slot, want)) = entry {
@@ -363,8 +544,8 @@ impl Harness {
     /// prints something that starts work of its own ([`Idle::Woke`]: the line
     /// stays for the turn that reads it), a turn asks for it, or it is gone.
     /// Bookkeeping lines ([`nekko_harness::is_passive`]) are dropped. The
-    /// watch also ends a child idle for [`IDLE_REAP`] with no background
-    /// task, as the reaper does (it skips a watched slot).
+    /// watch also ends a child idle for [`IDLE_REAP`] unless it [`must_stay`],
+    /// as the reaper does (it skips a watched slot).
     pub async fn idle(&self, session_id: &str) -> Idle {
         let Some((slot, want)) = lock(&self.slots).get(session_id).cloned() else { return Idle::Gone };
         let mut tick = tokio::time::interval(REAP_EVERY);
@@ -386,7 +567,8 @@ impl Harness {
                 s = slot.clone().lock_owned() => s,
                 _ = &mut notified => return Idle::Yielded,
             };
-            let Some(child) = s.session.as_mut() else { return Idle::Gone };
+            let Slot { session, idle_usage, .. } = &mut *s;
+            let Some(child) = session.as_mut() else { return Idle::Gone };
             let next = tokio::select! {
                 biased;
                 _ = &mut notified => Next::Yield,
@@ -396,11 +578,16 @@ impl Harness {
             match next {
                 Next::Yield => return Idle::Yielded,
                 Next::Line(false) => return Idle::Gone,
-                Next::Line(true) if child.skip_passive() => {}
+                Next::Line(true)
+                    if child.skip_passive(|event| {
+                        if let Some(report) = idle_usage.as_ref() {
+                            report(event);
+                        }
+                    }) => {}
                 Next::Line(true) => return Idle::Woke,
                 Next::Tick => {
                     let idle = s.last_used.is_none_or(|t| t.elapsed() >= IDLE_REAP);
-                    if idle && !s.session.as_ref().is_some_and(Session::has_background_tasks) {
+                    if idle && !s.session.as_ref().is_some_and(must_stay) {
                         s.session = None;
                         return Idle::Gone;
                     }
@@ -414,23 +601,33 @@ impl Harness {
         let _ = self.bridge.set(setup);
     }
 
-    /// A fresh bridge for the chat's next launch: its token, and the
+    /// Whether the tool bridge can be started (the nekko-agent CLI was found).
+    pub fn bridge_available(&self) -> bool {
+        self.bridge.get().is_some_and(|b| b.command.is_some())
+    }
+
+    /// The chat's next launch offers no Nekko tools: no bridge, no token.
+    pub fn drop_bridge(&self, session_id: &str) {
+        self.forget(session_id);
+    }
+
+    /// A fresh tool bridge for the chat's next launch: its token, and the
     /// `--mcp-config` file that starts `nekko-agent mcp --bridge` with it.
-    /// An error means Claude Code must not start: nothing could answer its
-    /// permission prompts.
     #[cfg(test)]
     pub fn prepare_bridge(&self, session_id: &str, roots: &[PathBuf]) -> Result<PathBuf, String> {
-        self.prepare_bridge_with(session_id, roots, &[])
+        self.prepare_bridge_with(session_id, "p_personal", roots, &[])
     }
 
     /// [`Harness::prepare_bridge`], with the Nekko tools the bridge offers.
     pub fn prepare_bridge_with(
         &self,
         session_id: &str,
+        profile: &str,
         roots: &[PathBuf],
         tools: &[String],
     ) -> Result<PathBuf, String> {
-        const UNAVAILABLE: &str = "Nekko's approval bridge is not available (the nekko-agent CLI was not found), so Claude Code was not started.";
+        const UNAVAILABLE: &str =
+            "Nekko's tool bridge is not available (the nekko-agent CLI was not found), so Claude Code was not started.";
         let setup = self.bridge.get().ok_or(UNAVAILABLE)?;
         let command = setup.command.as_ref().ok_or(UNAVAILABLE)?;
         self.forget(session_id);
@@ -438,9 +635,16 @@ impl Harness {
         let file = setup.dir.join(format!("{session_id}.mcp.json"));
         // The file holds the token: owner-only (0600), written atomically.
         nekko_settings::write_json_atomic(&file, &command.mcp_config_with(&setup.wire_url, &token, tools))
-            .map_err(|e| format!("Could not write the approval bridge's config: {e}"))?;
-        lock(&self.bridges)
-            .insert(token, BridgeEntry { session_id: session_id.into(), roots: roots.to_vec(), tools: tools.to_vec() });
+            .map_err(|e| format!("Could not write the tool bridge's config: {e}"))?;
+        lock(&self.bridges).insert(
+            token,
+            BridgeEntry {
+                session_id: session_id.into(),
+                profile: profile.into(),
+                roots: roots.to_vec(),
+                tools: tools.to_vec(),
+            },
+        );
         Ok(file)
     }
 
@@ -462,8 +666,8 @@ impl Harness {
         }
     }
 
-    /// End every child idle longer than `max_idle` with no background task
-    /// running. A slot in a turn (or watched) is locked and skipped.
+    /// End every child idle longer than `max_idle` unless it [`must_stay`]. A
+    /// slot in a turn (or watched) is locked and skipped.
     pub fn reap(&self, max_idle: Duration) -> usize {
         let now = Instant::now();
         let slots: Vec<(String, Arc<tokio::sync::Mutex<Slot>>)> =
@@ -472,7 +676,7 @@ impl Harness {
         for (id, slot) in slots {
             let Ok(mut s) = slot.try_lock() else { continue };
             let idle = s.last_used.is_none_or(|t| now.duration_since(t) >= max_idle);
-            let busy = s.session.as_ref().is_some_and(Session::has_background_tasks);
+            let busy = s.session.as_ref().is_some_and(must_stay);
             if s.session.is_some() && idle && !busy {
                 s.session = None;
                 reaped += 1;
@@ -501,21 +705,24 @@ impl Harness {
     }
 }
 
-// ---- The approval bridge (H3) ----
+// ---- Permission decisions, and the tool bridge ----
 //
-// Claude Code asks for permission through `--permission-prompt-tool
-// mcp__nekko_bridge__approve`: an MCP stdio server (`nekko-agent mcp
-// --bridge`, its token in [`BRIDGE_TOKEN_ENV`], never in argv where any
-// local user could list it) that nekkod lists in a per-chat, owner-only
-// `--mcp-config`. Each
-// call comes back here over the loopback wire (`POST /harness/approve`,
-// authenticated by that chat's bridge token, never the daemon's own), is
-// decided by the chat's mode ([`decide`]) and, when it needs a person, waits
-// in Nekko's approvals like any other tool call.
+// Claude Code sends each permission prompt on the child's stream
+// (`--permission-prompt-tool stdio`); the turn decides it by the chat's mode
+// ([`decide`]) and, when it needs a person, it waits in Nekko's approvals like
+// any other tool call.
+//
+// Nekko's own tools (the watch, naming, pictures) reach Claude Code through
+// an MCP stdio server (`nekko-agent mcp --bridge`, its token in
+// [`BRIDGE_TOKEN_ENV`], never in argv where any local user could list it)
+// that nekkod lists in a per-chat, owner-only `--mcp-config`, only when it
+// offers the chat any. Each call comes back over the loopback wire
+// (`POST /harness/tool`, authenticated by that chat's bridge token, never the
+// daemon's own). Until 2026-12 the bridge also carried permission prompts
+// (`mcp__nekko_bridge__approve`), which started a bridge for every chat.
 
-/// The MCP server name and the tool Claude Code is told to ask.
+/// The tool bridge's MCP server name.
 pub const BRIDGE_SERVER: &str = "nekko_bridge";
-pub const BRIDGE_TOOL: &str = "mcp__nekko_bridge__approve";
 /// The environment variable the bridge server reads its token from.
 pub const BRIDGE_TOKEN_ENV: &str = "NEKKO_BRIDGE_TOKEN";
 
@@ -548,7 +755,7 @@ impl BridgeCommand {
     }
 
     /// The `--mcp-config` document, with the Nekko tools the bridge lists
-    /// (`--tools a,b`; none: `approve` only).
+    /// (`--tools a,b`).
     pub fn mcp_config_with(&self, wire_url: &str, token: &str, tools: &[String]) -> serde_json::Value {
         let mut args = self.args.clone();
         args.extend(["mcp".into(), "--bridge".into(), "--url".into(), wire_url.into()]);
@@ -704,6 +911,15 @@ pub fn decide_in(
     if tool == BRIDGE_WATCH_TOOL {
         return Decision::Allow;
     }
+    // It asks the person itself, in every mode.
+    if tool == "mcp__nekko_bridge__request_system_permission" {
+        return Decision::Allow;
+    }
+    // Reserving a simulator: as in a Nekko engine chat, only the modes that ask
+    // about every command ask about this.
+    if tool == "mcp__nekko_bridge__simulator" && matches!(mode, "guardrails" | "yolo") {
+        return Decision::Allow;
+    }
     // The picture tools: a local model, nothing sent, nothing written into the
     // project (the picture is kept in Nekko's data folder), pictures to edit
     // read only from the chat's folders. As in a Nekko engine chat, they ask nothing.
@@ -724,7 +940,11 @@ pub fn decide_in(
             home: None,
         };
         let d = nekko_tools::classify_command_scoped(command, rules, dialect, &scope);
-        let why = d.matches.iter().find(|m| m.rule_id != nekko_tools::NOT_READ_ONLY).map(|m| m.label.clone());
+        let why = d
+            .matches
+            .iter()
+            .find(|m| m.action == d.action && m.rule_id != nekko_tools::NOT_READ_ONLY)
+            .map(|m| m.label.clone());
         if d.action == Action::Deny {
             return Decision::Deny(format!("Blocked by a guardrail rule ({}).", why.unwrap_or_else(|| "deny".into())));
         }
@@ -759,21 +979,23 @@ pub fn decide_in(
             .find_map(|k| input.get(*k).and_then(serde_json::Value::as_str))
             .unwrap_or_default();
         let ours = open || (!path.is_empty() && inside(path, roots));
-        // Git config can name programs a later auto-allowed `git status` runs (decision 0010).
-        let git = !path.is_empty() && {
+        // Git config can name programs a later auto-allowed `git status` runs (decision 0010),
+        // and hooks, tasks and shell profiles run on their own.
+        let later = if path.is_empty() {
+            None
+        } else {
             let path = nekko_tools::drive_path(path);
             let p = std::path::Path::new(&path);
             let full = if p.is_absolute() || roots.is_empty() { p.to_path_buf() } else { roots[0].join(p) };
-            nekko_tools::gitguard::touches_git_config(&full.to_string_lossy())
+            nekko_tools::gitguard::runs_later(&full.to_string_lossy())
         };
         return match mode {
             // YOLO has no folder boundary: outside paths run too, as on HEAD.
             "yolo" => Decision::Allow,
-            "guardrails" if ours && git => ask(
-                format!("{subject} wants to change git configuration, which can name programs git runs: {path}"),
-                "high",
-            ),
-            "guardrails" if ours => Decision::Allow,
+            "guardrails" if ours => match later {
+                Some(why) => ask(format!("{subject} wants to change {path}: {why}."), "high"),
+                None => Decision::Allow,
+            },
             _ if !ours => Decision::Ask {
                 reason: format!("{subject} wants to change a file outside this chat's folders: {path}"),
                 severity: "high",
@@ -855,7 +1077,67 @@ mod tests {
             permission_mode: PermissionMode::Default,
             config_dir: None,
             subagent_model: None,
+            private: false,
+            own_settings_only: false,
+            chat_env: vec![],
+            system_note: None,
         }
+    }
+
+    #[test]
+    fn a_folder_whose_settings_changed_relaunches() {
+        let mut w = wanted();
+        let spec = w.launch(ClaudeBin { path: "claude".into(), version: "2.1.284".into() }, None);
+        assert!(!spec.own_settings_only);
+        w.own_settings_only = true;
+        assert!(!w.matches(&spec));
+        assert!(w.live_switch(&spec).is_none(), "only a launch can change it");
+        assert!(w.launch(ClaudeBin { path: "claude".into(), version: "2.1.284".into() }, None).own_settings_only);
+    }
+
+    #[test]
+    fn the_system_note_rides_on_the_launch_and_a_change_relaunches() {
+        let mut w = wanted();
+        w.system_note = Some("note".into());
+        let spec = w.launch(ClaudeBin { path: "claude".into(), version: "2.1.284".into() }, None);
+        assert_eq!(spec.append_system_prompt.as_deref(), Some("note"));
+        assert!(w.matches(&spec));
+        let mut off = w.clone();
+        off.system_note = None;
+        assert!(!off.matches(&spec), "the policy turned the note off");
+        assert!(off.live_switch(&spec).is_none(), "only a launch can change it");
+        // A private child keeps its conversation rather than relaunch for it.
+        let mut private = w.clone();
+        private.private = true;
+        let kept = private.launch(ClaudeBin { path: "claude".into(), version: "2.1.284".into() }, None);
+        off.private = true;
+        assert!(off.matches(&kept));
+    }
+
+    #[test]
+    fn an_incognito_chats_child_is_private_and_kept() {
+        let normal = wanted();
+        let mut incognito = wanted();
+        incognito.private = true;
+        // Turned on: the saving child is replaced, whatever else matches.
+        let saving = normal.launch(bin(), Some("abc"));
+        assert!(!incognito.matches(&saving));
+        assert_eq!(incognito.live_switch(&saving), None);
+        let private = incognito.launch(bin(), Some("abc"));
+        assert!(private.private && incognito.matches(&private));
+        // Turned off: the child that holds the conversation stays.
+        assert!(normal.matches(&private));
+        // A new effort, model and sub-agent model apply without a relaunch.
+        incognito.effort = Some("high".into());
+        incognito.model = Some("sonnet".into());
+        incognito.subagent_model = Some("haiku".into());
+        assert_eq!(
+            incognito.live_switch(&private),
+            Some(LiveSwitch { model: Some(Some("sonnet".into())), mode: None, effort: Some(Some("high".into())) })
+        );
+        // Another folder still needs a relaunch.
+        incognito.cwd = "C:/other".into();
+        assert_eq!(incognito.live_switch(&private), None);
     }
 
     #[test]
@@ -1023,6 +1305,9 @@ mod tests {
                 assert!(matches!(x, Decision::Deny(_)), "{mode} {command:?}: {x:?}");
             }
         }
+        let input = serde_json::json!({ "command": "Remove-Item $p -Recurse -Force" });
+        let denial = d("guardrails", "PowerShell", input);
+        assert!(matches!(denial, Decision::Deny(reason) if reason.contains("starts with a variable")));
         // A chat folder in a Nekko chat worktree: an absolute path inside it runs.
         let dir = std::env::temp_dir().join(format!("nekkod-harness-delete-{}", std::process::id()));
         let wt = dir.join("repo").join(".git").join("nekko-worktrees").join("brisk-amber-otter");
@@ -1075,7 +1360,13 @@ mod tests {
         assert_eq!(d("guardrails", "Write", serde_json::json!({ "file_path": abs("src/a.rs") })), Decision::Allow);
         assert_eq!(d("guardrails", "Edit", serde_json::json!({ "file_path": "src/a.rs" })), Decision::Allow);
         // Git configuration asks, even inside the chat's folders; YOLO still runs it.
-        for f in [abs(".git/config"), ".git/hooks/pre-commit".to_string(), abs("sub/.git")] {
+        for f in [
+            abs(".git/config"),
+            ".git/hooks/pre-commit".to_string(),
+            abs("sub/.git"),
+            abs(".claude/settings.json"),
+            ".envrc".to_string(),
+        ] {
             let x = d("guardrails", "Write", serde_json::json!({ "file_path": f }));
             assert!(matches!(x, Decision::Ask { severity: "high", .. }), "{f}: {x:?}");
         }
@@ -1323,10 +1614,12 @@ mod tests {
     fn bridges_fail_closed_and_answer_only_their_chat() {
         let h = Harness::new();
         let err = h.prepare_bridge("s1", &roots()).unwrap_err();
-        assert!(err.contains("approval bridge"), "{err}");
+        assert!(err.contains("tool bridge"), "{err}");
         let dir = std::env::temp_dir().join(format!("nekko-harness-test-{}", new_token()));
+        assert!(!h.bridge_available());
         h.configure(BridgeSetup { wire_url: "http://127.0.0.1:1".into(), command: None, dir: dir.clone() });
-        assert!(h.prepare_bridge("s1", &roots()).is_err(), "no CLI, no launch");
+        assert!(h.prepare_bridge("s1", &roots()).is_err(), "no CLI, no bridge");
+        assert!(!h.bridge_available(), "a chat then runs without Nekko's tools");
 
         let h = Harness::new();
         h.configure(BridgeSetup {
@@ -1334,6 +1627,7 @@ mod tests {
             command: Some(BridgeCommand::launcher("/bin/nekko-agent")),
             dir: dir.clone(),
         });
+        assert!(h.bridge_available());
         let file = h.prepare_bridge("s1", &roots()).unwrap();
         let config: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
         let token = config["mcpServers"][BRIDGE_SERVER]["env"][BRIDGE_TOKEN_ENV].as_str().unwrap().to_string();
@@ -1348,7 +1642,9 @@ mod tests {
         // A relaunch replaces the token; the old one answers nothing.
         let _ = h.prepare_bridge("s1", &roots()).unwrap();
         assert!(h.bridge_session(&token).is_none());
-        h.forget("s1");
+        // A launch with no Nekko tools drops the bridge: no token, no config.
+        h.drop_bridge("s1");
+        assert!(h.bridge_tools("s1").is_none());
         assert!(!file.exists());
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -1370,9 +1666,9 @@ mod tests {
         assert_eq!(h.bridge_tools("s1"), None);
         h.prepare_bridge("s1", &roots()).unwrap();
         assert_eq!(h.bridge_tools("s1"), Some(vec![]));
-        h.prepare_bridge_with("s1", &roots(), &[BRIDGE_WATCH.into()]).unwrap();
+        h.prepare_bridge_with("s1", "p_personal", &roots(), &[BRIDGE_WATCH.into()]).unwrap();
         assert_eq!(h.bridge_tools("s1"), Some(vec![BRIDGE_WATCH.to_string()]));
-        h.prepare_bridge_with("s1", &roots(), &[BRIDGE_TITLE.into()]).unwrap();
+        h.prepare_bridge_with("s1", "p_personal", &roots(), &[BRIDGE_TITLE.into()]).unwrap();
         assert_eq!(h.bridge_tools("s1"), Some(vec![BRIDGE_TITLE.to_string()]));
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -1457,6 +1753,39 @@ mod tests {
         other.config_dir = Some("/home/u/.claude-work".into());
         assert!(!other.matches(&resumed));
         assert_eq!(other.launch(bin(), None).config_dir, other.config_dir);
+    }
+
+    #[test]
+    fn only_the_model_and_permission_mode_switch_live() {
+        let w = wanted();
+        let running = w.launch(bin(), Some("abc"));
+        assert_eq!(w.live_switch(&running), None, "nothing to change");
+
+        let mut other = w.clone();
+        other.model = Some("sonnet".into());
+        other.permission_mode = PermissionMode::Plan;
+        assert_eq!(
+            other.live_switch(&running),
+            Some(LiveSwitch { model: Some(Some("sonnet".into())), mode: Some(PermissionMode::Plan), effort: None })
+        );
+        // No model chosen any more: back to Claude Code's default.
+        other = w.clone();
+        other.model = None;
+        assert_eq!(other.live_switch(&running), Some(LiveSwitch { model: Some(None), mode: None, effort: None }));
+
+        // Anything else is a launch flag: relaunch, even with the model changing too.
+        let changes: [fn(&mut Wanted); 4] = [
+            |o: &mut Wanted| o.effort = Some("high".into()),
+            |o: &mut Wanted| o.add_dirs = vec!["D:/more".into()],
+            |o: &mut Wanted| o.config_dir = Some("/home/u/.claude-work".into()),
+            |o: &mut Wanted| o.subagent_model = Some("haiku".into()),
+        ];
+        for change in changes {
+            let mut o = w.clone();
+            o.model = Some("sonnet".into());
+            change(&mut o);
+            assert_eq!(o.live_switch(&running), None, "{o:?}");
+        }
     }
 
     #[test]

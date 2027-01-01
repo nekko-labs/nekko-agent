@@ -57,6 +57,15 @@
    "connector": "teams"
   },
   {
+   "op": "gmail.createDraft",
+   "connector": null
+  },
+  {
+   "op": "gmail.sendDraft",
+   "connector": null,
+   "sends": true
+  },
+  {
    "op": "webhook.post",
    "connector": null
   }
@@ -69,6 +78,26 @@
   {
    "kind": "gitlab",
    "label": "GitLab"
+  },
+  {
+   "kind": "ghe",
+   "label": "GitHub Enterprise Server"
+  },
+  {
+   "kind": "gitea",
+   "label": "Gitea"
+  },
+  {
+   "kind": "forgejo",
+   "label": "Forgejo"
+  },
+  {
+   "kind": "bitbucket",
+   "label": "Bitbucket Cloud"
+  },
+  {
+   "kind": "azure",
+   "label": "Azure DevOps"
   },
   {
    "kind": "linear",
@@ -99,6 +128,30 @@
    "label": "Google Drive"
   },
   {
+   "kind": "gdocs",
+   "label": "Google Docs"
+  },
+  {
+   "kind": "applenotes",
+   "label": "Apple Notes"
+  },
+  {
+   "kind": "gcal",
+   "label": "Google Calendar"
+  },
+  {
+   "kind": "outlook",
+   "label": "Outlook mail"
+  },
+  {
+   "kind": "outlookcal",
+   "label": "Outlook calendar"
+  },
+  {
+   "kind": "onedrive",
+   "label": "OneDrive"
+  },
+  {
    "kind": "trello",
    "label": "Trello"
   },
@@ -117,6 +170,10 @@
   {
    "kind": "tasksfile",
    "label": "Tasks file"
+  },
+  {
+   "kind": "applereminders",
+   "label": "Apple Reminders"
   },
   {
    "kind": "floop",

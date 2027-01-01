@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { useStore } from '../../src/renderer/store';
 import { UpdateControl, UpdateProvider } from '../../src/renderer/components/UpdateBanner';
@@ -19,7 +20,7 @@ let version = '0.10.1004';
 // What the sheet reads: the bundled file, or a long synthetic line (`integration.long`).
 let data: unknown = bundled;
 
-let settings = { providers: [], workspaces: [], experimental: {}, agent: {}, ui: {}, updates: {} } as any;
+let settings = { providers: [], workspaces: [], experimental: {}, agent: {}, ui: {}, updates: { app: true } } as any;
 // The chats the host says are running (`integration.running`).
 let running: string[] = [];
 
@@ -58,14 +59,15 @@ function Fixture() {
         data = { '0.97': { highlights: Array.from({ length: count }, (_, i) => ({ title: `Synthetic change ${i + 1}`, detail: `What change ${i + 1} does for you.`, pr: 9000 + i, icon: 'sparkles' })) } };
       },
       prUrl,
+      // Flushed, so the last launch is gone once these return: its version label would pass for the new one's.
       /** Relaunch on `next`; `updatedFrom` is the version the last launch ran, which shows the pill. */
       launch: (next: string, updatedFrom?: string) => {
         version = next;
         localStorage.setItem('op_last_version', updatedFrom ?? next);
-        setRun((n) => n + 1);
+        flushSync(() => setRun((n) => n + 1));
       },
       /** Relaunch on the same version: nothing but the remount, so storage is as the app left it. */
-      relaunch: () => setRun((n) => n + 1),
+      relaunch: () => flushSync(() => setRun((n) => n + 1)),
       /** Forget which line the sheet was last shown for, as an install from before it was remembered. */
       forget: () => localStorage.removeItem('nekko_whats_new_line'),
       /** As if the sheet had already been shown for `line`, so a launch on it is not an update. */

@@ -8,8 +8,22 @@ import {
   modelEffortLevels,
   parseClaudeModel,
   resolveClaudeAlias,
+  shortModelName,
   usesNativeEffort,
 } from './model-capabilities.js';
+
+describe('shortModelName', () => {
+  it('shows a local model by its file, not its folder path', () => {
+    expect(shortModelName('vision/unsloth_Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002')).toBe('Qwen4-35B-A3B-UD-IQ2_XXS');
+    expect(shortModelName('qwen/qwen3-coder:latest')).toBe('qwen3-coder');
+    expect(shortModelName('gpt-5.5')).toBe('gpt-5.5');
+  });
+
+  it('keeps Claude ids dotted and a known name first', () => {
+    expect(shortModelName('anthropic/claude-opus-5-5')).toBe('Opus 5.5');
+    expect(shortModelName('vision/x/y', 'Qwen4-35B-A3B')).toBe('Qwen4-35B-A3B');
+  });
+});
 
 describe('transcript context estimate', () => {
   it('counts replayed tool traffic but not reasoning omitted by providers', () => {
@@ -96,13 +110,16 @@ describe('effort capability', () => {
     for (const id of ['claude-opus-5-5', 'claude-fable-5-1', 'claude-haiku-5-5', 'claude-haiku-4-5', 'gpt-5', 'openai/gpt-6-sol', 'llama3']) {
       expect(modelEffortLevels(id)).toEqual([]);
     }
-    expect(modelDefaultEffort('claude-haiku-5-5')).toBe('high');
     expect(usesNativeEffort('claude-sonnet-4-6')).toBe(false);
   });
 
-  it('knows Opus 5.5 defaults to medium, not high', () => {
-    expect(modelDefaultEffort('claude-opus-5-5')).toBe('medium');
-    expect(modelDefaultEffort('claude-opus-5')).toBe('high');
+  it('knows which Claude models default to medium, not high', () => {
+    for (const id of ['claude-opus-5-5', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'anthropic.claude-haiku-5-5']) {
+      expect(modelDefaultEffort(id), id).toBe('medium');
+    }
+    for (const id of ['claude-opus-5', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-fable-5-2']) {
+      expect(modelDefaultEffort(id), id).toBe('high');
+    }
     expect(effectiveEffort('normal', 'claude-opus-5-5')).toBe('medium');
     expect(effectiveEffort(undefined, 'claude-opus-5')).toBe('high');
   });

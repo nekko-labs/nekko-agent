@@ -426,7 +426,7 @@ async fn every_model_list_maps_exactly_as_the_ts_provider_maps_it() {
     }
 }
 
-/// Synthetic account catalogs, not evidence of live GPT-6.2 entitlement.
+/// Synthetic account catalogs, not evidence of live GPT-6.3 entitlement.
 #[tokio::test]
 async fn chatgpt_current_client_discovers_astra_only_when_the_account_lists_it() {
     let providers = read("providers.json");
@@ -437,8 +437,8 @@ async fn chatgpt_current_client_discovers_astra_only_when_the_account_lists_it()
         })];
         if visible {
             rows.push(json!({
-                "slug": "gpt-6.2-astra", "display_name": "GPT-6.2 Astra", "priority": 1,
-                "visibility": "list", "show_in_picker": true, "context_window": 1050000,
+                "slug": "gpt-6.3-astra", "display_name": "GPT-6.3 Astra", "priority": 1,
+                "visibility": "list", "show_in_picker": true, "context_window": 272_000,
                 "supported_reasoning_levels": [{"effort": "medium"}, {"effort": "high"}],
                 "default_reasoning_level": "medium"
             }));
@@ -452,14 +452,14 @@ async fn chatgpt_current_client_discovers_astra_only_when_the_account_lists_it()
         let models = provider.list_models().await.unwrap();
         let sent = transport.sent();
         assert_eq!(sent.len(), 1);
-        assert_eq!(sent[0].url, "https://chatgpt.com/backend-api/codex/models?client_version=0.171.0");
+        assert_eq!(sent[0].url, "https://chatgpt.com/backend-api/codex/models?client_version=0.177.3");
         assert_eq!(models.len(), if visible { 2 } else { 1 });
         assert!(models.iter().all(|m| !m.fallback));
         if visible {
             let astra = &models[0];
-            assert_eq!(astra.id, "gpt-6.2-astra");
-            assert_eq!(astra.name, "GPT-6.2 Astra");
-            assert_eq!(astra.context_length, Some(1050000));
+            assert_eq!(astra.id, "gpt-6.3-astra");
+            assert_eq!(astra.name, "GPT-6.3 Astra");
+            assert_eq!(astra.context_length, Some(272_000));
             let effort = serde_json::to_value(astra.effort.as_ref().unwrap()).unwrap();
             assert_eq!(effort["default"], "medium");
             assert_eq!(effort["levels"][1]["effort"], "high");

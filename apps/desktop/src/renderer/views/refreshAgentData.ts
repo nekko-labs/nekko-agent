@@ -1,4 +1,5 @@
 import { cloudError, type NekkoApi } from '@nekko-agent/shared';
+import { tx } from '../texts.js';
 
 type RefreshBridge = Pick<NekkoApi, 'cloudStatus' | 'syncNow' | 'refreshConnectedActivity' | 'runningSessions' | 'pendingInput'>;
 
@@ -30,15 +31,15 @@ export async function refreshAgentData(bridge: RefreshBridge, refreshSessions: (
     within((async () => bridge.refreshConnectedActivity())(), deadlineMs),
   ]);
   const warnings: string[] = [];
-  if (cloud.status === 'rejected') warnings.push(cloud.reason instanceof StillRunning ? 'Cloud sync is still running and will finish in the background.' : `Cloud sync couldn’t refresh: ${cloudError(cloud.reason)}`);
-  if (computers.status === 'rejected') warnings.push(computers.reason instanceof StillRunning ? 'Connected computers took too long to answer.' : 'Couldn’t check connected computers.');
-  else if (computers.value.length) warnings.push(`Couldn’t refresh: ${computers.value.join(', ')}. Check Settings → Computers.`);
+  if (cloud.status === 'rejected') warnings.push(cloud.reason instanceof StillRunning ? tx('Cloud sync is still running and will finish in the background.') : tx('Cloud sync couldn’t refresh: {error}', { error: cloudError(cloud.reason) }));
+  if (computers.status === 'rejected') warnings.push(computers.reason instanceof StillRunning ? tx('Connected computers took too long to answer.') : tx('Couldn’t check connected computers.'));
+  else if (computers.value.length) warnings.push(tx('Couldn’t refresh: {names}. Check Settings → Computers.', { names: computers.value.join(', ') }));
   const [sessions, running, pending] = await Promise.allSettled([
     within(Promise.resolve().then(refreshSessions), deadlineMs),
     within((async () => bridge.runningSessions())(), deadlineMs),
     within((async () => bridge.pendingInput())(), deadlineMs),
   ]);
-  if ([sessions, running, pending].some(result => result.status === 'rejected')) warnings.push('Couldn’t refresh all agent activity.');
+  if ([sessions, running, pending].some(result => result.status === 'rejected')) warnings.push(tx('Couldn’t refresh all agent activity.'));
   return {
     warnings,
     synced: cloud.status === 'fulfilled' && cloud.value,

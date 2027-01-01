@@ -1,6 +1,7 @@
 import { createStore } from 'zustand/vanilla';
 import type { DownloadJob, EngineRuntime } from '@nekko-agent/shared';
 import { groupDownloads, isActive } from './downloadGroups.js';
+import { tx } from '../../texts.js';
 
 export type DownloadTarget = { model: string; quant: string } | { group: string } | { runtime: EngineRuntime };
 export const downloadKey = (target: DownloadTarget) => 'runtime' in target ? `engine:${target.runtime}` : 'group' in target ? target.group : `model:${target.model}:${target.quant}`;
@@ -37,7 +38,7 @@ export function createDownloadActions() {
     store.setState(s => ({ pending: { ...s.pending, [key]: { target, since: Date.now(), requesting: true } } }));
     let result: EngineActionResult;
     try { result = await request(); }
-    catch (e) { result = { ok: false, message: e instanceof Error ? e.message : 'Could not start the download.' }; }
+    catch (e) { result = { ok: false, message: e instanceof Error ? e.message : tx('Could not start the download.') }; }
     store.setState(s => {
       const pending = { ...s.pending };
       if (!result.ok) delete pending[key];

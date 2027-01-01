@@ -12,6 +12,7 @@ final class ComputersTests: XCTestCase {
 
         pair(app)
         openMenu(app)
+        app.openPanelMore()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "relay.example.com")).firstMatch
         XCTAssertTrue(app.buttons["Computers"].tapUntil { row.exists }, "the menu opens Computers")
 
@@ -42,6 +43,7 @@ final class ComputersTests: XCTestCase {
         app.launch()
         pair(app)
         openMenu(app)
+        app.openPanelMore()
         XCTAssertTrue(app.buttons["Computers"].waitForExistence(timeout: 5), "the menu is open")
         XCTAssertFalse(app.buttons["Connect"].exists, "nothing to connect: every paired computer stays connected")
         XCTAssertFalse(app.buttons["Forget…"].exists, "forgetting is on the computer's page")
@@ -62,9 +64,7 @@ final class ComputersTests: XCTestCase {
         // rather than inside the next tap's interruption handling.
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
         if allow.waitForExistence(timeout: 4) { allow.tap() }
-        // The pairing celebration covers the app until it goes; Let's go closes it early.
-        let celebrated = app.buttons["pairSuccess.done"]
-        if celebrated.waitForExistence(timeout: 2) { celebrated.tap() }
+        passPairingCelebration(app)
         if app.buttons["Not now"].waitForExistence(timeout: 3) { app.buttons["Not now"].tap() }
     }
 

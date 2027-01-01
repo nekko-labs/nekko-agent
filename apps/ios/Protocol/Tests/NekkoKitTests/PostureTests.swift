@@ -69,13 +69,4 @@ final class PostureTests: XCTestCase {
         Posture.hingeSource = { PostureHinge(rect: CGRect(x: 0, y: 336, width: 841, height: 0), state: .halfOpened) }
         XCTAssertEqual(Posture.current(horizontal: .regular, vertical: .regular, size: size), .tabletop)
     }
-
-    func testTheAndroidCopyOfTheFixtureMatches() throws {
-        // Tests/NekkoKitTests/PostureTests.swift -> repo root is five levels up.
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../..").standardized
-        let android = root.appendingPathComponent("apps/android/protocol/src/test/resources/posture.json")
-        guard FileManager.default.fileExists(atPath: android.path) else { throw XCTSkip("no Android checkout beside this package") }
-        let ours = try XCTUnwrap(Bundle.module.url(forResource: "posture", withExtension: "json", subdirectory: "Fixtures"))
-        XCTAssertEqual(try Data(contentsOf: android), try Data(contentsOf: ours))
-    }
 }

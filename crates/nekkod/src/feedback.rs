@@ -12,7 +12,10 @@
 //! third argument carries the sheet's screenshots, which go to
 //! `POST /v1/feedback/screenshots` instead: a Nekko Cloud from before
 //! screenshots answers 404 there, so the note fails loudly rather than
-//! arriving without its images. The request carries no token, even when
+//! arriving without its images. An optional fourth argument says where the
+//! note came from (`{ source, feature, details }`, fixed words such as
+//! `next_up` and `todos`, [`origin`]), so Nekko Cloud can file it by feature
+//! and keep the thumb and ticked reasons in their own column. The request carries no token, even when
 //! someone is signed in to Nekko Cloud.
 //!
 //! `updates:join` is the setup wizard's optional email: the address (and the
@@ -23,12 +26,19 @@
 //! kept as `settings.userEmailPending` and sent again by [`start_retry`]: a
 //! minute after start, then every six hours, until Nekko Cloud takes it or the
 //! person changes or clears their email.
+//!
+//! `waitlist:join` is the Nekko Cloud sign-in's "Join the waitlist" form while
+//! sign-up is waitlist-only: the address joins the `cloud` list through the
+//! same `POST /v1/signups`. It goes from here rather than from the renderer,
+//! whose CSP and origin the API refuses (#4985). The person is looking at the
+//! form, so nothing is kept for a later try: an error is shown and they can
+//! press the button again.
 
 use crate::routes::Ctx;
 use serde_json::{Map, Value, json};
 
 /// The channels served here, with or without a data directory.
-pub const CHANNELS: &[&str] = &["feedback:info", "feedback:send", "updates:join"];
+pub const CHANNELS: &[&str] = &["feedback:info", "feedback:send", "updates:join", "waitlist:join"];
 
 /// The server's limit, in characters.
 const MAX_CHARS: usize = 4000;
@@ -62,12 +72,21 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             if !shots.is_empty() {
                 body["screenshots"] = Value::Array(shots);
             }
+            if let Some(o) = body.as_object_mut() {
+                o.extend(origin(args.get(3)));
+            }
             send(&cloud_url(), &body).await
         }
         "updates:join" => {
             let email = args.first().and_then(Value::as_str).unwrap_or_default();
             let name = args.get(1).and_then(Value::as_str);
             join_and_record(ctx, &cloud_url(), email, name).await
+        }
+        "waitlist:join" => {
+            let email = args.first().and_then(Value::as_str).unwrap_or_default();
+            let marketing = args.get(1).and_then(Value::as_bool).unwrap_or(false);
+            let body = waitlist_body(email, marketing, &facts["app"])?;
+            join(&cloud_url(), &body).await.map_err(|e| e.message)
         }
         _ => Err(format!("unknown channel {channel}")),
     }
@@ -129,13 +148,22 @@ fn body(message: &str, facts: Option<&Value>) -> Result<Value, String> {
 /// The privacy policy text the setup wizard links to, as the website's form sends it.
 const POLICY_VERSION: &str = "2026-11-03";
 
-/// The wizard's signup: only the address and the name the person typed, on the `app` list.
-fn signup_body(email: &str, name: Option<&str>) -> Result<Value, String> {
+/// The privacy policy text the Nekko Cloud waitlist form links to.
+const WAITLIST_POLICY_VERSION: &str = "2026-12-28";
+
+/// The address, trimmed, when it looks like one the server will take.
+fn valid_email(email: &str) -> Result<&str, String> {
     let email = email.trim();
     let (local, domain) = email.split_once('@').unwrap_or_default();
     if email.len() > 320 || local.is_empty() || !domain.contains('.') || email.chars().any(char::is_whitespace) {
         return Err("Enter a valid email address.".into());
     }
+    Ok(email)
+}
+
+/// The wizard's signup: only the address and the name the person typed, on the `app` list.
+fn signup_body(email: &str, name: Option<&str>) -> Result<Value, String> {
+    let email = valid_email(email)?;
     let mut out = json!({
         "email": email, "list": "app", "source": "/app/setup", "marketing": true, "policyVersion": POLICY_VERSION,
     });
@@ -143,6 +171,16 @@ fn signup_body(email: &str, name: Option<&str>) -> Result<Value, String> {
         out["name"] = json!(name.chars().take(200).collect::<String>());
     }
     Ok(out)
+}
+
+/// The Cloud waitlist signup: the address and whether product news is wanted, on the
+/// `cloud` list, tagged with the app it came from (`app` is [`info`]'s `app`).
+fn waitlist_body(email: &str, marketing: bool, app: &Value) -> Result<Value, String> {
+    let email = valid_email(email)?;
+    let source = if app == "desktop" { "app-desktop" } else { "app-web" };
+    Ok(json!({
+        "email": email, "list": "cloud", "source": source, "marketing": marketing, "policyVersion": WAITLIST_POLICY_VERSION,
+    }))
 }
 
 /// Why a signup didn't reach Nekko Cloud, and whether sending it again later can help.
@@ -254,6 +292,50 @@ pub fn start_retry(ctx: Ctx) {
 /// The sheet's screenshots as `{ type, data }`: the file name stays on this
 /// machine. Nekko Cloud checks the bytes are a real image; this refuses only
 /// what it would refuse anyway, before uploading up to 20 MB.
+/// A word Nekko Cloud files a note under: a lowercase letter, then up to 39 of
+/// `a-z`, `0-9` and `_` (`FEEDBACK_ORIGIN_WORD` in packages/shared/src/feedback.ts).
+fn origin_word(v: &Value) -> Option<&str> {
+    let s = v.as_str()?;
+    let mut chars = s.chars();
+    let first_ok = chars.next().is_some_and(|c| c.is_ascii_lowercase());
+    (first_ok && s.len() <= 40 && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')).then_some(s)
+}
+
+/// The most reasons a note's details carry (`FEEDBACK_MAX_REASONS`).
+const MAX_REASONS: usize = 10;
+
+/// The note's `source`, `feature` and `details` (`kind`, `rating`, `reasons`),
+/// only those keys and only well-formed words; anything else is left out
+/// rather than failing the note.
+fn origin(v: Option<&Value>) -> Map<String, Value> {
+    let mut out = Map::new();
+    let Some(Value::Object(o)) = v else { return out };
+    for key in ["source", "feature"] {
+        if let Some(word) = o.get(key).and_then(origin_word) {
+            out.insert(key.into(), json!(word));
+        }
+    }
+    if let Some(Value::Object(d)) = o.get("details") {
+        let mut details = Map::new();
+        if let Some(kind) = d.get("kind").and_then(Value::as_str).filter(|k| matches!(*k, "good" | "improve")) {
+            details.insert("kind".into(), json!(kind));
+        }
+        if let Some(rating) = d.get("rating").and_then(Value::as_str).filter(|r| matches!(*r, "up" | "down")) {
+            details.insert("rating".into(), json!(rating));
+        }
+        if let Some(Value::Array(list)) = d.get("reasons") {
+            let reasons: Vec<&str> = list.iter().filter_map(origin_word).take(MAX_REASONS).collect();
+            if !reasons.is_empty() {
+                details.insert("reasons".into(), json!(reasons));
+            }
+        }
+        if !details.is_empty() {
+            out.insert("details".into(), Value::Object(details));
+        }
+    }
+    out
+}
+
 fn screenshots(v: Option<&Value>) -> Result<Vec<Value>, String> {
     let list = match v {
         None | Some(Value::Null) => return Ok(Vec::new()),
@@ -352,6 +434,33 @@ mod tests {
     }
 
     #[test]
+    fn origin_keeps_only_well_formed_source_and_feature() {
+        assert!(origin(None).is_empty());
+        assert!(origin(Some(&Value::Null)).is_empty());
+        let o = origin(Some(&json!({ "source": "next_up", "feature": "todos", "extra": "x" })));
+        assert_eq!(Value::Object(o), json!({ "source": "next_up", "feature": "todos" }));
+        let o = origin(Some(&json!({ "source": "Next Up", "feature": "my notes about Ada" })));
+        assert!(o.is_empty());
+        assert!(origin(Some(&json!({ "source": "a".repeat(41) }))).is_empty());
+        assert!(origin(Some(&json!({ "source": "9lives" }))).is_empty());
+    }
+
+    #[test]
+    fn origin_keeps_only_fixed_words_in_details() {
+        let o = origin(Some(&json!({
+            "source": "next_up",
+            "details": { "rating": "up", "kind": "good", "reasons": ["easy", "Ada's note", 7, "looks"], "note": "hi" },
+        })));
+        assert_eq!(o["details"], json!({ "kind": "good", "rating": "up", "reasons": ["easy", "looks"] }));
+        let o =
+            origin(Some(&json!({ "source": "next_up", "details": { "rating": "meh", "reasons": ["Not A Word"] } })));
+        assert!(o.get("details").is_none());
+        let many: Vec<String> = (0..20).map(|i| format!("r{i}")).collect();
+        let o = origin(Some(&json!({ "source": "next_up", "details": { "reasons": many } })));
+        assert_eq!(o["details"]["reasons"].as_array().unwrap().len(), MAX_REASONS);
+    }
+
+    #[test]
     fn screenshots_keep_type_and_data_only() {
         let png = json!({ "name": "Ada's desktop.png", "type": "image/png", "data": "iVBORw0KGgo=" });
         assert_eq!(screenshots(None).unwrap(), Vec::<Value>::new());
@@ -400,6 +509,34 @@ mod tests {
         for bad in ["", "a@b", "@b.co", "a b@c.co", "nope"] {
             assert!(signup_body(bad, None).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn waitlist_sends_the_address_the_cloud_list_and_the_app() {
+        assert_eq!(
+            waitlist_body(" a@b.co ", true, &json!("desktop")).unwrap(),
+            json!({ "email": "a@b.co", "list": "cloud", "source": "app-desktop", "marketing": true, "policyVersion": WAITLIST_POLICY_VERSION })
+        );
+        assert_eq!(waitlist_body("a@b.co", false, &json!("web")).unwrap()["source"], "app-web");
+        assert_eq!(waitlist_body("a@b.co", false, &json!("web")).unwrap()["marketing"], false);
+        for bad in ["", "a@b", "@b.co", "a b@c.co", "nope"] {
+            assert!(waitlist_body(bad, false, &json!("desktop")).is_err(), "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn waitlist_join_posts_the_cloud_list_and_explains_failures() {
+        let (base, server) = answer_once("202 Accepted", r#"{"ok":true}"#).await;
+        let body = waitlist_body("a@b.co", false, &json!("desktop")).unwrap();
+        assert_eq!(join(&base, &body).await.unwrap(), json!({ "ok": true }));
+        let req = server.await.unwrap();
+        assert!(req.starts_with("POST /v1/signups "), "{req}");
+        assert!(req.contains(r#""list":"cloud""#), "{req}");
+        assert!(req.contains(r#""source":"app-desktop""#), "{req}");
+        assert!(!req.to_ascii_lowercase().contains("\norigin:"), "the daemon sends no browser origin: {req}");
+        let (base, _server) =
+            answer_once("429 Too Many Requests", r#"{"error":"Too many signups. Try again later."}"#).await;
+        assert_eq!(join(&base, &body).await.unwrap_err().message, "Too many tries. Try again later.");
     }
 
     #[tokio::test]

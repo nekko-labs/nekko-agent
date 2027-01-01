@@ -1,7 +1,9 @@
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { authenticate, type Caller, type Plan } from "./auth.js";
+import { clientIp } from "./client-ip.js";
 import type { Db } from "./db.js";
+import { type Features, featuresFor } from "./features.js";
 import type { LiveState, MachineDriver } from "./fly.js";
 
 /**
@@ -263,13 +265,31 @@ export interface MachinesOptions {
   pairScheme?: string;
 }
 
-export function registerMachines(app: FastifyInstance, db: Db, opts: MachinesOptions): void {
+/** Creating and starting cost money at the host, so each device token gets few of them. */
+const COSTLY = {
+  rateLimit: {
+    max: 20,
+    timeWindow: "1 minute",
+    keyGenerator: (req: FastifyRequest) => {
+      const auth = req.headers.authorization;
+      return auth ? `t:${sha256(auth).toString("hex")}` : `ip:${clientIp(req)}`;
+    },
+  },
+};
+
+/** Expects `@fastify/rate-limit` on `app` (see server.ts); the relay's enrolment check stays unlimited. */
+export function registerMachines(app: FastifyInstance, db: Db, features: Features, opts: MachinesOptions): void {
   const pairScheme = opts.pairScheme ?? "nekko-agent-pair:";
 
   async function guard(req: FastifyRequest, reply: FastifyReply, write: boolean): Promise<Caller | null> {
     const caller = await authenticate(db, req);
     if (!caller) {
       reply.code(401).send({ error: "unauthenticated" });
+      return null;
+    }
+    // Behind the switch (decision 0092). Listing, stopping and deleting stay open, so a machine can always be wound down.
+    if (write && !(await featuresFor(db, features, caller.userId)).features["cloud-machines"]) {
+      reply.code(404).send({ error: "not-found" });
       return null;
     }
     if (write && !MACHINE_PLANS.has(caller.plan)) {
@@ -293,7 +313,7 @@ export function registerMachines(app: FastifyInstance, db: Db, opts: MachinesOpt
     return { machines: rows.map((m) => wire(m, caller.plan)), relayUrl: opts.relayUrl, hoursIncluded: MACHINE_HOURS[caller.plan], hoursUsed };
   });
 
-  app.post("/v1/machines", async (req, reply) => {
+  app.post("/v1/machines", { config: COSTLY }, async (req, reply) => {
     const caller = await guard(req, reply, true);
     if (!caller) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -306,8 +326,6 @@ export function registerMachines(app: FastifyInstance, db: Db, opts: MachinesOpt
     } catch (e) {
       return reply.code(400).send({ error: "scope", message: (e as Error).message });
     }
-    const { rows: count } = await db.query<{ n: string }>("select count(*) as n from cloud_machines where user_id = $1 and deleted_at is null", [caller.userId]);
-    if (Number(count[0].n) >= MACHINE_LIMIT) return reply.code(409).send({ error: "machine-limit", limit: MACHINE_LIMIT });
     if ((await hoursLeft(db, caller)) <= 0) return reply.code(402).send({ error: "hours-used", hoursIncluded: MACHINE_HOURS[caller.plan] });
 
     // Minted here, handed out once: the key to the machine's environment and the phone's link; only its hash stays.
@@ -317,12 +335,19 @@ export function registerMachines(app: FastifyInstance, db: Db, opts: MachinesOpt
     const pair = newPairCode();
     const host = newHostKey();
     const access = `nkm_${b64(32)}`;
-    const { rows } = await db.query<MachineRow>(
-      `insert into cloud_machines (user_id, name, region, room, key_hash, relay_access_hash, scope)
-       values ($1, $2, $3, $4, $5, $6, $7) returning ${COLUMNS}`,
-      [caller.userId, name, region, room, sha256(key), sha256(access), JSON.stringify(scope)],
-    );
-    const machine = rows[0];
+    // Counted and inserted under one lock per account, so creates at the same moment cannot pass the limit together.
+    const machine = await db.transaction(async (tx) => {
+      await tx.query("select pg_advisory_xact_lock(hashtext('machines:' || $1::text))", [caller.userId]);
+      const { rows: count } = await tx.query<{ n: string }>("select count(*) as n from cloud_machines where user_id = $1 and deleted_at is null", [caller.userId]);
+      if (Number(count[0].n) >= MACHINE_LIMIT) return null;
+      const { rows } = await tx.query<MachineRow>(
+        `insert into cloud_machines (user_id, name, region, room, key_hash, relay_access_hash, scope)
+         values ($1, $2, $3, $4, $5, $6, $7) returning ${COLUMNS}`,
+        [caller.userId, name, region, room, sha256(key), sha256(access), JSON.stringify(scope)],
+      );
+      return rows[0];
+    });
+    if (!machine) return reply.code(409).send({ error: "machine-limit", limit: MACHINE_LIMIT });
     try {
       const { ref } = await opts.driver.create({
         name: `nekko-${machine.id.slice(0, 8)}`,
@@ -397,7 +422,7 @@ export function registerMachines(app: FastifyInstance, db: Db, opts: MachinesOpt
     return { machine: wire(rows[0], caller.plan) };
   });
 
-  app.post("/v1/machines/:id/start", async (req, reply) => {
+  app.post("/v1/machines/:id/start", { config: COSTLY }, async (req, reply) => {
     const caller = await guard(req, reply, true);
     if (!caller) return;
     const m = await mine(caller, (req.params as { id: string }).id);

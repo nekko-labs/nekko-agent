@@ -4,6 +4,19 @@
 
 ## Show your Floop tasks
 
+### With Hypergate (no key)
+
+If [Hypergate](https://hypergate.app) runs Floop for you, there is nothing to copy:
+
+1. In Nekko Agent, open **Connectors** and connect **Hypergate** (under Gateways), if it is not connected yet.
+2. Find **Floop** and press **Connect**. Nekko Agent uses Hypergate's Floop sign-in, and the row says **Through Hypergate** with your name.
+
+Your open tasks then appear in **Next up** and the Agent Monitor's **Tasks** section. Disconnecting Floop in Nekko Agent leaves it signed in inside Hypergate.
+
+### With a key
+
+Press **Use a key** beside Floop's Connect, then:
+
 1. In Floop, open **Settings → Agents**, add an agent for Nekko Agent (or use the existing `nekko-agent`), and create an **API token** for it.
 2. In Nekko Agent, open **Connectors**, find **Floop**, and enter your Floop server URL (for example `https://your-team.fly.dev`) and the token.
 3. Your open Floop tasks appear in the Agent Monitor's **Tasks** section and can be pulled into a chat's context.
@@ -12,7 +25,7 @@ The server URL must use https (a Floop running on `localhost` is the exception).
 
 ## Let the agent update tasks
 
-The connector only reads. To let Nekko Agent claim tasks, post progress and finish them, add Floop's MCP server:
+With Hypergate connected, the agent already has Floop's tools through the gateway, and Next up can mark a Floop task done or add a note once you turn on updates for Floop in its menu. Without Hypergate, the connector only reads. To let Nekko Agent claim tasks, post progress and finish them, add Floop's MCP server:
 
 1. Install the Floop CLI from the Floop repository (`npm install -g ./packages/cli`).
 2. Save the agent's token as a profile: `floop login --profile nekko-agent --url https://your-team.fly.dev --token flp_…`

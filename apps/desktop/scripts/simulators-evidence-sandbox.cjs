@@ -15,7 +15,7 @@ app.whenReady().then(async () => {
   session.defaultSession.webRequest.onBeforeRequest((r, done) => done({ cancel: !/^(file:|data:|blob:)/.test(r.url) }));
   session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
   const left = Math.min(...screen.getAllDisplays().map((d) => d.bounds.x));
-  const win = new BrowserWindow({ width: 1240, height: 940, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: left - 4000, y: -3000, webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false } });
+  const win = new BrowserWindow({ width: 1240, height: 1100, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: left - 4000, y: -3000, webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false } });
   const report = { tag, checks: {}, captures: [], errors: [], visuallyInspected: false };
   win.on('focus', () => report.errors.push('Fixture took focus'));
   win.webContents.on('console-message', (e) => { if (e.level === 'error') report.errors.push(String(e.message).slice(0, 300)); });
@@ -58,6 +58,7 @@ app.whenReady().then(async () => {
         await sleep(300);
       }
       await shot(`composer-${theme}`, '[data-shot="composer"]');
+      await shot(`untested-${theme}`, '[data-shot="untested"]');
       // Hover the chip: renderer input, not OS input.
       const chip = await rect('.monitor-chip button[aria-label="Resource monitors"]');
       if (chip) {
@@ -65,6 +66,11 @@ app.whenReady().then(async () => {
         await sleep(400);
       }
       await shot(`chip-${theme}`, '[data-shot="chip"]');
+      // The group opened: its rows and the two settings under them.
+      await run(`[...document.querySelectorAll('[data-shot="chip"] button[aria-expanded="false"]')].find(b => b.textContent.includes('Simulators'))?.click()`);
+      await sleep(500);
+      report.checks[`${theme}Limit`] = await run(`[...(document.querySelector('[data-simulator-limit] select')?.options ?? [])].map(o => (o.selected ? '*' : '') + o.textContent)`);
+      await shot(`chip-open-${theme}`, '[data-shot="chip"]');
       // Motion (after only): replay the status line's and the screen's entrance
       // and keep each frame, for a GIF.
       if (!base && theme === 'dark') {

@@ -160,6 +160,25 @@ fn hex64(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// Paired-computer download only. Keep the ordinary read request's relative
+/// path and secret screening, and require a chat rather than a free-standing folder.
+pub(crate) fn screen_computer_copy(args: &[Value], p: &FilesPolicy) -> Result<Vec<Value>, Denied> {
+    let [r, path, options] = args else { return Err(bad("copy request")) };
+    if options != &json!({ "copy": true }) {
+        return Err(bad("copy request"));
+    }
+    let screened = screen("files:read", &[r.clone(), path.clone()], p)?;
+    if screened[0].get("sessionId").is_none() || screened[0].get("workspaceId").is_some() {
+        return Err(bad("chat folder"));
+    }
+    let relative = screened[1].as_str().unwrap_or_default().replace('\\', "/");
+    let drive = relative.as_bytes().get(1) == Some(&b':');
+    if drive || relative.starts_with('/') || relative.split('/').any(|part| part == "..") {
+        return Err(bad("path"));
+    }
+    Ok(vec![screened[0].clone(), screened[1].clone(), options.clone()])
+}
+
 /// `screenPhoneFiles`: the arguments to pass to the computer's call, rebuilt
 /// from the checked fields, or why the phone's call is refused.
 pub fn screen(channel: &str, args: &[Value], p: &FilesPolicy) -> Result<Vec<Value>, Denied> {

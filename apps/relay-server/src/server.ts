@@ -1,18 +1,24 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import rateLimit from '@fastify/rate-limit';
 import websocket from '@fastify/websocket';
 import {
   CARD_LEVELS,
   capBytes,
   cardForLevel,
+  finishedBody,
+  finishedId, needsYouBody, needsYouId,
   cardPriority,
   createPushSender,
   type ActivityPush,
   type CardLevel,
   type CardPush,
   type CardState,
+  type PushPayload,
   type PushSender,
+  type Tally,
 } from './push.js';
+import { type PeerMessage, type PeerOptions, Peers, type RoomFacts } from './peers.js';
 import { checkTicket, MAX_TICKET_SECONDS, type Ticket } from './ticket.js';
 
 /**
@@ -58,8 +64,10 @@ import { checkTicket, MAX_TICKET_SECONDS, type Ticket } from './ticket.js';
  *     (Minimal: no title, step or reply; Standard: no reply), and ends it when
  *     the state has no chats; { type:'card-start', state } also starts a card,
  *     once, on a phone with none up and no live socket (one that is open
- *     starts its own). A push that only changes a step goes at priority 5. The card's text passes through the relay
- *     in the clear, as ActivityKit requires.
+ *     starts its own). A push that only changes a step goes at priority 5. The
+ *     card's text passes through the relay in the clear, as ActivityKit requires.
+ *     While a phone has a card up, a `quiet` finish changes the card and not the
+ *     phone's notification; Apple's 410 for the card brings the notification back.
  *
  * Hardening: pairing-key hashes compared in constant time, frame-size cap, a
  * per-connection token-bucket rate limit, client + room caps, and an optional
@@ -68,7 +76,9 @@ import { checkTicket, MAX_TICKET_SECONDS, type Ticket } from './ticket.js';
  * NEKKO_RELAY_AUTHZ_URL for other hosts.
  *
  * Nekko Cloud Relay tickets: an agent presents `access=nkr1.…`, signed by the
- * Cloud API for this one room. The agent renews it before it expires with
+ * Cloud API for this one room, and is told { type:'access-ok', expiresAt }
+ * once it is let in (a refused ticket closes it 4003 instead, so the agent
+ * knows to ask for a fresh one). The agent renews it before it expires with
  * { type:'access', access } (answered { type:'access-ok', expiresAt } or
  * { type:'access-denied' }); a ticket left to expire closes the agent 4003.
  *
@@ -89,6 +99,11 @@ import { checkTicket, MAX_TICKET_SECONDS, type Ticket } from './ticket.js';
  *     devices, up to 16 KB) to one device of the same account as
  *     { type:'signal', from, data }.
  *   - { type:'access', access } renews, as for agents.
+ *
+ * Several machines (`peers`, peers.ts): a room lives on one of them. A connection that
+ * reaches another is answered `fly-replay` before it upgrades, and Fly's proxy takes it to
+ * the machine that holds the room. Account sockets stay where they land; presence, nudges
+ * and signals pass between machines.
  */
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest();
@@ -111,6 +126,8 @@ export interface RelayLimits {
   maxClientsPerRoom: number;
   /** Max rooms held in memory. */
   maxRooms: number;
+  /** Max `/relay` connections one address may open a minute. High: an office shares one, and all of it reconnects after a restart. */
+  dialsPerMin: number;
   /** Token bucket: sustained frames/second per connection. */
   ratePerSec: number;
   /** Token bucket: burst capacity per connection. */
@@ -121,6 +138,7 @@ export const DEFAULT_LIMITS: RelayLimits = {
   maxFrameBytes: 32 * 1024 * 1024,
   maxClientsPerRoom: 16,
   maxRooms: 10_000,
+  dialsPerMin: 600,
   ratePerSec: 40,
   rateBurst: 400,
 };
@@ -134,6 +152,8 @@ interface Room {
   pushTokens: Map<string, PushRegistration>;
   /** Relay-observed waiting chats, independent of Live Activity subscriptions. */
   attention: Set<string>;
+  /** Every chat or automation that waits for an answer, oldest first: what the one needs-you notification counts. */
+  asked: Map<string, 'chat' | 'automation'>;
   /** Only a complete snapshot on the current agent connection establishes authority. */
   attentionKnown: boolean;
   pushOwners: Map<string, string>;
@@ -166,6 +186,10 @@ export const MAX_ACCOUNT_SOCKETS = 64;
 export const MAX_SIGNAL_BYTES = 16 * 1024;
 /** How long a socket may wait before it authenticates. */
 const AUTH_WAIT_MS = 10_000;
+/** What an account socket may send before its ticket is accepted: the ticket is about 1 KB, so this is ample. */
+const MAX_PRE_AUTH_BYTES = 64 * 1024;
+/** Most answers kept from `authzUrl`; the oldest goes first. */
+export const MAX_AUTHZ_CACHE = 10_000;
 
 interface PushRegistration {
   token: string;
@@ -174,6 +198,19 @@ interface PushRegistration {
   kinds?: string[];
   /** Complete set of this token/topic's needs-you rooms on this relay, supplied by the phone. */
   badgeRooms?: string[];
+  /** What ended since this phone last connected: its one notification's counts. */
+  ended?: Tally;
+  /** The last needs-you notification sent to this target, kept across phone reconnects. */
+  needs?: { tag?: string; count: number };
+}
+
+/** Counts a chat's end once, as it last ended. An end without a tag (older agents) can only count as one chat. */
+function countEnd(t: PushRegistration, kind: 'finished' | 'failed', tag = ''): Tally {
+  const ended = (t.ended ??= { finished: new Set(), failed: new Set() });
+  ended.finished.delete(tag);
+  ended.failed.delete(tag);
+  if (ended.finished.size + ended.failed.size < MAX_ATTENTION) ended[kind].add(tag);
+  return ended;
 }
 
 const wantsAttention = (t: PushRegistration) => !t.kinds || t.kinds.includes('needs-you');
@@ -191,6 +228,8 @@ interface CardRegistration {
   started?: boolean;
   /** What the card last got, for the next push's priority. */
   last?: CardState;
+  /** A quiet finish went to the card alone: its notification follows if the card turns out to be gone. */
+  skipped?: true;
 }
 
 /** At most this many Live Activities per room, and how long one is kept without an end. */
@@ -222,6 +261,8 @@ function allow(b: Bucket, limits: RelayLimits): boolean {
 
 export interface RelayOptions {
   limits?: Partial<RelayLimits>;
+  /** Fly's proxy is in front, so its `fly-client-ip` can be trusted. */
+  behindFly?: boolean;
   /**
    * Managed-hosting gate: when set, agents must connect with `&access=<token>`
    * and the relay authorizes enrollment via `POST <authzUrl>` with a bearer
@@ -243,7 +284,12 @@ export interface RelayOptions {
    * which devices of the named accounts are online. Off (404) when unset.
    */
   presenceSecret?: string;
+  /** The relay's other machines (peers.ts). Unset, this relay is the only one. */
+  peers?: PeerOptions;
 }
+
+/** A machine that reads this slowly is dropped; it dials again and gets the state afresh. */
+const MAX_PEER_BACKLOG = 8 * 1024 * 1024;
 
 /** Default liveness timings, in ms. A silent socket is gone after at most deadline plus a fifth of the ping interval. */
 export const PING_MS = 25_000;
@@ -254,7 +300,7 @@ export const MAX_PRESENCE_ACCOUNTS = 100;
 /** Sites allowed to read /healthz from a browser: the website's status page. */
 export const STATUS_PAGE_ORIGINS = new Set(['https://nekkoagent.com', 'https://www.nekkoagent.com']);
 
-export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; rooms: Map<string, Room>; accounts: Map<string, Map<any, Member>> } {
+export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; rooms: Map<string, Room>; accounts: Map<string, Map<any, Member>>; peers: Peers | null } {
   const limits: RelayLimits = { ...DEFAULT_LIMITS, ...opts.limits };
   const pushSender = opts.pushSender ?? createPushSender();
   const authzUrl = opts.authzUrl;
@@ -266,7 +312,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
     let r = rooms.get(code);
     if (!r) {
       if (rooms.size >= limits.maxRooms) return null;
-      r = { agent: null, clients: new Map(), keyHash: null, pushTokens: new Map(), attention: new Set(), attentionKnown: false, pushOwners: new Map(), gated: false, welcomed: new Map(), activities: new Map(), cards: new Map() };
+      r = { agent: null, clients: new Map(), keyHash: null, pushTokens: new Map(), attention: new Set(), asked: new Map(), attentionKnown: false, pushOwners: new Map(), gated: false, welcomed: new Map(), activities: new Map(), cards: new Map() };
       rooms.set(code, r);
     }
     return r;
@@ -276,7 +322,42 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
     // Keep registered offline rooms as unknown, not silently absent from app-wide counts.
     // They remain bounded by maxRooms, and disappear when their registrations are revoked.
     if (r && !r.agent && r.clients.size === 0 && r.pushTokens.size === 0) rooms.delete(code);
+    publish(code);
   };
+
+  // The other machines' sockets here, and what each room last told them.
+  const listeners = new Set<any>();
+  const told = new Map<string, string>();
+  const tellPeers = (m: PeerMessage) => {
+    const text = JSON.stringify(m);
+    for (const s of listeners) {
+      if (s.bufferedAmount > MAX_PEER_BACKLOG) s.terminate();
+      else s.send(text);
+    }
+  };
+  const facts = (code: string): RoomFacts | null => {
+    const r = rooms.get(code);
+    if (!r?.keyHash) return null;
+    return {
+      agent: r.agent !== null,
+      known: r.attentionKnown,
+      waiting: r.attention.size,
+      targets: [...r.pushTokens.values()].filter((t) => t.platform === 'ios')
+        .map((t) => ({ key: peerKey(targetKey(t)), ...(t.badgeRooms ? { rooms: JSON.stringify(t.badgeRooms) } : {}), wants: wantsAttention(t) })),
+    };
+  };
+  /** Tell the other machines about a room, when what they know of it changed. */
+  const publish = (code: string) => {
+    if (!opts.peers) return;
+    const f = facts(code);
+    const text = f ? JSON.stringify(f) : undefined;
+    if (text === told.get(code)) return;
+    if (text) told.set(code, text);
+    else told.delete(code);
+    tellPeers({ t: 'room', code, facts: f });
+  };
+  // Push tokens stay on the machine that holds them; the others match on this.
+  const peerKey = (key: string) => sha256(key).toString('base64url');
 
   // APNs badges are app-wide. Count each room once for a token/topic, even if
   // two device ids registered it. Equal tags in different rooms are distinct.
@@ -286,20 +367,29 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
     let manifest: string | undefined;
     const contributing = new Set<string>();
     let count = 0;
-    for (const [code, r] of rooms) {
-      const registrations = [...r.pushTokens.values()].filter((t) => t.platform === 'ios' && targetKey(t) === key);
+    /** Counts one room; false when the total can't be known. */
+    const add = (code: string, registrations: { rooms?: string; wants: boolean }[], known: boolean, waiting: number): boolean => {
       for (const t of registrations) {
         // Room snapshots alone cannot prove membership after a relay restart.
         // Require all registrations to agree on the phone's complete room list.
-        if (!t.badgeRooms) return undefined;
-        const list = JSON.stringify(t.badgeRooms);
-        if (manifest !== undefined && manifest !== list) return undefined;
-        manifest = list;
+        if (!t.rooms || (manifest !== undefined && manifest !== t.rooms)) return false;
+        manifest = t.rooms;
       }
-      if (!registrations.some(wantsAttention)) continue;
-      if (!r.agent || !r.attentionKnown) return undefined;
+      if (!registrations.some((t) => t.wants)) return true;
+      if (!known) return false;
       contributing.add(code);
-      count += r.attention.size;
+      count += waiting;
+      return true;
+    };
+    for (const [code, r] of rooms) {
+      const registrations = [...r.pushTokens.values()].filter((t) => t.platform === 'ios' && targetKey(t) === key)
+        .map((t) => ({ rooms: t.badgeRooms && JSON.stringify(t.badgeRooms), wants: wantsAttention(t) }));
+      if (!add(code, registrations, !!r.agent && r.attentionKnown, r.attention.size)) return undefined;
+    }
+    // shortcut: two machines pushing at the same moment can each miss the other's change until the next one; needs one sender per phone if that shows.
+    const hashed = peers && peerKey(key);
+    for (const [code, f] of peers?.rooms() ?? []) {
+      if (!add(code, f.targets.filter((t) => t.key === hashed), f.agent && f.known, f.waiting)) return undefined;
     }
     if (manifest === undefined || manifest !== JSON.stringify([...contributing].sort())) return undefined;
     return count;
@@ -316,6 +406,48 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
     const next = (pendingPushes.get(key) ?? Promise.resolve()).then(send).then(() => {}, () => {});
     pendingPushes.set(key, next);
     void next.then(() => { if (pendingPushes.get(key) === next) pendingPushes.delete(key); });
+  };
+  /** A room's one notification about ended chats: replaced each time, never one per chat, so it carries no chat's tag. */
+  const sendEnded = (code: string, t: PushRegistration, kind: 'finished' | 'failed', body: string, silent?: 'passive' | 'active') => {
+    const payload: PushPayload = { title: 'Nekko Agent', body, kind, collapse: finishedId(code), ...(silent ? { silent } : {}) };
+    if (t.platform !== 'ios') return void pushSender.send(t.token, t.platform, payload, t.app);
+    sendIos(t, () => {
+      const badge = badgeCount(t);
+      return pushSender.send(t.token, t.platform, { ...payload, ...(badge !== undefined ? { badge } : {}) }, t.app);
+    });
+  };
+  /**
+   * A room's one needs-you notification, naming the newest chat that still waits so a tap
+   * opens something that needs an answer. `quiet` only corrects one that is already there.
+   */
+  const sendNeedsYou = (code: string, r: Room, t: PushRegistration, tag: string | undefined, quiet = false) => {
+    const payload: PushPayload = {
+      title: 'Nekko Agent', body: needsYouBody(r.asked.size), kind: 'needs-you', collapse: needsYouId(code),
+      ...(tag ? { tag } : {}), ...(quiet ? { silent: 'passive' as const } : {}),
+    };
+    t.needs = { tag, count: r.asked.size };
+    if (t.platform !== 'ios') return void pushSender.send(t.token, t.platform, payload, t.app);
+    sendIos(t, () => {
+      const badge = badgeCount(t);
+      return pushSender.send(t.token, t.platform, { ...payload, ...(badge !== undefined ? { badge } : {}) }, t.app);
+    });
+  };
+  /**
+   * Apple says the phone's card is no longer up: finishes go to its one
+   * notification again, starting with the ones only the card was told. No new
+   * card is started until the phone registers again, since the user may have
+   * swiped this one away.
+   */
+  const cardGone = (code: string, r: Room, deviceId: string, reg: CardRegistration, token: string) => {
+    if (r.cards.get(deviceId) !== reg || reg.token !== token) return;
+    const skipped = reg.skipped;
+    delete reg.token;
+    delete reg.last;
+    delete reg.skipped;
+    reg.started = true;
+    if (!reg.startToken) r.cards.delete(deviceId);
+    const t = r.pushTokens.get(deviceId);
+    if (skipped && t?.ended && !deviceOnline(r, deviceId)) sendEnded(code, t, 'finished', finishedBody(t.ended), 'passive');
   };
   const updateBadges = (r: Room) => {
     const seen = new Set<string>();
@@ -337,6 +469,29 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
   const deviceOnline = (r: Room, deviceId: string) =>
     [...r.welcomed].some(([cid, id]) => id === deviceId && r.clients.has(cid)) ||
     (!r.gated && r.clients.has(r.pushOwners.get(deviceId) ?? ''));
+
+  const reconcileNeedsYou = (code: string, r: Room, dismissedTag?: string) => {
+    const next = [...r.asked.keys()].at(-1);
+    const told = new Set<string>();
+    for (const [deviceId, t] of r.pushTokens) {
+      const previous = t.needs;
+      if (!previous) continue;
+      if (!next) {
+        delete t.needs;
+        const tag = previous.tag;
+        // Explicit dismissals already asked iOS to remove this tag.
+        if (tag && tag !== dismissedTag && t.platform === 'ios' && wantsAttention(t) && !told.has(targetKey(t))) {
+          told.add(targetKey(t));
+          sendIos(t, () => pushSender.sendDismiss?.(t.token, tag, t.app, badgeCount(t)));
+        }
+        continue;
+      }
+      if (previous.count === r.asked.size && previous.tag && r.asked.has(previous.tag)) continue;
+      if (!wantsAttention(t) || deviceOnline(r, deviceId) || told.has(targetKey(t))) continue;
+      told.add(targetKey(t));
+      sendNeedsYou(code, r, t, next, true);
+    }
+  };
 
   /** A Nekko Cloud Relay ticket good for `scope` (and for agents, this room); else null. */
   const ticketFor = (access: unknown, scope: Ticket['scope'], code?: string): Ticket | null => {
@@ -372,12 +527,20 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
     } catch {
       ok = false;
     }
+    authzCache.delete(key);
+    if (authzCache.size >= MAX_AUTHZ_CACHE) authzCache.delete(authzCache.keys().next().value!);
     authzCache.set(key, { ok, until: Date.now() + 5 * 60_000 });
     return ok;
   };
 
   const app = Fastify();
   app.register(websocket, { options: { maxPayload: limits.maxFrameBytes } });
+  // Nothing else ends a socket that asked to upgrade and got a plain answer.
+  app.addHook('onSend', async (req, reply) => {
+    if (!req.headers.upgrade) return;
+    reply.header('connection', 'close');
+    reply.raw.once('finish', () => req.raw.socket.end());
+  });
 
   // Liveness: a half-open socket (a sleeping laptop, a dropped network) never closes by itself.
   const pingMs = opts.liveness?.pingMs ?? PING_MS;
@@ -416,9 +579,38 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
     socket.on('message', alive);
     socket.on('close', () => beating.delete(socket));
   };
+  /** Handle a socket's frames, then run `after` unless the frame only passed through (`true`). One that throws ends only its own socket: every room shares this process. */
+  const onFrame = (socket: any, handle: (data: Buffer) => true | void, after?: () => void) => {
+    socket.on('message', (data: Buffer) => {
+      try {
+        if (!handle(data)) after?.();
+      } catch (e) {
+        console.error('relay: closed a socket whose frame could not be handled:', (e as Error)?.message);
+        socket.close(1011, 'bad frame');
+      }
+    });
+  };
 
-  app.register(async () => {
-    app.get('/relay', { websocket: true }, async (socket: any, req) => {
+  /** A room another machine holds is answered there: Fly's proxy replays the request, before any upgrade. */
+  const toRoomsMachine = async (req: FastifyRequest, reply: FastifyReply) => {
+    const code = (req.query as Record<string, unknown>).room;
+    // Handed over once already, or that machine didn't answer: serve it here.
+    if (!peers || typeof code !== 'string' || req.headers['fly-replay-src'] || req.headers['fly-replay-failed']) return;
+    const r = rooms.get(code);
+    const id = peers.home(code, r?.keyHash ? { agent: r.agent !== null } : null);
+    if (!id) return;
+    return reply.header('fly-replay', `instance=${id};timeout=5s;fallback=force_self`).send();
+  };
+
+  app.register(async (scope) => {
+    // Each dial with an unknown token asks the Cloud API about it.
+    // shortcut: on Fly an IPv6 address counts alone, group by /64 if someone rotates through theirs.
+    await scope.register(rateLimit, {
+      max: limits.dialsPerMin,
+      timeWindow: 60_000,
+      ...(opts.behindFly && { keyGenerator: (req: FastifyRequest) => String(req.headers['fly-client-ip'] ?? req.ip) }),
+    });
+    scope.get('/relay', { websocket: true, preValidation: toRoomsMachine }, async (socket: any, req) => {
       watch(socket);
       const q = req.query as Record<string, string>;
       const code = q.room;
@@ -432,17 +624,17 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
         return;
       }
       const hash = sha256(key);
-      const r = room(code);
-      if (!r) {
-        socket.close(1013, 'relay full');
-        return;
-      }
-      const bucket: Bucket = { tokens: limits.rateBurst, last: Date.now() };
-
+      let granted: boolean | Ticket = false;
       if (role === 'agent') {
+        // Before the room is looked up: asking can take seconds, in which the room may go or this socket close.
+        let closed = false;
+        socket.on('close', () => {
+          closed = true;
+        });
         // A repeated query parameter arrives as an array: only a single string is a ticket or token.
         const access = typeof q.access === 'string' ? q.access : undefined;
-        const granted = await authorizeAgent(access, code);
+        granted = await authorizeAgent(access, code);
+        if (closed) return;
         if (!granted) {
           socket.close(
             4003,
@@ -454,9 +646,17 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
               ? 'Nekko Cloud Relay needs a ticket: sign in to Nekko Cloud on a plan that includes it'
               : 'unauthenticated enrollment disabled; set NEKKO_RELAY_ALLOW_UNAUTHENTICATED=1 or configure NEKKO_RELAY_AUTHZ_URL',
           );
-          cleanup(code);
           return;
         }
+      }
+      const r = room(code);
+      if (!r) {
+        socket.close(1013, 'relay full');
+        return;
+      }
+      const bucket: Bucket = { tokens: limits.rateBurst, last: Date.now() };
+
+      if (role === 'agent') {
         const ticket = typeof granted === 'object' ? granted : null;
         // A room held under one account's ticket is that account's while its agent is on.
         if (ticket && r.agent && r.access && r.access.acct !== ticket.acct) {
@@ -479,14 +679,22 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
         const expire = () => {
           if (r.agent === socket) socket.close(4003, 'Nekko Cloud Relay ticket expired');
         };
-        if (ticket) r.access = { acct: ticket.acct, exp: ticket.exp, timer: atExpiry(ticket.exp, expire) };
+        if (ticket) {
+          r.access = { acct: ticket.acct, exp: ticket.exp, timer: atExpiry(ticket.exp, expire) };
+          // Before anything else: the agent stops backing off from refused tickets only on this.
+          safeSend(socket, { type: 'access-ok', expiresAt: new Date(ticket.exp * 1000).toISOString() });
+        }
         r.attentionKnown = false;
         r.attention.clear();
+        r.asked.clear();
+        // `idle`: finishes marked `quiet` stay silent here, and one `idle` announces them all.
+        safeSend(socket, { type: 'relay', features: ['idle'] });
         for (const [cid, c] of r.clients) {
           safeSend(c, { type: 'agent-online' });
           safeSend(socket, { type: 'client-open', cid });
         }
-        socket.on('message', (data: Buffer) => {
+        publish(code);
+        onFrame(socket, (data) => {
           if (r.agent !== socket) return;
           if (!allow(bucket, limits)) {
             r.attentionKnown = false; // A dropped delta may have changed the set.
@@ -495,6 +703,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
           const s = data.toString();
           const ctrl = controlFrame(s);
           if (!ctrl) return; // v2 agents always speak routing envelopes
+          const cid = typeof ctrl.cid === 'string' ? ctrl.cid : '';
           switch (ctrl.type) {
             case 'access': {
               // Renewing the ticket this agent connected with: same account, same room.
@@ -509,7 +718,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
               return;
             }
             case 'd': {
-              const c = r.clients.get(String(ctrl.cid));
+              const c = r.clients.get(cid);
               if (c && typeof ctrl.data === 'string') {
                 try {
                   c.send(ctrl.data);
@@ -517,16 +726,20 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
                   /* closing */
                 }
               }
-              return;
+              return true;
             }
             case 'kick': {
-              const c = r.clients.get(String(ctrl.cid));
-              r.welcomed.delete(String(ctrl.cid));
+              const c = r.clients.get(cid);
+              r.welcomed.delete(cid);
               if (c) c.close(4001, 'kicked by agent');
               return;
             }
             case 'welcomed': {
-              if (r.clients.has(String(ctrl.cid)) && typeof ctrl.deviceId === 'string') r.welcomed.set(String(ctrl.cid), ctrl.deviceId);
+              if (r.clients.has(cid) && typeof ctrl.deviceId === 'string') {
+                r.welcomed.set(cid, ctrl.deviceId);
+                // It sees the chats themselves now: what ends next is counted afresh.
+                delete r.pushTokens.get(ctrl.deviceId)?.ended;
+              }
               return;
             }
             case 'attention-snapshot': {
@@ -537,8 +750,14 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
                 return;
               }
               r.attention = new Set(ctrl.tags);
+              // Replace the chat portion, retaining automation waits and the order of surviving tags.
+              for (const [tag, source] of r.asked) {
+                if (source === 'chat' && !r.attention.has(tag)) r.asked.delete(tag);
+              }
+              for (const tag of r.attention) r.asked.set(tag, 'chat');
               r.attentionKnown = true;
               updateBadges(r);
+              reconcileNeedsYou(code, r);
               return;
             }
             case 'attention-unknown': {
@@ -546,18 +765,33 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
               return;
             }
             case 'notify': {
+              if (ctrl.kind === 'idle') {
+                const told = new Set<string>();
+                for (const [deviceId, t] of r.pushTokens) {
+                  if (!t.ended || deviceOnline(r, deviceId) || (t.kinds && !t.kinds.includes('finished')) || told.has(targetKey(t))) continue;
+                  told.add(targetKey(t));
+                  const ended = t.ended;
+                  sendEnded(code, t, 'finished', finishedBody(ended, true));
+                }
+                return;
+              }
               const kind = ctrl.kind === 'test' || PUSH_KINDS.has(ctrl.kind) ? String(ctrl.kind) : 'finished';
               const tag = typeof ctrl.tag === 'string' && TAG.test(ctrl.tag) ? ctrl.tag : undefined;
               // A runner alert's tag names the alert, not a chat: no attention to change.
               if (kind !== 'test' && kind !== 'runner') {
-                if (tag) setAttention(r, tag, kind === 'needs-you');
-                else r.attentionKnown = false;
+                const automation = kind === 'needs-you' && ctrl.automation === true;
+                if (!tag) r.attentionKnown = false;
+                else {
+                  if (!automation) setAttention(r, tag, kind === 'needs-you');
+                  const wasAsked = r.asked.delete(tag);
+                  if (kind === 'needs-you' && (wasAsked || r.asked.size < MAX_ATTENTION)) {
+                    r.asked.set(tag, automation ? 'automation' : 'chat');
+                  }
+                }
               }
               // Never forward agent-supplied text into an ordinary notification.
-              const body = kind === 'needs-you' ? 'Your computer needs your attention.'
-                : kind === 'failed' ? 'A task stopped with an error.'
-                : kind === 'runner' ? 'A Mac in your organization needs a look.'
-                : kind === 'test' ? 'Test notification: your computer can reach this phone.' : 'Your task finished.';
+              const body = kind === 'runner' ? 'A Mac in your organization needs a look'
+                : kind === 'test' ? 'Test notification: your computer can reach this phone' : '';
               const title = kind === 'runner' ? 'CI runner alert' : 'Nekko Agent';
               const payload = { title, body, kind, ...(tag ? { tag } : {}) };
               if (kind === 'test') {
@@ -572,7 +806,21 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
               const sent = new Set<string>();
               for (const [deviceId, t] of r.pushTokens) {
                 if (deviceOnline(r, deviceId) || (t.kinds && !t.kinds.includes(kind))) continue;
-                if (t.platform === 'ios') {
+                if (kind === 'finished' || kind === 'failed') {
+                  if (sent.has(targetKey(t))) continue;
+                  sent.add(targetKey(t));
+                  // An agent that never says `idle` keeps the sound, or nothing would make one.
+                  const silent = ctrl.quiet !== true ? undefined : kind === 'failed' ? 'active' : 'passive';
+                  const ended = countEnd(t, kind, tag);
+                  // A card that is up says it already.
+                  const card = r.cards.get(deviceId);
+                  if (silent === 'passive' && card?.token) card.skipped = true;
+                  else sendEnded(code, t, kind, finishedBody(ended), silent);
+                } else if (kind === 'needs-you') {
+                  if (sent.has(targetKey(t))) continue;
+                  sent.add(targetKey(t));
+                  sendNeedsYou(code, r, t, tag);
+                } else if (t.platform === 'ios') {
                   if (sent.has(targetKey(t))) continue;
                   sent.add(targetKey(t));
                   sendIos(t, () => {
@@ -586,6 +834,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
             case 'dismiss': {
               if (typeof ctrl.tag !== 'string' || !TAG.test(ctrl.tag)) return;
               setAttention(r, ctrl.tag, false);
+              r.asked.delete(ctrl.tag);
               for (const c of r.clients.values()) safeSend(c, { type: 'dismiss', tag: ctrl.tag });
               const seen = new Set<string>();
               for (const t of r.pushTokens.values()) {
@@ -593,6 +842,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
                 seen.add(targetKey(t));
                 sendIos(t, () => pushSender.sendDismiss?.(t.token, ctrl.tag, t.app, badgeCount(t)));
               }
+              reconcileNeedsYou(code, r, ctrl.tag);
               return;
             }
             case 'push-remove': {
@@ -638,11 +888,15 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
                 if (reg.token) {
                   const push: CardPush = { event: ended ? 'end' : 'update', state };
                   push.priority = cardPriority(reg.last, push);
-                  void pushSender.sendCard?.(reg.token, push, reg.app);
+                  const token = reg.token;
+                  void pushSender.sendCard?.(token, push, reg.app).then((sent) => {
+                    if (sent === 'gone') cardGone(code, r, deviceId, reg, token);
+                  });
                   reg.last = state;
                   if (ended) {
                     delete reg.token;
                     delete reg.last;
+                    delete reg.skipped;
                     if (!reg.startToken) r.cards.delete(deviceId);
                   }
                 } else if (start && !ended && !live && reg.startToken && !reg.started) {
@@ -656,7 +910,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
             default:
               return; // unknown agent frames are dropped, never broadcast
           }
-        });
+        }, () => publish(code));
         socket.on('close', () => {
           // A replaced agent's late close says nothing: its successor is online.
           if (r.agent === socket) {
@@ -688,7 +942,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
         r.clients.set(cid, socket);
         safeSend(socket, { type: r.agent ? 'agent-online' : 'agent-offline' });
         if (r.agent) safeSend(r.agent, { type: 'client-open', cid });
-        socket.on('message', (data: Buffer) => {
+        onFrame(socket, (data) => {
           if (!allow(bucket, limits)) return;
           const s = data.toString();
           const ctrl = controlFrame(s);
@@ -720,6 +974,9 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
                 ...(badgeRooms ? { badgeRooms } : {}),
               });
               const current = r.pushTokens.get(deviceId)!;
+              if (previous?.needs && previous.platform === current.platform && targetKey(previous) === targetKey(current)) {
+                current.needs = previous.needs;
+              }
               if (current.platform === 'ios') sendCurrentBadge(current);
               if (previous?.platform === 'ios' && targetKey(previous) !== targetKey(current)) sendCurrentBadge(previous);
               // No badge (not even zero) until snapshots and the full membership agree.
@@ -783,7 +1040,8 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
           }
           if (r.agent) safeSend(r.agent, { type: 'c', cid, data: s });
           else safeSend(socket, { type: 'agent-offline' });
-        });
+          return true;
+        }, () => publish(code));
         socket.on('close', () => {
           r.clients.delete(cid);
           r.welcomed.delete(cid);
@@ -803,12 +1061,26 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
   const roster = (members: Map<any, Member>) => {
     const seen = new Map<string, DeviceKind>();
     for (const m of members.values()) if (!seen.has(m.dev)) seen.set(m.dev, m.kind);
-    return [...seen].map(([dev, kind]) => ({ dev, kind }));
+    return seen;
+  };
+  /** Every device of the account online on any machine. */
+  const everyone = (acct: string) =>
+    [...new Map([...(peers?.devices(acct) ?? []), ...roster(accounts.get(acct) ?? new Map())])].map(([dev, kind]) => ({ dev, kind }));
+  /** To the account's sockets on this machine, except one device's. */
+  const toAccount = (acct: string, except: string, frame: object) => {
+    for (const m of accounts.get(acct)?.values() ?? []) if (m.dev !== except) safeSend(m.socket, frame);
   };
   if (opts.ticketKey) {
     app.register(async () => {
-      app.get('/account', { websocket: true }, (socket: any) => {
+      app.get('/account', { websocket: true }, (socket: any, req) => {
         watch(socket);
+        // `maxFrameBytes` is for sealed frames: count what arrives before a ticket, so nobody without one fills memory.
+        let early = 0;
+        const count = (chunk: Buffer) => {
+          early += chunk.length;
+          if (early > MAX_PRE_AUTH_BYTES) socket.terminate();
+        };
+        req.raw.socket.on('data', count);
         const bucket: Bucket = { tokens: limits.rateBurst, last: Date.now() };
         let me: Member | null = null;
         let acct = '';
@@ -816,10 +1088,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
           if (!me) socket.close(4003, 'authenticate first');
         }, AUTH_WAIT_MS);
         const members = () => accounts.get(acct);
-        const others = (fn: (m: Member) => void) => {
-          for (const m of members()?.values() ?? []) if (m !== me && m.dev !== me?.dev) fn(m);
-        };
-        socket.on('message', (data: Buffer) => {
+        onFrame(socket, (data) => {
           if (!allow(bucket, limits)) return;
           const ctrl = controlFrame(data.toString());
           if (!ctrl) return;
@@ -844,12 +1113,16 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
               return;
             }
             clearTimeout(waiting);
+            req.raw.socket.off('data', count);
             acct = t.acct;
             const first = !online(group, t.dev);
             me = { socket, dev: t.dev, kind, exp: t.exp, timer: atExpiry(t.exp, () => socket.close(4003, 'Nekko Cloud Relay ticket expired')) };
             group.set(socket, me);
-            safeSend(socket, { type: 'ready', dev: me.dev, expiresAt: new Date(t.exp * 1000).toISOString(), devices: roster(group) });
-            if (first) others((m) => safeSend(m.socket, { type: 'presence', dev: me!.dev, kind, online: true }));
+            safeSend(socket, { type: 'ready', dev: me.dev, expiresAt: new Date(t.exp * 1000).toISOString(), devices: everyone(acct) });
+            if (first) {
+              if (!peers?.devices(acct).has(t.dev)) toAccount(acct, t.dev, { type: 'presence', dev: t.dev, kind, online: true });
+              tellPeers({ t: 'dev', acct, dev: t.dev, kind, online: true });
+            }
             return;
           }
           switch (ctrl.type) {
@@ -868,13 +1141,15 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
             case 'nudge': {
               if (typeof ctrl.topic !== 'string' || !NUDGE_TOPICS.has(ctrl.topic)) return;
               const rev = Number.isSafeInteger(ctrl.rev) && ctrl.rev >= 0 ? { rev: ctrl.rev } : {};
-              others((m) => safeSend(m.socket, { type: 'nudge', topic: ctrl.topic, ...rev, from: me!.dev }));
+              toAccount(acct, me.dev, { type: 'nudge', topic: ctrl.topic, ...rev, from: me.dev });
+              if (peers?.devices(acct).size) tellPeers({ t: 'nudge', acct, topic: ctrl.topic, ...rev, from: me.dev });
               return;
             }
             case 'signal': {
               if (typeof ctrl.to !== 'string' || typeof ctrl.data !== 'string' || Buffer.byteLength(ctrl.data) > MAX_SIGNAL_BYTES) return;
               if (ctrl.to === me.dev) return;
               for (const m of members()?.values() ?? []) if (m.dev === ctrl.to) safeSend(m.socket, { type: 'signal', from: me.dev, data: ctrl.data });
+              if (peers?.devices(acct).has(ctrl.to)) tellPeers({ t: 'signal', acct, to: ctrl.to, from: me.dev, data: ctrl.data });
               return;
             }
             default:
@@ -887,11 +1162,59 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
           clearTimeout(me.timer);
           const group = members();
           group?.delete(socket);
-          if (group && !online(group, me.dev)) others((m) => safeSend(m.socket, { type: 'presence', dev: me!.dev, kind: me!.kind, online: false }));
+          if (group && !online(group, me.dev)) {
+            tellPeers({ t: 'dev', acct, dev: me.dev, kind: me.kind, online: false });
+            if (!peers?.devices(acct).has(me.dev)) toAccount(acct, me.dev, { type: 'presence', dev: me.dev, kind: me.kind, online: false });
+          }
           if (group?.size === 0) accounts.delete(acct);
         });
       });
     });
+  }
+
+  // The other machines of this relay (peers.ts).
+  const peers = opts.peers ? new Peers(opts.peers, {
+    device: (acct, dev, kind, on) => {
+      // Still, or already, online through this machine or a third one: no news.
+      if (online(accounts.get(acct) ?? new Map(), dev) || (!on && peers!.devices(acct).has(dev))) return;
+      toAccount(acct, dev, { type: 'presence', dev, kind, online: on });
+    },
+    nudge: ({ acct, topic, rev, from }) => toAccount(acct, from, { type: 'nudge', topic, ...(rev === undefined ? {} : { rev }), from }),
+    signal: ({ acct, to, from, data }) => {
+      for (const m of accounts.get(acct)?.values() ?? []) if (m.dev === to) safeSend(m.socket, { type: 'signal', from, data });
+    },
+    // The machines lost each other for a while and the computer came back on the other one: phones waiting here dial again and are taken there.
+    agentElsewhere: (code) => {
+      const r = rooms.get(code);
+      if (!r?.keyHash || r.agent) return;
+      rooms.delete(code);
+      for (const c of r.clients.values()) c.close(1012, 'room moved');
+      publish(code);
+    },
+  }) : null;
+  if (opts.peers) {
+    const want = sha256(`Bearer ${opts.peers.secret}`);
+    app.register(async () => {
+      app.get('/peer', {
+        websocket: true,
+        preValidation: async (req, reply) => {
+          // Fly's proxy names the client on everything from outside; the machines dial each other directly.
+          if (req.headers['fly-client-ip'] || !hashEq(sha256(req.headers.authorization ?? ''), want)) return reply.code(404).send({ error: 'not found' });
+        },
+      }, (socket: any) => {
+        watch(socket);
+        safeSend(socket, {
+          t: 'state',
+          rooms: [...rooms.keys()].flatMap((code) => { const f = facts(code); return f ? [[code, f]] : []; }),
+          accounts: [...accounts].map(([acct, group]) => [acct, [...roster(group)]]),
+        } as PeerMessage);
+        listeners.add(socket);
+        socket.on('close', () => listeners.delete(socket));
+      });
+    });
+    const beat = setInterval(() => tellPeers({ t: 'beat' }), peers!.beatMs);
+    beat.unref();
+    app.addHook('onClose', async () => { clearInterval(beat); peers!.stop(); });
   }
 
   // Internal presence, for the Cloud API only: who of these accounts is online. Content-free:
@@ -911,14 +1234,31 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
       const online: Record<string, string[]> = {};
       for (const acct of asked) {
         if (typeof acct !== 'string' || acct.length === 0 || acct.length > 128) return reply.code(400).send({ error: 'bad acct' });
-        const group = accounts.get(acct);
-        if (!group) continue;
-        const devs = roster(group).map((d) => d.dev);
+        const devs = everyone(acct).map((d) => d.dev);
         if (devs.length) online[acct] = devs;
       }
       return { online };
     });
   }
+
+  // Room presence, for a paired phone: is this room's computer connected right now? The phone asks
+  // while it dials the computer's direct addresses, so an offline computer shows as offline at once
+  // instead of after those dials time out. The credential is the one a client joins the room with
+  // (`relayAuth` of the pairing secret), sent in a header so it stays out of access logs. A room the
+  // relay doesn't hold is offline; a held room with another key is 401, as the socket's close says.
+  // Answers one boolean: no device counts, routes or times.
+  app.get('/room-presence', { preValidation: toRoomsMachine }, async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    const code = (req.query as Record<string, unknown>).room;
+    const key = req.headers['x-nekko-room-key'];
+    if (typeof code !== 'string' || !code || code.length > 256 || typeof key !== 'string' || !key) {
+      return reply.code(400).send({ error: 'room + x-nekko-room-key required' });
+    }
+    const r = rooms.get(code);
+    if (!r?.keyHash) return { online: false };
+    if (!hashEq(r.keyHash, sha256(key))) return reply.code(401).send({ error: 'bad pairing key' });
+    return { online: r.agent !== null };
+  });
 
   // The website's status page (nekkoagent.com/status) reads this from the
   // visitor's browser, so the website may read the answer.
@@ -929,7 +1269,7 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
     return { ok: true, rooms: rooms.size, ...(opts.ticketKey ? { accounts: accounts.size } : {}) };
   });
 
-  return { app, rooms, accounts };
+  return { app, rooms, accounts, peers };
 }
 
 function safeSend(socket: any, obj: unknown) {

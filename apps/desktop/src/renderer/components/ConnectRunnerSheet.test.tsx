@@ -29,10 +29,10 @@ describe('ConnectRunnerSheet', () => {
     const html = body(3, form());
     for (const s of ['1 Install app', '2 Org or repo', '3 How this Mac helps', 'How should this Mac help?', 'Recommended', 'VMs kept ready', 'Apple allows 2 macOS VMs per Mac.', 'Start runner']) expect(html).toContain(s);
     expect(html).not.toContain('You can change this any time.');
-    // Balanced comes first, is picked, and one VM is kept ready.
+    // Balanced comes first, is picked, and no VM is kept ready.
     expect(html.indexOf('Balanced: in the background')).toBeLessThan(html.indexOf('Do not disturb'));
     expect(html).toMatch(/<input type="radio" name="connect-priority" checked=""[^>]*\/><span[^>]*><span[^>]*>Balanced/);
-    expect(html).toMatch(/name="connect-ready-vms" checked=""[^>]*\/>1</);
+    expect(html).toMatch(/name="connect-ready-vms" checked=""[^>]*\/>0</);
     for (const p of ['doNotDisturb', 'balanced', 'runnerFirst'] as const) {
       expect(html).toContain(renderToStaticMarkup(<>{PRIORITY_LABELS[p]}</>));
       expect(html).toContain(renderToStaticMarkup(<>{PRIORITY_DESCRIPTIONS[p]}</>));
@@ -79,10 +79,10 @@ describe('ConnectRunnerSheet', () => {
     const updateRunner = vi.fn(async () => updated);
     const res = await submitConnect(form({ priority: 'runnerFirst' }), { connectRunner, updateRunner, pushToast: vi.fn() });
     expect(connectRunner).toHaveBeenCalledTimes(1);
-    expect(updateRunner).toHaveBeenCalledWith('r1', { priority: 'runnerFirst', readyVms: 1 });
+    expect(updateRunner).toHaveBeenCalledWith('r1', { priority: 'runnerFirst', readyVms: 0 });
     expect(res).toEqual({ view: updated, form: emptyConnectForm() });
 
-    // The defaults (Balanced, one ready VM) are what a new runner already has.
+    // The defaults (Balanced, no ready VM) are what a new runner already has.
     const update2 = vi.fn();
     await submitConnect(form({ priority: 'balanced' }), { connectRunner, updateRunner: update2, pushToast: vi.fn() });
     expect(update2).not.toHaveBeenCalled();

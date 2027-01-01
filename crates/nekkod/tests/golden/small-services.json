@@ -284,9 +284,6 @@
               "x"
             ]
           },
-          "skills": [
-            "s1"
-          ],
           "listed": [
             "cg",
             "lm"
@@ -304,9 +301,6 @@
               "x"
             ]
           },
-          "skills": [
-            "s1"
-          ],
           "listed": [
             "cg",
             "lm"
@@ -323,9 +317,6 @@
             ],
             "lm": []
           },
-          "skills": [
-            "s1"
-          ],
           "listed": [
             "cg",
             "lm"
@@ -352,9 +343,6 @@
               "y"
             ]
           },
-          "skills": [
-            "s1"
-          ],
           "listed": [
             "cg",
             "lm"
@@ -376,42 +364,11 @@
             ],
             "lm": null
           },
-          "skills": [
-            "s1",
-            "s2"
-          ],
           "listed": [
             "cg",
             "lm"
           ],
           "emitted": [
-            {
-              "channel": "skillsUpdated",
-              "payload": {
-                "marketplace": "vaizer",
-                "skills": [
-                  {
-                    "id": "s1",
-                    "name": "s1",
-                    "slug": "s1",
-                    "category": "c",
-                    "description": "s1",
-                    "tier": "community",
-                    "author": "a"
-                  },
-                  {
-                    "id": "s2",
-                    "name": "s2",
-                    "slug": "s2",
-                    "category": "c",
-                    "description": "s2",
-                    "tier": "community",
-                    "author": "a"
-                  }
-                ],
-                "source": "live"
-              }
-            },
             {
               "channel": "modelsUpdated",
               "payload": {
@@ -435,9 +392,6 @@
               "x"
             ]
           },
-          "skills": [
-            "s1"
-          ],
           "listed": [
             "cg",
             "lm"
@@ -455,9 +409,6 @@
               "x"
             ]
           },
-          "skills": [
-            "s2"
-          ],
           "listed": [
             "cg",
             "lm"
@@ -475,8 +426,7 @@
           "run": "tick",
           "settings": {
             "updates": {
-              "modelLists": false,
-              "skills": true
+              "modelLists": false
             }
           },
           "models": {
@@ -487,9 +437,6 @@
               "x"
             ]
           },
-          "skills": [
-            "s2"
-          ],
           "listed": [],
           "emitted": []
         },
@@ -497,8 +444,7 @@
           "run": "tick",
           "settings": {
             "updates": {
-              "modelLists": false,
-              "skills": true
+              "modelLists": false
             }
           },
           "models": {
@@ -506,30 +452,8 @@
               "a"
             ]
           },
-          "skills": [
-            "s3"
-          ],
           "listed": [],
-          "emitted": [
-            {
-              "channel": "skillsUpdated",
-              "payload": {
-                "marketplace": "vaizer",
-                "skills": [
-                  {
-                    "id": "s3",
-                    "name": "s3",
-                    "slug": "s3",
-                    "category": "c",
-                    "description": "s3",
-                    "tier": "community",
-                    "author": "a"
-                  }
-                ],
-                "source": "live"
-              }
-            }
-          ]
+          "emitted": []
         },
         {
           "run": "tick",
@@ -547,9 +471,6 @@
               "x"
             ]
           },
-          "skills": [
-            "s9"
-          ],
           "listed": [
             "cg",
             "lm"
@@ -567,8 +488,7 @@
           "run": "now",
           "settings": {
             "updates": {
-              "modelLists": false,
-              "skills": false
+              "modelLists": false
             }
           },
           "models": {
@@ -581,81 +501,6 @@
               "x"
             ]
           },
-          "skills": [
-            "s3",
-            "s4"
-          ],
-          "listed": [
-            "cg",
-            "lm"
-          ],
-          "emitted": [
-            {
-              "channel": "skillsUpdated",
-              "payload": {
-                "marketplace": "vaizer",
-                "skills": [
-                  {
-                    "id": "s3",
-                    "name": "s3",
-                    "slug": "s3",
-                    "category": "c",
-                    "description": "s3",
-                    "tier": "community",
-                    "author": "a"
-                  },
-                  {
-                    "id": "s4",
-                    "name": "s4",
-                    "slug": "s4",
-                    "category": "c",
-                    "description": "s4",
-                    "tier": "community",
-                    "author": "a"
-                  }
-                ],
-                "source": "live"
-              }
-            },
-            {
-              "channel": "modelsUpdated",
-              "payload": {
-                "providerId": "cg"
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "a failing skills catalog and duplicate ids",
-      "steps": [
-        {
-          "run": "now",
-          "models": {
-            "cg": [
-              "a",
-              "a"
-            ]
-          },
-          "skills": null,
-          "listed": [
-            "cg",
-            "lm"
-          ],
-          "emitted": []
-        },
-        {
-          "run": "now",
-          "models": {
-            "cg": [
-              "a"
-            ]
-          },
-          "skills": [
-            "s1",
-            "s1"
-          ],
           "listed": [
             "cg",
             "lm"
@@ -668,103 +513,6 @@
               }
             }
           ]
-        },
-        {
-          "run": "now",
-          "models": {
-            "cg": [
-              "a",
-              "a"
-            ]
-          },
-          "skills": [
-            "s1"
-          ],
-          "listed": [
-            "cg",
-            "lm"
-          ],
-          "emitted": [
-            {
-              "channel": "skillsUpdated",
-              "payload": {
-                "marketplace": "vaizer",
-                "skills": [
-                  {
-                    "id": "s1",
-                    "name": "s1",
-                    "slug": "s1",
-                    "category": "c",
-                    "description": "s1",
-                    "tier": "community",
-                    "author": "a"
-                  }
-                ],
-                "source": "live"
-              }
-            },
-            {
-              "channel": "modelsUpdated",
-              "payload": {
-                "providerId": "cg"
-              }
-            }
-          ]
-        },
-        {
-          "run": "now",
-          "models": {
-            "cg": null
-          },
-          "skills": null,
-          "listed": [
-            "cg",
-            "lm"
-          ],
-          "emitted": []
-        },
-        {
-          "run": "now",
-          "models": {
-            "cg": [
-              "a"
-            ]
-          },
-          "skills": [],
-          "listed": [
-            "cg",
-            "lm"
-          ],
-          "emitted": [
-            {
-              "channel": "skillsUpdated",
-              "payload": {
-                "marketplace": "vaizer",
-                "skills": [],
-                "source": "live"
-              }
-            },
-            {
-              "channel": "modelsUpdated",
-              "payload": {
-                "providerId": "cg"
-              }
-            }
-          ]
-        },
-        {
-          "run": "now",
-          "models": {
-            "cg": [
-              "a"
-            ]
-          },
-          "skills": [],
-          "listed": [
-            "cg",
-            "lm"
-          ],
-          "emitted": []
         }
       ]
     },

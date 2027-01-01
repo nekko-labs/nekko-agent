@@ -2,15 +2,12 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Use layout-evidence-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Use layout-evidence-integration.cjs');
 const before = process.env.NEKKO_BEFORE === '1';
-app.setPath('userData', path.join(out, 'profile'));
-app.setPath('sessionData', path.join(out, 'profile'));
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+useProfile(app, out, { sessionData: true });
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ title: 'Retry progress isolated verification', width: 1280, height: 1000, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -10000, y: -10000, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   const report = { checks: [], errors: [], captures: [] };
   win.on('show', () => report.errors.push('Window shown'));
@@ -29,7 +26,7 @@ app.whenReady().then(async () => {
     for (let n = 0; n < 60 && !await run('!!window.layoutFixture'); n++) await sleep(100);
     await run('layoutFixture.showRetry()'); await sleep(700);
     await check(`document.body.innerText.includes('Completed the first step before interruption.')`, 'Interrupted work visible before retry');
-    await run(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Retry').click()`); await sleep(400);
+    await run(`Array.from(document.querySelectorAll('button')).find(b=>/^(Retry|Continue)$/.test(b.textContent.trim())).click()`); await sleep(400);
     await check(`layoutFixture.lastSend?.resume === true && layoutFixture.lastSend.text === ''`, 'Retry sends resume without another user prompt');
     if (!before) await check(`document.body.innerText.includes('Completed the first step before interruption.')`, 'Retry retains interrupted work before the first token');
     await capture('retry-1280');

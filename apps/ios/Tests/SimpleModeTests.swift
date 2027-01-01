@@ -87,13 +87,19 @@ final class SimpleModeTests: XCTestCase {
     }
 
     func testStepsSummaryText() {
-        XCTAssertEqual(StepFold.summary(steps: 4, thought: true, running: false), "Took 4 steps")
-        XCTAssertEqual(StepFold.summary(steps: 1, thought: false, running: false), "Took 1 step")
-        XCTAssertEqual(StepFold.summary(steps: 4, thought: false, running: false, seconds: 12), "Took 4 steps · 12s")
-        XCTAssertEqual(StepFold.summary(steps: 0, thought: true, running: false), "Thought it through")
-        XCTAssertEqual(StepFold.summary(steps: 2, thought: false, running: true), "Working · 2 steps so far")
-        XCTAssertEqual(StepFold.summary(steps: 1, thought: false, running: true, seconds: 5), "Working · 1 step so far")
-        XCTAssertEqual(StepFold.summary(steps: 0, thought: true, running: true), "Working")
+        XCTAssertEqual(StepFold(steps: 1, thought: false, state: .completed).text, "Completed 1 task")
+        XCTAssertEqual(StepFold(steps: 4, thought: true, state: .completed).text, "Completed 4 tasks")
+        XCTAssertEqual(StepFold(steps: 4, thought: false, state: .completed, wallMs: 12000).text, "Completed 4 tasks · 12s")
+        XCTAssertEqual(StepFold(steps: 4, thought: false, state: .settled, wallMs: 12000).text, "Finished 4 steps · 12s")
+        XCTAssertEqual(StepFold(steps: 1, thought: false, state: .wasWorking, wallMs: 12000).text, "Was working · 1 step so far")
+        XCTAssertEqual(StepFold(steps: 3, thought: false, state: .stopped).text, "Stopped after 3 steps")
+        XCTAssertEqual(StepFold(steps: 0, thought: true, state: .settled).text, "Thought it through")
+        XCTAssertEqual(StepFold(steps: 0, thought: false, state: .settled, note: "Reading the test first.").text, "Reading the test first.")
+        XCTAssertEqual(StepFold(steps: 2, thought: false, state: .working).text, "Working · 2 steps so far")
+        XCTAssertEqual(StepFold(steps: 1, thought: false, state: .working, wallMs: 5000).text, "Working · 1 step so far")
+        XCTAssertEqual(StepFold(steps: 0, thought: true, state: .working).text, "Working")
+        XCTAssertEqual(StepFold(steps: 1, thought: false, state: .waiting, note: "Trying a tool").text, "Needs you")
+        XCTAssertEqual(StepFold(steps: 1, thought: false, state: .compacting, note: "Trying a tool").text, "Compacting context")
     }
 
     func testFoldingPutsOneSummaryPerTurnAndOpensInPlace() {
@@ -108,15 +114,43 @@ final class SimpleModeTests: XCTestCase {
         ]
         let folded = TranscriptRow.folded(rows, open: [])
         XCTAssertEqual(folded.map(\.id), ["u1", "steps-u1", "a1", "a2", "u2", "a3"])
-        if case .summary(_, let steps, let thought, let running) = folded[1] {
-            XCTAssertEqual(steps, 2); XCTAssertTrue(thought); XCTAssertFalse(running)
+        if case .summary(_, let status) = folded[1] {
+            XCTAssertEqual(status.steps, 2); XCTAssertTrue(status.thought); XCTAssertEqual(status.state, .settled)
         } else { XCTFail("the summary sits where the first step was") }
         if case .row(_, let reasoning) = folded[2] { XCTAssertFalse(reasoning, "folded turns keep reasoning out of sight") }
         let open = TranscriptRow.folded(rows, open: ["u1"])
         XCTAssertEqual(open.map(\.id), ["u1", "steps-u1", "a1", "t1", "t2", "a2", "u2", "a3"])
         if case .row(_, let reasoning) = open[2] { XCTAssertTrue(reasoning) }
-        let live = TranscriptRow.folded(Array(rows.prefix(4)), open: [], running: true)
-        if case .summary(_, _, _, let running) = live[1] { XCTAssertTrue(running) } else { XCTFail() }
+        let live = TranscriptRow.folded(Array(rows.prefix(4)), open: [], live: LiveTurn(running: true))
+        if case .summary(_, let status) = live[1] { XCTAssertEqual(status.state, .working) } else { XCTFail() }
+
+        // The approach line opens with the steps; a turn with nothing folded keeps it under the prompt.
+        let direct = TurnStrategy.from(["tools": "list", "orchestration": "direct"])!
+        let strategies = ["u1": direct, "u2": direct]
+        XCTAssertEqual(TranscriptRow.folded(rows, open: [], strategies: strategies).map(\.id),
+                       ["u1", "steps-u1", "a1", "a2", "u2", "turn-strategy-u2", "a3"])
+        XCTAssertEqual(TranscriptRow.folded(rows, open: ["u1"], strategies: strategies).map(\.id),
+                       ["u1", "steps-u1", "turn-strategy-u1", "a1", "t1", "t2", "a2", "u2", "turn-strategy-u2", "a3"])
+    }
+
+    func testProgressNotesFoldIntoTheTurnLineWhichSaysTheLatest() {
+        func note(_ id: String, _ text: String) -> TranscriptRow { .block(.assistant(id: id, text: text, reasoning: nil, streaming: false, interrupted: false)) }
+        let rows: [TranscriptRow] = [
+            .block(.user(id: "u1", text: "Fix it", at: nil, images: 0)),
+            note("n1", "Reading the test first."),
+            .block(.tool(id: "t1", name: "read", label: "Read", status: .ok, output: nil, input: [:])),
+            note("n2", "**Running** the suite now.\nIt takes a minute."),
+        ]
+        let voices: [String: Voice] = ["n1": .working, "n2": .working]
+        let live = TranscriptRow.folded(rows, open: [], live: LiveTurn(running: true), voices: voices)
+        XCTAssertEqual(live.map(\.id), ["u1", "steps-u1"], "no row per note: the one line holds them")
+        guard case .summary(_, let liveStatus) = live[1] else { return XCTFail() }
+        XCTAssertEqual(liveStatus.text, "Running the suite now.")
+        let open = TranscriptRow.folded(rows, open: ["u1"], live: LiveTurn(running: true), voices: voices)
+        XCTAssertEqual(open.map(\.id), ["u1", "steps-u1", "n1", "t1", "n2"], "opened, every note shows")
+        let done = TranscriptRow.folded(rows, open: [], voices: voices)
+        guard case .summary(_, let settledStatus) = done[1] else { return XCTFail() }
+        XCTAssertEqual(settledStatus.text, "Finished 1 step")
     }
 
     func testAWakeUpIsAStepOfItsTurn() {
@@ -128,7 +162,7 @@ final class SimpleModeTests: XCTestCase {
         ]
         let folded = TranscriptRow.folded(rows, open: [])
         XCTAssertEqual(folded.map(\.id), ["u1", "steps-u1", "a1"])
-        if case .summary(_, let steps, _, _) = folded[1] { XCTAssertEqual(steps, 2) } else { XCTFail() }
+        if case .summary(_, let status) = folded[1] { XCTAssertEqual(status.steps, 2) } else { XCTFail() }
     }
 
     func testUnknownIdsAlwaysShow() {
@@ -167,11 +201,33 @@ final class SimpleModeTests: XCTestCase {
         XCTAssertEqual(ComputerMenu.online(1, of: 5), "1 of 5 online")
     }
 
+    func testTheEffortSliderShowsADotAtEveryOtherLevel() {
+        XCTAssertEqual(EffortSlider.dots(shown: 2, count: 5), [0, 1, 3, 4], "behind the handle too")
+        XCTAssertEqual(EffortSlider.dots(shown: 4, count: 5), [0, 1, 2, 3])
+        XCTAssertEqual(EffortSlider.dots(shown: 1, count: 2), [0])
+        XCTAssertEqual(EffortSlider.dots(shown: nil, count: 3), [0, 1, 2], "computer default has no handle")
+    }
+
+    func testAReplyWaitsForTheFirstMessageToLand() {
+        XCTAssertFalse(ChatStart.showsChat(starting: true, landed: false, arrived: true), "a fast reply waits for the bubble")
+        XCTAssertFalse(ChatStart.showsChat(starting: true, landed: true, arrived: false))
+        XCTAssertTrue(ChatStart.showsChat(starting: true, landed: true, arrived: true))
+        XCTAssertTrue(ChatStart.showsChat(starting: false, landed: false, arrived: false), "any other chat shows at once")
+    }
+
+    func testTheNewestLineRestsPastTheMiddleAndACardLeavesItThere() {
+        let chat = CGRect(x: 0, y: 0, width: 400, height: 800)
+        XCTAssertEqual(ReadingLine.tail(floor: 700, chat: chat), 220, accuracy: 0.01, "the line is at 480")
+        XCTAssertEqual(520 - ReadingLine.tail(floor: 520, chat: chat), 480, accuracy: 0.01, "a card that fits moves nothing")
+        XCTAssertEqual(ReadingLine.tail(floor: 300, chat: chat), ReadingLine.least, "the keyboard: just over the box")
+        XCTAssertEqual(ReadingLine.tail(floor: 700, chat: .zero), ReadingLine.least, "not measured yet")
+    }
+
     func testTheEffortSliderSnapsToTheNearestLevel() {
         // Four levels on a 200 pt bar: a column of 50 pt each, the stop in its middle.
-        XCTAssertEqual(EffortSlider.x(0, count: 4, width: 200), 25)
-        XCTAssertEqual(EffortSlider.x(3, count: 4, width: 200), 175)
-        XCTAssertEqual(EffortSlider.x(nil, count: 4, width: 200), 100, "no level sits in the middle")
+        XCTAssertEqual(EffortSlider.x(0, count: 4, width: 200), 2, "the first stop is half the handle in")
+        XCTAssertEqual(EffortSlider.x(3, count: 4, width: 200), 198)
+        XCTAssertEqual(EffortSlider.x(0, count: 1, width: 200), 2)
         XCTAssertEqual(EffortSlider.index(at: 0, count: 4, width: 200), 0)
         XCTAssertEqual(EffortSlider.index(at: 74, count: 4, width: 200), 1)
         XCTAssertEqual(EffortSlider.index(at: 199, count: 4, width: 200), 3)

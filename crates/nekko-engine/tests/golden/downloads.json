@@ -1195,18 +1195,18 @@
         "addedAt": 0,
         "modality": "image"
       },
-      "set": "null",
+      "set": "{\"id\":\"flux2-dev\",\"label\":\"FLUX.2 dev\",\"manualSetup\":true,\"files\":[{\"role\":\"llm\",\"name\":\"Mistral Small 3.2 24B text encoder\"},{\"role\":\"vae\",\"name\":\"FLUX.2 VAE\"}],\"defaults\":{\"steps\":20,\"cfgScale\":1},\"capabilities\":[\"create\"]}",
       "beside": "{}",
       "statuses": [
         {
           "token": null,
-          "status": "null",
-          "plan": "{\"ok\":false,\"message\":\"No known text encoders for FLUX.2 dev. Set their paths in its image settings.\",\"requests\":[]}"
+          "status": "{\"setId\":\"flux2-dev\",\"label\":\"FLUX.2 dev\",\"files\":[{\"role\":\"llm\",\"name\":\"Mistral Small 3.2 24B text encoder\"},{\"role\":\"vae\",\"name\":\"FLUX.2 VAE\"}],\"ready\":false,\"missingBytes\":0,\"defaults\":{\"steps\":20,\"cfgScale\":1},\"capabilities\":[\"create\"],\"manualSetup\":true}",
+          "plan": "{\"ok\":false,\"message\":\"FLUX.2 dev needs manual setup: add Mistral Small 3.2 24B text encoder and FLUX.2 VAE and set their paths in image settings.\",\"requests\":[]}"
         },
         {
           "token": "hf_token",
-          "status": "null",
-          "plan": "{\"ok\":false,\"message\":\"No known text encoders for FLUX.2 dev. Set their paths in its image settings.\",\"requests\":[]}"
+          "status": "{\"setId\":\"flux2-dev\",\"label\":\"FLUX.2 dev\",\"files\":[{\"role\":\"llm\",\"name\":\"Mistral Small 3.2 24B text encoder\"},{\"role\":\"vae\",\"name\":\"FLUX.2 VAE\"}],\"ready\":false,\"missingBytes\":0,\"defaults\":{\"steps\":20,\"cfgScale\":1},\"capabilities\":[\"create\"],\"manualSetup\":true}",
+          "plan": "{\"ok\":false,\"message\":\"FLUX.2 dev needs manual setup: add Mistral Small 3.2 24B text encoder and FLUX.2 VAE and set their paths in image settings.\",\"requests\":[]}"
         }
       ]
     },

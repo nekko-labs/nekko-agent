@@ -9,7 +9,7 @@
 
 use serde_json::Value;
 
-pub use nekko_js::{len16, nullish, slice16, trim, truthy};
+pub use nekko_js::{len16, nullish, slice16, truthy};
 
 /// `String(x)` for a JSON field; `None` is `undefined`.
 pub fn to_string(v: Option<&Value>) -> String {

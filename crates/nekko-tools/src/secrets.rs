@@ -13,6 +13,10 @@ use std::sync::{Mutex, PoisonError};
 /// output: a two-letter value would blank out ordinary words.
 pub const MIN_REDACTED_LEN: usize = 4;
 
+/// A line of a multi-line value shorter than this is not hunted for on its
+/// own: a key file's body lines are long, and its short last line could be a word.
+pub const MIN_REDACTED_LINE_LEN: usize = 16;
+
 /// The longest value accepted: a long PEM key fits, a pasted file does not.
 pub const MAX_SECRET_LEN: usize = 16 * 1024;
 
@@ -62,6 +66,16 @@ impl Secrets {
         Ok(())
     }
 
+    /// Hunt for `value` in output without making it a command's variable: a
+    /// secure run card's field, which has its own size limit.
+    pub(crate) fn watch(&self, name: &str, value: &str) {
+        let value = value.trim();
+        if !value.is_empty() {
+            let mut list = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            list.push((name.to_string(), value.to_string()));
+        }
+    }
+
     pub fn names(&self) -> Vec<String> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner).iter().map(|(n, _)| n.clone()).collect()
     }
@@ -76,9 +90,10 @@ impl Secrets {
         list.iter().map(|(n, v)| (n.clone(), Some(v.clone()))).collect()
     }
 
-    /// `text` with every secret's value, as written and percent-encoded,
-    /// replaced by `[secret NAME]`. Longest values first, so a value that
-    /// contains another is replaced whole.
+    /// `text` with every secret's value, as written, percent-encoded and as
+    /// JSON writes it, replaced by `[secret NAME]`. Each long line of a
+    /// multi-line value (a key file) counts too, since tools indent, number and
+    /// cut files. Longest first, so a value that contains another is replaced whole.
     pub fn redact(&self, text: &str) -> String {
         let list = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         if list.is_empty() {
@@ -90,6 +105,15 @@ impl Secrets {
             let encoded = percent_encode(value);
             if encoded != *value {
                 needles.push((encoded, mark.clone()));
+            }
+            let json = json_escape(value);
+            if json != *value {
+                needles.push((json, mark.clone()));
+            }
+            if value.contains('\n') {
+                let lines =
+                    value.lines().map(str::trim).filter(|l| l.len() >= MIN_REDACTED_LINE_LEN && !is_pem_label(l));
+                needles.extend(lines.map(|l| (l.to_string(), mark.clone())));
             }
             needles.push((value.clone(), mark));
         }
@@ -106,7 +130,7 @@ impl Secrets {
     /// The longest value hunted for in output, as [`Secrets::redact`] sees it.
     fn longest(&self) -> usize {
         let list = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        list.iter().map(|(_, v)| percent_encode(v).len().max(v.len())).max().unwrap_or(0)
+        list.iter().map(|(_, v)| percent_encode(v).len().max(json_escape(v).len()).max(v.len())).max().unwrap_or(0)
     }
 }
 
@@ -121,6 +145,18 @@ fn percent_encode(value: &str) -> String {
         }
     }
     out
+}
+
+/// The value as the inside of a JSON string: how a tool that prints JSON shows
+/// a key file's line breaks.
+fn json_escape(value: &str) -> String {
+    let quoted = serde_json::Value::from(value).to_string();
+    quoted[1..quoted.len() - 1].to_string()
+}
+
+/// `-----BEGIN PRIVATE KEY-----` and its like: public words, in every key file.
+fn is_pem_label(line: &str) -> bool {
+    line.starts_with("-----") && line.ends_with("-----")
 }
 
 /// Redacts a stream that arrives in chunks (a command's output, as it is
@@ -239,6 +275,37 @@ mod tests {
         }
         shown.push_str(&r.finish());
         assert_eq!(shown, "export [secret TOKEN] and é more\n");
+    }
+
+    // Shaped like a downloaded .p8 key; not a real one.
+    const KEY: &str = "-----BEGIN PRIVATE KEY-----\nZmFrZWtleWxpbmVvbmVmb3J0ZXN0cw\nZmFrZWtleWxpbmV0d29mb3J0ZXN0cw\nAbCd\n-----END PRIVATE KEY-----";
+
+    #[test]
+    fn a_key_file_keeps_its_line_breaks_and_is_caught_whole_or_by_line() {
+        let s = with(&[("KEY", &format!("{KEY}\n"))]);
+        assert_eq!(s.env(), vec![("KEY".to_string(), Some(KEY.to_string()))]);
+        assert_eq!(s.redact(&format!("got {KEY} end")), "got [secret KEY] end");
+        // As JSON prints it.
+        let json = serde_json::json!({ "key": KEY }).to_string();
+        assert_eq!(s.redact(&json), r#"{"key":"[secret KEY]"}"#);
+        // Indented, or a part of it: no body line is left, and the public label stays readable.
+        let indented = KEY.lines().map(|l| format!("    {l}\n")).collect::<String>();
+        let out = s.redact(&indented);
+        assert!(!out.contains("ZmFrZWtl"), "{out}");
+        assert!(out.contains("-----BEGIN PRIVATE KEY-----"), "{out}");
+        assert_eq!(s.redact("AbCd is a word"), "AbCd is a word");
+    }
+
+    #[test]
+    fn a_key_file_split_across_chunks_never_shows_a_body_line() {
+        let s = with(&[("KEY", KEY)]);
+        let r = StreamRedactor::new(&s);
+        let mut shown = String::new();
+        for chunk in format!("$ cat key\n{KEY}\ndone\n").as_bytes().chunks(7) {
+            shown.push_str(&r.push(std::str::from_utf8(chunk).unwrap()));
+        }
+        shown.push_str(&r.finish());
+        assert!(!shown.contains("ZmFr") && shown.starts_with("$ cat key\n") && shown.ends_with("done\n"), "{shown}");
     }
 
     #[test]

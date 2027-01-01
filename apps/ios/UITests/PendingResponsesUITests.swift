@@ -61,7 +61,11 @@ final class PendingResponsesUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts[question ? "Destination: Releases" : "Allow mcp__slack__post_message"].exists)
         checkCalls(app, attempts: 0, accepted: 0)
 
+        let reconnectsBefore = reconnects(app)
         retry.tap()
+        // Retry dials again, so a tap that reached the button shows as one more reconnect. Cancel still existing
+        // would say the same of a tap that landed on something else (#2965).
+        guard waitForReconnects(app, atLeast: reconnectsBefore + 1) else { return }
         guard require(cancel, "An offline retry keeps the unsent response") else { return }
         checkCalls(app, attempts: 0, accepted: 0)
         attach(app, "response-\(name)-offline-retry")
@@ -103,6 +107,29 @@ final class PendingResponsesUITests: XCTestCase {
         app.buttons["securityEvidence.success"].tap()
         XCTAssertTrue(wait { app.staticTexts["securityEvidence.status"].label == "Link: online" })
         checkCalls(app, attempts: 3, accepted: 1)
+    }
+
+    /// Retry is reported where it is drawn, and a tap on the drawn button presses it (#5963). XCUITest taps
+    /// the reported place, so a wrong report can pass `retry.tap()` while a finger on the button does nothing.
+    func testRetryIsWhereItIsDrawn() {
+        let app = launch(question: false)
+        defer { app.terminate() }
+        let submit = app.buttons["Allow"], retry = app.buttons["response.retry"]
+        guard require(submit, "The real approval card loads") else { return }
+        XCTAssertTrue(wait { app.staticTexts["securityEvidence.status"].label == "Link: offline" })
+        submit.tap()
+        guard require(retry, "An offline response offers Retry") else { return }
+        let before = reconnects(app)
+        app.buttons["securityEvidence.inspect"].tap()
+        let drawn = app.staticTexts["securityEvidence.drawnRetry"].label
+            .replacingOccurrences(of: "Retry drawn: ", with: "").split(separator: " ").compactMap { Double($0) }
+        guard drawn.count == 4 else { return XCTFail("Retry's drawn place was not read: \(drawn)") }
+        let reported = retry.frame
+        XCTAssertEqual(reported.midY, drawn[1] + drawn[3] / 2, accuracy: 4, "Retry is reported at \(reported) but drawn at \(drawn)")
+        XCTAssertEqual(reported.midX, drawn[0] + drawn[2] / 2, accuracy: 4, "Retry is reported at \(reported) but drawn at \(drawn)")
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: drawn[0] + drawn[2] / 2, dy: drawn[1] + drawn[3] / 2)).tap()
+        XCTAssertTrue(wait { self.reconnects(app) > before }, "A tap on the drawn Retry did not press it; reported \(reported), drawn \(drawn)")
     }
 
     private func submitResponse(_ app: XCUIApplication, question: Bool, submit: XCUIElement) {
@@ -150,7 +177,23 @@ final class PendingResponsesUITests: XCTestCase {
             app.buttons["securityEvidence.inspect"].tap()
             return app.staticTexts["securityEvidence.calls"].label == "Calls: \(attempts); accepted: \(accepted)"
         }
-        XCTAssertTrue(found, "Retry must dispatch exactly once")
+        XCTAssertTrue(found, "Retry must dispatch exactly once; last read \(app.staticTexts["securityEvidence.calls"].label), wanted Calls: \(attempts); accepted: \(accepted)")
+        return found
+    }
+
+    private func reconnects(_ app: XCUIApplication) -> Int {
+        app.buttons["securityEvidence.inspect"].tap()
+        let label = app.staticTexts["securityEvidence.reconnects"].label
+        return Int(label.replacingOccurrences(of: "Reconnects: ", with: "")) ?? -1
+    }
+
+    private func waitForReconnects(_ app: XCUIApplication, atLeast: Int) -> Bool {
+        var last = -1
+        let found = wait {
+            last = self.reconnects(app)
+            return last >= atLeast
+        }
+        XCTAssertTrue(found, "Retry's tap did not reach the button: Reconnects \(last), wanted at least \(atLeast); Retry reported at \(app.buttons["response.retry"].frame)")
         return found
     }
 

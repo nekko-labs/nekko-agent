@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SIMPLE_ITEMS, agentMonitorRelevant, localModelHost, localModelRunning, migrateModeChoices, parseSimpleChoices, pieceChoice, pieceOn, simpleAreas, simpleOptions, simpleShown, simpleVisibility } from './simple-mode.js';
 
 const item = (id: string) => SIMPLE_ITEMS.find((i) => i.id === id)!;
-const desktop = SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop'));
+const desktop = SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop') && !i.fixed);
 const everything = { localModel: true, changes: true, pr: true, agents: true, computers: true, runners: true };
 
 describe('what shows', () => {
@@ -12,13 +12,13 @@ describe('what shows', () => {
 
   it('shows only the everyday pieces when nothing is going on', () => {
     const shown = SIMPLE_ITEMS.filter((i) => simpleShown(i.id)).map((i) => i.id);
-    expect(shown).toEqual(['model', 'effort', 'asks', 'context']);
+    expect(shown).toEqual(['model', 'effort', 'asks', 'context', 'context-count']);
   });
 
   it('a hidden piece stays hidden whatever is going on, and a shown one shows', () => {
-    expect(simpleShown('cost', {}, everything)).toBe(false);
-    expect(simpleShown('cost', { cost: 'show' })).toBe(true);
-    expect(simpleShown('model', { model: 'hide' })).toBe(false);
+    expect(simpleShown('stats', {}, everything)).toBe(false);
+    expect(simpleShown('stats', { stats: 'show' })).toBe(true);
+    expect(simpleShown('computers', { computers: 'hide' }, everything)).toBe(false);
   });
 
   it('waits for its condition when contextual, and Show pins it on', () => {
@@ -82,13 +82,12 @@ describe('what shows', () => {
 describe('carrying Simple and Detailed over', () => {
   /** What Simple or Detailed put on screen before, with the old rules. */
   const before = (expert: boolean, old: Record<string, string>, id: string, ctx: Record<string, boolean>) => {
-    const detailedOnly = ['worktree', 'logs', 'agent-monitor', 'cost', 'mode', 'privacy', 'tools', 'internet', 'thinking', 'stats', 'cardmeta', 'ci', 'engine', 'set-tools'];
+    const detailedOnly = ['worktree', 'logs', 'agent-monitor', 'cost', 'privacy', 'tools', 'internet', 'thinking', 'stats', 'cardmeta', 'ci', 'engine'];
     const it = item(id);
     const v = old[id] ?? (detailedOnly.includes(id) ? 'expert' : it.id === 'hardware' ? 'auto' : 'show');
     if (v === 'hide' || (it.needs && !ctx[it.needs])) return false;
     const relevant = !!it.when && !!ctx[it.when];
     if (v === 'auto') return relevant;
-    if (id === 'suggest') return expert && v === 'show';
     return v === 'show' || expert || relevant;
   };
 
@@ -96,21 +95,27 @@ describe('carrying Simple and Detailed over', () => {
     it(`keeps every screen the same from ${expert ? 'Detailed' : 'Simple'} with ${JSON.stringify(old)}`, () => {
       const next = migrateModeChoices(expert, JSON.stringify(old));
       for (const ctx of [{}, everything, { agents: true }, { runners: true }, { localModel: true, changes: true }] as Array<Record<string, boolean>>) {
-        for (const i of desktop.filter((d) => !['change-lines', 'context-count'].includes(d.id))) {
+        for (const i of desktop.filter((d) => !['change-lines', 'context-count', 'statusbar'].includes(d.id))) {
           expect([i.id, simpleShown(i.id, next, ctx)]).toEqual([i.id, before(expert, old, i.id, ctx)]);
         }
       }
     });
   }
 
-  it('keeps Detailed\'s line counts and usage numbers for Detailed only', () => {
-    expect(migrateModeChoices(true, null)).toMatchObject({ 'change-lines': 'show', 'context-count': 'show' });
-    expect(migrateModeChoices(false, null)).not.toHaveProperty('context-count');
+  it('never turns the status bar on: neither mode had it', () => {
+    for (const expert of [false, true]) expect(migrateModeChoices(expert, null)).not.toHaveProperty('statusbar');
+    expect(simpleShown('statusbar', migrateModeChoices(true, null), everything)).toBe(false);
+    expect(item('statusbar')).toMatchObject({ default: 'hide', platforms: ['desktop'] });
   });
 
-  it('keeps prompt suggestions for Detailed, which drew them, and not for Simple, which never did', () => {
-    expect(simpleShown('suggest', migrateModeChoices(true, null))).toBe(true);
-    expect(simpleShown('suggest', migrateModeChoices(false, null))).toBe(false);
+  it('keeps Detailed\'s line counts for Detailed only', () => {
+    expect(migrateModeChoices(true, null)).toMatchObject({ 'change-lines': 'show' });
+    expect(migrateModeChoices(false, null)).not.toHaveProperty('change-lines');
+  });
+
+  it('always shows the usage numbers, whatever an older build saved', () => {
+    expect(simpleShown('context-count')).toBe(true);
+    expect(simpleShown('context-count', { 'context-count': 'hide' })).toBe(true);
   });
 
   it('comes to the defaults from a fresh Simple', () => {
@@ -140,5 +145,20 @@ describe('relevance checks', () => {
     expect(agentMonitorRelevant({ runningSubAgents: 0, backgroundTasks: 0 })).toBe(false);
     expect(agentMonitorRelevant({ runningSubAgents: 1, backgroundTasks: 0 })).toBe(true);
     expect(agentMonitorRelevant({ runningSubAgents: 0, backgroundTasks: 2 })).toBe(true);
+  });
+});
+
+describe('the message box is fixed on the desktop', () => {
+  const fixed = SIMPLE_ITEMS.filter((i) => i.fixed);
+  it('ignores a saved choice and keeps the default', () => {
+    expect(fixed.length).toBe(8);
+    for (const i of fixed) expect(simpleVisibility(i.id, { [i.id]: i.default === 'show' ? 'hide' : 'show' })).toBe(i.default);
+    expect(simpleShown('model', { model: 'hide' })).toBe(true);
+    expect(simpleShown('cost', { cost: 'show' })).toBe(false);
+  });
+  it('is not listed in Settings on the desktop, and still is on phones that share the id', () => {
+    const ids = simpleAreas('desktop').flatMap((a) => a.items.map((i) => i.id));
+    for (const i of fixed) expect(ids).not.toContain(i.id);
+    expect(simpleAreas('phone').flatMap((a) => a.items.map((i) => i.id))).toContain('model');
   });
 });

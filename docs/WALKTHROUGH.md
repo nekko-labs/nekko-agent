@@ -76,7 +76,7 @@ model servers are first-class, not an afterthought.
 
 > Tip: set a default provider + model in Settings so new chats start ready to go.
 
-> Can't find a setting? Click the search icon at the right of the **Appearance** heading in Settings and type a word such as "prompt". A second after you stop typing (or straight away when you press Enter) the page scrolls to the first match and highlights it. Use the up/down arrows (or the arrow keys) to step through the rest, and the X or Esc to close the search.
+> Can't find a setting? Click the search icon at the right of the **Look and layout** heading in Settings and type a word such as "prompt". A second after you stop typing (or straight away when you press Enter) the page scrolls to the first match and highlights it. Use the up/down arrows (or the arrow keys) to step through the rest, and the X or Esc to close the search.
 
 ### Example: connect an LM Studio server
 
@@ -109,9 +109,9 @@ The new-chat screen uses a full diagonal colour gradient with a subtle static gr
 
 Choosing a model in a chat or in **Add window** remembers that model and its provider for the next agent window. Choosing **Auto** remembers Auto, not whichever model it resolves to. Browsing a provider or opening an existing chat does not change this default; existing chats keep their own model choices.
 
-Successful changes to **Mode** settings, including **Effort**, **Permissions**, **Execution** and **Offline**, are remembered for new chats and windows, including windows opened on another screen. New chats keep their own snapshot; changing a default afterwards does not change their choices. Older chats that never saved an effort or approvals choice keep their existing app-default fallback. Folders and task content are never part of these defaults. **Incognito** and **Orchestrate** apply only to the current chat and start off in new chats. Incognito shows in the warning colour while it is on.
+Successful changes to **Mode** settings, including **Effort**, **Permissions**, **Execution** and **Offline**, are remembered for new chats and windows, including windows opened on another screen. New chats keep their own snapshot; changing a default afterwards does not change their choices. Older chats that never saved an effort or approvals choice keep their existing app-default fallback. Folders and task content are never part of these defaults. **Incognito** and **Orchestrate** apply only to the current chat and start off in new chats. Incognito shows in the warning colour while it is on. It keeps the chat out of Nekko's and Claude Code's saved history, but a cloud model's provider still keeps what you send under its own rules; pick a local model to avoid that. Changing folders or the Claude account in an incognito Claude Agent chat can make Claude forget the conversation so far.
 
-The **Mode** button opens the Mode panel. Saved modes run down its left side; the settings sit in three columns: **Environment** (run on your machine or in a Sandbox, and whether edits go to a separate worktree), **Model** (where this chat's models run, and its effort), **Privacy** (Incognito, internet access, folders, approvals, tools, MCP servers and connectors) and **Approach** (orchestration, skills, project rules and memory). Every setting has a line underneath saying what it does. **Tools**, **MCP servers**, **Connectors** and **Skills** open a list out the panel's side.
+The **Mode** button opens the Mode panel. Saved modes run down its left side; the settings sit in three columns: **Environment** (run on your machine or in a Sandbox, whether edits go to a separate worktree, the chat's folders, its memory, and under **Run with every chat** the skills and saved prompts it always carries), **Privacy** (Incognito, Read other chats, internet access, approvals, tools, MCP servers and connectors) and **Approach** (orchestration and code mode). **Tools**, **MCP servers**, **Connectors** and **Skills** open a list out the panel's side.
 
 The **MCP servers** and **Connectors** lists switch each one on or off for this chat and remember the selection for new chats. A server switched off here keeps running for your other chats, and a connector switched off here is simply not read for this chat's context. Neither list can turn on a server that is off in Settings or a service that is not connected; links at the bottom go to those pages. Sub-agents a chat starts inherit its effort, servers and connectors.
 
@@ -128,24 +128,26 @@ Under **Nekko router**, **Models run** sets the same thing by hand as the saved 
 
 Type `/` in the desktop or local web composer to see **Skills** and **Saved prompts** side by side. You can also open **Saved prompts** or **Skills** from the composer’s `+` menu. Picking a saved prompt from `+` adds editable text after your draft without sending it; picking a skill attaches it as a chip. Choose **Save prompt** or **Save as skill** in `/` or `+` to name and edit what you want to reuse without sending the draft. After three similar plain-text sends in the same window, Suggestions offers to save the prompt or let you decline. Incognito chats don't contribute to the count or offer saving.
 
-Under **Approach**, **Skills** holds the work modes: *Default*, *Better review*, *Design* and *Best output*. Picking one changes how the agent works in that chat and brings the matching skills with it (for example Better review applies `/review`, `/security-review` and `/review-council`), so you don't have to remember or type them. A work mode applies to that chat and is remembered for new chats, costs more tokens and time than Default, and never changes Permissions, tools, Offline or Incognito. Rows marked *Coming soon* (Model router under Nekko router, System prompt under Approach) are not available yet.
+Under **Environment**, **Run with every chat**, **Skills** opens a searchable list of your saved skills. Add the ones this chat should always have (they go into its system prompt), and remove them with the X. With nothing typed it shows the five you use most; typing searches all of them. **Open Skills** goes to the Skills page. **Saved prompt** does the same for your saved prompts, adding them to the chat's system prompt. The old work modes (Better review, Design, Best output) are gone: a chat that used one now has the skills it named, and a saved mode that used one simply no longer has it.
 
 **Orchestrate** under **Approach** opts this chat into coordinating work across agents and reviewing their results where delegation is available. It does not change approvals, routing permissions or whether the model uses a tool list or Code mode. Saved modes don’t store or reset it. On iPhone and Android, look in the chat’s model menu under **Run settings → Approach** in Detailed view.
 
-**Project rules** decides how much of a repository's own agent instructions the chat reads:
+**Project rules** decide how much of a repository's own agent instructions the chat reads. The Mode panel no longer has a control for them: every chat reads *Rules*, unless a saved mode you made earlier set *Root files* or *Off*, which it still applies.
 
 - *Rules* (the default): the root `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules` and `GEMINI.md`, plus the rule folders other agent tools use: `.agents/rules`, `.claude/rules`, `.cursor/rules`, `.kiro/steering`, `.windsurf/rules`, `.github/instructions` and `.github/copilot-instructions.md`. A rule that applies everywhere goes into every turn. A rule scoped to some files (Claude's `paths:`, Cursor's `globs:`, Copilot's `applyTo:`, Kiro's `fileMatchPattern:`, Windsurf's `glob` trigger), a rule with only a description, and an `AGENTS.md` in a subfolder are listed in a short **Project rules index** instead; the agent reads one when it works on matching files, and its full text goes in when you attach a matching file. Manual rules are left out until you attach them.
 - *Root files*: only the root files, as before rules folders were read.
 - *Off*: no project guidance at all, for a repository whose instructions you do not trust.
 
-**Memory** decides which of your memory notes the chat reads: *Everything* (global and this chat's folders), *Project* (only the folders') or *Off*. An incognito chat reads no memory notes whatever this says. Sub-agents inherit both settings.
+**Memory**, under **Environment**, decides which of your memory notes the chat reads: *Everything* (global and this chat's folders), *Project* (only the folders') or *Off*. An incognito chat reads no memory notes whatever this says. Sub-agents inherit both settings. **Folders**, beside it, is the same folder picker as the composer's.
+
+**Read other chats**, under **Privacy**, lets the agent search your other saved chats on this computer and read one, for something you discussed or decided before. It is on unless you switch it off for a chat. It reads only what you and the assistant wrote (no tool output or pictures), never an incognito chat, and never a sub-agent's or an automation's. Turning **Incognito** on switches it off for as long as incognito is on; turn incognito off and your choice is back. It is also off in a Sandbox.
 
 
 A successfully completed reply should not retain a stale **Reply interrupted** warning. When the final transcript records successful completion, that terminal record takes precedence over missing older tool bookkeeping. Explicit interruption markers, provider failures, and intentional stops remain visible; the app does not rewrite your transcript to dismiss them.
 
 The left navigation panel curves into its tails about 10px beyond the icon rows, with matching curves at both ends. Opening a wall window reveals the incoming window and slides existing windows aside, without a separate corner-resize animation. Reduced motion disables the wall transitions.
 
-On the Agents wall, the agent, image, and terminal icons with small bottom-right **+** indicators create new windows. A subtle divider separates them from the **Focused** and **Dynamic** view modes. Dynamic uses a lightning bolt icon. For an even grid, turn on **Fixed grid** in **Settings > Appearance > Agents wall** and set Grid rows and Grid columns (1 to 6 each); Single agent and Multi-agent are picked in the **View** menu. These dimensions are remembered when switching layouts. The existing **Ctrl/Cmd+Shift+1**, **2**, and **3** shortcuts still select Focused, Dynamic, and Grid respectively; saved Grid layouts reopen unchanged. In Focused view, **New agent** fades straight into the new chat's prompt; once you send your first message, the composer expands into the full chat. When the wall has no windows left, it switches to Focused and shows that same new-chat prompt (reusing an unused chat if you have one) on a glass composer, so there is always somewhere to type. Focused mode hides the individual window title strip and outer border; Dynamic and Grid retain their window controls. Agents and Monitors use short reversible transitions, disabled with reduced motion. The right-hand dock is headed **Monitors**. Inside a window header, the larger accent-colored **Focus** icon sits immediately beside Minimize and opens that window in Focused view. Minimize removes only the wall window, keeping the chat in the Agent panel. The left navigation keeps its position and tint, with broad curved wings above and below the destinations.
+On the Agents wall, the agent, image, and terminal icons with small bottom-right **+** indicators create new windows. A subtle divider separates them from the **Focused** and **Dynamic** view modes. Dynamic uses a lightning bolt icon. For an even grid, turn on **Fixed grid** in **Settings > Look and layout > Agents page**; it picks its own rows and columns to fit how many windows are open. Single agent and Multi-agent are picked in the **View** menu. The existing **Ctrl/Cmd+Shift+1**, **2**, and **3** shortcuts still select Focused, Dynamic, and Grid respectively; saved Grid layouts reopen unchanged. In Focused view, **New agent** fades straight into the new chat's prompt; once you send your first message, the composer expands into the full chat. When the wall has no windows left, it switches to Focused and shows that same new-chat prompt (reusing an unused chat if you have one) on a glass composer, so there is always somewhere to type. Focused mode hides the individual window title strip and outer border; Dynamic and Grid retain their window controls. Agents and Monitors use short reversible transitions, disabled with reduced motion. The right-hand dock is headed **Monitors**. Inside a window header, the larger accent-colored **Focus** icon sits immediately beside Minimize and opens that window in Focused view. Minimize removes only the wall window, keeping the chat in the Agent panel. The left navigation keeps its position and tint, with broad curved wings above and below the destinations.
 
 The **Chat** tab is the heart of the app. There are no separate "chat", "cowork",
 and "code" modes, it's one thread. Ask a question, or hand off a task and let
@@ -207,7 +209,7 @@ These 2026-10-13 changes are implemented and unit/fixture interaction tested. Ma
 
 Agent titles are semibold so they stand out from their metadata. Each subagent beneath a parent shows its own saved model first, followed by its provider; hover for the full model ID. Clicking a child still opens that child's chat.
 
-The panel shows two children per parent by default. **Show more (N)** reveals the rest with an accordion; **Show less** returns to two. Under **Settings → Customize → Agents wall**, turn on **Always expand subagents** to start lists fully expanded. Turn it off for the two-row default. The setting is saved; individual Show more/Show less choices are temporary and do not change it.
+The panel shows two children per parent by default. **Show more (N)** reveals the rest with an accordion; **Show less** returns to two. Under **Settings → Look and layout → Agents page**, turn on **Always expand subagents** to start lists fully expanded. Turn it off for the two-row default. The setting is saved; individual Show more/Show less choices are temporary and do not change it.
 
 ### Find a chat
 
@@ -221,7 +223,7 @@ Settings has **Show tips**, enabled by default. Your first archived chat highlig
 
 ### Manage local chat history
 
-Settings → General → **Chat history** shows local conversation and command-log storage, plus the number of archived chats. Archived chats are never automatically deleted. At 1 GB or more, a banner suggests clearing old history or opening **Nekko Cloud sync**. Sync is separately opt-in and does not automatically free local space. The measurement excludes models, caches, project files and other app data.
+Settings → Account → **Storage** shows local conversation and command-log storage, plus the number of archived chats. Archived chats are never automatically deleted. At 1 GB or more, a banner suggests clearing old history or opening **Nekko Cloud sync**. Sync is separately opt-in and does not automatically free local space. The measurement excludes models, caches, project files and other app data.
 
 Choose **Today**, **Last week (past 7 days)**, **Older than 2 weeks**, **Older than 1 month**, or **Older than 6 months**, then **Clear history…**. Review the selected range and confirm **Delete permanently**, or cancel without changing anything. This confirmation is always required, even if individual deletion confirmations are disabled. Only archived chats in that last-activity range are removed, together with their command logs. Active and running chats, project files and settings are kept. Today starts at the computer/server's local midnight; month ranges use calendar months. **Refresh storage** updates the measurement after other activity.
 
@@ -304,12 +306,27 @@ In the desktop and Local Web UI message box, multiline code can use a single bac
 ### Diagrams, tables and code in replies
 
 Replies render Markdown: tables, code blocks with a copy button, images, and
-fenced ```` ```mermaid ```` diagrams drawn inline. Hover a diagram for **Copy**
+fenced ```` ```mermaid ```` diagrams drawn directly on the chat background.
+Each diagram starts in **Smart**. Hover or tab to the palette beside Copy and Expand, or tap the palette on iPhone or Android. Choose **Fun** for plum and sunset gradients, **Colorful** to distinguish roles, or **Flat** for solid blocks without shadows. The choice applies to this diagram and its expanded view without changing the source or requesting another reply.
+Hover anywhere over a diagram or tab to its controls for **Copy**
 (the Mermaid source) and **Expand**, which opens it in a full window where the
 mouse wheel zooms, dragging pans, and a double-click resets; Escape or Close
 returns to the chat. The assistant is asked to reach for a diagram when it
 explains a flow or a structure, a table when it compares, and a code block for
 anything you might copy.
+
+### Pick from a reply's suggestions
+
+When a reply offers several independent suggestions (cleanups, follow-ups, a
+plan's optional steps), the agent can list them as choices: a checkbox for each,
+with any it recommends already ticked. Tick the ones you want, add a note if you
+like, and press **Send** (or Enter in the note). Your next message is your picks
+in words, for example "Do these: 1. Remove the unused flag 2. Rename fetchAll",
+then your note. The list then locks and shows what you picked. If you answer in
+your own words instead, it locks with nothing ticked. Ordinary task lists
+(`- [ ]`) in a reply stay plain. This works on desktop and in the Local Web UI;
+the iPhone and Android apps show the choices as a plain list for now. Nekko's own
+agents, Claude Code chats and agent apps such as Codex are all told about it.
 
 ### Photos from the web
 
@@ -326,11 +343,10 @@ original in browser**.
 How it stays safe: the chat never loads a web address itself. Nekko fetches the
 picture for it, only from public websites (never this computer or your home
 network), only real image files (PNG, JPEG, GIF, WebP, AVIF) up to 10 MB, and
-without your cookies or logins. A photo loads by itself only when its address came
-from a search, a page or your own message in this chat. If the agent wrote an
-address out of nowhere, the photo shows a **Load image** button naming the site
-it would contact, so a made-up link cannot quietly send anything from your chat
-to someone else's server.
+without your cookies or logins. As you scroll or reopen a chat, nearby photos load automatically
+if their address came from a search, a page or your own message. GitHub attachment
+images and PR screenshots published through pr-media also load this way. Other
+unverified addresses show the site they would contact. **Load image** loads just one image. Below it, “Automatically load images from this source?” groups **Always load** and **Ignore**. Both choices remember the exact HTTPS host and port across desktop chats on this device. Ignore also blocks verified images. Use **Reset** on a card to restore the default behavior.
 
 ### Plan and capacity at a glance
 
@@ -340,7 +356,7 @@ The context-window gauge is a ring beside the count (`125k / 200k`): green below
 
 The chat's **effort** sits beside the model as a small dial, one notch per level the model takes. Click it for a larger dial and a button per level, or step it with the arrow keys.
 
-**What shows.** Settings > Appearance > What shows has a switch for each piece of a chat (the phones still have Simple and Detailed). The **Hardware strip** adds a strip of dials under the title for CPU, memory, each GPU and VRAM (with temperatures where the machine reports them, and only the monitors switched on in Settings) and how many models the Model Server holds. Click the strip for larger dials and the loaded models, each with where it runs, its context and memory, and a jump to its settings. It shows while a local model runs, and the choice is kept on this computer for every chat.
+**What shows.** Settings > Look and layout > In a chat > What shows has a switch for each piece of a chat (the phones still have Simple and Advanced). The **Hardware strip** adds a strip of dials under the title for CPU, memory, each GPU and VRAM (with temperatures where the machine reports them, and only the monitors switched on in Settings) and how many models the Model Server holds. Click the strip for larger dials and the loaded models, each with where it runs, its context and memory, and a jump to its settings. It shows while a local model runs, and the choice is kept on this computer for every chat.
 
 In Agents, the Hardware panel names each detected GPU and shows its own utilization. Missing readings say Unavailable rather than zero; switching monitoring off says Monitor off. VRAM remains the aggregate memory reading across devices. Where your machine reports them, CPU, Memory and each GPU row also show a temperature at the right of the label, orange from 80°C and red from 90°C. NVIDIA cards report theirs through their driver; Linux reads its hardware sensors; on Windows the CPU reading comes from the ACPI thermal zone, which many desktops do not publish, so it can be missing there.
 
@@ -355,7 +371,7 @@ where it came from:
 - **Guidelines**: `AGENTS.md` / `CLAUDE.md` / `.cursorrules` detected in your
   workspace folders, rules from `.agents/rules`, `.claude/rules`, `.cursor/rules`
   and the other rule folders, and a **Project rules index** of the scoped ones
-  (see Project rules in the Mode panel)
+  (see Project rules above)
 - **Files**: anything you've attached
 - **Memory**: global / per-project notes, as the chat's Memory setting allows
 - **Connectors**: issues, messages, or docs pulled in from Linear/Slack/etc.
@@ -445,6 +461,18 @@ classes, interfaces, types) so the agent and search have a fast map of your code
 - **Search** across the indexed files instantly, or browse the file list with
   per-file symbol counts.
 
+**See what a chat can work in.** Configurations lists the chat's folders and repositories, the main one first.
+Point at one and click × to take it out, or choose **Add or change** to connect more.
+
+**Start every new chat with the same folders.** In that list, click the star beside a
+folder or repository. New chats connect every starred one; the first you starred is the main folder,
+where the agent works. With none starred, a new chat uses the last folder you worked in. A folder this
+computer no longer has is skipped, and a chat with no folder still opens, so you can add one there.
+
+**Continue here**, on a chat that belongs to another computer, copies the conversation into a new chat
+on this computer. It uses this computer's default model, starred folders and saved mode, not the other
+computer's.
+
 ---
 
 ## 7. Memory
@@ -461,14 +489,19 @@ reads none.
 ## 8. Connectors
 
 The **Connectors** tab links external sources so their content can be pulled into
-context. Tokens are stored locally. Connect one, fetch a sample to confirm it
-works, and the results become available to the assistant. The page is grouped by
+context. Watch the status under the service name during setup. **Waiting for you**
+means the next step needs your input. For a connected service, open **Details**
+to see the connection method and any recent check. **Check connection** tries a
+read without saving the results. A failed check keeps your settings so you can
+retry. **Browse resources** lets you choose what to save. The page is grouped by
 kind:
 
 - **Git providers**: GitHub and GitLab.
 - **Project management**: Linear, Jira, Asana, Trello, ClickUp, Todoist, Floop
   and a local tasks file.
-- **Chat and email**: Slack, Discord, Microsoft Teams and Gmail.
+- **Chat and email**: Slack, Discord, Microsoft Teams and Gmail. Where Slack sign-in is
+  available you sign in in the browser and Nekko acts as you there: an automation's posts
+  appear under your name. A bot token still works, and posts as the app instead.
 - **Docs and files**: Google Drive.
 - **Gateways**: [Hypergate](https://hypergate.app), which runs your MCP servers
   behind one endpoint and keeps your API keys in a local vault. **Connect** first
@@ -486,14 +519,14 @@ kind:
 
 **Nekko Agent** is the 8-bit cat that lives at the edge of the window. It waves to say
 hello, peeks in from the side, and **"makes cat biscuits"** (kneads its paws) while
-the model is thinking. Don't want it? Toggle it off in Settings → Appearance.
+the model is thinking. Don't want it? Toggle it off in Settings → Look and layout.
 
 ---
 
 ## 10. Appearance and page recovery
 
 Nekko Agent starts in your system's light or dark mode. Leave the theme on
-**System** in **Settings → Appearance** to follow system changes, or choose a
+**System** in **Settings → Look and layout** to follow system changes, or choose a
 light or dark preset to keep that look. The pixel Nekko in the desktop's top
 bar stays the same as you move between pages; the heading names the page.
 
@@ -509,6 +542,10 @@ receive end-of-file rather than waiting for an answer. The shell tool has a
 bare `date` asks to change it. If a command appears stuck, Stop cancels its turn
 and requests process-tree termination. An unresponsive OS process may still
 need separate inspection even after the tool reports cancellation.
+
+When you stop a reply, **Continue** picks it up from the saved work, and **Edit
+message** opens your message to change and send again. Change the model, effort or
+another composer option first and the button reads **Continue with changes**.
 
 A failed chat reply preserves completed steps. **Retry** continues from saved
 history, and you can send a new message instead. For Anthropic requests, Nekko
@@ -543,21 +580,31 @@ Changes is the leftmost header control. When the agent edits files it uses a mut
 
 ## Reports and artifacts in chat
 
+Nekko asks every model for self-contained HTML instead of text wireframes, even for a single example dialog. Saved designs open from their file links. If the model cannot save a file, a complete HTML document in a closed html code block can appear as a static preview in a finished assistant reply. Use **HTML source** to inspect or copy it. Fragments and Sandbox chats stay code-only. Inline Mermaid diagrams follow their proportions and available space. Use **Expand** and zoom for dense charts in narrow panes.
+
+On desktop and in the Local Web UI, table links stay compact so headers and values have room. Scroll a wide table sideways within the reply. Agents are encouraged to show inline Mermaid diagrams when they help explain an architecture or technical feature, not for every answer.
+
 In a Markdown file preview, remote images load as you scroll near them. Turn off **Auto-load images** in the preview toolbar to contact a source only when you click **Load image**. If an image fails, the same button tries again. The source host appears below the button.
 
-**Library** in the left rail collects reports, pages, designs and other output files across your recent chats. Its first-visit guide explains how files get there; reopen it any time with **Library guide**. The slider at the top shows **All** or one kind (Web pages, Documents, Designs and so on). Under All each kind is a group you can fold away from its heading. **Designs** always comes first, then the kind that matches your answer to "What do you mostly do?" in setup. The slider in the top right picks the layout: **List** spreads the list across the page, while **Small icons**, **Large icons** and **Full cards** keep the list on the left and show the newest files of each kind as previews beside it (**See all** opens the whole kind). A page or image shows as itself: an HTML page runs, laid out at a desktop width, shrunk to its tile and held still, offline and unclickable, and only once its tile scrolls near the screen; an image shows as a small still picture. Markdown and plain-text documents show their actual first-page content. Document and image thumbnails load only near the viewport and share a bounded in-memory cache, so changing layouts or returning to Library can reuse them without rereading the file. Images are reduced to at most 640 pixels on their longest edge; the cache is cleared when the app reloads. List rows use compact file-type icons. PDFs, Office files and unreadable files keep a drawing of their kind rather than a content preview; unsupported files aren't read until you pick one. A file a chat named that isn't on disk any more (deleted, or never actually written) drops out of Library once its folder has been checked. Before your agents have made anything, Library shows an illustration and a request to try instead. Filter by name, file or chat, pick a file to preview it, then use **Open chat** to return to the conversation or **Open file** to use its usual app. Narrow windows show the list and preview one at a time, with **Back to Library** returning to the list. Files stay in their original folders, not in a separate copy or backup, and nothing is published automatically. The index checks the 60 most recent eligible chats, not every file on your computer. It counts files written by Nekko's own agents and by Claude Code chats. A page or image whose name says it is a design (`checkout-design.html`, `pricing-mockup.png`, `prototype.html`) is filed under **Designs**. Library also lists the designs in each project's `nekko-designs/` folder, whoever put them there; those show the project's name instead of a chat and open with **Open file**. A design saved in a branch's git worktree (`.worktrees/<name>/` or `.claude/worktrees/<name>/`) shows too while the branch is open, named "<repo> · <worktree>": only the files the branch adds are listed, and its `-v2` joins the design's earlier versions. Nekko's own agents are told to look in that folder before designing or building an interface and to save new designs there, so a design made in one chat can be found and used in the next.
+**Library** in the left rail collects reports, pages, designs and other output files across your recent chats. Its first-visit guide explains how files get there; reopen it any time with **Library guide**. The slider at the top shows **All** or one kind (Web pages, Documents, Designs and so on). Under All each kind is a group you can fold away from its heading. **Designs** always comes first, then the kind that matches your answer to "What do you mostly do?" in setup. The slider in the top right picks the layout: **List** spreads the list across the page, while **Small icons**, **Large icons** and **Full cards** keep the list on the left and show the newest files of each kind as previews beside it (**See all** opens the whole kind). A page or image shows as itself: an HTML page runs, laid out at a desktop width, shrunk to its tile and held still, offline and unclickable, and only once its tile scrolls near the screen; an image shows as a small still picture. Markdown and plain-text documents show their actual first-page content. Document and image thumbnails load only near the viewport and share a bounded in-memory cache, so changing layouts or returning to Library can reuse them without rereading the file. Images are reduced to at most 640 pixels on their longest edge; the cache is cleared when the app reloads. List rows use compact file-type icons. PDFs, Office files and unreadable files keep a drawing of their kind rather than a content preview; unsupported files aren't read until you pick one. A file a chat named that isn't on disk any more (deleted, or never actually written) drops out of Library once its folder has been checked. Before your agents have made anything, Library shows an illustration and a request to try instead. Filter by name, file or chat, pick a file to preview it, then use **Open file** to use its usual app or **Share** to copy its link. The link is an ordinary https address that opens the file in Nekko Agent on your computers; right-click any file for Copy link, Share, Open file and Download a copy. On Nekko Cloud Pro and Team, **Share** also lets other people view the file in a browser. It defaults to **Only people added**. Add people by name or email and press **Send**, or choose your organization or **Anyone with the link** and press **Copy link**. If you just upgraded, reopen **Share** to refresh your access. If Cloud sharing is unavailable, you can still copy a link for your own computers. The link checks itself in the browser first (the file is unlocked there, and the key never reaches a server), then offers **Open in Nekko Agent** or **View on the web**. Open in Nekko Agent brings the app forward and opens the file in Library, with a card that shows it downloading and unlocking; a file someone else shared opens as a copy kept in the app. A file anyone with the link may open needs no sign-in; one shared with certain people asks you to sign in to Nekko Cloud. Library lists the copies as **Shared with you**: they open with **View on the web** and **Remove from Library** in place of Open file and Share, and each time you open one Library checks for a newer version and swaps it in. They are read-only unless you were given **Can edit**: then change a text file under **Source**, and your changes go to everyone with access when you pause for a few seconds or press Ctrl+S. In **Share**, choose **Can view** or **Can edit** for each person and for the link. An editor's changes come back to your file by themselves; if you both changed the same lines yours stay, and theirs is saved beside it. The shared copy follows the file as you save it, until **Stop sharing**. Narrow windows show the list and preview one at a time, with **Back to Library** returning to the list. Files stay in their original folders, not in a separate copy or backup, and nothing is published automatically. The index checks the 60 most recent eligible chats, not every file on your computer. It counts files written by Nekko's own agents and by Claude Code chats. A page or image whose name says it is a design (`checkout-design.html`, `pricing-mockup.png`, `prototype.html`) is filed under **Designs**. Library also lists the designs in each project's `nekko-designs/` folder, whoever put them there; those show the project's name instead of a chat and open with **Open file**. A design saved in a branch's git worktree (`.worktrees/<name>/` or `.claude/worktrees/<name>/`) shows too while the branch is open, named "<repo> · <worktree>": only the files the branch adds are listed, and its `-v2` joins the design's earlier versions. Nekko's own agents are told to look in that folder before designing or building an interface and to save new designs there, so a design made in one chat can be found and used in the next.
 
-Local document links in assistant replies appear as artifact cards beneath the response. The descriptive report title appears above its filename, so a README can still be recognizable. Select a card or document link to open it in the originating chat—not another chat that happens to have the file open.
+File links in assistant replies appear as artifact cards near the text that names them. A page or design shows its picture, and a Markdown or text file shows the start of the document. The title and filename have their own space above the actions. Hover an abbreviated filename to see it in full. Select **Open** to open the file in the originating chat, not another chat that happens to have it open. Use the **Download a copy** icon on a file card to save the original file without opening it or changing it. If the file is unavailable or too large (8 MB on this computer, 1 MiB from a connected computer), the card does not save a partial copy. A connected computer must allow read access to the file in that chat’s folder. Sandbox and live-server links do not offer a file download.
 
 Local SVG, PNG, JPEG, GIF and WebP image markdown and image links also count as artifacts. Image markdown previews in the message; ordinary image links get a preview card below it. The same image does not get a second response card if it is already shown in image markdown. Cards fill the available width up to 768 px, contain images within 640 px height, and retain **Open source** to open the file in the originating chat. Local images load automatically outside Sandbox; unreadable, oversized or unsupported images show a fallback. SVG runs only as an inert image, with no scripts or external subresource requests. Web photos are shown through Nekko's safe fetch (see *Photos from the web*) and are not listed as artifacts; network shares and unsafe URL schemes are not previewed.
 
-A link to an HTML page (`.html` or `.htm`) gets a rendering card: the page itself above its title and filename, running. It is laid out at a desktop size (1280 by 800) and scaled down to the card, and it starts only when the card scrolls near the screen. You can click, type and scroll in it straight away, as in the page; it runs the same way as a page in the file pane or Library, with its own folder, offline, and with no access to the app. **Open** opens the page in the originating chat, where the file pane offers a larger preview and the source. Where a page can't be run (in the Local Web UI opened over the relay, say), the card shows a still picture of it instead, drawn with scripts off, and selecting the picture opens it; pages over about 1 MB and unreadable pages keep the card without a picture. In Sandbox nothing on your computer is read, so the card stays plain and its actions are off.
+A link to an HTML page gets a card with a still preview. Chat cards and Library thumbnails don't run scripts. Select the card or **Open** to run the page. A page built by a script may look empty until you open it. In Sandbox nothing on your computer is read, so the card stays plain and its actions are off.
+
+**Reload** restarts the preview offline. To stop the page entirely, choose **••• → Static preview**. **Open interactive preview** starts it again. Shared HTML and recognized attachments start with scripts off. If Nekko can't start an isolated preview, it explains why and shows a static copy.
+
+When you open a complete HTML output from your other computer, Nekko runs just that copy (up to 5 MB), not files beside it. Inline scripts work; linked assets and internet access are unavailable. Use self-contained HTML for designs you want to view across computers.
 
 A design's card (a page or image under **Designs** in Library, such as `checkout-design.html`) offers two ways to open it. **Open in chat** opens it in the file pane beside the conversation, as **Open** does for any page. **Open in Library** goes to **Library** with the design open full screen: an HTML design on its canvas, with its other versions in the **v1 v2 v3** slider and the version the chat named picked, and Library's list and sliders put away. **Show list** brings the list back beside the design and **Full screen** puts it away again; **Back to Library** (or Escape) returns to browsing. Any file open in Library can go full screen the same way.
 
-A design in **Library** opens on a canvas: the whole page at its full size on a dotted surface, so a row of screens is seen at once. Drag or scroll to move around; pinch, or hold Ctrl/Cmd and scroll, to zoom; **−** and **+** zoom in steps, and the percentage fits the design to the window again. When the design moves (an animation, a video, a scripted loop), **Pause** holds it and **Play** resumes it. If the design was saved more than once (`checkout-design.html`, `checkout-design-v2.html`, `-v3`), Library lists it once and the **v1 v2 v3** slider switches between versions, newest first. The design takes clicks and hover straight away, so a prototype responds. Drag the space around the design to move the canvas, or hold Space and drag anywhere, over the design too. Scrolling and pinching over the design move and zoom the canvas, unless the spot under the pointer has its own scrolling list or panel. **Source** opens the file itself, with its source and the options below, and **Canvas** returns.
+A design in **Library** opens on a canvas: the whole page at its full size on a dotted surface, so a row of screens is seen at once. Drag or scroll to move around; pinch, or hold Ctrl/Cmd and scroll, to zoom; **−** and **+** zoom in steps, and the percentage fits the design to the window again. When the design moves (an animation, a video, a scripted loop), **Pause** holds it and **Play** resumes it. If the design was saved more than once (`checkout-design.html`, `checkout-design-v2.html`, `-v3`), Library lists it once and the **v1 v2 v3** slider switches between versions, newest first. The design takes clicks and hover straight away, so a prototype responds. Drag the space around the design to move the canvas, or hold Space or the middle mouse button and drag anywhere, including over the design. Scrolling and pinching over the design move and zoom the canvas, unless the spot under the pointer has its own scrolling list or panel. **Download** saves a copy of the selected HTML version without leaving the canvas. **Source** opens the file itself, with its source and the options below, and **Canvas** returns.
 
-When you preview an HTML page in **Library** or the file pane, it runs live: Nekko serves the page from a small web server on your computer, together with the files in its folder, so its own stylesheets, scripts, images and fonts load as they would in a browser. Saving an edit reloads it. Only that folder is served, at a private address only the preview knows; hidden files (`.env`, `.git`), key and credential files, and anything that isn't a web file stay out. The page can't reach the app, your sign-ins or other services on your computer. It can't reach the internet either until you switch on **Load from internet** above the preview, which lets that page load from `https` sites (a CSS framework or web font from a CDN, say) until you open another file. A page saved directly in your home folder or at the top of a drive isn't served; move it into a folder of its own. In the Local Web UI the page is served on a second port beside the UI's (set `NEKKO_PREVIEW_PORT` to fix it, for example to publish it from a container); when the UI is opened through the relay or over `https`, the preview falls back to the page's text with scripts off.
+When you preview your own local HTML page in **Library** or the file pane, it runs live: Nekko serves the page from a small web server on your computer, together with the files in its folder, so its own stylesheets, scripts, images and fonts load as they would in a browser. Saving an edit reloads it. Only that folder is served, at a private address only the preview knows; hidden files (`.env`, `.git`), key and credential files, and anything that isn't a web file stay out. The page can't reach the app, your sign-ins or other services on your computer. It can't reach the internet either until you switch on **Load from internet** above the preview, which lets that page load from `https` sites (a CSS framework or web font from a CDN, say) until you open another file. A page saved directly in your home folder or at the top of a drive isn't served; move it into a folder of its own. In the Local Web UI the page is served on a second port beside the UI's (set `NEKKO_PREVIEW_PORT` to fix it, for example to publish it from a container); when the UI is opened through the relay or over `https`, the preview falls back to the page's text with scripts off.
+
+When a link to a file or design in a chat points at a file that is no longer in its folder, Nekko looks for it before saying it is gone. It checks the folders nearby, the other git worktrees of the same repo, and then the repo's git history (the branch as you last fetched it, then your local main branch, then your newest other branches), without using the network. A file found in another worktree opens where it is, with a line saying which worktree. A file found in git opens as a read-only copy kept in Nekko's own data folder, with a line such as "From origin/main, not in this folder yet", and a page is run the same way as any other page. The copy includes the other files directly in the same folder, up to 200 files and 16 MB, and a single file up to 8 MB; Nekko keeps the most recent 16 copies and never changes your repo. Your checkout is not updated: pull it yourself when you want the file on disk. When nothing has the file, the pane says what was checked and offers **Copy path**. A stopped preview server's card has **Open the saved page** for the same search. Library's copied links (`nekko-agent://library/open?...`) use it too.
 
 A reply doesn't have to make a proper link. When it names a page, image or PDF it made in code formatting (`` `reports/strip-design.html` ``) or as a path in a sentence (`Saved to reports/strip-design.html.`), that path is a link you can select, and the file gets the same card beneath the reply as a link would: the rendered picture for a page, the image for a picture. Source files and other names in code formatting (`` `src/App.tsx` ``, `` `package.json` ``) stay plain text, a filename with no folder in a sentence ("edit index.html") is left alone, and nothing inside a code block becomes a card.
 
@@ -569,7 +616,7 @@ When a reply points at a preview server on your computer (`http://localhost:5173
 
 The desktop navigation rail stays 52px wide at rest. Hover a destination or Tab into it to reveal the labels in a 198px body; the extra 10px is right-side breathing room, not narrower buttons. Its subtle background extends equally above and below the menu along the left edge. At full available height, each straight shoulder runs from 40px wide at 95px beyond the nearest button to the 198px-wide body at that button, with slowly narrowing tails rather than curved, outward-flaring wings. Header clearance lets the upper tip extend beside the mascot. Short windows shorten both tails equally and keep the destinations scrollable. The decorative tails do not intercept clicks, and phones continue to use bottom navigation. Implementation is geometry-tested; matched visual and interaction verification is pending with the parent task.
 
-The **Artifacts** tab on the left rail collects what agents made across all your chats: documents, web pages, designs, diagrams, images, data and office files, grouped by kind. Pick one to preview it, **Open file** to hand it to its usual app, or **Open chat** to see the chat it came from on the Agents wall in Focused view. Source code the agent edits is not listed.
+The **Artifacts** tab on the left rail collects what agents made across all your chats: documents, web pages, designs, diagrams, images, data and office files, grouped by kind. Pick one to preview it, or **Open file** to hand it to its usual app. Source code the agent edits is not listed.
 
 At the top of **Agent Monitor**, expand **Artifacts** to see the session’s linked documents. It starts collapsed and always displays a count, including 0. A newly discovered artifact path expands just this section and highlights it with an accent border/background and a visible, screen-reader-announced **New artifact** status for ten seconds. Another new path restarts that deadline, including when one path replaces another without changing the count. The whole monitor never opens automatically. Initial history, switching chats and history loaded after a missing session do not trigger the highlight. Repeated links and previously seen paths do not retrigger it. You can collapse the section during the highlight; it stays collapsed until another new path arrives. When the highlight expires, the section keeps its current open or closed state. Documents are not read until you open them; image cards load automatically when rendered, and HTML rendering cards read their page once the section is open and the card is near the screen. Host previews remain unavailable in Sandbox.
 

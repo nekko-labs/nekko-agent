@@ -278,6 +278,8 @@ where
                     .into_iter()
                     .flatten()
                     .filter_map(|b| b["text"].as_str())
+                    // Nekko's chat note rides after the message (nekkod agent_app.rs); the script answers what was typed.
+                    .filter(|t| !t.starts_with("Nekko chat note: "))
                     .collect::<Vec<_>>()
                     .join("\n");
                 Ok(fake.prompt(text.trim()).await)

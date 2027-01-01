@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voicechat_lang_from_text">跟随文本</string>
+    <string name="voicechat_lang_same_video">与视频相同</string>
+    <string name="voicechat_translate_to">翻译为</string>
+    <string name="voicechat_video_speaks">视频语言</string>
+    <string name="voicechat_detect">自动检测</string>
+    <string name="voicechat_runs_long">过长时</string>
+    <string name="voicechat_runs_ask">询问我</string>
+    <string name="voicechat_runs_speed">加速</string>
+    <string name="voicechat_runs_trim">缩短</string>
+    <string name="voicechat_runs_over">允许超出</string>
+    <string name="voicechat_voices_own_only">Kokoro 语音仅支持英语，因此这里列出的是这台电脑自带的%1$s语音。</string>
+    <string name="voicechat_voices_none">这台电脑没有%1$s语音。Kokoro 语音仅支持英语，请在系统的语音设置中添加%1$s语音。</string>
+    <string name="voicechat_voices_no_english">这台电脑没有英语语音。</string>
+    <string name="voicechat_misfit_cut">第 %1$d 行（%2$s）超出视频结尾，会被截断。</string>
+    <string name="voicechat_misfit_over">第 %1$d 行（%2$s）超出其时间段 %3$s 秒。</string>
+    <string name="voicechat_fit_trim">缩短</string>
+    <string name="voicechat_fit_speed">加速</string>
+    <string name="voicechat_fit_over">允许超出</string>
+    <string name="voicechat_fit_trim_all">全部缩短</string>
+    <string name="voicechat_fit_speed_all">全部加速</string>
+    <string name="voicechat_fit_over_all">全部允许超出</string>
+    <string name="voicechat_fit_working">正在更新配音…</string>
+    <string name="voicechat_voice_computers">这台电脑的%1$s语音</string>
+</resources>

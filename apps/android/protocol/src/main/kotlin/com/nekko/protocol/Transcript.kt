@@ -21,6 +21,10 @@ sealed interface Block {
     data class User(override val id: String, val text: String, val at: Long? = null, val thumbs: List<String> = emptyList()) : Block {
         val images: Int get() = thumbs.size
     }
+    data class Compaction(
+        override val id: String, val summary: String, val at: Long?, val count: Long?,
+        val before: Long?, val after: Long?, val estimated: Boolean,
+    ) : Block
     data class Assistant(
         override val id: String,
         val text: String,
@@ -32,6 +36,8 @@ sealed interface Block {
         val thumbs: List<String> = emptyList(),
         /** A picture an image chat made, not a clip: Edit under it attaches it to the next prompt (#2230). */
         val editable: Boolean = false,
+        /** A Voice chat's reply: the player, save, parts and transcript. */
+        val voice: VoiceReply? = null,
     ) : Block
     data class Tool(
         override val id: String,
@@ -75,6 +81,14 @@ object Transcript {
         val out = ArrayList<Block>()
         val toolIndex = HashMap<String, Int>()
         for (m in messages) {
+            val result = m.compaction
+            if (result != null) {
+                out += Block.Compaction(
+                    m.id, m.content, result.long("completedAt") ?: m.createdAt.takeIf { result.str("by") == "claude-code" },
+                    result.long("summarized"), result.long("tokensBefore"), result.long("tokensAfter"), result.bool("estimated"),
+                )
+                continue
+            }
             when (m.role) {
                 "user" -> out += Block.User(
                     m.id,
@@ -83,8 +97,8 @@ object Transcript {
                     m.images,
                 )
                 "assistant" -> {
-                    if (m.content.isNotBlank() || !m.reasoning.isNullOrBlank() || m.images.isNotEmpty()) {
-                        out += Block.Assistant(m.id, m.content, m.reasoning?.ifEmpty { null }, interrupted = m.interrupted, at = m.createdAt, thumbs = m.images, editable = m.generated?.isClip == false && m.images.isNotEmpty())
+                    if (m.content.isNotBlank() || !m.reasoning.isNullOrBlank() || m.images.isNotEmpty() || m.voice != null) {
+                        out += Block.Assistant(m.id, m.content, m.reasoning?.ifEmpty { null }, interrupted = m.interrupted, at = m.createdAt, thumbs = m.images, editable = m.generated?.isClip == false && m.images.isNotEmpty(), voice = m.voice)
                     }
                     for (call in m.toolCalls) {
                         toolIndex[call.id] = out.size
@@ -191,6 +205,7 @@ object Transcript {
         val extra = live.filter { b ->
             when (b) {
                 is Block.User -> false
+                is Block.Compaction -> false // saved markers are never live deltas
                 is Block.Tool -> b.id !in toolIds
                 is Block.Assistant -> b.text.isBlank() || b.text.trim() !in replies
             }
@@ -202,14 +217,17 @@ object Transcript {
     fun toolLabel(call: ToolCall): String {
         val detail = listOf("command", "path", "file_path", "pattern", "query", "url", "name", "prompt", "task")
             .firstNotNullOfOrNull { k -> (call.input[k] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.trim()?.ifEmpty { null } }
-        val verb = TOOL_VERBS[call.name] ?: call.name.replace('_', ' ')
+        val verb = toolVerb(call)
         return if (detail != null) "$verb ${oneLine(detail, 80)}" else verb
     }
+
+    /** What a tool call does, without what it acts on: the Lock Screen card's words for a waiting call. */
+    fun toolVerb(call: ToolCall): String = TOOL_VERBS[call.name] ?: call.name.replace('_', ' ')
 
     private val TOOL_VERBS = mapOf(
         "read_file" to "Read", "write_file" to "Write", "edit_file" to "Edit", "list_dir" to "List",
         "glob" to "Find", "grep" to "Search", "bash" to "Run", "web_fetch" to "Fetch",
-        "web_search" to "Search the web for", "spawn_agent" to "Delegate", "ask_user" to "Ask",
+        "web_search" to "Search the web for", "spawn_agent" to "Delegate", "ask_user" to "Ask", "agent_watch" to "Watch",
     )
 
     private fun oneLine(s: String, max: Int): String {

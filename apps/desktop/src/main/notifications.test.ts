@@ -25,12 +25,13 @@ function setup(context: Context = () => ({ windowHidden: true, visibleSessionId:
   const sockets: Socket[] = [];
   const urls: string[] = [];
   const post = vi.fn();
+  const openLink = vi.fn();
   cleanups.push(startMainNotifications({ endpoint, call: call as any }, post, url => {
     urls.push(url);
     const socket = new Socket(); sockets.push(socket);
     return socket as unknown as WebSocket;
-  }, context));
-  return { endpoint, call, sockets, urls, post, enable: (value: boolean | undefined) => { enabled = value; } };
+  }, context, openLink));
+  return { endpoint, call, sockets, urls, post, openLink, enable: (value: boolean | undefined) => { enabled = value; } };
 }
 
 describe('main desktop notifications', () => {
@@ -48,6 +49,24 @@ describe('main desktop notifications', () => {
     expect(s.post).toHaveBeenCalledTimes(1);
   });
 
+  it('tells when a phone asks to change automations and the window is away, not when it is answered', async () => {
+    let windowHidden = true;
+    const s = setup(() => ({ windowHidden, visibleSessionId: null })); await flush(); s.sockets[0].onopen?.();
+    const say = async (state: string) => {
+      s.sockets[0].onmessage?.({ data: JSON.stringify({ channel: IpcEvents.remoteAutomationsChanged, payload: { id: 'p1', name: 'Philip’s iPhone', state } }) });
+      await flush();
+    };
+    await say('asked');
+    expect(s.post).toHaveBeenCalledTimes(1);
+    expect(s.post.mock.calls[0][0]).toMatchObject({ kind: 'phone-automations', title: 'Let Philip’s iPhone change automations?' });
+    await say('allowed'); await say('declined');
+    windowHidden = false;
+    await say('asked');
+    windowHidden = true; s.enable(false);
+    await say('asked');
+    expect(s.post).toHaveBeenCalledTimes(1);
+  });
+
   it('tells about a fleet runner alert once, and not with notifications off', async () => {
     const s = setup(); await flush(); s.sockets[0].onopen?.();
     const alert = { id: 'error:o1/d2/office', title: 'A CI runner needs attention', body: 'CI runner office on Office mini stopped with an error.' };
@@ -58,6 +77,38 @@ describe('main desktop notifications', () => {
     s.enable(false);
     s.sockets[0].onmessage?.({ data: JSON.stringify({ channel: IpcEvents.runnersFleetAlert, payload: { ...alert, id: 'offline:o1/d3' } }) }); await flush();
     expect(s.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells a to-do reminder once per moment, even with the window in front, and not with notifications off', async () => {
+    const s = setup(() => ({ windowHidden: false, visibleSessionId: null })); await flush(); s.sockets[0].onopen?.();
+    const reminder = { id: 't1', remindAt: 1000, title: 'Call the dentist', body: 'Every week' };
+    const frame = { data: JSON.stringify({ channel: IpcEvents.todosReminder, payload: reminder }) };
+    s.sockets[0].onmessage?.(frame); s.sockets[0].onmessage?.(frame); await flush();
+    expect(s.post).toHaveBeenCalledTimes(1);
+    expect(s.post).toHaveBeenCalledWith({ sessionId: 'todo:t1', kind: 'reminder', title: 'Call the dentist', body: 'Every week', link: 'nekko-agent://next-up/todos' });
+    // The same to-do's next time is a new reminder.
+    s.sockets[0].onmessage?.({ data: JSON.stringify({ channel: IpcEvents.todosReminder, payload: { ...reminder, remindAt: 2000 } }) }); await flush();
+    expect(s.post).toHaveBeenCalledTimes(2);
+    s.enable(false);
+    s.sockets[0].onmessage?.({ data: JSON.stringify({ channel: IpcEvents.todosReminder, payload: { ...reminder, remindAt: 3000 } }) }); await flush();
+    expect(s.post).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows Fleet setup a phone asked for: the window with nobody there, a notification otherwise, and says which', async () => {
+    const s = setup(); await flush(); s.sockets[0].onopen?.();
+    const ask = async (payload: unknown) => { s.sockets[0].onmessage?.({ data: JSON.stringify({ channel: IpcEvents.fleetSetupAsked, payload }) }); await flush(); };
+    await ask({ id: 1, open: true });
+    expect(s.openLink).toHaveBeenCalledExactlyOnceWith('nekko-agent://fleet/setup');
+    expect(s.post).not.toHaveBeenCalled();
+    expect(s.call).toHaveBeenLastCalledWith('fleet:setupShown', 1, 'window');
+    await ask({ id: 2, open: false });
+    expect(s.openLink).toHaveBeenCalledTimes(1);
+    expect(s.post).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'fleet-setup', link: 'nekko-agent://fleet/setup' }));
+    expect(s.call).toHaveBeenLastCalledWith('fleet:setupShown', 2, 'notice');
+    s.enable(false);
+    await ask({ id: 3, open: false });
+    expect(s.post).toHaveBeenCalledTimes(1);
+    expect(s.call).toHaveBeenLastCalledWith('fleet:setupShown', 3, 'muted');
   });
 
   it('subscribes directly with token, defaults on and deduplicates without any renderer', async () => {
@@ -150,7 +201,7 @@ describe('main desktop notifications', () => {
     s.sockets[0].workflows({ workflows: [wf], runs: [failed, old] });
     s.sockets[0].workflows({ workflows: [wf], runs: [failed, old] }); await flush();
     expect(s.post).toHaveBeenCalledTimes(1);
-    expect(s.post).toHaveBeenCalledWith(expect.objectContaining({ kind: 'run-failed', title: 'Digest failed', link: 'nekko-agent://workflow/run?workflow=w&run=r1' }));
+    expect(s.post).toHaveBeenCalledWith(expect.objectContaining({ kind: 'run-failed', title: 'Digest stopped', link: 'nekko-agent://workflow/run?workflow=w&run=r1' }));
   });
 
   it('keeps workflow run notices quiet on the Workflows view and when notifications are off', async () => {
@@ -164,6 +215,6 @@ describe('main desktop notifications', () => {
     expect(s.post).not.toHaveBeenCalled();
     s.enable(true);
     s.sockets[0].workflows({ workflows: [wf], runs: [run('r3')] }); await flush();
-    expect(s.post).toHaveBeenCalledWith(expect.objectContaining({ title: 'Digest failed', body: 'boom' }));
+    expect(s.post).toHaveBeenCalledWith(expect.objectContaining({ title: 'Digest stopped', body: 'It stopped before it was done.' }));
   });
 });

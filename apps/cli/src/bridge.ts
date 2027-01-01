@@ -1,40 +1,20 @@
-import { request } from 'node:http';
-
 import { VERSION } from './version.js';
 
 /**
- * The Claude Agent approval bridge: `nekko-agent mcp --bridge --url <nekkod>`, with
+ * The Claude Agent tool bridge: `nekko-agent mcp --bridge --url <nekkod>`, with
  * the chat's bridge token in `NEKKO_BRIDGE_TOKEN` (never in argv, which any local
  * user can list).
  *
- * nekkod starts the user's own Claude Code with `--permission-prompt-tool
- * mcp__nekko_bridge__approve` and a per-chat `--mcp-config` that runs this
- * server. Each permission prompt Claude Code raises becomes one `approve` call,
- * which this server forwards to nekkod (`POST /harness/approve`, authenticated
- * by the chat's bridge token only) and answers with nekkod's decision: the
- * chat's mode, or the user in Nekko's approval UI, on the wall or the phone.
+ * nekkod lists this server in a per-chat `--mcp-config` only when it offers the
+ * chat Nekko's own tools (`--tools a,b`: the watch, naming, pictures). Each call
+ * is forwarded to nekkod (`POST /harness/tool`, authenticated by the chat's
+ * bridge token only), which checks the Claude policy again before it runs.
  *
- * Anything that goes wrong (nekkod unreachable, a refused token, a malformed
- * answer) is a deny. Permissions fail closed.
+ * Permission prompts do not come through here: Claude Code sends them to nekkod
+ * on its own stream (`--permission-prompt-tool stdio`), as the Agent SDK does.
  */
 
 const PROTOCOL_VERSIONS = ['2024-11-05', '2025-03-26', '2025-06-18'];
-
-export const APPROVE_TOOL = {
-  name: 'approve',
-  description:
-    "Nekko Agent's permission prompt for Claude Code: decides whether a tool call may run, asking the user in Nekko Agent when the chat's mode says so.",
-  inputSchema: {
-    type: 'object',
-    properties: {
-      tool_name: { type: 'string' },
-      toolName: { type: 'string' },
-      input: { type: 'object' },
-      tool_use_id: { type: 'string' },
-      toolUseID: { type: 'string' },
-    },
-  },
-};
 
 /**
  * Nekko Agent's durable watch, offered to a Claude Code chat only when nekkod
@@ -147,11 +127,59 @@ export const GENERATE_VIDEO_TOOL = {
   },
 };
 
+/**
+ * One simulator for this chat alone (simulators/leases.rs), offered where the
+ * Claude policy allows Nekko tools on a computer that has simulators. The same
+ * tool as a Nekko engine chat's (`simulator_tool`, crates/nekko-turn/src/plan.rs).
+ */
+export const SIMULATOR_TOOL = {
+  name: 'simulator',
+  description:
+    'Reserve an iOS simulator or Android emulator on this computer for this chat alone, already started. Use it before testing a phone app instead of starting or picking a device yourself. ' +
+    'reserve waits its turn when the computer runs as many as it allows, and answers with the id to name in every command. ' +
+    'screenshot shows you its screen, in dark mode or with the largest text if you ask: use it to look at each screen you test. ' +
+    'release gives the device back, removes your app and shuts it down: call it as soon as you finish testing.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      action: { type: 'string', enum: ['reserve', 'screenshot', 'release'] },
+      platform: { type: 'string', enum: ['ios', 'android'], description: 'For reserve.' },
+      model: { type: 'string', description: 'For reserve, optional: a model such as "iPhone 17 Pro" or "iPad Air". Default: a current iPhone, or any Android device.' },
+      clean: { type: 'boolean', description: 'For reserve, optional: erase the iOS device first. Slower; only when leftovers could change the result.' },
+      appearance: { type: 'string', enum: ['light', 'dark'], description: 'For screenshot, optional: switch the device to this first. It stays.' },
+      text_size: { type: 'string', enum: ['normal', 'largest'], description: 'For screenshot, optional: switch the device to this first. It stays.' },
+      id: { type: 'string', description: 'For screenshot and release, optional: which device, by the id reserve gave. Default: all this chat reserved.' },
+    },
+    required: ['action'],
+  },
+};
+
+/**
+ * The person's word before macOS asks (spec/desktop/system-permission-card.md),
+ * offered on a Mac where the Claude policy allows Nekko tools. The same tool as
+ * a Nekko engine chat's (crates/nekko-turn/src/system_permission.rs).
+ */
+export const SYSTEM_PERMISSION_TOOL = {
+  name: 'request_system_permission',
+  description:
+    'Ask the user to let Nekko Agent control another Mac app (Pages, Finder, Mail, System Events), before you run a command that does, such as osascript with `tell application`. ' +
+    'The chat shows your reason first, and macOS asks only if the user agrees. Answers at once when it is already allowed. ' +
+    'Prefer a way that needs no other app when there is one. If the user says no, do not ask again: use another way.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      app: { type: 'string', description: 'The app\'s name as macOS shows it, e.g. "Pages", or its bundle id.' },
+      reason: { type: 'string', description: 'One short line the user reads: what you will do with the app, e.g. "To export the contract as a PDF."' },
+    },
+    required: ['app', 'reason'],
+  },
+};
+
 type NekkoTool = { name: string; description: string; inputSchema: Record<string, unknown> };
 
 /** The Nekko tools a bridge may be told to offer, by name. */
 const NEKKO_TOOLS: Record<string, NekkoTool> = Object.fromEntries(
-  [WATCH_TOOL, TITLE_TOOL, GENERATE_IMAGE_TOOL, EDIT_IMAGE_TOOL, MEDIA_MODELS_TOOL, GENERATE_VIDEO_TOOL].map((t) => [t.name, t]),
+  [WATCH_TOOL, TITLE_TOOL, GENERATE_IMAGE_TOOL, EDIT_IMAGE_TOOL, MEDIA_MODELS_TOOL, GENERATE_VIDEO_TOOL, SIMULATOR_TOOL, SYSTEM_PERMISSION_TOOL].map((t) => [t.name, t]),
 );
 
 /** `--tools a,b`: the known Nekko tools nekkod asked this bridge to offer. */
@@ -160,7 +188,7 @@ export function offeredTools(flag: string | undefined): NekkoTool[] {
   return [...new Set(names)].flatMap((n) => (n in NEKKO_TOOLS ? [NEKKO_TOOLS[n]!] : []));
 }
 
-/** A tool's answer; `images` are base64 PNGs (the picture tools). */
+/** A tool's answer; `images` are base64 PNGs or JPEGs (the picture tools, a simulator's screen). */
 export type ToolAnswer = { ok: true; text: string; images?: string[] } | { ok: false; error: string };
 
 /** Run one Nekko tool through nekkod. Never throws: a failure is an error result. */
@@ -188,67 +216,9 @@ export async function callNekkod(
   }
 }
 
-export type BridgeDecision =
-  | { behavior: 'allow'; updatedInput: Record<string, unknown> }
-  | { behavior: 'deny'; message: string };
-
-const deny = (message: string): BridgeDecision => ({ behavior: 'deny', message });
-
-type Post = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<Response>;
-
-/**
- * A POST that waits as long as the person takes. Node's fetch fails ("fetch
- * failed") after 300 s without response headers (undici's headersTimeout),
- * which denied every approval left unanswered for five minutes while nekkod
- * kept showing it as waiting. node:http sets no such limit.
- */
-export const waitingPost: Post = (url, init) =>
-  new Promise((resolve, reject) => {
-    const req = request(url, { method: init.method, headers: init.headers }, (res) => {
-      const chunks: Buffer[] = [];
-      res.on('data', (c: Buffer) => chunks.push(c));
-      res.on('error', reject);
-      res.on('end', () => {
-        try {
-          resolve(new Response(Buffer.concat(chunks), { status: res.statusCode ?? 500 }));
-        } catch (e) {
-          reject(e as Error);
-        }
-      });
-    });
-    req.on('error', reject);
-    req.end(init.body);
-  });
-
-/** Ask nekkod about one permission prompt. Never throws: a failure is a deny. */
-export async function askNekkod(
-  url: string,
-  token: string,
-  prompt: Record<string, unknown>,
-  fetchImpl: Post = waitingPost,
-): Promise<BridgeDecision> {
-  try {
-    const res = await fetchImpl(`${url.replace(/\/$/, '')}/harness/approve`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(prompt),
-    });
-    if (!res.ok) return deny(`Nekko Agent refused the approval request (HTTP ${res.status}).`);
-    const answer = (await res.json()) as Partial<BridgeDecision> & { updatedInput?: unknown; message?: unknown };
-    if (answer.behavior === 'allow' && answer.updatedInput && typeof answer.updatedInput === 'object') {
-      return { behavior: 'allow', updatedInput: answer.updatedInput as Record<string, unknown> };
-    }
-    if (answer.behavior === 'deny') return deny(typeof answer.message === 'string' ? answer.message : 'Denied.');
-    return deny('Nekko Agent gave no usable answer, so this was denied.');
-  } catch (e) {
-    return deny(`Could not reach Nekko Agent to approve this (${(e as Error).message}), so it was denied.`);
-  }
-}
-
 /** One JSON-RPC message in, its reply (or nothing, for a notification). */
 export async function handleBridgeMessage(
   msg: { id?: unknown; method?: string; params?: any },
-  ask: (prompt: Record<string, unknown>) => Promise<BridgeDecision>,
   tools: NekkoTool[] = [],
   run: (call: { name: string; input: Record<string, unknown> }) => Promise<ToolAnswer> = async () => ({ ok: false, error: 'Not offered.' }),
 ): Promise<unknown | undefined> {
@@ -257,24 +227,20 @@ export async function handleBridgeMessage(
   if (method === 'initialize') {
     const requested = typeof params?.protocolVersion === 'string' ? params.protocolVersion : '';
     const protocolVersion = PROTOCOL_VERSIONS.includes(requested) ? requested : PROTOCOL_VERSIONS[PROTOCOL_VERSIONS.length - 1];
-    return ok({ protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'nekko_bridge', title: 'Nekko Agent approvals', version: VERSION } });
+    return ok({ protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'nekko_bridge', title: 'Nekko Agent tools', version: VERSION } });
   }
   if (typeof method === 'string' && method.startsWith('notifications/')) return undefined;
   if (method === 'ping') return ok({});
-  if (method === 'tools/list') return ok({ tools: [APPROVE_TOOL, ...tools] });
+  if (method === 'tools/list') return ok({ tools });
   if (method === 'tools/call' && tools.some((t) => t.name === params?.name)) {
     const input = params?.arguments && typeof params.arguments === 'object' ? (params.arguments as Record<string, unknown>) : {};
     const answer = await run({ name: String(params.name), input });
     if (!answer.ok) return ok({ content: [{ type: 'text', text: answer.error }], isError: true });
-    const pictures = (answer.images ?? []).map((data) => ({ type: 'image', data, mimeType: 'image/png' }));
+    const pictures = (answer.images ?? []).map((data) => ({ type: 'image', data, mimeType: data.startsWith('/9j/') ? 'image/jpeg' : 'image/png' }));
     return ok({ content: [{ type: 'text', text: answer.text }, ...pictures] });
   }
   if (method === 'tools/call') {
-    const decision =
-      params?.name === APPROVE_TOOL.name
-        ? await ask((params?.arguments ?? {}) as Record<string, unknown>)
-        : deny(`Unknown tool: ${String(params?.name)}`);
-    return ok({ content: [{ type: 'text', text: JSON.stringify(decision) }] });
+    return ok({ content: [{ type: 'text', text: `Unknown tool: ${String(params?.name)}` }], isError: true });
   }
   if (id === undefined) return undefined;
   return { jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown method: ${method}` } };
@@ -283,8 +249,6 @@ export async function handleBridgeMessage(
 export function runBridgeServer(opts: { token?: string; url?: string; tools?: string }): void {
   console.log = (...a: unknown[]) => console.error(...a);
   const { token, url } = opts;
-  const ask = (prompt: Record<string, unknown>) =>
-    token && url ? askNekkod(url, token, prompt) : Promise.resolve(deny('The approval bridge was started without its token or address.'));
   const tools = token && url ? offeredTools(opts.tools) : [];
   const run = (call: { name: string; input: Record<string, unknown> }) =>
     token && url ? callNekkod(url, token, call) : Promise.resolve<ToolAnswer>({ ok: false, error: 'The bridge was started without its token or address.' });
@@ -304,7 +268,7 @@ export function runBridgeServer(opts: { token?: string; url?: string; tools?: st
       } catch {
         continue;
       }
-      void handleBridgeMessage(msg, ask, tools, run).then((reply) => reply !== undefined && send(reply));
+      void handleBridgeMessage(msg, tools, run).then((reply) => reply !== undefined && send(reply));
     }
   });
   process.stdin.on('end', () => process.exit(0));

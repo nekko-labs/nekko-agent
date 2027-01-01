@@ -69,8 +69,17 @@ The template ships a disarmed **Connector** trigger as the starter:
    - Three GitHub event names read their own endpoints instead of the shallow events feed
      (the editor suggests them; each needs **Repo**). See [Reacting to GitHub CI and PRs](#reacting-to-github-ci-and-prs).
    - GitLab polls the project events feed; filter with the **Filter** substring field.
+   - An event starts only automations whose trigger names its repo (in any case) or leaves **Repo**
+     empty. An event that carries no repo never starts a trigger that names one. Slack
+     **Channel** works the same way.
+   - Each trigger is checked on its own, and what it finds starts only its own automation. Two
+     automations watching the same repo and event each run once per event.
 3. **Poll every N minutes** defaults to 1. Each new matching event starts a run; a late or
    duplicated page can't refire (events are deduped by id, and the cursor survives restarts).
+   Each event is stored before its run starts, so quitting mid-run doesn't run it again.
+
+Each trigger is polled on its own interval. A long run or a slow provider holds up no other trigger,
+and a poll that gets no answer within 2 minutes is given up and tried again at the next interval.
 
 Polling is eventually-consistent by design: expect up to a poll interval of latency, and note
 that repo events APIs are shallow (recent events only).
@@ -166,7 +175,7 @@ content type `application/json`; GitLab: project → Settings → Webhooks).
   the git trigger below, if you want to restrict which deliveries start a run.
 
 **Desktop opt-in:** the desktop app can expose the same route on loopback ,
-Settings → Experimental → scheduled task loopback listener binds `127.0.0.1:1441` only. Useful for
+Settings → Developer → Experimental → scheduled task loopback listener binds `127.0.0.1:1441` only. Useful for
 local relays and tunnels, off by default.
 
 ### Dispatching git events directly - `workflow:event`
@@ -223,8 +232,19 @@ their code executed on this machine. Guardrails that actually help:
 - Prefer the git trigger with an explicit event list over a wide-open webhook trigger.
 - For public repos, keep the runner on a dedicated workspace you don't mind being compromised,
   or add a `prompt` step that reviews the diff before the shell steps run.
-- One run per workflow at a time: events that arrive while a run is in flight are skipped, not
-  queued - so a push flood can't stack runs, but it can also drop builds.
+- One run per workflow at a time: events that arrive while a run is in flight wait and run after
+  it, in order, each with its own event. The history shows them as *queued*. Up to 50 wait; a
+  flood past that is refused, and the history says so. Polling holds off instead, and picks up
+  the rest once there is room. **Cancel** beside a waiting run takes it out of the line; the others
+  still run.
+- Across workflows, event runs on a local model go one at a time too, since they share one machine.
+  The rest show as *queued*. Runs on a cloud model, and workflows with only shell and action steps,
+  go side by side.
+- Quitting Nekko Agent keeps what is still waiting: it runs after the next start, in order. The run
+  in progress is marked *Interrupted* and does not start again, because its steps may already have
+  posted. Run it again yourself if you need it.
+- Every event is kept in `workflow-events.json`, readable only by you and without the webhook
+  secret, until its run ends.
 
 ## Limits
 

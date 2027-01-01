@@ -59,7 +59,8 @@ export function liveChatOf(
   sessions: readonly SessionSummary[],
 ): string | null {
   const twin = connectedTwin(home, computers);
-  const id = twin ? `@${twin.id}:${sessionId}` : null;
+  // Only while it is online: an offline computer can't send the transcript, and the copy has it (#5097).
+  const id = twin?.state === 'online' ? `@${twin.id}:${sessionId}` : null;
   return id && sessions.some((s) => s.id === id) ? id : null;
 }
 
@@ -70,29 +71,40 @@ export function syncedComputer(home: ChatHome, computers: readonly ComputerStatu
   return { id: 'cloud:' + home.deviceId, name: home.device.trim() || 'Another computer', color: syncedComputerColor(home.deviceId) };
 }
 
-const visibleOf = new WeakMap<readonly SessionSummary[], SessionSummary[]>();
+const visibleOf = new WeakMap<readonly SessionSummary[], { computers: readonly ComputerStatus[]; out: SessionSummary[] }>();
 
 /**
- * The list without synced copies the same computer also shows live: a chat of a
- * connected computer arrives both ways, and the live one (which can take a
- * message) is the one listed.
+ * Each chat once, when a connected computer shows it live and Nekko Cloud synced
+ * a copy here too. While that computer is online the live chat is listed (it can
+ * take a message); while it is offline the copy is, since it holds the whole
+ * transcript and can be carried on here (#5097). The live entry of an offline
+ * computer has nothing to show but what this computer saved of it.
  */
-export function withoutShadowedCopies(sessions: readonly SessionSummary[]): SessionSummary[] {
+export function withoutShadowedCopies(sessions: readonly SessionSummary[], computers: readonly ComputerStatus[]): SessionSummary[] {
   const cached = visibleOf.get(sessions);
-  if (cached) return cached;
+  if (cached?.computers === computers) return cached.out;
   let out = sessions as SessionSummary[];
   if (sessions.some((s) => s.home)) {
-    const live = new Set<string>();
+    const online = new Set(computers.filter((c) => c.state === 'online').map((c) => c.id));
+    const copies = new Set(sessions.filter((s) => s.home).map((s) => s.id));
+    // Raw chat id → whether its computer is online, for every live entry that has a copy here.
+    const live = new Map<string, boolean>();
     for (const s of sessions) {
       const cid = computerIdOf(s.id);
-      if (cid) live.add(s.id.slice(cid.length + 2));
+      const raw = cid ? s.id.slice(cid.length + 2) : null;
+      if (cid && raw && copies.has(raw)) live.set(raw, (live.get(raw) ?? false) || online.has(cid));
     }
     if (live.size > 0) {
-      const kept = sessions.filter((s) => !(s.home && live.has(s.id)));
+      const kept = sessions.filter((s) => {
+        if (s.home) return live.get(s.id) !== true;
+        const cid = computerIdOf(s.id);
+        const raw = cid ? s.id.slice(cid.length + 2) : null;
+        return !(raw && live.get(raw) === false);
+      });
       if (kept.length !== sessions.length) out = kept;
     }
   }
-  visibleOf.set(sessions, out);
+  visibleOf.set(sessions, { computers, out });
   return out;
 }
 

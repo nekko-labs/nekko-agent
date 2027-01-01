@@ -35,13 +35,22 @@ For loopback testing, generate design tokens with the website build, then start 
 
 ## Endpoints
 
+- `POST /v1/connector-oauth/atlassian/token` with JSON `{ grant_type: "authorization_code", code, redirect_uri, code_verifier? }`
+  or `{ grant_type: "refresh_token", refresh_token }`. Forwards to
+  `https://auth.atlassian.com/oauth/token` with the app's client id and secret
+  and returns Atlassian's status and JSON unchanged (decision 0183). No account
+  needed (the desktop calls it before Nekko Cloud sign-in); 30 per IP per
+  minute; only `redirect_uri` `https://nekkoagent.com/auth/connect` is accepted;
+  nothing is logged or stored. 503 while the env vars below are unset, 502 when
+  Atlassian is unreachable. Env (Fly secrets, set by Philip; agents never handle
+  the values): `NEKKO_ATLASSIAN_CLIENT_ID`, `NEKKO_ATLASSIAN_CLIENT_SECRET`.
 - `POST /v1/signups` with JSON `{ email, name?, list?, source?, utm?, marketing?, policyVersion?, website? }`.
   `marketing` (boolean, default false) is the separate "also send me product
   updates" consent and `policyVersion` (at most 32 of `A-Za-z0-9._-`) the
   privacy policy version the form showed; both are stored on the row and a
   repeat signup replaces them. Beta mail never depends on `marketing`; any
   product-update mail must go only to `marketing_opt_in` rows.
-  `list` defaults to `beta` and must be `beta` or `app` (`LISTS` in
+  `list` defaults to `beta` and must be `beta`, `app` or `cloud` (`LISTS` in
   `src/signups.ts`; each list is its own row with its own daily confirmation
   email, so callers can't make up lists). `source` keeps a page path only, `utm` keeps
   `utm_*` keys only, anything else is dropped. `website` is a honeypot the form
@@ -59,11 +68,15 @@ For loopback testing, generate design tokens with the website build, then start 
   (the send failed, or there was no Resend key yet) are sent their
   confirmation, 50 at a time. A failure records `confirmation_failed_at`
   (the first one only).
-- `GET /v1/signups/confirm?token=` shows a **Confirm my email** button;
-  `POST` to the same URL uses the single-use link (only its SHA-256 is stored;
-  7 days) and marks the signup `confirmed`. Opening a link never acts, because
-  mail security scanners open every link in a message. Only the newest email's
-  link works.
+- `GET /v1/signups/confirm?token=` opens a page that posts back by itself once
+  it is visible in a browser, so the click in the email is the only one. The
+  `POST` uses the link (only its SHA-256 is stored; 7 days) and marks the signup
+  `confirmed`. The `GET` alone never confirms, because mail security scanners
+  open every link in a message; a scanner that also runs the page can. Without
+  scripts the page has a **Confirm my email** button. Opening a used link again
+  shows the same page. Only the newest email's link works. A confirmed beta signup
+  gets a permanent `beta_number` (migration 0045), shown on its card. The pages
+  are in `src/signup-pages.ts`.
 - `GET /v1/signups/unsubscribe?token=` shows an **Unsubscribe** button;
   `POST` (that button, or RFC 8058 `List-Unsubscribe-Post` from mail apps'
   own Unsubscribe button) unsubscribes. It deletes the address's signup rows
@@ -117,6 +130,10 @@ For loopback testing, generate design tokens with the website build, then start 
     yet. `DELETE /v1/orgs/:orgId/invites/:inviteId` (204). `POST /v1/orgs/invites/:inviteId/accept`
     -> `Org` (the account's email must match; otherwise 404; 410 `invite-expired`;
     invites last 14 days).
+  - Members in pages: `GET /v1/orgs/:orgId?limit=` answers the first page and `nextMember`;
+    `GET /v1/orgs/:orgId/members?limit=&after=` -> `{members, next}`, in user-id order. `limit` is
+    1 to 1,000 and `after` a user id; anything else is 400 `bad-page`. Without `limit` everyone is
+    returned.
   - `DELETE /v1/orgs/:orgId/members/:userId`: owner removes anyone, admin removes
     members, anyone removes themself. 409 `last-owner`. Deletes that user's org
     computers and answers `{rotateKey: true}` (the server holds no key, so a
@@ -125,7 +142,11 @@ For loopback testing, generate design tokens with the website build, then start 
     current + 1 (409 `org-key-epoch` with `currentKeyId`); owner/admin on an unlocked
     device; answers `{keyId}`. Older-epoch computers stay stored but are hidden
     until republished.
-  - Org fleet: `GET /v1/orgs/:orgId/fleet` -> `{orgKeyId, computers}`;
+  - Org fleet: `GET /v1/orgs/:orgId/fleet?limit=&after=` -> `{orgKeyId, computers, next}`, in
+    device-id order, each with its owner's `email` and without `descriptor`;
+    `GET .../fleet?devices=<id>,<id>` (up to 200) -> those rows with descriptors, so an app opens
+    only the ones it hasn't seen at that revision. With neither, as apps from before pages ask:
+    the first 100 with descriptors, the caller's own first;
     `PUT /v1/orgs/:orgId/fleet/self {orgKeyId, revision, descriptor}` (Pro/Enterprise; 201
     first time, 200 after; 400 `bad-descriptor`, 409 `org-key-epoch` / `revision` /
     `fleet-full`); `POST .../fleet/self/heartbeat` (409 `publish-required`);
@@ -133,8 +154,11 @@ For loopback testing, generate design tokens with the website build, then start 
     publish and heartbeat need org membership **and** an unlocked device (403
     `needs-synced-device`), like the account fleet. A computer is listed only for the
     org's current key, from a current member's unrevoked device with a live,
-    proven token. 90-second presence lease. Limits: 100 members and 100 computers
-    per org, 20 orgs per user.
+    proven token. 90-second presence lease. Limits: 5,000 members (open invites
+    count) and 5,000 computers per org, 20 orgs per user. `NEKKO_ORG_MAX_MEMBERS` and
+    `NEKKO_ORG_MAX_COMPUTERS` (1 to 100,000) change the first two for a deployment.
+    Heartbeats have a rate limit of their own, per address: three a minute for each computer an
+    org may hold. `npm run probe:orgs` load-tests one org of 5,000.
 - `GET /v1/auth/config`, `POST /v1/auth/session`, `GET /v1/auth/me`,
   `DELETE /v1/auth/session`: sign-in.
   `GET /v1/auth/me` also answers `account.staff` (a Nekko team account) and
@@ -149,6 +173,9 @@ For loopback testing, generate design tokens with the website build, then start 
   `NEKKO_STAFF_EMAILS` (default philip, davide, travis and matt @nekkolabs.com)
   whose address was proven at sign-in (`users.email_verified`); an account made
   before migration `0016` qualifies after signing in again.
+- `POST /v1/s/:id/live` and the WebSocket `/v1/live`: **editing a shared file together**,
+  behind `library-multiplayer`. Rooms pass on sealed frames and live in this process's memory
+  ([protocol](../../docs/library-live-protocol.md)).
 - `/v1/billing/*`: **plans and billing on Stripe**. Present only with
   `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and every route but the webhook
   and the return page answers 404 unless the `billing` switch is on for the caller.
@@ -215,6 +242,12 @@ For loopback testing, generate design tokens with the website build, then start 
   token as a Bearer. On when `FLY_API_TOKEN` and `FLY_MACHINES_APP` are set
   (`NEKKO_RELAY_URL`, `NEKKO_MACHINE_IMAGE` optional); the routes are absent
   otherwise. Tests run against an in-memory driver.
+- `POST /v1/plugins/installs` `{ id, receipt }`: one install of a plugin from
+  Nekko's catalog (`src/plugin-installs.ts`). Unauthenticated, not
+  request-logged, 60 per IP per hour (counted in memory). `receipt` is a random
+  id for that one install, so a retry counts once. An id the catalog doesn't
+  list is dropped with the same answer.
+- `GET /v1/plugins/counts`: `{ <plugin id>: installs }`, cacheable for an hour.
 - `POST /v1/feedback`: the quick note from any app's Send feedback sheet,
   `{ message, app? }` (`src/feedback.ts`). Unauthenticated, not request-logged,
   10 per IP per hour (counted in memory). `app` comes only when the sender
@@ -231,12 +264,35 @@ For loopback testing, generate design tokens with the website build, then start 
   the next request in about a second; the signup page should call this on load
   so that happens before anyone presses Join.
 
+## Sending email
+
+All mail goes through Resend (`resendMailer` in `src/confirmations.ts`), from `hello@mail.nekkoagent.com`. Without `RESEND_API_KEY` nothing is sent.
+
+| Kind | Use | Consent |
+| --- | --- | --- |
+| Signup confirmation | `sendConfirmation` (`src/confirmations.ts`) | Asked for; has an unsubscribe link |
+| Account and billing events | `sendLifecycleEmail` (`src/emails/index.ts`) | Transactional |
+| Anything else one person did or asked for | `sendTransactional` (`src/emails/index.ts`) | Transactional |
+| Marketing | Newsletters in the team dashboard (`/v1/staff/newsletters`) | `signups.marketing_opt_in` or `users.marketing_consent`, checked again at each send |
+
+```ts
+await sendTransactional(db, mailer, {
+  to, userId, kind: "export_ready", key: exportId, // one email per (kind, key), ever
+  subject: "Your export is ready",
+  html: htmlLayout(body, settings), text: textLayout(plain, settings),
+}); // "sent" | "duplicate" | "suppressed" | "off"; throws when the send fails
+```
+
+`NEKKO_POSTAL_ADDRESS` is the address in the footer of newsletters and lifecycle emails. Newsletters need a team dashboard admin, and nothing adds the first one: after they have signed in once, run
+`insert into staff_members (user_id, role) select id, 'admin' from users where lower(email) = lower('…') and email_verified;`
+
 ## Logs and alerts
 
 Request log lines hold method, path (never the query string), status and
 timing: no client IP, port or host, so the tokens in confirm and unsubscribe
 links stay out of Fly's logs (`LOG_SERIALIZERS` in `src/server.ts`). Rate
-limits count IPs in memory only.
+limits count IPs in memory only (`src/client-ip.ts`): on Fly the address comes from
+`Fly-Client-IP`, and an IPv6 /64 counts as one client.
 
 With `ALERT_EMAIL` set (and `RESEND_API_KEY`), a 5xx answer or a failed
 background job emails that address, at most once per 15 minutes, naming only
@@ -260,7 +316,11 @@ fly secrets set ALERT_EMAIL='<who gets alerts>'
   links the beta signup's user with the same email.
 - `api_tokens`, `sync_devices`, `sync_keyrings`, `sync_key_wraps`,
   `sync_objects`, `sync_usage`: encrypted sync (migration `0002`).
+- `sync_blobs`, `sync_blob_refs`, `sync_blob_deletes` (migration `0032`): sealed-file storage for Library blobs (issue #4434). `sync_blobs` tracks each upload's state, size and reservation; `sync_blob_refs` links a completed blob to the sync revision that named it; `sync_blob_deletes` is a retry queue for async store deletions (exponential backoff, 5 attempts). `sync_usage` gains `blob_bytes` (committed sealed files) and `reserved_bytes` (in-progress uploads); both count toward the 25 GB quota.
 - `donations`: sealed opt-in samples, with no user, device or IP column.
+- `plugin_install_counts`: a total per plugin (migration `0041`), nothing about
+  who. `plugin_install_receipts`: the random ids of the last 7 days' installs,
+  without the plugin's name.
 - `feedback`: Send feedback notes (migration `0005`), with no user, device or
   IP column and only the day each arrived. Read them with
   `select received_on, message, app_info from feedback order by received_on desc`.
@@ -293,6 +353,8 @@ fly secrets set ALERT_EMAIL='<who gets alerts>'
   `0016`): the Stripe customer behind a paid plan, whether the address was ever
   proven at sign-in, and the switches for unreleased features (no row means off;
   who switched it last, cleared when that account is deleted).
+- `users.setup_answers` (migration `0035`): the app's setup answers, so signing in
+  on a new computer skips the questions. Only the fields in `SETUP_FIELDS`.
 
 ## Sign-in: Supabase Auth
 
@@ -342,7 +404,7 @@ Comma-separated, case-insensitive; with either set, only an account whose **prov
 - `POST /v1/auth/session` answers `403 {"error":"account-not-available"}` for anyone else and creates no user, signup link or token.
 - Every bearer-token route (`authenticate` in `src/auth.ts`) answers 401 for a token whose account is not allowed, so narrowing the list cuts off tokens already issued. The email comes from the existing token lookup: no extra query.
 - A domain matches exactly: `nekkolabs.com` does not admit `x@mail.nekkolabs.com` or `x@evilnekkolabs.com`.
-- Left open on purpose: `/healthz`, `/v1/signups` (and confirm/unsubscribe), `/v1/feedback`, `/v1/donations`, the Stripe webhook and `/v1/auth/config`. None is tied to a Nekko Cloud account, and Fly and Stripe need to reach two of them.
+- Left open on purpose: `/healthz`, `/v1/signups` (and confirm/unsubscribe), `/v1/feedback`, `/v1/plugins/installs` and `/v1/plugins/counts`, `/v1/donations`, the Stripe webhook and `/v1/auth/config`. None is tied to a Nekko Cloud account, and Fly and Stripe need to reach two of them.
 - Unrelated to `NEKKO_STAFF_EMAILS` (who sees unreleased features), but staff accounts should be inside the gate.
 - Unset: everyone with a proven email may sign in, as before. Remove the variables to open Nekko Cloud up.
 
@@ -408,6 +470,18 @@ Account deletion deletes the Stripe customer first, which cancels the subscripti
 if Stripe can't be reached the deletion answers 502 `billing-teardown-failed` and
 deletes nothing.
 
+## Sealed-file storage (Library blobs up to 2 GB)
+
+Off unless `NEKKO_BLOB_STORE_DIR` is set (all blob routes answer `503` without it; inline limits stay at today's values). When set, the service uses `FolderBlobStore`, which writes sealed parts as files under that directory and signs short-lived upload and download URLs with an in-process HMAC key. This is the development and test store; it runs the full upload/download flow with no external dependencies.
+
+```bash
+NEKKO_BLOB_STORE_DIR=/tmp/nekko-blobs npm run dev:local
+```
+
+A paid plan and the `library-cloud` feature flag are both required to upload blobs. With the store configured, Pro and Enterprise accounts get 25 GB of combined storage (inline records + sealed files); the quota check includes both.
+
+For production, the `BlobStore` interface (`src/blob-store.ts`) is a drop-in point for an S3-compatible store. The vendor is not yet chosen: a future migration will add a secret and an implementation once it is approved. Set `NEKKO_BLOB_STORE_DIR` only for local development and testing.
+
 ## Local dev stack
 
 `npm run dev:local` runs the whole service on `http://127.0.0.1:4330` with
@@ -415,6 +489,9 @@ Postgres in memory (PGlite; `DEV_DATA_DIR` keeps it in a folder) and a stand-in
 for Supabase Auth on the same port: email codes are printed to the console
 (`DEV_CODE=123456` fixes them), and Apple, GitHub and Google sign in at once as
 `<provider>-dev@example.com`. New accounts start on `DEV_PLAN` (default `pro`).
+Emails are printed to the console, newsletters included (`NEKKO_ADMIN_EMAILS=you@example.com`
+makes that account a dashboard admin); with `RESEND_API_KEY` set they really go out,
+so sign up `delivered@resend.dev` or your own address.
 Point the desktop at it with `NEKKO_CLOUD_URL=http://127.0.0.1:4330`, the
 iPhone (debug builds) with the `-cloudAPI http://…` launch argument, and the
 engine's end-to-end test with
@@ -457,6 +534,8 @@ its branches give each environment its own database.
 4. Optional: a branch per environment (`neonctl branches create --name staging`)
    for a staging deploy or for trying a migration against a copy of production.
 
+Backups, and getting data back: [the runbook](../../docs/runbooks/database-backup-and-restore.md).
+
 The service is the only part of Nekko Agent that needs a database; the app,
 the Local Web UI and the relay run without one. See
 [Architecture: where data lives](../../docs/hub/architecture.md#where-data-lives).
@@ -479,23 +558,34 @@ fly secrets set DATABASE_URL='<Neon pooled connection string, sslmode=require>'
 fly deploy --ha=false
 ```
 
-`--ha=false` keeps it to one machine (Fly makes two by default). Neon's project
+`--ha=false` keeps the first deploy to one machine (Fly makes two by default); add the
+second on purpose, see "Two machines". Neon's project
 should be in `aws-us-east-1`, next to the `iad` region in `fly.toml`.
 
 ### From GitHub Actions
 
 `.github/workflows/deploy-cloud.yml` deploys without a laptop. It runs only
-when dispatched by hand (Actions > Deploy cloud > Run workflow, pick `api` or
-`relay`) and waits for approval on the `production` environment. One-time setup:
+when dispatched by hand from `main` (Actions > Deploy cloud > Run workflow, pick
+`api` or `relay`), then waits until a `nekkolabs-devs` member approves it on the
+run page.
 
-1. `fly tokens create deploy -a nekko-agent-api` (and one for
-   `nekko-agent-relay` once that app exists; a deploy token is per app).
-2. Repo Settings > Environments > New environment `production`, add a required
-   reviewer, and add the secret `FLY_API_TOKEN` there (not as a repo secret).
-   A token covers one app, so to deploy both services use an org-scoped token
-   (`fly tokens create org`) instead.
-3. Create the Fly apps and set their secrets first (above); the workflow only
-   runs `flyctl deploy`.
+Setup (done 2026-12-17, issue #5145):
+
+1. Repo Settings > Environments > `Production`: required reviewer
+   `nekkolabs-devs`, deployment branches limited to `main`.
+2. One deploy token per app, as environment secrets (never repo secrets). A
+   deploy token covers one app, so a leaked one can't touch the org's other
+   apps; don't swap in an org token. The pipe keeps the value off screen:
+
+   ```bash
+   fly tokens create deploy -a nekko-agent-api -n github-deploy-cloud | tr -d '\n' | gh secret set FLY_API_TOKEN --env Production -R nekko-labs/nekko-agent
+   fly tokens create deploy -a nekko-agent-relay -n github-deploy-cloud | tr -d '\n' | gh secret set FLY_RELAY_DEPLOY_TOKEN --env Production -R nekko-labs/nekko-agent
+   ```
+
+   Run the same line again to replace a token, then revoke the old one
+   (`fly tokens list -a <app>`, `fly tokens revoke <id>`).
+3. The Fly apps and their secrets come first (above); the workflow only runs
+   `flyctl deploy`.
 
 ## Memory
 
@@ -571,7 +661,7 @@ understate Neon's).
 The machine never stops on its own (`fly.toml`: `auto_stop_machines = "off"`,
 `min_machines_running = 1`): the machine sweeps run on timers in this process.
 
-Fly's health check (`GET /healthz` every 30s) only takes a failing machine out
+Fly's health check (`GET /healthz` every 10s) only takes a failing machine out
 of routing. It never restarts it, and the restart policy (`on-failure`) fires
 only when the process exits. On 2026-11-30 the process wedged near its heap cap:
 pulls slowed from 2s to 5s, then nothing answered, the check went critical, and
@@ -589,11 +679,52 @@ probe fills the request log.
 To look for a watchdog restart: `fly logs -a nekko-agent-api | grep watchdog`,
 and `fly machine status <id> -d` lists the exit in its events.
 
+## Two machines
+
+Live editing rooms, fleet presence and the Hypergate bridge live in one process's
+memory, and the scheduled jobs must run once. So with two machines one leads and the
+other stands by (`src/leader.ts`):
+
+- The leader holds a 30 s lease in Postgres (`api_leader`), renewed every 5 s.
+- The standby passes every request but `/healthz` to the leader over Fly's private
+  network, and hands sockets over with `fly-replay`.
+- When the leader stops, it gives the lease up and the standby takes over within
+  about 5 s. When it dies, the standby takes over once the lease lapses, within
+  about 35 s. Until then callers get a 503 with `retry-after: 2`.
+- After a deploy or an outage the standby may lead. A machine in the primary region asks for the
+  work back once it has run for a minute, so there is a second hand-over of a few seconds.
+- A machine takes no requests until it knows who leads. A standby that can't connect to
+  the leader asks Fly's proxy to take the request there instead.
+- A leader that finds another machine leading exits, and Fly starts it as the standby.
+
+This is for uptime. It adds no capacity, and it does not help when the database is down.
+One machine alone always leads, so nothing changes until a second is added:
+
+```bash
+fly machine clone <id> --region sjc -a nekko-agent-api
+```
+
+Everything a request does is a round trip to Neon in `us-east-1`, so a standby
+that takes over far from it answers more slowly until the first region is back.
+
+To see who leads: `select * from api_leader`.
+
 ## Cost
 
 Fly has no spending cap or billing alert; usage past the credits is billed to
 the card. So `fly.toml` holds the ceiling instead: one `shared-cpu-1x` 512 MB
 machine, never auto-stopped (README "Liveness"), no autoscaler, no volume, and the shared IPv4
 (do not `fly ips allocate-v4`, a dedicated one is $2/month). Always on, that is
-about $3.20/month plus bandwidth. For a hard $100 stop, put Fly on a card with a
+about $3.20/month plus bandwidth, and a standby ("Two machines") costs about the same again. For a hard $100 stop, put Fly on a card with a
 $100 monthly limit.
+
+## API availability and recovery (#6228)
+
+For production use **Deploy cloud** on main (api). Do not use the bootstrap commands above for updates. The job captures the healthy digest, requires at least two passing machines, rolls one at a time, then checks the fleet and public liveness and database readiness. The watchdog uses only /healthz. A pool query gates startup. /readyz tests the local pool, not all dependencies or authenticated traffic.
+
+If smoke fails, inspect the machine checks, connection pressure and migrations first. A shared database outage is not a reason to revert code. After confirming compatibility with the current schema and config, dispatch api again with the prior healthy sha256 digest from the run summary. Review the production approval. Recovery checks the digest and liveness (old images may lack readiness); verify account reads manually. Mixed or degraded fleets require operator intervention rather than replacing the surviving instance. No automatic migration reversal.
+
+**Cloud API availability** probes from GitHub roughly every five minutes, with retries. Enable failure notifications for Actions. After the first successful release set repository variable CLOUD_READINESS_ENABLED=true and dispatch a check. Inspect run summaries for timestamps, response codes and latency. Scheduling can slip; this is not continuous coverage.
+
+For 5xx history use: SELECT occurred_at, diagnostic FROM api_failures ORDER BY occurred_at DESC LIMIT 100;
+Only route templates, status and operational context are retained. Cleanup runs hourly for rows older than 14 days. Writes retry every 15 seconds; each process buffers up to 500 records, so restarts or prolonged database outages can lose records. Fly logs and rate-limited email remain separate signals. Compare waiting, total and idle connections with provider limits before increasing the five-connection pool per process.

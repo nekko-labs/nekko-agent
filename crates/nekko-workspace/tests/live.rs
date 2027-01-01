@@ -55,6 +55,13 @@ async fn reads_a_repository_and_a_plain_folder() {
     );
     assert_eq!(s["head"].as_str().map(str::len), Some(7));
     assert!(s.get("worktree").is_none() && s.get("pr").is_none());
+    // Looking is not using: a read that finds a file newer than the index leaves the index alone,
+    // so an idle worktree keeps its age.
+    let index = dir.join(".git/index");
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(73 * 60 * 60);
+    std::fs::File::options().write(true).open(&index).unwrap().set_modified(old).unwrap();
+    g.status("w2", Some(&dir.to_string_lossy()), true).await;
+    assert!(std::fs::metadata(&index).unwrap().modified().unwrap().elapsed().unwrap().as_secs() > 72 * 60 * 60);
     // Cached: a new file does not show until the cache ages out or a caller forces it.
     std::fs::write(dir.join("c.txt"), "c").unwrap();
     assert_eq!(g.status("w2", Some(&dir.to_string_lossy()), false).await["dirtyCount"], json!(1));
@@ -192,40 +199,6 @@ async fn successful_stack_link_refreshes_session_membership_before_cache_expiry(
     assert_eq!(prs.session_prs(&messages, Some("tok"), false).await[0]["stack"], fresh[0]["stack"]);
     assert_eq!(seen.lock().unwrap().len(), 4, "the refreshed membership survives the next poll");
     assert!(prs.session_prs(&[], Some("tok"), true).await.is_empty());
-}
-
-fn vaizer_api(method: &str, path: &str) -> (u16, Value) {
-    match (method, path) {
-        ("GET", "/catalog.json") => (
-            200,
-            json!({ "marketplace": "vaizer", "skills": [
-            { "id": "a", "slug": "good-one", "description": "d", "tier": "community" },
-            { "id": "b", "slug": "Bad Slug", "description": "d", "tier": "community" },
-            { "id": "c", "slug": "c", "description": "d", "tier": "unknown" },
-        ] }),
-        ),
-        ("GET", "/main/plugins/good-one/skills/good-one/SKILL.md") => (200, json!("legacy body")),
-        _ => (404, json!({})),
-    }
-}
-
-#[tokio::test]
-async fn the_vaizer_catalog_is_offline_first_and_caches_a_refresh() {
-    use nekko_workspace::skills::Vaizer;
-    let (base, seen) = fake_api(vaizer_api).await;
-    let data = temp("vaizer");
-    let v = Vaizer::new(&format!("{base}/catalog.json"), &format!("{base}/main"));
-    let bundled = v.catalog(&data, false).await;
-    assert_eq!(bundled["source"], json!("bundled"));
-    assert!(seen.lock().unwrap().is_empty(), "no network without a refresh");
-    let live = v.catalog(&data, true).await;
-    assert_eq!((live["source"].clone(), live["skills"].as_array().unwrap().len()), (json!("live"), 1));
-    let cached = v.catalog(&data, false).await;
-    assert_eq!((cached["source"].clone(), cached["skills"][0]["slug"].clone()), (json!("cached"), json!("good-one")));
-    // The current plugin path 404s, the legacy one answers.
-    assert_eq!(v.skill_md("good-one").await, json!("\"legacy body\""));
-    assert_eq!(v.skill_md("../etc").await, Value::Null);
-    let _ = std::fs::remove_dir_all(data);
 }
 
 #[tokio::test]

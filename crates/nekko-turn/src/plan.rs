@@ -34,7 +34,9 @@ pub fn turn_can_ask(session: &Value) -> bool {
 /// `turnTools(input)`: the tools a (non-sandbox) turn offers, in order. `input`
 /// is the TS `TurnToolInput`: `session`, `offline`, `orchestration`,
 /// `allowBrowserControl`, `mcpTools`, `decide`, `noTools`, and the daemon's
-/// own `media` and `video` (this computer has a picture / video model ready).
+/// own `media` and `video` (this computer has a picture / video model ready)
+/// `simulators` (it can run iOS simulators or Android emulators) and
+/// `systemPermissions` (it is a Mac, which asks before one app controls another).
 pub fn turn_tools(input: &Value) -> Vec<Value> {
     let offline = truthy(input, "offline");
     let c = catalog();
@@ -113,6 +115,33 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
     {
         tools.push(recall_memory_tool());
     }
+    // Read-only and local: the person's other chats, while this chat may read them.
+    if reads_other_chats(session) {
+        for tool in [search_chats_tool(), read_chat_tool()] {
+            if !disabled.contains(name(&tool)) {
+                tools.push(tool);
+            }
+        }
+    }
+    // The person's to-dos, and so their reminders: their own chats only.
+    if offers_todos(session) && !disabled.contains(TODOS) {
+        tools.push(todos_tool());
+    }
+    // Drafts only: the person turns one on, on the card the chat shows (#5804).
+    if truthy(input, "automations") && crate::automation_tool::offers_automations(session) {
+        let tool = crate::automation_tool::propose_automation_tool();
+        if !disabled.contains(name(&tool)) {
+            tools.push(tool);
+        }
+    }
+    // Read-only and local: the agent checks a plugin it is writing (#4342).
+    if !training && !disabled.contains(VALIDATE_PLUGIN) {
+        tools.push(validate_plugin_tool());
+    }
+    // Only on a computer that has simulators, so no other chat pays for it.
+    if truthy(input, "simulators") && !training && !disabled.contains(SIMULATOR) {
+        tools.push(simulator_tool());
+    }
     if training {
         tools.push(c.report_experiment.clone());
         tools.push(c.report_artifact.clone());
@@ -123,6 +152,13 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
     // #2594: the user gives a secret the agent's commands use and it never sees.
     if can_ask && !disabled.contains(crate::secret::REQUEST_SECRET) {
         tools.push(crate::secret::request_secret_tool());
+    }
+    // Only on a Mac, where controlling another app needs the person's word.
+    if truthy(input, "systemPermissions")
+        && can_ask
+        && !disabled.contains(crate::system_permission::REQUEST_SYSTEM_PERMISSION)
+    {
+        tools.push(crate::system_permission::tool());
     }
     if truthy(input, "decide") && !offline && !disabled.contains(name(&c.decide)) {
         tools.push(c.decide.clone());
@@ -136,7 +172,211 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
     if truthy(input, "video") && !training && !incognito && !offline && !disabled.contains(name(&c.video)) {
         tools.push(c.video.clone());
     }
+    if crate::automation_tool::fixes(session).is_some() {
+        tools.retain(|t| crate::automation_tool::allowed_in_a_fix(name(t)));
+    }
     tools
+}
+
+/// Tools whose presence or schema depends on the one chat or turn: incognito
+/// (and the chat's memory setting) drops the memory, watch, completion and
+/// delegation tools, a named chat drops the title tool, Orchestrate reshapes
+/// `spawn_agent`, a sub-agent or a window without browser control drops
+/// `browser` and `capture`.
+const PER_CHAT_TOOLS: &[&str] = &[
+    "remember",
+    "recall_memory",
+    "search_chats",
+    "read_chat",
+    "todos",
+    crate::automation_tool::PROPOSE_AUTOMATION,
+    "browser",
+    "capture",
+    "delegation_targets",
+    "spawn_agent",
+    "agent_watch",
+    "set_chat_title",
+    "complete_session",
+    "generate_video",
+    "report_experiment",
+    "report_artifact",
+];
+
+/// Tools that come and go with this computer's state (a decision model or a
+/// picture model loaded), the same for every chat at that moment.
+const MACHINE_TOOLS: &[&str] = &[SIMULATOR, "decide", "generate_image", "edit_image", "media_models"];
+
+/// How likely a tool is to differ between two chats' requests: 0 never (the
+/// built-in tools and the chat tools every chat gets), 1 with the MCP servers
+/// that are connected (and `run_code`, whose index lists them), 2 with this
+/// computer's models, 3 from one chat to the next.
+fn prefix_rank(tool: &Value) -> u8 {
+    let n = name(tool);
+    if PER_CHAT_TOOLS.contains(&n) {
+        3
+    } else if MACHINE_TOOLS.contains(&n) {
+        2
+    } else if n.starts_with("mcp__") || n == "run_code" {
+        1
+    } else {
+        0
+    }
+}
+
+/// Orders a turn's tools so the ones every chat shares come first (#4764).
+///
+/// A local model's prompt cache reuses only the longest prefix a new request
+/// shares with the one before, and most chat templates (Qwen's among them)
+/// render the tool list ahead of the system prompt. Tools that differ between
+/// two chats in the middle of the list would make every new chat read the rest
+/// of it again. So: the static tools in catalog order, then the MCP tools
+/// sorted by name (a server's own order and the order servers connect in are
+/// not ours to rely on), then those this computer's state decides, then the
+/// per-chat ones. Tool order carries no meaning for the model.
+pub fn cache_order(tools: &mut [Value]) {
+    tools.sort_by(|a, b| {
+        let (ra, rb) = (prefix_rank(a), prefix_rank(b));
+        ra.cmp(&rb).then_with(|| {
+            let mcp = |t: &Value| name(t).starts_with("mcp__");
+            if ra == 1 && mcp(a) && mcp(b) {
+                name(a).cmp(name(b))
+            } else if ra == 1 {
+                // `run_code` after the MCP tools it indexes.
+                mcp(b).cmp(&mcp(a))
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        })
+    });
+}
+
+/// The simulator reservation tool's name.
+pub const SIMULATOR: &str = "simulator";
+
+/// `simulator`: one iOS simulator or Android emulator for this chat alone.
+/// `SIMULATOR_TOOL` (apps/cli/src/bridge.ts) is the same tool for Claude Code.
+fn simulator_tool() -> Value {
+    serde_json::json!({
+        "name": SIMULATOR,
+        "description": "Reserve an iOS simulator or Android emulator on this computer for this chat alone, already started. Use it before testing a phone app instead of starting or picking a device yourself. reserve waits its turn when the computer runs as many as it allows, and answers with the id to name in every command. screenshot shows you its screen, in dark mode or with the largest text if you ask: use it to look at each screen you test. release gives the device back, removes your app and shuts it down: call it as soon as you finish testing.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": { "type": "string", "enum": ["reserve", "screenshot", "release"] },
+                "platform": { "type": "string", "enum": ["ios", "android"], "description": "For reserve." },
+                "model": { "type": "string", "description": "For reserve, optional: a model such as \"iPhone 17 Pro\" or \"iPad Air\". Default: a current iPhone, or any Android device." },
+                "clean": { "type": "boolean", "description": "For reserve, optional: erase the iOS device first. Slower; only when leftovers could change the result." },
+                "appearance": { "type": "string", "enum": ["light", "dark"], "description": "For screenshot, optional: switch the device to this first. It stays." },
+                "text_size": { "type": "string", "enum": ["normal", "largest"], "description": "For screenshot, optional: switch the device to this first. It stays." },
+                "id": { "type": "string", "description": "For screenshot and release, optional: which device, by the id reserve gave. Default: all this chat reserved." }
+            },
+            "required": ["action"],
+            "additionalProperties": false
+        }
+    })
+}
+
+/// The plugin check's name (#4342).
+pub const VALIDATE_PLUGIN: &str = "validate_plugin";
+
+/// `validate_plugin`: what installing a Nekko plugin folder or `.nekko` file
+/// would refuse, and its level, so an agent writing one checks its own work.
+fn validate_plugin_tool() -> Value {
+    serde_json::json!({
+        "name": VALIDATE_PLUGIN,
+        "description": "Check a Nekko plugin (a folder with nekko.json, or a .nekko file) the way installing it would: returns ok, every problem that stops it installing, warnings worth fixing, and its level (style, mod or full) with the reasons. Installs nothing. Use it after each change while writing a plugin, until ok is true.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "path": { "type": "string", "description": "The plugin's folder (holding nekko.json) or a .nekko file." }
+            },
+            "required": ["path"],
+            "additionalProperties": false
+        }
+    })
+}
+
+/// The other-chats search tool's name.
+pub const SEARCH_CHATS: &str = "search_chats";
+/// The other-chats reading tool's name.
+pub const READ_CHAT: &str = "read_chat";
+
+/// Whether a chat's turns may read the person's other chats: on unless the
+/// chat switched it off (`readOtherChats: false`), and never while incognito.
+/// Incognito does not change the saved choice, so turning incognito off brings
+/// it back. Sub-agents and training runs read only what they were handed.
+pub fn reads_other_chats(session: &Value) -> bool {
+    session.get("readOtherChats") != Some(&Value::Bool(false))
+        && !truthy(session, "incognito")
+        && !truthy(session, "parentSessionId")
+        && !truthy(session, "trainingRunId")
+}
+
+/// `search_chats`: the person's other saved chats that use some words.
+fn search_chats_tool() -> Value {
+    serde_json::json!({
+        "name": SEARCH_CHATS,
+        "description": "Search the user's other saved chats on this computer by keywords, for something discussed, decided or made in an earlier conversation. Returns the best matching chats, newest first among equals, each with its id, title, last update and a line that matches. Read one with read_chat. Search with a few distinctive words; nothing found means no chat uses those words, so try others before saying it was never discussed.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": { "type": "string", "description": "Keywords to search for, e.g. \"staging deploy\" or \"logo colours\"." }
+            },
+            "required": ["query"],
+            "additionalProperties": false
+        }
+    })
+}
+
+/// `read_chat`: one of the person's other chats, as text.
+fn read_chat_tool() -> Value {
+    serde_json::json!({
+        "name": READ_CHAT,
+        "description": "Read one of the user's other saved chats by its id (from search_chats): the user's and assistant's messages, oldest first, without tool output or pictures. A long chat comes in parts; the result says which message to start from for the next part.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "id": { "type": "string", "description": "The chat's id, as search_chats gave it." },
+                "from": { "type": "integer", "minimum": 0, "description": "The message to start from (0 is the first). Leave out to start at the beginning." }
+            },
+            "required": ["id"],
+            "additionalProperties": false
+        }
+    })
+}
+
+/// The to-dos and reminders tool's name (crates/nekkod/src/todos.rs runs it).
+pub const TODOS: &str = "todos";
+
+/// Whether a chat's agent gets the `todos` tool: the person's own chats only,
+/// never incognito, a sub-agent, an automation, a workflow run or a goal run.
+pub fn offers_todos(session: &Value) -> bool {
+    turn_can_ask(session) && !truthy(session, "incognito")
+}
+
+/// `todos`: the person's to-do list in Next up, which is also how a reminder is set.
+fn todos_tool() -> Value {
+    serde_json::json!({
+        "name": TODOS,
+        "description": "The user's own to-do list (the To-dos tab of Next up), which is also how to set a reminder. When the user asks to be reminded of something, add a to-do with remind_at or remind_in_minutes: at that moment this computer notifies them, and with repeat it reminds again each time (checking it off moves it to the next time). Use it too when they ask to put something on their list, see it, change it, tick it off or remove it. Times are the user's local time. list gives ids; a to-do can nest under a parent_id.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": { "type": "string", "enum": ["add", "list", "update", "complete", "delete"], "description": "add a to-do or reminder; list the open ones (include_done for all); update, complete or delete one by id." },
+                "id": { "type": "string", "description": "The to-do's id, from list or add (update, complete, delete)." },
+                "text": { "type": "string", "description": "What to do or be reminded of, short, as the user would write it on their list (add, update)." },
+                "parent_id": { "type": "string", "description": "Add it under this to-do (add)." },
+                "due": { "type": "string", "description": "The day it is due, YYYY-MM-DD. An empty string clears it." },
+                "remind_at": { "type": "string", "description": "When to notify the user, local time, e.g. 2026-12-21T09:00. An empty string clears it." },
+                "remind_in_minutes": { "type": "number", "description": "Instead of remind_at: notify this many minutes from now." },
+                "repeat": { "type": "string", "enum": ["none", "daily", "weekdays", "weekly", "monthly", "yearly"], "description": "Repeat from its reminder or due day; none stops it repeating." },
+                "every": { "type": "integer", "minimum": 1, "maximum": 99, "description": "With repeat: every this many days, weeks, months or years (2 with weekly is every other week)." },
+                "include_done": { "type": "boolean", "description": "With list: include the checked-off ones." }
+            },
+            "required": ["action"],
+            "additionalProperties": false
+        }
+    })
 }
 
 /// The memory search tool's name.
@@ -304,7 +544,7 @@ fn orchestration_hint(o: &Value) -> String {
 
 /// `turnSystemPrompt(input)`. `input` is the TS `TurnPromptInput`:
 /// `workspaces`, `tools`, `settings`, `sandbox`, `executionMode`,
-/// `worktreeNotices`, `contextBlock`, `platform`, `workMode`.
+/// `worktreeNotices`, `contextBlock`, `platform`.
 /// ` (repository github:owner/name)` for a folder cloned from a git provider
 /// (#2404), so the model can match "the app repo" to its folder; else empty.
 pub fn repo_suffix(workspace: &Value) -> String {
@@ -317,6 +557,10 @@ pub fn repo_suffix(workspace: &Value) -> String {
 
 /// Applies to the agent's use of tools, not to ordinary local git operations.
 pub const HYPERGATE_GITHUB: &str = "GitHub access for this chat goes through Hypergate, starting with the first read. Use its GitHub tools if offered. Treat repository examples such as `gh issue list` as shorthand, not permission to run bare gh. For CLI access, use Hypergate's clis_list and credentials_list; run `hypergate run --agent nekko-agent --with <allowed-github-credential-id> -- <reported-gh-path> ...`. For a GitHub fetch or push, use HTTPS with the scoped gh credential helper, not the SSH remote or a cached login. Local git status, diff and commits need no gateway. If the gateway or grant is unavailable, report it and request access in Hypergate; do not try a direct API call, sign in separately, or retrieve a raw token.";
+
+/// Every other login while paired (#5299): Fly, Vercel, cloud CLIs and API keys come from the
+/// vault too, so the agent never hands the user a sign-in command to run.
+pub const HYPERGATE_LOGINS: &str = "Other CLI logins and API keys (Fly, Vercel, Supabase, Cloudflare, Docker, model providers and the like) also come from Hypergate's vault. Before a command that needs one, check credentials_list and run it as `hypergate run --agent nekko-agent --with <credential-id> -- <command> ...`. Never sign a CLI in (`fly auth login`, `vercel login`, ...), and never ask the user to run a sign-in command or paste a token. When a sign-in is needed for npm or GitHub, call login_request with that service and a short reason: Hypergate opens its window with a prompt that installs what is missing and runs the sign-in, so tell the user to finish it there and continue once they say it is done. Never store an npm publish token anywhere: releases publish from CI through npm trusted publishing (OIDC), and a package's first version uses the npm session Hypergate holds after that sign-in, through `hypergate run --agent nekko-agent -- npm publish ...` and then `npm trust ...` the same way. If Hypergate offers no login_request tool, ask the user for their own interactive `npm login` with 2FA instead. If the credential exists but is not allowed, call credential_request and give the user its URL. If Hypergate has none for that service, ask the user to add it in Hypergate's Credentials (name the service, for example Fly) and allow it for Nekko Agent, then continue once they say it is there.";
 
 pub fn turn_system_prompt(input: &Value) -> String {
     let c = catalog();
@@ -344,20 +588,44 @@ pub fn turn_system_prompt(input: &Value) -> String {
     let str_of = |k: &str| settings.get(k).and_then(Value::as_str);
     let own = if sandbox { Some(c.sandbox_instructions.as_str()) } else { str_of("systemInstructions") };
     let watch = has("agent_watch").then_some(c.agent_watch_instructions.as_str());
-    // `workModePrompt(input.workMode)`: an unknown or absent mode adds nothing.
-    let work_mode = input
-        .get("workMode")
-        .and_then(Value::as_str)
-        .and_then(|id| c.work_mode_prompts.get(id))
-        .and_then(Value::as_str);
+    // A chat that looks into a stopped automation is told so even where it has no
+    // tool to draft with (another agent's app): it then says the fix in words.
+    let automations = if input.get("automationFix").is_some_and(Value::is_object) {
+        Some(crate::automation_tool::FIX_INSTRUCTIONS)
+    } else {
+        has(crate::automation_tool::PROPOSE_AUTOMATION).then_some(crate::automation_tool::AUTOMATION_INSTRUCTIONS)
+    };
+    // The saved prompts this chat picked (`Session.savedPromptIds`), in the order picked;
+    // an id that no longer names a saved prompt adds nothing.
+    // A sandbox chat reads nothing of the user's own text, as with `systemInstructions`.
+    let saved_prompts = if sandbox {
+        String::new()
+    } else {
+        saved_prompt_bodies(input.get("savedPromptIds"), settings.get("prompts")).join("\n\n")
+    };
+    // The saved skills this chat always runs (`Session.approachSkills`), resolved to their text by the
+    // daemon when it admits the turn, in the order picked; a sandbox chat gets none, like saved prompts.
+    let approach_skills =
+        if sandbox { String::new() } else { skill_texts(settings.get("approachSkills")).join("\n\n") };
     let tracking = if sandbox { String::new() } else { work_tracking(settings) };
-    let github = (!sandbox && settings["hypergateEnabled"].as_bool() == Some(true)).then_some(HYPERGATE_GITHUB);
-    let instructions = [own, watch, work_mode, Some(tracking.as_str()), github]
-        .into_iter()
-        .flatten()
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n\n");
+    let paired = !sandbox && settings["hypergateEnabled"].as_bool() == Some(true);
+    let github = paired.then_some(HYPERGATE_GITHUB);
+    let logins = paired.then_some(HYPERGATE_LOGINS);
+    let instructions = [
+        own,
+        watch,
+        automations,
+        Some(approach_skills.as_str()),
+        Some(saved_prompts.as_str()),
+        Some(tracking.as_str()),
+        github,
+        logins,
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|s| !s.is_empty())
+    .collect::<Vec<_>>()
+    .join("\n\n");
     let wrapper = if sandbox {
         c.default_turn_wrapper.as_str()
     } else {
@@ -407,12 +675,145 @@ pub fn turn_system_prompt(input: &Value) -> String {
         about_user: about,
         checkout_notice: Some(&checkout),
         // Absent (or `auto`, unresolved): the full prompt, as before profiles.
+        optimized: input["optimizedPrompt"] == true,
         profile: input
             .get("promptProfile")
             .and_then(Value::as_str)
             .and_then(nekko_context::PromptProfile::parse)
             .unwrap_or_default(),
     })
+}
+
+/// The most bytes one picked skill template or saved prompt body adds to the system prompt.
+pub const MAX_PICKED_TEXT: usize = 16 * 1024;
+/// The most bytes all of a chat's picked skills and prompts add together.
+pub const MAX_PICKED_TOTAL: usize = 64 * 1024;
+/// What a cut text ends with.
+pub const CUT_MARKER: &str = "\n[Cut here: this text was longer than the limit.]";
+
+/// `text` cut to at most `max` bytes (at a character boundary) with [`CUT_MARKER`] after it, or as it is.
+pub fn cap_text(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_string();
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{CUT_MARKER}", text[..end].trim_end())
+}
+
+/// Hold a chat's picked skills (`template`) and then its saved prompts (`body`), in pick order, to
+/// [`MAX_PICKED_TEXT`] each and [`MAX_PICKED_TOTAL`] together: a longer text is cut with a marker, and
+/// one that no longer fits at all is dropped. Returns a line for each cut, for the log.
+pub fn limit_picked(skills: &mut Vec<Value>, prompts: &mut Vec<Value>) -> Vec<String> {
+    let mut notes = Vec::new();
+    let mut used = 0usize;
+    for (items, field, kind) in [(skills, "template", "skill"), (prompts, "body", "saved prompt")] {
+        let mut kept = Vec::with_capacity(items.len());
+        for mut item in std::mem::take(items) {
+            let name = item.get("name").and_then(Value::as_str).unwrap_or("?").to_string();
+            let text = item.get(field).and_then(Value::as_str).unwrap_or_default().to_string();
+            let room = MAX_PICKED_TOTAL.saturating_sub(used).min(MAX_PICKED_TEXT);
+            if room == 0 {
+                notes.push(format!("{kind} \"{name}\" left out: the picked texts are over {MAX_PICKED_TOTAL} bytes"));
+                continue;
+            }
+            let capped = cap_text(&text, room);
+            if capped.len() != text.len() {
+                notes.push(format!("{kind} \"{name}\" cut from {} to {room} bytes", text.len()));
+            }
+            used += capped.len().min(room);
+            item[field] = Value::String(capped);
+            kept.push(item);
+        }
+        *items = kept;
+    }
+    notes
+}
+
+/// The skills a chat picked by name (`Session.approachSkills`), as `{ name, template }`, in the order
+/// picked and each once. `defs` is the user's skill library (name, template, kind); a name it lacks,
+/// a goal skill and a skill with no template are skipped.
+pub fn picked_skills(names: Option<&Value>, defs: &[Value]) -> Vec<Value> {
+    let Some(names) = names.and_then(Value::as_array) else { return Vec::new() };
+    let mut out: Vec<Value> = Vec::new();
+    for name in names.iter().filter_map(Value::as_str) {
+        if out.iter().any(|s| s.get("name").and_then(Value::as_str) == Some(name)) {
+            continue;
+        }
+        let def = defs.iter().find(|d| d.get("name").and_then(Value::as_str) == Some(name));
+        let template = def
+            .filter(|d| d.get("kind").and_then(Value::as_str) != Some("goal"))
+            .and_then(|d| d.get("template"))
+            .and_then(Value::as_str)
+            .map(str::trim_end)
+            .filter(|t| !t.trim().is_empty());
+        if let Some(template) = template {
+            out.push(serde_json::json!({ "name": name, "template": template }));
+        }
+    }
+    out
+}
+
+/// The text of the skills [`picked_skills`] resolved, in order, each template once.
+fn skill_texts(skills: Option<&Value>) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    for t in skills
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s.get("template"))
+        .filter_map(Value::as_str)
+    {
+        if !t.trim().is_empty() && !out.contains(&t) {
+            out.push(t);
+        }
+    }
+    out
+}
+
+/// The saved prompts (`AppSettings.prompts`) whose ids a chat picked, whole, in the
+/// order picked and each once. Unknown ids are skipped.
+pub fn picked_prompts(ids: Option<&Value>, prompts: Option<&Value>) -> Vec<Value> {
+    let (Some(ids), Some(prompts)) = (ids.and_then(Value::as_array), prompts.and_then(Value::as_array)) else {
+        return Vec::new();
+    };
+    let mut out: Vec<Value> = Vec::new();
+    for id in ids.iter().filter_map(Value::as_str) {
+        if out.iter().any(|p| p.get("id").and_then(Value::as_str) == Some(id)) {
+            continue;
+        }
+        if let Some(p) = prompts.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(id)) {
+            out.push(p.clone());
+        }
+    }
+    out
+}
+
+/// The bodies of the saved prompts (`AppSettings.prompts`) whose ids a chat
+/// picked, in the order picked and each once. Unknown ids and blank bodies are skipped.
+pub fn saved_prompt_bodies<'a>(ids: Option<&Value>, prompts: Option<&'a Value>) -> Vec<&'a str> {
+    let (Some(ids), Some(prompts)) = (ids.and_then(Value::as_array), prompts.and_then(Value::as_array)) else {
+        return Vec::new();
+    };
+    let mut seen: Vec<&str> = Vec::new();
+    let mut out = Vec::new();
+    for id in ids.iter().filter_map(Value::as_str) {
+        if seen.contains(&id) {
+            continue;
+        }
+        seen.push(id);
+        let body = prompts
+            .iter()
+            .find(|p| p.get("id").and_then(Value::as_str) == Some(id))
+            .and_then(|p| p.get("body"))
+            .and_then(Value::as_str);
+        if let Some(body) = body.map(str::trim).filter(|b| !b.is_empty()) {
+            out.push(body);
+        }
+    }
+    out
 }
 
 /// The work tracking preferences from Settings > Project management and Pull
@@ -501,6 +902,93 @@ mod tests {
     }
 
     #[test]
+    fn picked_texts_are_held_to_the_size_limits() {
+        let big = |n: usize| "x".repeat(n);
+        let mut skills = vec![
+            serde_json::json!({ "name": "long", "template": big(MAX_PICKED_TEXT + 100) }),
+            serde_json::json!({ "name": "short", "template": "Make a plan." }),
+        ];
+        let mut prompts = vec![serde_json::json!({ "id": "p", "name": "P", "body": "Be brief." })];
+        let notes = limit_picked(&mut skills, &mut prompts);
+        assert_eq!(notes.len(), 1);
+        let long = skills[0]["template"].as_str().unwrap();
+        assert!(long.ends_with(CUT_MARKER) && long.len() <= MAX_PICKED_TEXT + CUT_MARKER.len());
+        assert_eq!(skills[1]["template"], "Make a plan.");
+        assert_eq!(prompts[0]["body"], "Be brief.");
+
+        // Together they stop at the total: four full-size texts fill it, the next is dropped.
+        let mut many: Vec<Value> =
+            (0..5).map(|i| serde_json::json!({ "name": format!("s{i}"), "template": big(MAX_PICKED_TEXT) })).collect();
+        let mut more = vec![serde_json::json!({ "id": "p", "name": "P", "body": "Be brief." })];
+        let notes = limit_picked(&mut many, &mut more);
+        assert_eq!(many.len(), 4);
+        assert!(more.is_empty(), "nothing fits after the total");
+        assert_eq!(notes.len(), 2);
+        let total: usize = many.iter().map(|m| m["template"].as_str().unwrap().len()).sum();
+        assert!(total <= MAX_PICKED_TOTAL);
+
+        // A cut never splits a character.
+        let accents = "é".repeat(MAX_PICKED_TEXT);
+        assert!(std::str::from_utf8(cap_text(&accents, MAX_PICKED_TEXT).as_bytes()).is_ok());
+        assert_eq!(cap_text("short", 10), "short");
+    }
+
+    #[test]
+    fn picked_skills_reach_the_system_prompt_once_and_in_order() {
+        let defs = serde_json::json!([
+            { "name": "review", "template": "Review the change.\n\n", "kind": "prompt" },
+            { "name": "plan", "template": "Make a plan.", "kind": "prompt" },
+            { "name": "goal", "template": "/goal ", "kind": "goal" },
+            { "name": "empty", "template": "  " }
+        ]);
+        let defs = defs.as_array().unwrap().clone();
+        let picked =
+            picked_skills(Some(&serde_json::json!(["plan", "gone", "review", "plan", "goal", "empty"])), &defs);
+        assert_eq!(
+            picked,
+            vec![
+                serde_json::json!({ "name": "plan", "template": "Make a plan." }),
+                serde_json::json!({ "name": "review", "template": "Review the change." }),
+            ]
+        );
+        let prompt = |sandbox: bool| {
+            turn_system_prompt(&serde_json::json!({ "settings": { "approachSkills": picked }, "sandbox": sandbox }))
+        };
+        let text = prompt(false);
+        assert_eq!(text.matches("Make a plan.").count(), 1);
+        assert_eq!(text.matches("Review the change.").count(), 1);
+        assert!(text.find("Make a plan.") < text.find("Review the change."), "in the order picked");
+        assert!(!prompt(true).contains("Make a plan."), "a Sandbox chat gets none");
+        assert!(!turn_system_prompt(&serde_json::json!({})).contains("Make a plan."));
+        assert!(picked_skills(None, &defs).is_empty());
+    }
+
+    #[test]
+    fn picked_saved_prompts_reach_the_system_prompt() {
+        let prompts =
+            serde_json::json!([{"id":"a","name":"A","body":"Be brief."},{"id":"b","name":"B","body":"Cite sources."}]);
+        let picked = picked_prompts(Some(&serde_json::json!(["b", "b", "gone"])), Some(&prompts));
+        assert_eq!(picked.len(), 1);
+        let turn = |sandbox: bool| {
+            turn_system_prompt(&serde_json::json!({
+                "settings": { "prompts": picked }, "savedPromptIds": ["b"], "sandbox": sandbox,
+            }))
+        };
+        assert!(turn(false).contains("Cite sources."));
+        assert!(!turn(false).contains("Be brief."));
+        assert!(!turn(true).contains("Cite sources."));
+    }
+
+    #[test]
+    fn saved_prompts_follow_the_chat_s_picks() {
+        let prompts = serde_json::json!([{"id":"a","name":"A","body":" Be brief. "},{"id":"b","name":"B","body":"Cite sources."},{"id":"c","name":"C","body":"  "}]);
+        let ids = serde_json::json!(["b", "gone", "a", "b", "c"]);
+        assert_eq!(saved_prompt_bodies(Some(&ids), Some(&prompts)), vec!["Cite sources.", "Be brief."]);
+        assert!(saved_prompt_bodies(None, Some(&prompts)).is_empty());
+        assert!(saved_prompt_bodies(Some(&ids), None).is_empty());
+    }
+
+    #[test]
     fn work_tracking_states_only_explicit_choices() {
         assert_eq!(work_tracking(&serde_json::json!({})), "");
         // Defaults spelled out add nothing: the prompt already files and links issues.
@@ -530,8 +1018,10 @@ mod tests {
             let paired = turn_system_prompt(&input);
             assert!(paired.contains("hypergate run --agent nekko-agent --with <allowed-github-credential-id>"));
             assert!(!paired.contains("gh auth login"));
+            assert!(paired.contains(HYPERGATE_LOGINS));
             input["sandbox"] = serde_json::json!(true);
             assert!(!turn_system_prompt(&input).contains(HYPERGATE_GITHUB));
+            assert!(!turn_system_prompt(&input).contains(HYPERGATE_LOGINS));
         }
     }
 
@@ -542,7 +1032,6 @@ mod tests {
         for profile in ["small", "medium", "large"] {
             let mut input = serde_json::json!({
                 "promptProfile": profile,
-                "workMode": "plan",
                 "tools": [c.ask_user, c.update_plan, { "function": { "name": "agent_watch" } }],
                 "settings": {
                     "systemInstructions": "Keep test reports.",
@@ -565,8 +1054,72 @@ mod tests {
         }
     }
 
+    #[test]
+    fn delegation_guidance_matches_the_leads_role() {
+        let prompt = |strategy: &str| {
+            let orchestration = serde_json::json!({"strategy":strategy, "maxDepth":2,"maxParallel":3});
+            let tools = turn_tools(&serde_json::json!({"orchestration":orchestration}));
+            turn_system_prompt(&serde_json::json!({"tools":tools,"settings":{"orchestration":orchestration}}))
+        };
+        assert!(prompt("balanced").contains("Prefer delegating work"));
+        let swarm = prompt("swarm");
+        assert!(swarm.contains("Only coordinate"));
+        assert!(swarm.contains("about 3 at a time"));
+        assert!(!prompt("solo").contains("Delegation:"));
+        let failure = crate::delegate::delegation_failure("call", "route unavailable", true);
+        let result: serde_json::Value = serde_json::from_str(failure["output"].as_str().unwrap()).unwrap();
+        assert!(result["recovery"].as_str().unwrap().contains("Do not take over"));
+        assert_eq!(result["fallbackUsed"], false);
+    }
+
     fn names(input: serde_json::Value) -> Vec<String> {
         turn_tools(&input).iter().map(|t| name(t).to_string()).collect()
+    }
+
+    fn ordered(input: serde_json::Value) -> Vec<String> {
+        let mut tools = turn_tools(&input);
+        cache_order(&mut tools);
+        tools.iter().map(|t| name(t).to_string()).collect()
+    }
+
+    #[test]
+    fn tools_every_chat_shares_come_first_and_mcp_tools_in_name_order() {
+        let mcp = |n: &str| serde_json::json!({ "name": format!("mcp__{n}"), "description": n, "parameters": {} });
+        // Unsorted, as servers list them and connect.
+        let servers = serde_json::json!([mcp("zeta__write"), mcp("alpha__read"), mcp("zeta__list")]);
+        let input = |session: serde_json::Value| serde_json::json!({ "session": session, "mcpTools": servers, "allowBrowserControl": true, "decide": true, "media": true, "video": true });
+        let plain = ordered(input(serde_json::json!({ "id": "a", "titleAuto": true })));
+        let hidden = ordered(input(serde_json::json!({ "id": "b", "titleAuto": true, "incognito": true })));
+        let named = ordered(input(serde_json::json!({ "id": "c", "titleAuto": false, "orchestrate": true })));
+        let at = |list: &[String], n: &str| list.iter().position(|t| t == n).unwrap_or_else(|| panic!("{n}: {list:?}"));
+        // The static tools keep the catalog's order, then MCP sorted, then this
+        // computer's, then the per-chat ones.
+        assert_eq!(plain[0], "read_file");
+        let mcp_names: Vec<&String> = plain.iter().filter(|t| t.starts_with("mcp__")).collect();
+        assert_eq!(mcp_names, ["mcp__alpha__read", "mcp__zeta__list", "mcp__zeta__write"]);
+        for (before, after) in [
+            ("bash", "mcp__alpha__read"),
+            ("update_plan", "mcp__alpha__read"),
+            ("ask_user", "mcp__alpha__read"),
+            ("mcp__zeta__write", "decide"),
+            ("generate_image", "browser"),
+            ("decide", "spawn_agent"),
+        ] {
+            assert!(at(&plain, before) < at(&plain, after), "{before} before {after}: {plain:?}");
+        }
+        // Three chats that differ in incognito, title and Orchestrate share
+        // everything up to the per-chat tools.
+        let shared = at(&plain, "browser");
+        assert!(PER_CHAT_TOOLS.contains(&plain[shared].as_str()));
+        assert_eq!(plain[..shared], hidden[..shared], "{plain:?}\n{hidden:?}");
+        assert_eq!(plain[..shared], named[..shared], "{plain:?}\n{named:?}");
+        assert_ne!(plain, hidden, "the chats do differ, at the end");
+        // Ordering twice changes nothing.
+        let mut tools = turn_tools(&input(serde_json::json!({ "id": "a" })));
+        cache_order(&mut tools);
+        let once = tools.clone();
+        cache_order(&mut tools);
+        assert_eq!(tools, once);
     }
 
     #[test]

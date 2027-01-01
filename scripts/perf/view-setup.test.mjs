@@ -30,7 +30,7 @@ function fixture(failure) {
     cdp,
     chatTitle: () => 'Perf chat 00',
     lastMarker: () => '[perf-00-newest]',
-    clickEl: async () => calls.push('nav'),
+    pressNav: async () => calls.push('nav'),
     waitFor: async () => calls.push('wait'),
     showAllCards: async () => { assert.ok(selected); calls.push('cards'); },
     sleep: async ms => { assert.equal(ms, 100); calls.push('settle'); },

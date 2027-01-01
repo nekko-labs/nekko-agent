@@ -20,6 +20,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nekko.android.ui.chat.ChatMascot
+import com.nekko.android.ui.chat.PullUpRefreshState
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.android.ui.theme.NekkoTheme
 import com.nekko.android.ui.theme.ThemeChoice
@@ -44,12 +45,13 @@ class WinterThemeTest {
     @Test fun seasonalThemesGreetingAndSwitchAway() {
         val preset = mutableStateOf("winter")
         var refreshes = 0
+        val pull = PullUpRefreshState(1f) { false }.apply { onRefresh = { refreshes++; done(true) } }
         compose.setContent {
             val look = ThemeResolver.resolve(ThemeChoice(preset.value), systemDark = true)
             NekkoTheme(dark = look.dark, accent = look.accent, preset = look.preset) {
                 Column(Modifier.fillMaxSize().background(Nekko.palette.paper).padding(20.dp).testTag("winter.fixture")) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        ChatMascot(working = false, refreshing = false, onRefresh = { refreshes++ })
+                        ChatMascot(working = false, pull = pull)
                         Spacer(Modifier.width(8.dp))
                         Text("Winter planning", color = Nekko.palette.ink)
                     }
@@ -107,11 +109,12 @@ class WinterThemeTest {
         }
         try {
             scale(0f)
+            val still = PullUpRefreshState(1f) { true }
             compose.setContent {
                 val look = ThemeResolver.resolve(ThemeChoice("winter"), false)
                 NekkoTheme(dark = look.dark, preset = look.preset) {
                     Box(Modifier.fillMaxSize().background(Nekko.palette.paper).testTag("winter.static")) {
-                        ChatMascot(false, false, {}, Modifier.align(Alignment.TopStart).padding(20.dp))
+                        ChatMascot(false, still, Modifier.align(Alignment.TopStart).padding(20.dp))
                     }
                 }
             }

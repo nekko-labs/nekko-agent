@@ -5,11 +5,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as lib from './lib.js';
-import * as skills from './skills.js';
-import { runMcpServer } from './mcp.js';
+import { CHAT_TIMEOUT_DEFAULT_S, CHAT_TIMEOUT_MAX_S, runMcpServer } from './mcp.js';
 import { findNekkod } from './engine.js';
 
 const toolCases = [
+  ['connectors_search', 'listTools', { query: 'posthog', live: true }],
   ['chat', 'getSession', { sessionId: 'session', prompt: 'hello' }],
   ['list_sessions', 'listSessionSummaries', {}],
   ['new_session', 'createSession', {}],
@@ -46,7 +46,6 @@ const toolCases = [
 ] as const;
 
 vi.mock('./lib.js', async (importOriginal) => ({ ...await importOriginal<typeof lib>() }));
-vi.mock('./skills.js', async (importOriginal) => ({ ...await importOriginal<typeof skills>() }));
 
 describe('MCP tool identity and legacy dispatch', () => {
   let receive: (chunk: string) => void;
@@ -78,7 +77,6 @@ describe('MCP tool identity and legacy dispatch', () => {
     vi.spyOn(lib, 'getClient').mockReturnValue(client as unknown as lib.Client);
     vi.spyOn(lib, 'resolveModel').mockReturnValue({ providerId: 'provider', modelId: 'model' });
     vi.spyOn(lib, 'runChat').mockResolvedValue({ text: 'reply', toolCalls: [], blocked: [], durationMs: 1 });
-    vi.spyOn(skills, 'resolveInstall').mockResolvedValue({ skillId: 'skill' });
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(process.stdin, 'setEncoding').mockReturnValue(process.stdin);
@@ -94,6 +92,19 @@ describe('MCP tool identity and legacy dispatch', () => {
   });
 
   afterEach(() => vi.restoreAllMocks());
+
+  it('searches without consulting settings, and includes only MCP names on an explicit live search', async () => {
+    const search = async (live: boolean) => {
+      receive(JSON.stringify({ id: 1, method: 'tools/call', params: { name: 'nekko-agent_connectors_search', arguments: { query: 'PostHog', live } } }) + '\n');
+      await vi.waitFor(() => expect(messages).toHaveLength(1));
+      return JSON.parse(messages.pop().result.content[0].text);
+    };
+    expect((await search(false)).results[0].registry).toBe('com.posthog/mcp');
+    expect(client.listTools).not.toHaveBeenCalled();
+    client.listTools.mockResolvedValue([{ name: 'mcp__team__posthog__dashboard-get', description: 'not for display' }, { name: 'posthog_builtin' }]);
+    expect((await search(true)).visibleActions).toEqual(['mcp__team__posthog__dashboard-get']);
+    expect(client.getSettings).not.toHaveBeenCalled();
+  });
 
   it('advertises only canonical tools and skill targets', () => {
     receive(JSON.stringify({ id: 1, method: 'tools/list' }) + '\n');
@@ -125,9 +136,109 @@ describe('MCP tool identity and legacy dispatch', () => {
         expect(client.runtimeLoad).toHaveBeenCalledWith('nekko-engine', 'qwen3-4b', {});
       }
       if (suffix === 'skill_install') {
-        expect(client.installSkill).toHaveBeenCalledWith('skill', 'nekko-agent', undefined);
+        expect(client.installSkill).toHaveBeenCalledWith('skill', 'nekko-agent');
       }
     });
+  });
+
+  describe('chat approval mode (#4770)', () => {
+    let sessionModes: Array<string | undefined>;
+    let emit: (event: any) => void;
+    const saved = process.env.NEKKO_APPROVE;
+
+    beforeEach(() => {
+      // The real runChat, on a chat the app made in its default mode (yolo here).
+      vi.mocked(lib.runChat).mockRestore();
+      process.env.NEKKO_APPROVE = 'yolo';
+      sessionModes = [];
+      let listener: ((event: any) => void) | undefined;
+      emit = (event) => listener?.({ sessionId: 'session', ...event });
+      client.getSession.mockResolvedValue({ id: 'session', mode: 'yolo', messages: [] });
+      client.setSessionOptions.mockImplementation(async (_id: string, patch: { mode?: string }) => { sessionModes.push(patch.mode); });
+      client.ready = vi.fn().mockResolvedValue(undefined);
+      client.abortChat = vi.fn().mockResolvedValue(undefined);
+      client.approveTool = vi.fn().mockResolvedValue(undefined);
+      client.onAgentEvent = vi.fn((cb: (event: any) => void) => { listener = cb; return () => { listener = undefined; }; });
+      client.sendChat = vi.fn(async () => { queueMicrotask(() => emit({ type: 'done', messageId: 'm' })); });
+    });
+
+    afterEach(() => {
+      if (saved === undefined) delete process.env.NEKKO_APPROVE;
+      else process.env.NEKKO_APPROVE = saved;
+    });
+
+    it.each([
+      ['guardrails', 'guardrails'],
+      ['yolo', 'yolo'],
+      ['ask', 'ask'],
+      [undefined, 'guardrails'],
+    ])('saves a new chat asked for %s in %s mode', async (approve, expected) => {
+      const args = { prompt: 'hello', ...(approve ? { approve } : {}) };
+      receive(JSON.stringify({ id: 1, method: 'tools/call', params: { name: 'nekko-agent_chat', arguments: args } }) + '\n');
+      await vi.waitFor(() => expect(messages).toHaveLength(1));
+      expect(messages[0].result.isError).toBeUndefined();
+      expect(client.createSession).toHaveBeenCalledOnce();
+      // Set once, never handed back to the app's default for new chats.
+      expect(sessionModes).toEqual([expected]);
+    });
+
+    it('runs an existing chat under the policy and restores its mode after the turn', async () => {
+      receive(JSON.stringify({ id: 1, method: 'tools/call', params: { name: 'nekko-agent_chat', arguments: { prompt: 'hi', sessionId: 'session' } } }) + '\n');
+      await vi.waitFor(() => expect(messages).toHaveLength(1));
+      expect(client.createSession).not.toHaveBeenCalled();
+      expect(sessionModes).toEqual(['guardrails', 'yolo']);
+    });
+
+    it('defaults a training run to guardrails whatever NEKKO_APPROVE says', async () => {
+      receive(JSON.stringify({ id: 1, method: 'tools/call', params: { name: 'nekko-agent_train_start', arguments: { name: 'run', goal: 'g' } } }) + '\n');
+      await vi.waitFor(() => expect(messages).toHaveLength(1));
+      expect(sessionModes).toEqual(['guardrails']);
+    });
+  });
+
+  describe('long chat turns (#4769)', () => {
+    it('passes the turn cap to runChat, default an hour', async () => {
+      receive(JSON.stringify({ id: 1, method: 'tools/call', params: { name: 'nekko-agent_chat', arguments: { prompt: 'hi' } } }) + '\n');
+      receive(JSON.stringify({ id: 2, method: 'tools/call', params: { name: 'nekko-agent_chat', arguments: { prompt: 'hi', timeoutSeconds: 10 ** 9 } } }) + '\n');
+      await vi.waitFor(() => expect(messages).toHaveLength(2));
+      const calls = vi.mocked(lib.runChat).mock.calls.map(([, a]) => a.timeoutMs);
+      expect(calls).toEqual([CHAT_TIMEOUT_DEFAULT_S * 1000, CHAT_TIMEOUT_MAX_S * 1000]);
+    });
+
+    it('names the session when a turn fails', async () => {
+      vi.mocked(lib.runChat).mockRejectedValue(new Error('Chat timed out after 3600 seconds'));
+      receive(JSON.stringify({ id: 1, method: 'tools/call', params: { name: 'nekko-agent_chat', arguments: { prompt: 'hi' } } }) + '\n');
+      await vi.waitFor(() => expect(messages).toHaveLength(1));
+      expect(messages[0].result).toMatchObject({
+        isError: true,
+        content: [{ text: 'Error: Chat timed out after 3600 seconds (session session; read it with nekko-agent_get_session)' }],
+      });
+    });
+
+    it('stops the turn on notifications/cancelled and answers nothing', async () => {
+      let signal: AbortSignal | undefined;
+      vi.mocked(lib.runChat).mockImplementation((_c, a) => new Promise((_resolve, reject) => {
+        signal = a.signal;
+        a.signal?.addEventListener('abort', () => reject(a.signal?.reason));
+      }));
+      receive(JSON.stringify({ id: 7, method: 'tools/call', params: { name: 'nekko-agent_chat', arguments: { prompt: 'hi' } } }) + '\n');
+      await vi.waitFor(() => expect(signal).toBeDefined());
+      receive(JSON.stringify({ method: 'notifications/cancelled', params: { requestId: 7, reason: 'client timeout' } }) + '\n');
+      await vi.waitFor(() => expect(signal?.aborted).toBe(true));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(messages).toEqual([]);
+    });
+  });
+
+  it('summarizes status without remote access for a CLI bound to one profile', async () => {
+    // Remote access spans every profile: the daemon refuses its status to a bound caller.
+    client.remoteStatus.mockRejectedValue(new Error('remote:status is only available in the app.'));
+    receive(JSON.stringify({ id: 1, method: 'tools/call', params: { name: 'nekko-agent_status', arguments: {} } }) + '\n');
+    await vi.waitFor(() => expect(messages).toHaveLength(1));
+    expect(messages[0].result.isError).toBeUndefined();
+    const summary = JSON.parse(messages[0].result.content[0].text);
+    expect(summary.remote).toBeNull();
+    expect(summary.providers).toEqual([{ id: 'nekko-engine', label: 'Engine', kind: 'llamacpp' }]);
   });
 
   it.each(['nekko-agent_missing', 'other_status'])('rejects unknown tool %s', async (name) => {

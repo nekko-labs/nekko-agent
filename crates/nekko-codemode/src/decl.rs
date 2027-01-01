@@ -34,6 +34,40 @@ pub fn declaration(tool: &Value) -> String {
     out
 }
 
+/// The call on one line, field names only: `tools.bash({ command, cwd? })`.
+/// No types, so nothing in it is TypeScript a script could paste.
+pub fn signature(tool: &Value) -> String {
+    let name = tool.get("name").and_then(Value::as_str).unwrap_or_default();
+    let params = tool.get("parameters").or_else(|| tool.get("input_schema")).unwrap_or(&Value::Null);
+    format!("{}({})", accessor(name), fields(params).unwrap_or_default())
+}
+
+fn fields(schema: &Value) -> Option<String> {
+    let props = schema.get("properties").and_then(Value::as_object).filter(|p| !p.is_empty())?;
+    let required = required(schema);
+    let list: Vec<String> = props
+        .iter()
+        .map(|(key, prop)| {
+            let opt = if required.contains(&key.as_str()) { "" } else { "?" };
+            match prop.get("items").and_then(fields) {
+                Some(item) => format!("{}{opt}: [{item}]", key_text(key)),
+                None => format!("{}{opt}", key_text(key)),
+            }
+        })
+        .collect();
+    Some(format!("{{ {} }}", list.join(", ")))
+}
+
+/// A schema's required field names, in the order it lists them.
+pub fn required(schema: &Value) -> Vec<&str> {
+    let names = schema.get("required").and_then(Value::as_array);
+    names.map(|r| r.iter().filter_map(Value::as_str).collect()).unwrap_or_default()
+}
+
+fn key_text(key: &str) -> String {
+    if accessor(key).starts_with("tools.") { key.into() } else { nekko_js::stringify(&Value::String(key.into())) }
+}
+
 /// The first sentence of a description, capped: the one-line index entry.
 pub fn summary(tool: &Value, max: usize) -> String {
     let d = tool.get("description").and_then(Value::as_str).unwrap_or_default();
@@ -113,22 +147,14 @@ fn object(schema: &Value, depth: usize) -> String {
     if depth >= MAX_DEPTH {
         return "Record<string, any>".into();
     }
-    let required: Vec<&str> = schema
-        .get("required")
-        .and_then(Value::as_array)
-        .map(|r| r.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
+    let required = required(schema);
     let indent = "  ".repeat(depth + 1);
     let mut out = String::from("{\n");
     for (key, prop) in props {
         if let Some(d) = prop_note(prop) {
             out.push_str(&doc(&d, &indent));
         }
-        let key_ts = if accessor(key).starts_with("tools.") {
-            key.clone()
-        } else {
-            nekko_js::stringify(&Value::String(key.clone()))
-        };
+        let key_ts = key_text(key);
         let opt = if required.contains(&key.as_str()) { "" } else { "?" };
         out.push_str(&format!("{indent}{key_ts}{opt}: {};\n", ts_type(prop, depth + 1)));
     }
@@ -179,6 +205,17 @@ mod tests {
         assert_eq!(accessor("mcp__fs__read-file"), "tools[\"mcp__fs__read-file\"]");
         let bare = json!({ "name": "now", "parameters": { "type": "object", "properties": {} } });
         assert_eq!(declaration(&bare), "tools.now(input?: Record<string, any>): Promise<string>;");
+    }
+
+    #[test]
+    fn signature_names_the_fields_without_types() {
+        let edit = json!({ "name": "edit_file", "parameters": { "required": ["path", "edits"], "properties": {
+            "path": { "type": "string" },
+            "edits": { "type": "array", "items": { "required": ["old_string"], "properties": { "old_string": {}, "-i": {} } } },
+            "note": { "type": "string" },
+        } } });
+        assert_eq!(signature(&edit), "tools.edit_file({ path, edits: [{ old_string, \"-i\"? }], note? })");
+        assert_eq!(signature(&json!({ "name": "a-b" })), "tools[\"a-b\"]()");
     }
 
     #[test]

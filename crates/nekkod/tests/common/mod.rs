@@ -281,6 +281,16 @@ pub fn turn_rig_at_with_env(
     extra: Value,
     env: &[(&str, Option<&str>)],
 ) -> TurnRig {
+    turn_rig_with_chats(data, &[session], extra, env)
+}
+
+/// [`turn_rig_at_with_env`] with several chats on disk before the daemon starts.
+pub fn turn_rig_with_chats(
+    data: &std::path::Path,
+    sessions: &[Value],
+    extra: Value,
+    env: &[(&str, Option<&str>)],
+) -> TurnRig {
     let data = data.to_path_buf();
     let _ = std::fs::remove_dir_all(&data);
     let workspace = data.join("project");
@@ -288,9 +298,10 @@ pub fn turn_rig_at_with_env(
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::write(workspace.join("app.ts"), "export const secret = 'pineapple';\n").unwrap();
     std::fs::write(workspace.join("AGENTS.md"), "Always run the tests.\n").unwrap();
-    let id = session["id"].as_str().unwrap().to_string();
-    std::fs::write(data.join("sessions").join(format!("{id}.json")), serde_json::to_string_pretty(&session).unwrap())
-        .unwrap();
+    for session in sessions {
+        let file = data.join("sessions").join(format!("{}.json", session["id"].as_str().unwrap()));
+        std::fs::write(file, serde_json::to_string_pretty(session).unwrap()).unwrap();
+    }
     // The chat's folder is in the app's settings too, as in a real install: a chat
     // reaches the folders its settings resolve (a folder the settings lack is revoked).
     let folders = json!({ "workspaces": [{ "id": "w1", "name": "project", "path": workspace.to_string_lossy() }] });
@@ -461,6 +472,16 @@ pub async fn turn_record(rig: &TurnRig, turn_id: &str, session_id: &str) -> (Vec
     let aborted =
         events.iter().any(|e| e["type"] == "error" && (e["message"] == "Aborted" || e["message"] == "Stopped"));
     (events, json!({ "stop": stop, "aborted": aborted }))
+}
+
+/// The system permission card of `session_id` at `phase` (`ask`, `off`, ...).
+pub async fn wait_permission(port: u16, session_id: &str, phase: &str) -> Value {
+    until("the permission card", Duration::from_secs(30), || async {
+        let (_, pending) = post(port, "chat:pending", json!([]), Some(TOKEN)).await;
+        let approval = pending[session_id]["approval"].clone();
+        (approval["systemPermission"]["phase"] == phase).then_some(approval)
+    })
+    .await
 }
 
 pub async fn wait_pending(port: u16, session_id: &str, key: &str, call_id: &str) -> Value {

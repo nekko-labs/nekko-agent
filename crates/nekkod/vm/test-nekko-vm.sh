@@ -113,7 +113,7 @@ for _ in $(seq 20); do [ -s "$tmp/host.out" ] && break; sleep 0.1; done
 kill "$host_pid" 2>/dev/null; wait "$host_pid" 2>/dev/null
 out=$(head -n 1 "$tmp/host.out")
 check "host prints the three keys ($out)" \
-  "python3 -c 'import json, sys; d = json.loads(sys.argv[1]); assert set(d) == {\"thermal\", \"lowPowerMode\", \"memoryPressure\"}; assert d[\"thermal\"] in (\"nominal\", \"fair\", \"serious\", \"critical\"); assert d[\"memoryPressure\"] in (\"normal\", \"warning\", \"critical\"); assert isinstance(d[\"lowPowerMode\"], bool)' '$out' 2>/dev/null"
+  "python3 -c 'import json, sys; d = json.loads(sys.argv[1]); assert set(d) == {\"thermal\", \"lowPowerMode\", \"memoryPressure\", \"screenLocked\"}; assert d[\"thermal\"] in (\"nominal\", \"fair\", \"serious\", \"critical\"); assert d[\"memoryPressure\"] in (\"normal\", \"warning\", \"critical\"); assert isinstance(d[\"lowPowerMode\"], bool); assert isinstance(d[\"screenLocked\"], bool)' '$out' 2>/dev/null"
 
 # an unknown command fails
 "$helper" bogus >/dev/null; code=$?

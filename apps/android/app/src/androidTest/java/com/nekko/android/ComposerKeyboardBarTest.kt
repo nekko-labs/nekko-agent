@@ -87,12 +87,14 @@ class ComposerKeyboardBarTest {
         Thread.sleep(800)
         frames("kbbar-2-open", 1)
         waitFor("the bar shows with it") { compose.onAllNodesWithTagCount("composer.keyboardBar") == 1 }
-        // On the keyboard's top edge: the bar's foot within a few pixels of the IME's top.
+        // In the panel, in the mode line's place, as on the iPhone; the panel sits on the keyboard.
         val bar = compose.onNodeWithTag("composer.keyboardBar").fetchSemanticsNode().boundsInWindow
+        val card = compose.onNodeWithTag("composer.card").fetchSemanticsNode().boundsInWindow
+        assertTrue("keys $bar inside the panel $card", bar.top >= card.top && bar.bottom <= card.bottom)
         val root = compose.activity.window.decorView
         val ime = ViewCompat.getRootWindowInsets(root)!!.getInsets(WindowInsetsCompat.Type.ime()).bottom
         val imeTop = root.height - ime
-        assertTrue("bar foot ${bar.bottom} vs keyboard top $imeTop", kotlin.math.abs(bar.bottom - imeTop) <= 4f)
+        assertTrue("panel foot ${card.bottom} vs keyboard top $imeTop", card.bottom <= imeTop + 1f && imeTop - card.bottom <= 64f)
 
         compose.activityRule.scenario.onActivity { WindowInsetsControllerCompat(it.window, it.window.decorView).hide(WindowInsetsCompat.Type.ime()) }
         frames("kbbar-3-closing", 4)

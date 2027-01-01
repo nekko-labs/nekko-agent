@@ -55,6 +55,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.res.painterResource
+import com.nekko.android.mermaid.MermaidRenderer.Theme
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -123,13 +127,14 @@ internal fun MermaidBlock(source: String, closed: Boolean, style: MarkdownStyle)
         MermaidRules.Decision.TOO_LARGE -> Fallback(MermaidRenderer.Failure.TOO_LARGE.message.orEmpty(), source, style)
         MermaidRules.Decision.DRAW -> BoxWithConstraints(Modifier.fillMaxWidth()) {
             val width = MermaidRules.drawWidth(maxWidth.value.toDouble())
+            var theme by rememberSaveable(source) { mutableStateOf(Theme.Smart) }
             var phase by remember(source, dark, width) { mutableStateOf<Phase>(Phase.Waiting) }
             var full by remember { mutableStateOf(false) }
             var menu by remember { mutableStateOf(false) }
             var showSource by remember { mutableStateOf(false) }
-            LaunchedEffect(source, dark, width) {
+            LaunchedEffect(source, dark, width, scale, theme) {
                 phase = try {
-                    Phase.Drawn(MermaidRenderer.draw(context, source, dark, width, scale))
+                    Phase.Drawn(MermaidRenderer.draw(context, source, dark, width, scale, theme))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -164,8 +169,9 @@ internal fun MermaidBlock(source: String, closed: Boolean, style: MarkdownStyle)
                             })
                         }
                     }
+                    DiagramThemeMenu(theme) { theme = it }
                     if (showSource) CodeBlock("mermaid", source, style)
-                    if (full) MermaidScreen(source, ph.drawing, dark) { full = false }
+                    if (full) MermaidScreen(source, ph.drawing, dark, theme, { theme = it }) { full = false }
                 }
                 is Phase.Failed -> Fallback(ph.message, source, style)
                 Phase.Waiting -> Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -188,6 +194,24 @@ private fun Fallback(message: String, source: String, style: MarkdownStyle) {
     }
 }
 
+@Composable
+private fun DiagramThemeMenu(selected: Theme, select: (Theme) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.testTag("mermaid.theme")) {
+            Icon(painterResource(R.drawable.diagram_palette), stringResource(R.string.chat_diagram_theme, selected.name),
+                tint = Nekko.palette.ink, modifier = Modifier.size(20.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Theme.entries.forEach { choice ->
+                DropdownMenuItem(text = { Text(choice.name) },
+                    trailingIcon = { if (choice == selected) Text("✓") },
+                    onClick = { open = false; select(choice) })
+            }
+        }
+    }
+}
+
 /**
  * A diagram full screen: pinch to zoom and pan the SVG (in a WebView with
  * JavaScript off and every load refused), Copy source, Share image, Save to
@@ -195,7 +219,10 @@ private fun Fallback(message: String, source: String, style: MarkdownStyle) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MermaidScreen(source: String, drawing: MermaidRenderer.Drawing, dark: Boolean, onDismiss: () -> Unit) {
+private fun MermaidScreen(
+    source: String, drawing: MermaidRenderer.Drawing, dark: Boolean,
+    theme: Theme, onTheme: (Theme) -> Unit, onDismiss: () -> Unit,
+) {
     val p = Nekko.palette
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -233,6 +260,7 @@ private fun MermaidScreen(source: String, drawing: MermaidRenderer.Drawing, dark
                     title = { Text(stringResource(R.string.chat_diagram)) },
                     navigationIcon = { IconButton(onClick = onDismiss, modifier = Modifier.testTag("mermaid.done")) { Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.chat_done)) } },
                     actions = {
+                        DiagramThemeMenu(theme, onTheme)
                         Box {
                             IconButton(onClick = { menu = true }, modifier = Modifier.testTag("mermaid.actions")) { Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.chat_diagram_actions)) }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -266,7 +294,9 @@ private fun MermaidScreen(source: String, drawing: MermaidRenderer.Drawing, dark
                     }
                 } else {
                     val diagramLabel = stringResource(R.string.chat_diagram_kind, MermaidRules.kind(source))
-                    LockedSvg(drawing.svg, dark, Modifier.fillMaxSize().semantics { contentDescription = diagramLabel })
+                    key(drawing.svg) {
+                        LockedSvg(drawing.svg, dark, Modifier.fillMaxSize().semantics { contentDescription = diagramLabel })
+                    }
                 }
                 note?.let {
                     Text(

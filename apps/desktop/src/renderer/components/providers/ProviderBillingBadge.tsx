@@ -1,6 +1,7 @@
 import type { ClaudeCodeStatus, ProviderConfig } from '@nekko-agent/shared';
 import { isLocalProvider, oauthProviderOffered } from '@nekko-agent/shared';
 import { Badge } from '../primitives/index.js';
+import { tx } from '../../texts.js';
 
 /** Billing mode is separate from connection health and how a key was obtained. */
 export function ProviderBillingBadge({ provider, claudeStatus }: { provider: ProviderConfig; claudeStatus?: ClaudeCodeStatus | null }) {
@@ -19,7 +20,7 @@ export function ProviderBillingBadge({ provider, claudeStatus }: { provider: Pro
     tone={subscription ? 'success' : 'neutral'}
     variant="soft"
     title={subscription
-      ? `Runs on your ${provider.kind === 'chatgpt' ? 'ChatGPT' : 'Claude'} subscription instead of a metered API key`
-      : 'Uses an API account, not a subscription plan. Usage follows the API provider’s pricing.'}
-  >{subscription ? 'Subscription' : 'API'}</Badge></span>;
+      ? tx('Runs on your {name} subscription instead of a metered API key', { name: provider.kind === 'chatgpt' ? 'ChatGPT' : 'Claude' })
+      : tx('Uses an API account, not a subscription plan. Usage follows the API provider’s pricing.')}
+  >{subscription ? tx('Subscription') : 'API'}</Badge></span>;
 }

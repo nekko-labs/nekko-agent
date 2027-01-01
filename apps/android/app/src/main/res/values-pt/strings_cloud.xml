@@ -65,4 +65,70 @@
     <string name="welcome_cloud_open">Abrir o Nekko Cloud</string>
     <string name="welcome_tailscale_title">Ou pareie pelo Tailscale</string>
     <string name="welcome_tailscale_body">Instale o Tailscale no computador e neste celular, conectados à mesma tailnet. Depois ative o Acesso remoto no Nekko Agent do computador e escolha Parear um celular.</string>
+    <string name="cloud_account_manage">Gerenciar conta</string>
+
+    <!-- Account screen (#4284) -->
+    <string name="account_title">Conta</string>
+    <string name="account_section_plan">Plano</string>
+    <string name="account_plan_free">Nekko Cloud Free</string>
+    <string name="account_plan_trial">Nekko Cloud Trial</string>
+    <string name="account_plan_pro">Nekko Cloud Pro</string>
+    <string name="account_plan_enterprise">Nekko Cloud Enterprise</string>
+    <string name="account_manage_billing">Gerenciar faturamento</string>
+    <string name="account_manage_billing_sub">Gerencie sua conta em nekkoagent.com</string>
+    <string name="account_section_email_prefs">Preferências de e-mail</string>
+    <string name="account_pref_marketing">Notícias e atualizações do produto</string>
+    <string name="account_pref_product_updates">Anúncios de recursos</string>
+    <string name="account_section_devices">Dispositivos conectados</string>
+    <string name="account_devices_current">este dispositivo</string>
+    <string name="account_devices_sign_out">Sair</string>
+    <string name="account_devices_sign_out_others">Sair de todos os outros dispositivos</string>
+    <string name="account_devices_sign_out_others_confirm">Sair de %1$d outros dispositivos?</string>
+    <string name="account_devices_sign_out_others_confirm_msg">Esses dispositivos precisarão entrar novamente para usar o Nekko Cloud.</string>
+    <string name="account_devices_revoked_count">Saiu de %1$d dispositivo(s).</string>
+    <string name="account_section_data">Dados</string>
+    <string name="account_download_data">Baixar meus dados</string>
+    <string name="account_download_data_sub">Uma cópia da sua conta, chats e preferências</string>
+    <string name="account_downloading">Preparando exportação…</string>
+    <string name="account_close_account">Fechar conta</string>
+    <string name="account_close_account_sub">Período de carência de 14 dias, depois excluída</string>
+    <string name="account_delete_account">Excluir conta</string>
+    <string name="account_delete_account_sub">Permanente, entra em vigor imediatamente</string>
+    <!-- Close account screen (#4284) -->
+    <string name="account_close_title">Fechar sua conta</string>
+    <string name="account_close_section_deleted">O que é excluído</string>
+    <string name="account_close_item_account">Sua conta e login</string>
+    <string name="account_close_item_chats">Chats e arquivos sincronizados</string>
+    <string name="account_close_item_subscription">Assinatura (cancelada agora)</string>
+    <string name="account_close_section_kept">Mantido por lei</string>
+    <string name="account_close_item_invoices">Faturas e registros de pagamento (7 anos)</string>
+    <string name="account_close_grace">Sua conta será excluída em 14 dias. Você pode reabri-la a qualquer momento antes disso entrando novamente.</string>
+    <string name="account_close_confirm_btn">Fechar conta</string>
+    <string name="account_close_working">Fechando conta…</string>
+    <!-- Delete account screen (#4284) -->
+    <string name="account_delete_title">Excluir sua conta</string>
+    <string name="account_delete_body">Isso é permanente. Sua conta, chats sincronizados e assinatura serão excluídos imediatamente. As faturas são mantidas por 7 anos conforme exigido por lei.</string>
+    <string name="account_delete_confirm_label">Digite seu endereço de e-mail para confirmar</string>
+    <string name="account_delete_confirm_btn">Excluir conta</string>
+    <string name="account_delete_working">Excluindo conta…</string>
+    <!-- Reopen account screen (#4284) -->
+    <string name="account_reopen_title">Sua conta está sendo fechada</string>
+    <string name="account_reopen_body">Você começou a fechar esta conta. Ela será excluída permanentemente em %1$s a menos que você a reabra agora.</string>
+    <string name="account_reopen_btn">Reabrir conta</string>
+    <string name="account_reopen_working">Reabrindo…</string>
+    <string name="account_reopen_sign_out">Sair em vez disso</string>
+    <!-- Signed-in devices screen (#4284) -->
+    <string name="account_sessions_title">Dispositivos conectados</string>
+    <string name="account_sessions_empty">Nenhum outro dispositivo.</string>
+    <string name="account_sessions_revoke_title">Sair de %1$s?</string>
+    <string name="account_sessions_revoke_msg">Esse dispositivo precisará entrar novamente.</string>
+    <string name="account_sessions_revoke_btn">Sair</string>
+    <string name="account_sessions_last_used">Usado pela última vez %1$s</string>
+    <string name="account_sessions_never_used">Nunca usado</string>
+    <string name="account_sessions_has_sync">sincroniza chats</string>
+
+    <!-- Coming soon and waitlist (#4628) -->
+    <string name="cloud_coming_soon_title">Nekko Cloud em breve</string>
+    <string name="cloud_coming_soon_body">Estamos abrindo o Nekko Cloud gradualmente. Entre na lista de espera e avisaremos quando for a sua vez.</string>
+    <string name="cloud_join_waitlist">Entrar na lista de espera</string>
 </resources>

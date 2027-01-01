@@ -1,6 +1,9 @@
 package com.nekko.android.chat
 
 import com.nekko.android.git.GitController
+import com.nekko.protocol.ApplyResult
+import com.nekko.protocol.SavedMode
+import com.nekko.protocol.SavedModeList
 import com.nekko.protocol.SavedPrompt
 import com.nekko.protocol.Audit
 import com.nekko.protocol.Block
@@ -23,6 +26,7 @@ import com.nekko.android.data.ComputersRepository
 import com.nekko.android.data.ComputersState
 import com.nekko.android.data.PhonePrefs
 import com.nekko.android.monitors.EXPERT_MODE
+import com.nekko.android.monitors.WORKING_STEPS
 import com.nekko.android.data.PillPlace
 import com.nekko.android.data.StarAsk
 import com.nekko.android.data.SimpleMode
@@ -57,6 +61,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.android.awaitFrame
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import com.nekko.protocol.Activity
@@ -83,13 +88,25 @@ class ChatViewModel(
     /** The card stays under the reply until the next send or a choice. */
     val starCard: StateFlow<StarCard> = _starCard.asStateFlow()
 
+    private val owner = repo.state.value.activeId
+    val composerKey = "$owner:$sessionId"
+    fun ownsRoute(): Boolean = owner != null && repo.state.value.activeId == owner && repo.drafts.computerId == owner
+    fun canPickReusable(): Boolean = ownsRoute() && repo.state.value.conn == RelayState.ONLINE
+
     private val controller = ChatController(
-        sessionId, repo.caller, viewModelScope, { env(repo.state.value) }, outbox = repo.outbox, saved = repo.transcripts,
+        sessionId, repo.chatCaller(owner), viewModelScope, { env(repo.state.value) }, outbox = repo.outbox, saved = repo.transcripts,
         // The same path as a mode raise: plain first, signed when the computer answers proof-required.
         guarded = { channel, args, stepUp -> if (stepUp == null) repo.callRaising(channel, args) else repo.callChange(channel, args, stepUp) },
         generateImage = { request -> repo.callChange(Channels.CHAT_GENERATE_IMAGE, listOf(request), timeoutMs = TURN_TIMEOUT_MS) },
+        voiceTurn = { request -> repo.callChange(Channels.CHAT_VOICE_TURN, listOf(request), timeoutMs = TURN_TIMEOUT_MS) },
+        voiceRedo = { channel, request -> repo.callChange(channel, listOf(request), timeoutMs = TURN_TIMEOUT_MS) },
         // The 10th and 50th reply here carry the card; the ask is used up as it shows.
         onPromptReplied = { if (starAsk?.afterReply() == true) _starCard.value = StarCard.ASK },
+        begun = repo.begunTurns,
+        onEditRefused = { text, skill, images ->
+            val d = repo.drafts.draft(sessionId)
+            repo.drafts.set(sessionId, d.copy(text = listOf(text, d.text).filter { it.isNotBlank() }.joinToString("\n\n"), skill = skill ?: d.skill, images = images + d.images))
+        },
     )
 
     /** Star on GitHub (the screen opens the repository): never asked again, and a thank-you in the card. */
@@ -104,6 +121,19 @@ class ChatViewModel(
         _starCard.value = StarCard.NONE
     }
 
+    /** The user's words, for the phone's recognizer and its transcripts (Settings → Dictation → Words); null without prefs. */
+    val vocabulary: com.nekko.android.voice.VoiceVocabulary? = phonePrefs?.let { com.nekko.android.voice.VoiceVocabulary.of(repo, it) }
+
+    /** Talk's turn (listening, thinking, speaking, the words, the level), held here so anything on the chat screen can read it. */
+    val talk = com.nekko.android.voice.VoiceConversation(viewModelScope)
+
+    /** What the person last sent, for "add a new command for this" with an empty box. */
+    fun lastSentText(): String? = controller.state.value.session?.messages?.lastOrNull { it.role == "user" }?.content
+
+    /** The two languages this chat translates between, while it does. */
+    val interpret: com.nekko.protocol.Interpret? get() = controller.state.value.session?.interpret
+    suspend fun setInterpret(pair: com.nekko.protocol.Interpret?) = controller.setInterpret(pair)
+
     /** Dictation into this chat's message box (Settings → Dictation). */
     val dictation: DictationController? = if (mic == null || phonePrefs == null) null else DictationController(
         scope = viewModelScope,
@@ -115,11 +145,16 @@ class ChatViewModel(
             DictationController.computerVoice(repo.caller, s.conn == RelayState.ONLINE, s.pcSettings.voiceEnabled)
         },
         computerName = { repo.state.value.active?.name ?: "your computer" },
+        vocabulary = { vocabulary?.snapshot() ?: com.nekko.android.voice.VoiceVocabulary.Snapshot.EMPTY },
+        interpret = { interpret },
     )
 
     /** Simple or Expert (the phone's choice, every chat); always Simple without prefs (tests, previews). */
     val expert: StateFlow<Boolean> = phonePrefs?.flow(EXPERT_MODE) ?: MutableStateFlow(false)
     fun setExpert(on: Boolean) { phonePrefs?.set(EXPERT_MODE, on) }
+
+    /** How much of a reply's working steps shows (the phone's choice, every chat); Smart without prefs. */
+    val workingSteps: StateFlow<com.nekko.protocol.WorkingSteps> = phonePrefs?.flow(WORKING_STEPS) ?: MutableStateFlow(com.nekko.protocol.WorkingSteps.SMART)
 
     /** Where the mode pill rests (the phone's choice, shared with the chats list). */
     val pillPlace: StateFlow<PillPlace> = phonePrefs?.flow(PillPlace.KEY) ?: MutableStateFlow(PillPlace.DEFAULT)
@@ -134,6 +169,9 @@ class ChatViewModel(
     /** The model and effort sheet: change the chat's model or effort on the computer. Throws so the sheet can say why. */
     suspend fun setOptions(providerId: String? = null, modelId: String? = null, effort: Effort? = null) =
         controller.setOptions(providerId, modelId, effort)
+
+    suspend fun setChatType(kind: com.nekko.protocol.NewChatKind) =
+        controller.setChatType(kind.chatType ?: "multimodal", repo.state.value.pcSettings)
 
     suspend fun imageModels() = repo.imageModels()
     suspend fun setImageParams(params: com.nekko.protocol.ImageChatParams) = controller.setImageParams(params)
@@ -150,8 +188,8 @@ class ChatViewModel(
     /** A loaded model's name from the computer's lists, else its id. */
     fun modelName(id: String): String = repo.state.value.models.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id }?.name } ?: id
 
-    /** The model picker in the sheet lists every enabled provider's models. */
-    suspend fun loadModels() = repo.loadAllModels()
+    /** The model picker lists every enabled provider's models, and the limits that block some; [force] asks again. */
+    suspend fun loadPicker(force: Boolean) = repo.loadPicker(force)
 
     /** One provider's models, for the chat's model name; a failed read leaves the id showing. */
     suspend fun loadModels(providerId: String) {
@@ -176,6 +214,28 @@ class ChatViewModel(
     suspend fun editQueued(index: Int, expect: String, text: String?) = controller.editQueued(index, expect, text)
     suspend fun interruptQueued(index: Int) = controller.interruptQueued(index)
 
+    /** Retry or Continue under a reply that stopped early: picks up from the saved work, with no new message. */
+    fun resume() {
+        check(ownsRoute()) { "This chat belongs to another computer." }
+        controller.resume()
+    }
+
+    /** Edit message under a stopped reply: [text] replaces [prompt] and everything after it. */
+    suspend fun editPrompt(prompt: com.nekko.protocol.ChatMessage, text: String) {
+        check(ownsRoute()) { "This chat belongs to another computer." }
+        // Its own scope: once the chat is cut, closing the editor must not stop the send.
+        viewModelScope.async { controller.editPrompt(prompt, text) }.await()
+    }
+
+    /** The provider's own limit windows, for a limit whose message names no reset time. */
+    suspend fun providerLimits(providerId: String): com.nekko.protocol.ProviderLimits? = try {
+        com.nekko.protocol.ProviderLimits.from(repo.caller.call(Channels.LIMITS_GET, JsonPrimitive(providerId)))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
     /** Privacy Shield's marks for the draft, once typing pauses (decision 0141). */
     suspend fun previewPrivacy(draft: String) = controller.previewPrivacy(draft)
 
@@ -183,10 +243,15 @@ class ChatViewModel(
     fun canFork(block: Block): Boolean = controller.isSaved(block)
 
     /** Fork this chat from [block]: the new chat's id and the prompt for its message box. */
-    suspend fun fork(block: Block): Pair<String, String?> = controller.fork(block).also { repo.reloadList() }
+    suspend fun fork(block: Block): Pair<String, String?> {
+        val made = controller.fork(block)
+        if (made.images.isNotEmpty()) repo.drafts.set(made.id, repo.drafts.draft(made.id).copy(images = made.images))
+        repo.reloadList()
+        return made.id to made.seed
+    }
 
     /** The prompts saved on the computer, offered by `/` beside its skills. */
-    val prompts: StateFlow<List<SavedPrompt>> = repo.state.map { it.pcSettings.prompts }.distinctUntilChanged()
+    val prompts: StateFlow<List<SavedPrompt>> = repo.state.map { if (it.activeId == owner) it.pcSettings.prompts else emptyList() }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, repo.state.value.pcSettings.prompts)
 
     /** Git (AN-30) over this chat, at its status or straight at one pull request (from the chip). */
@@ -250,8 +315,8 @@ class ChatViewModel(
     private val projector = ChatProjector()
 
     val ui: StateFlow<ChatUi> = combine(controller.state, repo.state.map(this::env).distinctUntilChanged()) { s, e ->
-        ChatController.project(s, e, projector)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, ChatController.project(controller.state.value, env(repo.state.value), projector))
+        ChatController.project(s, e, projector, repo.begunTurns)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ChatController.project(controller.state.value, env(repo.state.value), projector, repo.begunTurns))
 
     init {
         // Instant paint (OF-6): the saved copy at once, replaced in place when the computer answers.
@@ -259,6 +324,10 @@ class ChatViewModel(
         // Load when the computer is reachable, and again after every reconnect.
         viewModelScope.launch {
             repo.state.map { it.conn }.distinctUntilChanged().collect { if (it == RelayState.ONLINE) controller.reload(refreshSkills = true) }
+        }
+        // The names picked up from the user's projects and chats, for the phone's recognizer.
+        vocabulary?.let { v ->
+            viewModelScope.launch { repo.state.map { it.conn }.distinctUntilChanged().collect { if (it == RelayState.ONLINE) v.refreshLearned() } }
         }
         viewModelScope.launch {
             // Streamed words reach the transcript once per frame, not once per token (DeltaCoalescer).
@@ -324,61 +393,23 @@ class ChatViewModel(
         Subagents(kids, activity.filterKeys { id -> kids.any { it.id == id } })
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, Subagents())
 
-    /** The agent's plan as the sheet over the composer draws it (#2115); null when there is none. */
-    data class PlanUi(
-        val plan: List<com.nekko.protocol.PlanStep>,
-        val current: com.nekko.protocol.PlanStep,
-        val links: Map<String, com.nekko.protocol.PlanStepLinks>,
-        val paused: Boolean,
-        val children: List<SessionSummary>,
-        val prs: List<PullRequest>,
-    )
-
     private val fallbackDisplay = MutableStateFlow(com.nekko.android.data.PlanDisplay.BALANCED)
     val planDisplay = phonePrefs?.flow(com.nekko.android.data.PlanDisplay.KEY) ?: fallbackDisplay
-    fun setPlanDisplay(mode: com.nekko.android.data.PlanDisplay) {
-        if (phonePrefs != null) phonePrefs.set(com.nekko.android.data.PlanDisplay.KEY, mode) else fallbackDisplay.value = mode
-    }
 
-    private val chatPrs = MutableStateFlow<List<PullRequest>>(emptyList())
-
-    val plan: StateFlow<PlanUi?> = combine(
-        controller.state, children, chatPrs, repo.state.map { it.providers }.distinctUntilChanged(),
-    ) { st, kids, prs, providers ->
-        val session = st.session ?: return@combine null
+    /** The agent's plan, the line at the end of the chat; empty when there is none. */
+    val plan: StateFlow<List<com.nekko.protocol.PlanStep>> = combine(
+        controller.state, repo.state.map { it.providers }.distinctUntilChanged(),
+    ) { st, providers ->
+        val session = st.session ?: return@combine emptyList()
         val claudeCode = providers.firstOrNull { it.id == session.providerId }?.kind == com.nekko.protocol.AgentPlan.CLAUDE_CODE_KIND
-        val steps = com.nekko.protocol.AgentPlan.sheet(session, claudeCode).orEmpty()
-        val current = com.nekko.protocol.AgentPlan.current(steps) ?: return@combine null
-        PlanUi(
-            plan = steps,
-            current = current,
-            links = com.nekko.protocol.AgentPlan.links(session.messages, steps, prs.map { it.url }.toSet(), kids),
-            paused = com.nekko.protocol.AgentPlan.paused(session.messages, st.turn.running),
-            children = kids,
-            prs = prs,
-        )
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, null)
-
-    init {
-        // A plan's PR chips show the chat's own PRs, read again whenever the chat changes.
-        viewModelScope.launch {
-            combine(controller.state.map { it.session?.updatedAt }, plan.map { it != null }) { at, has -> at.takeIf { has } }
-                .distinctUntilChanged().collect { at ->
-                    if (at == null) return@collect
-                    try { chatPrs.value = pullRequests() } catch (e: CancellationException) { throw e } catch (_: Exception) {}
-                }
-        }
-    }
+        com.nekko.protocol.AgentPlan.sheet(session, claudeCode).orEmpty()
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private fun calls(tool: String) = ui.value.blocks.any { it is Block.Tool && it.name == tool }
 
-    /** A picture tool may have started a clip (a watch of kind clip), so its chip is read like a watch row's. */
-    private fun makesPictures() = ui.value.blocks.any { it is Block.Tool && Transcript.makesPictures(it.name) }
-
-    /** Cancel one clip (its chip's **Cancel clip**); the computer ends just that watch. Throws so the chip can say why. */
-    suspend fun cancelClip(watchId: String) {
-        repo.callRaising(Channels.SESSION_CANCEL_WATCH, listOf(JsonPrimitive(sessionId), JsonPrimitive(watchId)))
-        refreshAgentState()
+    /** Cancel one of the chat's watchers and wait until it is gone. Throws, so its sheet can say why it is not. */
+    suspend fun cancelWatch(watchId: String) {
+        _watches.value = repo.cancelWatches(sessionId, listOf(watchId))
     }
 
     /**
@@ -386,10 +417,9 @@ class ChatViewModel(
      * and the child chats when the transcript delegates. Failures keep the last state.
      */
     suspend fun refreshAgentState() {
-        if (calls(AgentRows.WATCH_TOOL) || makesPictures()) {
-            runCatching { AgentWatch.list(repo.caller.call(Channels.SESSION_WATCHES, JsonPrimitive(sessionId))) }
-                .onSuccess { _watches.value = it }
-        }
+        // Always asked for: a clip, a PR Nekko watches by itself and a Claude Code watcher leave no `agent_watch` call in the chat.
+        runCatching { AgentWatch.list(repo.caller.call(Channels.SESSION_WATCHES, JsonPrimitive(sessionId))) }
+            .onSuccess { _watches.value = it }
         if (calls(AgentRows.SUBAGENT_TOOL)) {
             runCatching { SessionSummary.children(repo.caller.call(Channels.SESSIONS_SUMMARIES), sessionId) }
                 .onSuccess { children.value = it }
@@ -397,12 +427,16 @@ class ChatViewModel(
     }
 
     init {
-        // Re-read when the transcript first holds a watch or a delegation, and after each turn.
+        // Re-read when the computer is reached, when the transcript first holds a watch or a delegation, and after each turn.
         viewModelScope.launch {
-            ui.map { u -> Triple(u.blocks.any { it is Block.Tool && (it.name == AgentRows.WATCH_TOOL || Transcript.makesPictures(it.name)) },
-                u.blocks.any { it is Block.Tool && it.name == AgentRows.SUBAGENT_TOOL }, u.running) }
-                .distinctUntilChanged()
-                .collect { (watch, agent, _) -> if (watch || agent) refreshAgentState() }
+            combine(ui, repo.state.map { it.conn }.distinctUntilChanged()) { u, conn ->
+                listOf(conn == RelayState.ONLINE, u.blocks.any { it is Block.Tool && (it.name == AgentRows.WATCH_TOOL || Transcript.makesPictures(it.name)) },
+                    u.blocks.any { it is Block.Tool && it.name == AgentRows.SUBAGENT_TOOL }, u.running)
+            }.distinctUntilChanged().collect { (online) -> if (online) refreshAgentState() }
+        }
+        // Claude Code started or ended a background watcher.
+        viewModelScope.launch {
+            repo.events.collect { e -> if (e is com.nekko.protocol.AgentEvent.Other && e.sessionId == sessionId && e.type == "claude_code_background") refreshAgentState() }
         }
     }
 
@@ -430,8 +464,14 @@ class ChatViewModel(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, repo.state.value.summaries.firstOrNull { it.id == sessionId }?.pinned == true)
 
-    /** Pull up past the newest message (or the mascot's Refresh): read the chat again from the computer. */
-    suspend fun refresh() = controller.reload()
+    fun loadEarlier() { viewModelScope.launch { controller.loadEarlier() } }
+
+    /** Pull up past the newest message (or the mascot's Refresh): read the chat again from the computer; false when it could not be. */
+    suspend fun refresh(): Boolean {
+        controller.reload()
+        // A failed read keeps the chat and says why in it, or shows the saved copy.
+        return controller.state.value.let { it.loadError == null && it.savedAt == null }
+    }
 
     /** The chat's ⋮ → Rename, Pin, Archive and Chat mode: each changes the chat on the computer, then re-reads it. */
     suspend fun rename(title: String) {
@@ -458,6 +498,30 @@ class ChatViewModel(
         setRunOption("disabledTools", kotlinx.serialization.json.JsonArray(off.map { kotlinx.serialization.json.JsonPrimitive(it) }))
     }
 
+    private fun names(list: List<String>) = kotlinx.serialization.json.JsonArray(list.map { kotlinx.serialization.json.JsonPrimitive(it) })
+
+    /** Advanced Configurations (#5707): one saved skill this chat always runs, added at the end or taken out. */
+    suspend fun setApproachSkill(name: String, on: Boolean, current: List<String>) =
+        setRunOption("approachSkills", names(com.nekko.protocol.ChatConfigurationRules.picked(current, name, on)))
+
+    /** One saved prompt this chat's system prompt carries. */
+    suspend fun setSavedPrompt(id: String, on: Boolean, current: List<String>) =
+        setRunOption("savedPromptIds", names(com.nekko.protocol.ChatConfigurationRules.picked(current, id, on)))
+
+    /** Offer or withhold one MCP server's tools in this chat; it keeps running for other chats. */
+    suspend fun setMcpServer(id: String, on: Boolean, off: List<String>) =
+        setRunOption("disabledMcpServers", names(com.nekko.protocol.ChatConfigurationRules.offList(off, id, on)))
+
+    /** Read or skip one connector's context in this chat. */
+    suspend fun setConnector(kind: String, on: Boolean, off: List<String>) =
+        setRunOption("disabledConnectors", names(com.nekko.protocol.ChatConfigurationRules.offList(off, kind, on)))
+
+    /** Take one of the chat's other folders out; the main folder stays. */
+    suspend fun removeFolder(id: String) {
+        environment.removeFolder(id)
+        controller.reload()
+    }
+
     /**
      * Take back "Always allow this tool" (decision 0054): the tool's next call in this chat asks
      * again. Signed with the screen lock, as saving it was (`PHONE_GUARDED_OPTION_KEYS`).
@@ -476,6 +540,27 @@ class ChatViewModel(
         repo.setChatMode(sessionId, mode, stepUp)
         controller.reload()
     }
+
+    /**
+     * Put this chat in a saved mode now, also while a reply runs: the running reply keeps what it started with and the
+     * next message uses the mode (#5135). The mode line reads it as soon as the chat is read again.
+     */
+    suspend fun applySavedMode(modeId: String, stepUp: StepUpProof? = null): ApplyResult {
+        val result = repo.applySavedMode(sessionId, modeId, stepUp)
+        controller.reload()
+        return result
+    }
+
+    /** Save, update, rename, duplicate, delete or star a saved mode ([SavedModes]); the chat is read again so its mode line follows. */
+    suspend fun editSavedModes(op: kotlinx.serialization.json.JsonObject, stepUp: StepUpProof? = null): SavedModeList? {
+        val list = repo.editSavedModes(op, stepUp)
+        controller.reload()
+        return list
+    }
+
+    /** The computer's saved list as the phone last read it (null from a computer without saved modes) and its star. */
+    val savedModes: List<SavedMode>? get() = repo.state.value.pcSettings.savedModes
+    val defaultSavedModeId: String? get() = repo.state.value.pcSettings.defaultSavedModeId
 
     /** What the chat runs with when it has no mode of its own: the computer's default. */
     val defaultMode: PcSettings.ChatMode get() = repo.state.value.pcSettings.effectiveMode
@@ -531,6 +616,7 @@ class ChatViewModel(
     }
 
     suspend fun send(text: String, skill: SkillSummary? = null, images: List<String> = emptyList()) {
+        check(ownsRoute()) { "This chat belongs to another computer." }
         // Until the session is read its kind is unknown; never put possible image intent in the text outbox.
         val session = controller.state.value.session ?: throw com.nekko.protocol.RelayException("Wait for this chat to load before sending.")
         check(!clips.state.value.sending) { "Wait for the video to finish sending." }
@@ -554,19 +640,59 @@ class ChatViewModel(
             clips.refuse("Image chats take photos only.")
             return
         }
+        uploadClips(resolver, videos)
+    }
+
+    /** A Voice chat's recordings and videos: each goes to the computer at once, as a clip does. */
+    fun addRecordings(resolver: ContentResolver, uris: List<Uri>) = uploadClips(resolver, uris)
+
+    private fun uploadClips(resolver: ContentResolver, uris: List<Uri>) {
         val online = repo.state.value.conn == RelayState.ONLINE
-        videos.forEach { uri ->
+        uris.forEach { uri ->
             val (name, size) = describe(resolver, uri)
             val clip = clips.add(name, size, online) ?: return@forEach
             clipJobs[clip.id] = viewModelScope.launch {
                 try {
-                    clips.upload(clip, sessionId, repo.caller) { resolver.openInputStream(uri) ?: error("Couldn’t read that video.") }
+                    clips.upload(clip, sessionId, repo.caller) { resolver.openInputStream(uri) ?: error("Couldn’t read that file.") }
+                    // A Voice chat lists its attached files by name: read the chat again so this one is in the list, and use it.
+                    if (controller.state.value.session?.chatType == "voice") {
+                        controller.chooseUpload(null)
+                        runCatching { controller.reload() }
+                    }
                 } finally {
                     clipJobs.remove(clip.id)
                 }
             }
         }
     }
+
+    // ---- Voice chats (spec/phone/voice-chats.md) ----
+
+    suspend fun voiceOptions() = repo.voiceOptions()
+
+    suspend fun setVoiceParams(params: com.nekko.protocol.VoiceChatParams) = controller.setVoiceParams(params)
+
+    suspend fun setConfigurationsOpen(open: Boolean) = controller.setConfigurationsOpen(open)
+
+    suspend fun setVideoParams(params: com.nekko.protocol.ImageChatParams) = controller.setVideoParams(params)
+
+    /** The computer's saved configurations (read only), read again when a panel opens. */
+    suspend fun refreshConfigurations() = repo.refreshMediaConfigurations()
+
+    val configurations: StateFlow<com.nekko.protocol.PcSettings> = repo.state.map { it.pcSettings }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, repo.state.value.pcSettings)
+
+    suspend fun applyConfiguration(configId: String) = controller.applyConfiguration(configId)
+
+    /** Read a narration part or a voice over line again, or switch its take ([com.nekko.protocol.VoiceRedo]). */
+    suspend fun redoVoice(request: Pair<String, kotlinx.serialization.json.JsonObject>) = controller.redoVoice(request)
+
+    /** The earlier upload picked for the next Voice turn; null goes back to the newest. */
+    fun chooseUpload(name: String?) = controller.chooseUpload(name)
+
+    /** A voice reply's file, fetched in pieces from the computer into [sink]. */
+    suspend fun downloadVoiceFile(messageId: String, file: com.nekko.protocol.VoiceFile, sink: (ByteArray) -> Unit) =
+        repo.downloadVoiceFile(sessionId, messageId, file, sink)
 
     /** Remove a clip still going or that failed; one still going stops. */
     fun removeClip(id: String) {
@@ -656,14 +782,14 @@ class ChatViewModel(
 
     fun restored() { _restore.value = null }
 
-    /** *Waiting to send* → Edit: back into the box. */
-    fun editWaiting(id: String) { repo.outbox.takeBack(id) }
+    /** *Waiting to send* → Edit: back into the box, or to New chat (true) while its settings still wait for the fingerprint. */
+    fun editWaiting(id: String): Boolean = repo.outbox.takeBack(id) == com.nekko.protocol.DraftStore.NEW_CHAT
 
     /** *Waiting to send* → Delete. */
     fun deleteWaiting(id: String) { repo.outbox.remove(id) }
 
     /** *Waiting to send* → Send now: try again at once. */
-    fun sendWaitingNow() = repo.outbox.flushSoon()
+    fun sendWaitingNow() = repo.outbox.flushSoon(asking = true)
 
     /** The refusal note was read: drop it from the draft. */
     fun dismissRefusal() {
@@ -671,19 +797,16 @@ class ChatViewModel(
         if (d.refusal != null) repo.drafts.set(sessionId, d.copy(refusal = null))
     }
 
-    /** The message box changed: its text and armed skill (by name, resolved against the computer's skills). */
-    fun draftChanged(text: String, skillName: String?) {
+    /** Keep the normal draft, including the selected skill, on its own computer. */
+    fun draftChanged(text: String, skill: SkillSummary?) {
         draftText = text
+        draftSkill = skill
         _draftTokens.value = com.nekko.protocol.ContextGauge.draftTokens(text)
-        draftSkill = when {
-            skillName == null -> null
-            draftSkill?.name == skillName -> draftSkill
-            else -> ui.value.skills.firstOrNull { it.name == skillName } ?: SkillSummary(skillName, "", "", "")
-        }
         saveDraft()
     }
 
     private fun saveDraft() {
+        if (!ownsRoute()) return
         val photosNow = photos.state.value.photos.map { it.dataUrl }
         val d = repo.drafts.draft(sessionId)
         // Emptied by a send: the refusal note has been answered too.
@@ -819,5 +942,8 @@ class ChatViewModel(
         canQueue = true,
         strategy = s.pcSettings.orchestrationStrategy,
         imageGeneration = s.imageGeneration,
+        savedModes = s.pcSettings.savedModes,
+        defaultMode = s.pcSettings.effectiveMode,
+        defaultEffort = s.pcSettings.effort,
     )
 }

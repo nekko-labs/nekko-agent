@@ -58,3 +58,9 @@ It used to surface as `Command failed: spawn <shell> ENOENT`, which models read
 as the shell or the program being missing (Gemma concluded `node` was not
 installed and stopped). The check runs only after the spawn fails, so a command
 in an existing folder pays nothing for it.
+
+## grep and glob (2026-12-12)
+
+`[implemented, integration-tested]` `grep` and `glob` take the same correction
+on their `path` (#4762), with the same note in the result and the same folder
+checks on the corrected path. See *The grep and glob tools search like ripgrep*.

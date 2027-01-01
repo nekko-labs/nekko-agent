@@ -6,19 +6,17 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through layout-evidence-integration.cjs');
-app.setPath('userData', path.join(out, 'profile'));
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir();
+useProfile(app, out);
 const js = value => JSON.stringify(value).replace(/</g, '\\u003c');
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const report = { scenes: {}, checks: [], errors: [] };
 app.disableHardwareAcceleration();
 // All five checked: the panel should show exactly those five.
 const monitors = { hardware: true, localModels: true, utilization: true, budget: true, automations: true };
 const wall = (dock) => ({ root: { id: 'mode-pane', kind: 'chat', refId: 'd' }, hero: 'd', watermark: 1, autoAdd: false, layout: { mode: 'focus' }, dock: { side: 'right', monitors, ...dock }, agentPanel: { show: true }, zonesIntro: true });
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 1440, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -10000, y: -10000, title: 'Monitors mode, isolated evidence', webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.on('show', () => report.errors.push('Window became visible'));
   win.on('focus', () => report.errors.push('Window took focus'));

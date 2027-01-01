@@ -2,6 +2,7 @@ package com.nekko.android.ui.screens
 
 import androidx.compose.ui.platform.LocalResources
 import com.nekko.android.R
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -197,7 +197,7 @@ fun MonitorsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Outlined.Schedule, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(16.dp))
+                    Icon(painterResource(R.drawable.panel_nav_automations), contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(16.dp))
                     Text(plainText(a.name).ifEmpty { automationName }, style = MaterialTheme.typography.bodyMedium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Text(MonitorSummary.nextRun(a.nextRunAt, now), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 }

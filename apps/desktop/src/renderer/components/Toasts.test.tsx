@@ -19,6 +19,15 @@ describe('ToastList', () => {
     expect(render([{ id: 'b', kind: 'info', message: 'Saved' }])).not.toContain('data-toast-action');
   });
 
+  it('puts the occurrence time and optional provider below the unchanged message', () => {
+    const at = Date.UTC(2026, 11, 9, 4, 47);
+    const toast = { id: 'limit', kind: 'error', message: 'Usage limit · resets at 2:10pm' } as const;
+    expect(render([{ ...toast, context: { at, label: 'Claude · Personal · Max' } }]))
+      .toMatch(/resets at 2:10pm<span[^>]*><time dateTime="2026-12-09T04:47:00.000Z"[^>]*>[^<]+<\/time> · Claude · Personal · Max/);
+    expect(render([{ ...toast, context: { at } }])).toContain('</time></span>');
+    expect(render([toast])).not.toContain('<time');
+  });
+
   it('shows nothing with no toasts', () => {
     expect(render([])).toBe('');
   });

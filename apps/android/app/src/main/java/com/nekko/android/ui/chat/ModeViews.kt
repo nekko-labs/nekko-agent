@@ -1,6 +1,5 @@
 package com.nekko.android.ui.chat
 
-import com.nekko.android.ui.components.PermissionIcon
 
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.animation.core.animateFloatAsState
@@ -48,7 +47,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,11 +55,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
@@ -85,7 +80,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -106,17 +103,14 @@ import androidx.compose.ui.unit.sp
 import com.nekko.android.R
 import com.nekko.android.chat.ChatController
 import com.nekko.android.chat.ChatUi
-import com.nekko.android.data.ComputersState
-import com.nekko.android.data.ModelPick
-import com.nekko.android.data.modelGroups
 import com.nekko.android.monitors.HardwareState
-import com.nekko.android.ui.screens.ModelList
-import com.nekko.android.ui.simple.LocalSimple
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.ContextGauge
 import com.nekko.android.chat.contextGauge
 import com.nekko.protocol.Effort
+import com.nekko.protocol.ModelEffort
 import com.nekko.protocol.EngineStatus
+import com.nekko.protocol.LimitLine
 import com.nekko.protocol.MonitorFormat
 import com.nekko.protocol.MonitorTone
 import com.nekko.protocol.PcSettings.ChatMode
@@ -124,14 +118,11 @@ import com.nekko.protocol.RunOption
 import com.nekko.protocol.ModelServerSettings
 import com.nekko.android.monitors.ServerActions
 import com.nekko.protocol.ToolInfo
-import kotlin.math.cos
 import kotlin.math.min
-import kotlin.math.sin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -167,25 +158,46 @@ private fun toneColor(t: MonitorTone): Color = when (t) {
     MonitorTone.HOT -> Nekko.palette.danger
 }
 
+/** Effort runs cool to hot: sky, indigo, violet, pink, amber. The desktop Effort slider's ramp (`EFFORT_RAMP` in ChatMetrics.tsx). */
+private val EFFORT_RAMP = listOf(Color(0xFF38BDF8), Color(0xFF818CF8), Color(0xFFA855F7), Color(0xFFEC4899), Color(0xFFF97316))
+
+/** Lit segments take the ramp colour at their own place on it; the rest are null. No level lights none. */
+fun effortBarColors(level: Int?, count: Int): List<Color?> = List(count) { i ->
+    if (level != null && i <= level) EFFORT_RAMP[Math.round((if (count > 1) i / (count - 1f) else 0f) * (EFFORT_RAMP.size - 1))] else null
+}
+
+private val EFFORT_BAR = 1.5.dp
+
+private fun DrawScope.effortSegments(colors: List<Color?>, unlit: Color, top: Float) {
+    if (colors.isEmpty()) return
+    val gap = 2.dp.toPx()
+    val w = (size.width - gap * (colors.size - 1)) / colors.size
+    if (w <= 0f) return
+    colors.forEachIndexed { i, c ->
+        drawRoundRect(c?.copy(alpha = 0.6f) ?: unlit, Offset(i * (w + gap), top), Size(w, EFFORT_BAR.toPx()), CornerRadius(1.dp.toPx()))
+    }
+}
+
 /**
- * How hard the model works, as a dial: one notch per level the model takes. No
- * level (the computer's own setting) leaves the arc empty and the needle centred.
+ * The model chip's two thin bars, [fromCentre] of the content: how hard the model works, one segment per level it takes,
+ * lit in the Effort slider's colours; then how much of its account's tightest usage limit is spent, one continuous bar
+ * coloured by how close it is (#5571). They cost the chip no width. Put it after the chip's padding so they span the content.
  */
 @Composable
-fun EffortDial(level: Int?, count: Int, size: Dp = 24.dp) {
-    val p = Nekko.palette
-    val target = level?.let { (it + 1f) / count.coerceAtLeast(1) }
-    val needle by animateFloatAsState(target ?: 0.5f, label = "effort-needle")
-    val ink = if (target == null) p.inkFaint else p.ink
-    Canvas(Modifier.size(size)) {
-        val w = (this.size.minDimension * 0.12f).coerceAtLeast(2.dp.toPx())
-        gaugeArc(1f, p.surface2, w)
-        if (target != null) gaugeArc(target, p.accent, w)
-        val c = center
-        val r = this.size.minDimension / 2 * 0.72f
-        val a = Math.toRadians(150.0 + 240.0 * needle)
-        drawLine(ink, c, Offset(c.x + r * cos(a).toFloat(), c.y + r * sin(a).toFloat()), (this.size.minDimension * 0.07f).coerceAtLeast(1.5.dp.toPx()), StrokeCap.Round)
-        drawCircle(ink, this.size.minDimension * 0.08f, c)
+fun Modifier.modelBars(level: Int?, count: Int, usage: LimitLine?, fromCentre: Dp = 8.5.dp): Modifier {
+    val unlit = Nekko.palette.inkFaint.copy(alpha = 0.2f)
+    val colors = effortBarColors(level, count)
+    val tint = usage?.let { limitTone(it.level) } ?: Color.Transparent
+    val spent by animateFloatAsState((usage?.percent ?: 0) / 100f, label = "usage")
+    return drawBehind {
+        val h = EFFORT_BAR.toPx()
+        val r = CornerRadius(1.dp.toPx())
+        var top = size.height / 2 + fromCentre.toPx()
+        if (count > 0) { effortSegments(colors, unlit, top); top += h + 2.dp.toPx() }
+        if (usage != null) {
+            drawRoundRect(unlit, Offset(0f, top), Size(size.width, h), r)
+            drawRoundRect(tint, Offset(0f, top), Size(size.width * spent.coerceIn(0f, 1f), h), r)
+        }
     }
 }
 
@@ -247,13 +259,6 @@ fun asksDetailRes(mode: ChatMode) = when (mode) {
     ChatMode.ASK -> R.string.simple_asks_detail_first
     ChatMode.GUARDRAILS -> R.string.simple_asks_detail_matters
     ChatMode.YOLO -> R.string.simple_asks_detail_own
-}
-
-/** Which halves of the model and effort control show: a chat with no model yet still offers the picker, whatever Simple hides. */
-@Composable
-private fun modelEffortShown(chat: ChatUi): Pair<Boolean, Boolean> {
-    val simple = LocalSimple.current
-    return (simple.shown("model") || chat.modelId == null) to simple.shown("effort")
 }
 
 private val RUN_OPTION_TITLES = mapOf(
@@ -320,26 +325,6 @@ internal fun RunOptionRow(option: RunOption, value: JsonElement?, onSet: (JsonEl
 }
 
 /**
- * Under the message box, the desktop's details row: the effort dial and model on the left, the
- * context ring at the right, each as Simple allows (Simple shows the ring alone). [draftTokens]
- * counts the unsent message in the ring, as the desktop's gauge does.
- */
-@Composable
-fun ChatOptionsRow(chat: ChatUi, enabled: Boolean, onOpenModelEffort: () -> Unit, draftTokens: Long = 0, modifier: Modifier = Modifier) {
-    val (model, effort) = modelEffortShown(chat)
-    val simple = LocalSimple.current
-    val context = simple.shown("context")
-    if (!model && !effort && !context) return
-    Row(
-        modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.weight(1f)) { if (model || effort) ModelEffortButton(chat, enabled, onOpenModelEffort, model, effort && (simple.expert || !model)) }
-        if (context) ContextRing(chat.contextGauge(draftTokens), ringOnly = !simple.expert)
-    }
-}
-
-/**
  * Simple's slim line above the message box once the chat fills most of its window: how many
  * tokens starting fresh saves, Start fresh (a new chat on the same model), and dismiss.
  */
@@ -359,161 +344,6 @@ fun LongChatNudge(tokens: Long, onStartFresh: (() -> Unit)?, onDismiss: () -> Un
     }
 }
 
-/** An effort dial and the model's name (either can be hidden by Simple); opens the model and effort sheet. */
-@Composable
-private fun ModelEffortButton(chat: ChatUi, enabled: Boolean, onClick: () -> Unit, showModel: Boolean, showEffort: Boolean) {
-    val p = Nekko.palette
-    val levels = Effort.levels(chat.modelId)
-    val level = chat.effort?.let { levels.indexOf(it) }?.takeIf { it >= 0 }
-    val name = chat.modelName ?: stringResource(R.string.model_choose)
-    val label = stringResource(if (!showEffort) R.string.model_section else if (!showModel) R.string.effort_section else R.string.model_effort)
-    val effort = chat.effort?.let { effortLabel(it) } ?: stringResource(R.string.effort_computer_default)
-    Row(
-        Modifier
-            .heightIn(min = 48.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(start = 4.dp, end = 6.dp)
-            .testTag(ModeTags.MODEL_EFFORT)
-            .semantics(mergeDescendants = true) {
-                contentDescription = label
-                stateDescription = listOfNotNull(name.takeIf { showModel }, effort.takeIf { showEffort }).joinToString(", ")
-            },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        if (showEffort) EffortDial(level, levels.size, 18.dp)
-        if (showModel) Text(name, style = MaterialTheme.typography.labelLarge, color = if (enabled) p.ink else p.inkFaint, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.weight(1f, fill = false))
-        Icon(Icons.Outlined.UnfoldMore, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(14.dp))
-    }
-}
-
-/** The chat's model, and its effort on a large dial with one stop per level. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-fun ModelEffortSheet(
-    chat: ChatUi,
-    computers: ComputersState,
-    onSet: suspend (providerId: String?, modelId: String?, effort: Effort?) -> Unit,
-    onLoadModels: suspend () -> Unit,
-    /** A provider's limits on the computer, under its name in the picker (#2950). */
-    onLoadLimits: (suspend (String) -> com.nekko.protocol.ProviderLimits?)? = null,
-    onRunOption: suspend (key: String, value: JsonElement) -> Unit,
-    onLoadTools: suspend () -> List<ToolInfo>,
-    onSetTool: suspend (name: String, on: Boolean) -> Unit,
-    onDismiss: () -> Unit,
-    onRevokeTool: suspend (tool: String) -> Unit = {},
-    onForgetRecipient: suspend (recipient: String) -> Unit = {},
-) {
-    val p = Nekko.palette
-    val scope = rememberCoroutineScope()
-    val resources = LocalResources.current
-    var picking by remember { mutableStateOf(false) }
-    var choosingTools by remember { mutableStateOf(false) }
-    var choosingGrants by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf<Effort?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val levels = Effort.levels(chat.modelId)
-    val level = chat.effort?.let { levels.indexOf(it) }?.takeIf { it >= 0 }
-    val computer = computers.active?.name ?: stringResource(R.string.your_computer)
-    val (showModel, showEffort) = modelEffortShown(chat)
-    fun run(effort: Effort?, pick: ModelPick?) {
-        error = null
-        busy = effort
-        scope.launch {
-            try {
-                onSet(pick?.providerId, pick?.modelId, effort)
-                if (pick != null) picking = false
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                error = e.message ?: resources.getString(R.string.chat_change_failed)
-            } finally {
-                busy = null
-            }
-        }
-    }
-    LaunchedEffect(picking) { if (picking) runCatching { onLoadModels() } }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = p.paper, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(if (!showEffort) R.string.model_section else if (!showModel) R.string.effort_section else R.string.model_effort), style = MaterialTheme.typography.titleMedium, color = p.ink)
-            if (showModel) {
-                SectionTitle(stringResource(R.string.model_section))
-                Row(
-                    Modifier.fillMaxWidth().clip16().background(p.surface).clickable(role = Role.Button) { picking = !picking }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(chat.modelName ?: stringResource(R.string.model_choose), style = MaterialTheme.typography.bodyLarge, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        chat.modelId?.takeIf { it != chat.modelName }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    }
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = p.inkFaint)
-                }
-                if (picking) {
-                    ModelList(
-                        groups = modelGroups(computers),
-                        favorites = computers.defaults.favoriteModels,
-                        query = query,
-                        onQuery = { query = it },
-                        selected = chat.providerId?.let { pr -> chat.modelId?.let { ModelPick(pr, it) } },
-                        onPick = { run(null, it) },
-                        onRetry = { scope.launch { runCatching { onLoadModels() } } },
-                        loadLimits = onLoadLimits,
-                    )
-                }
-            }
-            if (showEffort) {
-                EffortSlider(levels, level, busy, onPick = { run(it, null) })
-                Text(
-                    if (chat.effort == null) stringResource(R.string.effort_following, computer) else stringResource(R.string.effort_footer),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = p.inkSoft,
-                )
-            }
-            if (LocalSimple.current.shown("run-settings")) {
-                Text("Run settings", style = MaterialTheme.typography.titleSmall, color = p.ink)
-                val (approach, otherOptions) = RunOption.all.partition { it.isApproach }
-                (otherOptions + approach).forEach { option ->
-                    if (option == approach.firstOrNull()) SectionTitle("Approach")
-                    RunOptionRow(option, chat.runOptions[option.key]) { value ->
-                        error = null
-                        scope.launch {
-                            try {
-                                onRunOption(option.key, value)
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                error = e.message ?: resources.getString(R.string.chat_change_failed)
-                            }
-                        }
-                    }
-                }
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { choosingTools = true }.testTag("run.disabledTools"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Tools", style = MaterialTheme.typography.bodyMedium, color = p.ink, modifier = Modifier.weight(1f))
-                    if (chat.disabledTools.isNotEmpty()) Text("${chat.disabledTools.size} off", style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)
-                }
-            }
-            // What this chat stopped asking about (decisions 0054, 0063), whatever the controls
-            // shown: taking one back is a safety action, not a run setting.
-            if (chat.allowedMcpTools.isNotEmpty() || chat.knownRecipients.isNotEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { choosingGrants = true }.testTag("run.grants"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.grants_title), style = MaterialTheme.typography.bodyMedium, color = p.ink, modifier = Modifier.weight(1f))
-                    Text("${chat.allowedMcpTools.size + chat.knownRecipients.size}", style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)
-                }
-            }
-            error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
-        }
-    }
-    if (choosingTools) ToolsSheet(chat.disabledTools, onLoadTools, onSetTool, onDismiss = { choosingTools = false })
-    if (choosingGrants) GrantsSheet(chat.allowedMcpTools, chat.knownRecipients, onRevokeTool, onForgetRecipient, onDismiss = { choosingGrants = false })
-}
-
 /**
  * The stop of [count] evenly spaced stops on a track from [start] to [end] nearest a touch at [x].
  * A touch past either end snaps to that end.
@@ -527,17 +357,32 @@ internal fun effortStop(x: Float, start: Float, end: Float, count: Int): Int {
  * Effort as a short track that snaps to the model's levels, their names under it and the current
  * one's name over it. The filled part is a gradient that deepens toward the thumb, deeper for higher
  * levels, with light streaks drifting through it (faster for higher levels, still when motion is off).
+ * Every other level is a dot on the track, on both sides of the thumb.
  * No level (the computer's own setting) leaves the track empty and the thumb faint in the middle.
  */
 @Composable
-private fun EffortSlider(levels: List<Effort>, level: Int?, busy: Effort?, onPick: (Effort) -> Unit) {
+internal fun PickerEffort(model: String, effort: Effort?, busy: Effort? = null, enabled: Boolean = true, modelEffort: ModelEffort?, onPick: (Effort) -> Unit) {
+    val levels = modelEffort?.levels.orEmpty()
+    if (levels.isEmpty()) return
+    androidx.compose.runtime.key(model, modelEffort) {
+        EffortSlider(levels, effort?.let(levels::indexOf)?.takeIf { it >= 0 }, busy, enabled, onPick)
+        modelEffort?.default?.takeIf { it in levels }?.let { default ->
+            Text(stringResource(R.string.effort_recommended, effortLabel(default)),
+                style = MaterialTheme.typography.bodySmall, color = Nekko.palette.inkSoft)
+        }
+    }
+}
+
+@Composable
+private fun EffortSlider(levels: List<Effort>, level: Int?, busy: Effort?, enabled: Boolean, onPick: (Effort) -> Unit) {
     val p = Nekko.palette
     val n = levels.size
     var dragging by remember { mutableStateOf<Int?>(null) }
-    val shown = dragging ?: level
-    val enabled = busy == null
+    val shown = dragging ?: busy?.let(levels::indexOf)?.takeIf { it >= 0 } ?: level
     val still = rememberReduceMotion()
-    val pick: (Int) -> Unit = { i -> if (enabled && i != level) onPick(levels[i]) }
+    val pick by androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit>({ i ->
+        if (enabled && i != level) onPick(levels[i])
+    })
     val name = shown?.let { effortLabel(levels[it]) } ?: stringResource(R.string.effort_computer_default)
     val sectionLabel = stringResource(R.string.effort_section)
     // How intense the fill is: 0 at the lowest level, 1 at the highest.
@@ -554,19 +399,18 @@ private fun EffortSlider(levels: List<Effort>, level: Int?, busy: Effort?, onPic
             SectionTitle(sectionLabel)
             Spacer(Modifier.weight(1f))
             if (busy != null) CircularProgressIndicator(strokeWidth = 2.dp, color = p.accent, modifier = Modifier.padding(end = 6.dp).size(14.dp))
-            Text(name, style = MaterialTheme.typography.titleSmall, color = if (shown == null) p.inkSoft else p.ink)
         }
         // The track's ends sit over the first and last names' centres, so each stop is over its name.
         Canvas(
             Modifier
                 .fillMaxWidth()
-                .height(36.dp)
-                .pointerInput(levels, enabled) {
+                .height(48.dp)
+                .pointerInput(levels, enabled, level) {
                     if (!enabled) return@pointerInput
                     val inset = size.width / (2f * n)
                     detectTapGestures { pick(effortStop(it.x, inset, size.width - inset, n)) }
                 }
-                .pointerInput(levels, enabled) {
+                .pointerInput(levels, enabled, level) {
                     if (!enabled) return@pointerInput
                     val inset = size.width / (2f * n)
                     detectHorizontalDragGestures(
@@ -583,7 +427,7 @@ private fun EffortSlider(levels: List<Effort>, level: Int?, busy: Effort?, onPic
                 },
         ) {
             val inset = size.width / (2f * n)
-            val trackH = 8.dp.toPx()
+            val trackH = 12.dp.toPx()
             val top = (size.height - trackH) / 2
             val radius = CornerRadius(trackH / 2)
             val x = { i: Int -> if (n > 1) inset + i * (size.width - 2 * inset) / (n - 1) else size.width / 2 }
@@ -594,24 +438,31 @@ private fun EffortSlider(levels: List<Effort>, level: Int?, busy: Effort?, onPic
                 return@Canvas
             }
             val thumb = x(shown)
-            val strong = p.accent.copy(alpha = 0.45f + 0.55f * intensity)
+            val strong = p.accent.copy(alpha = 0.72f + 0.28f * intensity)
             val left = inset - trackH / 2
             val fillW = thumb - left
             drawRoundRect(
-                Brush.horizontalGradient(listOf(p.accent.copy(alpha = 0.15f), strong), startX = left, endX = thumb),
+                Brush.horizontalGradient(listOf(p.accent.copy(alpha = 0.40f + 0.28f * intensity), strong), startX = left, endX = thumb),
                 Offset(left, top), Size(fillW, trackH), radius,
             )
             // Speed lines: short light streaks drifting left to right inside the filled part.
             clipRect(left, top, thumb, top + trackH) {
-                val streak = 7.dp.toPx()
-                for (k in 0 until 5) {
-                    val at = (phase + k * 0.21f) % 1f
+                val count = 2 + (7 * intensity).toInt()
+                for (k in 0 until count) {
+                    val streak = (8 + 14 * ((k * 0.618f) % 1f)).dp.toPx()
+                    val at = (phase + k * 0.618f) % 1f
                     val sx = left + at * (fillW + streak) - streak
                     val sy = top + trackH * (0.25f + 0.5f * ((k * 0.37f) % 1f))
-                    drawLine(Color.White.copy(alpha = 0.55f), Offset(sx, sy), Offset(sx + streak * (0.6f + 0.4f * (k % 2)), sy), 1.dp.toPx(), StrokeCap.Round)
+                    drawLine(Color.White.copy(alpha = 0.52f + 0.38f * intensity), Offset(sx, sy), Offset(sx + streak * (0.6f + 0.4f * (k % 2)), sy), 1.5.dp.toPx(), StrokeCap.Round)
                 }
             }
-            for (i in shown + 1 until n) drawCircle(p.line, 2.dp.toPx(), Offset(x(i), size.height / 2))
+            // Every level but the thumb's. Behind it, over the fill and its streaks, a small copy of the thumb.
+            for (i in 0 until n) {
+                if (i == shown) continue
+                val at = Offset(x(i), size.height / 2)
+                if (i < shown) drawCircle(p.accent, 3.dp.toPx(), at)
+                drawCircle(if (i < shown) p.paper else p.inkFaint.copy(alpha = .6f), (if (i < shown) 1.75f else 2f).dp.toPx(), at)
+            }
             drawCircle(strong.copy(alpha = 1f), 9.dp.toPx(), Offset(thumb, size.height / 2))
             drawCircle(p.paper, 3.5.dp.toPx(), Offset(thumb, size.height / 2))
         }
@@ -633,6 +484,8 @@ private fun EffortSlider(levels: List<Effort>, level: Int?, busy: Effort?, onPic
                 }
             }
         }
+        // The current level reads right under the slider, not off at the far end of the title row.
+        Text(name, style = MaterialTheme.typography.titleSmall, color = if (shown == null) p.inkSoft else p.ink)
     }
 }
 
@@ -651,46 +504,41 @@ private fun contextTone(t: MonitorTone): Color = when (t) {
 }
 
 /**
- * The context window as the desktop's composer shows it: a 16dp ring that fills as the window
- * does and the count (`12k / 200k`, `~` before a guessed window); [ringOnly] (Simple) leaves the
- * count to the breakdown. A tap opens the breakdown in a bottom sheet. [note] adds a line under
- * the provenance (New chat says what it can't count yet).
+ * The context window at the end of the composer's row, in a chat and in New chat: the count (`12k / 200k`, `~` before a
+ * guessed window) over a thin bar that fills as the window does (#5570). A tap opens the breakdown in a bottom sheet.
+ * [note] adds a line under the provenance (New chat says what it can't count yet).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ContextRing(gauge: ContextGauge?, ringOnly: Boolean = false, note: String? = null) {
+fun ContextCount(gauge: ContextGauge?, note: String? = null) {
     val p = Nekko.palette
     var open by remember { mutableStateOf(false) }
     val tone = gauge?.tone ?: MonitorTone.OK
-    val fill by animateFloatAsState(((gauge?.percent ?: 0.0) / 100).toFloat(), label = "context")
     val color = contextTone(tone)
     val label = stringResource(R.string.context_window)
     val description = contextDescription(gauge?.used, gauge?.window)
-    Row(
+    Box(
         Modifier
             .heightIn(min = 48.dp)
+            .widthIn(min = 48.dp)
+            .clip(CircleShape)
             .clickable(enabled = gauge != null, role = Role.Button) { open = true }
-            .padding(horizontal = 6.dp)
+            .padding(horizontal = 8.dp)
             .testTag(ModeTags.CONTEXT)
             .semantics(mergeDescendants = true) {
                 contentDescription = label
                 stateDescription = description
             },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        // The desktop's ring: r 6.5 and a 3-wide stroke on a 16 grid.
-        Canvas(Modifier.size(16.dp)) {
-            val w = size.width * 3f / 16f
-            val inset = size.width * 1.5f / 16f
-            val arc = Size(size.width - inset * 2, size.height - inset * 2)
-            drawArc(p.surface2, 0f, 360f, false, Offset(inset, inset), arc, style = Stroke(w))
-            if (gauge?.percent != null) drawArc(color, -90f, 360f * fill, false, Offset(inset, inset), arc, style = Stroke(w, cap = StrokeCap.Round))
+        Column(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                gauge?.count ?: "\u2013", style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = if (tone == MonitorTone.OK) p.inkSoft else color, maxLines = 1, softWrap = false,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+            ThinBar(gauge?.percent?.let { (it / 100).toFloat() }, color, 2.dp, Modifier.fillMaxWidth())
         }
-        if (!ringOnly) Text(
-            gauge?.count ?: "\u2013", style = MaterialTheme.typography.labelMedium,
-            color = if (tone == MonitorTone.OK) p.inkSoft else color, maxLines = 1,
-        )
     }
     if (open && gauge != null) {
         ModalBottomSheet(onDismissRequest = { open = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.surface) {

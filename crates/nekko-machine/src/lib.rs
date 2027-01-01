@@ -14,6 +14,7 @@
 //! `memory.rs`).
 
 pub mod activity;
+pub mod form;
 pub mod fullscreen;
 pub mod measured;
 pub mod memory;

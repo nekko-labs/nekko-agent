@@ -52,6 +52,7 @@ export function MessagingChannels() {
     }
   };
 
+  const [expanded, setExpanded] = useState(false);
   const running = !!status?.running;
   return (
     <div className="min-w-0 py-1" data-channel="telegram">
@@ -67,16 +68,19 @@ export function MessagingChannels() {
             </p>
           </div>
         </div>
-        {running ? (
+        <div className="flex shrink-0 flex-col items-end gap-1" role="status">
+        {saving ? <Badge tone="neutral">Saving…</Badge> : running ? (
           <Badge tone="success" variant="solid">
             {status?.botUsername ? `@${status.botUsername}` : 'listening'}
           </Badge>
         ) : (
-          cfg.enabled && <Badge tone="neutral">starting…</Badge>
+          cfg.enabled ? <Badge tone="neutral">{status?.lastError ? 'Check settings' : 'Starting…'}</Badge> : <Badge tone="neutral">Not connected</Badge>
         )}
+        {running && <button className="btn btn-ghost text-xs" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>Details</button>}
+        </div>
       </div>
 
-      <div className="space-y-2" style={{ paddingLeft: 48 }}>
+      <div hidden={running && !expanded} className="space-y-2 fade-in" style={{ paddingLeft: 48 }}>
         <input
           className="input py-1 text-xs"
           type="password"

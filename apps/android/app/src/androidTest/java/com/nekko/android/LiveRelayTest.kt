@@ -39,7 +39,11 @@ import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runner.Description
 import org.junit.runner.RunWith
+import org.junit.runners.model.Statement
 
 /**
  * The app on an emulator against a real relay, a headless agent and the fake
@@ -53,10 +57,32 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class LiveRelayTest {
-    @get:Rule val compose = createEmptyComposeRule()
-
     private val args = InstrumentationRegistry.getArguments()
     private val theme = args.getString("nekkoTheme") ?: "light"
+
+    // The scenario is stored here so the outer rule (closeScenarioRule) can close it
+    // AFTER the compose rule has finished its own teardown. The teardown order matters:
+    // closing the scenario first causes ActivityScenario.close() to send the activity
+    // through DESTROYED, which schedules recomposition frames the compose rule then drains
+    // via TestMonotonicFrameClock on a non-main coroutine. That makes
+    // LifecycleRegistry.removeObserver throw IllegalStateException (issue #4296).
+    // With closeScenarioRule as the outer rule, compose tears down first (draining all
+    // frames while the activity is still alive), then closeScenarioRule closes the scenario.
+    private var scenarioForTest: ActivityScenario<MainActivity>? = null
+
+    private val closeScenarioRule = object : TestRule {
+        override fun apply(base: Statement, description: Description): Statement =
+            object : Statement() {
+                override fun evaluate() {
+                    try { base.evaluate() } finally { scenarioForTest?.close() }
+                }
+            }
+    }
+
+    private val compose = createEmptyComposeRule()
+
+    @get:Rule
+    val rules: RuleChain = RuleChain.outerRule(closeScenarioRule).around(compose)
 
     @Test
     fun pairStreamDenyAndAnswerFromThePhone() {
@@ -73,9 +99,12 @@ class LiveRelayTest {
             app.themePrefs.set(if (theme == "dark") ThemeChoice.DARK else ThemeChoice.LIGHT)
             // A fresh install starts in Simple; the shots want every Expert-only control on screen.
             app.phonePrefs.set(EXPERT_MODE, true)
+            app.phonePrefs.set(com.nekko.android.monitors.WORKING_STEPS, com.nekko.protocol.WorkingSteps.SHOW)
         }
 
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        // Store in scenarioForTest so closeScenarioRule closes it after the compose
+        // rule's @After, preventing removeObserver from running off-main-thread.
+        ActivityScenario.launch(MainActivity::class.java).also { scenarioForTest = it }.let { scenario ->
             // First run, step 1: what the app does; step 2 is pairing.
             waitFor(hasText("Step 1 of 3"))
             shot("0-first-run")
@@ -105,9 +134,9 @@ class LiveRelayTest {
             shot("1a-first-run-notifications")
             tap(hasTestTag("permissions.continue"))
 
-            waitFor(hasText("New chat"), 30_000)
+            waitFor(hasTestTag("agents.newChat"), 30_000)
             shot("2-chats")
-            tap(hasText("New chat"))
+            tap(hasTestTag("agents.newChat"))
 
             // New chat is a message box (#2459): the first prompt goes from there once a model is picked.
             waitFor(hasTestTag("newChat.composer"), 20_000)
@@ -116,17 +145,18 @@ class LiveRelayTest {
 
             send("Say hello")
             waitFor(hasText("Hello from your computer."), 30_000)
+            waitForInTranscript(hasContentDescription("sub-agents: ", substring = true), 10_000)
             shot("4-reply")
 
-            // + sits inside the message box and begins with the desktop's create rows, then a terminal.
+            // + sits inside the message box: photos, skills, saved prompts and a terminal. Agent, Photo and Video
+            // moved to the mode chip beside it (#5418).
             tap(hasContentDescription("Add"))
-            waitFor(hasText("Agent"))
-            waitFor(hasText("Photo"))
-            waitFor(hasText("Video"))
+            waitFor(hasText("Photos and videos"))
+            waitFor(hasText("Skills"))
             waitFor(hasText("Terminal"))
             screenShot("4a-plus-menu")
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            waitGone(hasText("New agent"), 5_000)
+            waitGone(hasText("Terminal"), 5_000)
 
             // A Markdown reply: heading, lists, a code block with its Copy button, a link.
             send("show me markdown")

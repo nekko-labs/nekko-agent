@@ -4,7 +4,8 @@
 // (base64 of the signature over the file's exact bytes), with the release
 // signing key from $NEKKO_RELEASE_SIGNING_KEY. The updater checks it against
 // the key built into the app (crates/nekko-native/src/release_key.rs) before
-// trusting the feed. docs/signing.md, "The release signing key".
+// trusting the feed. `whats-new.json`, the highlights update prompts show, is
+// signed the same way when it is there. docs/signing.md, "The release signing key".
 //
 //   node scripts/sign-update-feed.mjs <release-dir>
 //
@@ -15,7 +16,7 @@
 // NEKKO_RELEASE_KEY_ROTATION=1 lets the secret differ from the built-in key,
 // for the one bridge release of a key rotation.
 
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -29,6 +30,8 @@ import {
 } from './release-key.mjs';
 
 export const FEED_FILE = /^latest(-[a-z0-9-]+)?\.yml$/;
+/** The highlights update prompts show; signed the same way when the release folder has it. */
+export const HIGHLIGHTS_FILE = 'whats-new.json';
 
 /**
  * @param {string} dir the release folder
@@ -76,7 +79,8 @@ export function signFeeds(
   }
   if (!feeds.length) return fail(`No latest*.yml update feed in ${dir} to sign.`);
   const written = [];
-  for (const name of feeds) {
+  const highlights = existsSync(join(dir, HIGHLIGHTS_FILE)) ? [HIGHLIGHTS_FILE] : [];
+  for (const name of [...feeds, ...highlights]) {
     const path = join(dir, name);
     const bytes = readFileSync(path);
     const sig = signBytes(key, bytes);

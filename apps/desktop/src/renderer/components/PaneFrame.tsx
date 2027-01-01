@@ -8,6 +8,7 @@ import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { confirmDeletion } from './DeleteConfirmation.js';
 import { focusWindow, registerWindow, WINDOW_HOTKEYS } from '../window-shortcuts.js';
 import { SplitCompass } from './SplitCompass.js';
+import { tx } from '../texts.js';
 
 /**
  * The chrome around one window in a workspace: a thin title strip that is also
@@ -202,7 +203,7 @@ export function PaneFrame({
       await window.nekko.closeTerminal(pane.refId);
       onClose();
       await useStore.getState().refreshTerminals();
-    } catch (error) { useStore.getState().pushToast('error', 'Could not close terminal: ' + String(error)); }
+    } catch (error) { useStore.getState().pushToast('error', tx('Could not close terminal: {error}', { error: String(error) })); }
   };
   const element = useRef<HTMLDivElement>(null);
   const actions = useRef({ archive, deleteWindow, onMinimize, isChat });
@@ -317,11 +318,11 @@ export function PaneFrame({
 
       {menu && (
         <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
-          {isChat && !draft && <ContextAction onClick={() => { setMenu(null); archive(); }}><ArchiveIcon className="mr-1 h-3.5 w-3.5" />Archive ({WINDOW_HOTKEYS.archive})</ContextAction>}
-          {isChat && <ContextAction onClick={() => { setMenu(null); void deleteWindow(); }}>Delete ({WINDOW_HOTKEYS.delete})</ContextAction>}
-          {onMinimize && <ContextAction onClick={() => { setMenu(null); onMinimize(); }}>Minimize ({WINDOW_HOTKEYS.minimize})</ContextAction>}
+          {isChat && !draft && <ContextAction onClick={() => { setMenu(null); archive(); }}><ArchiveIcon className="mr-1 h-3.5 w-3.5" />{tx('Archive ({keys})', { keys: WINDOW_HOTKEYS.archive })}</ContextAction>}
+          {isChat && <ContextAction onClick={() => { setMenu(null); void deleteWindow(); }}>{tx('Delete ({keys})', { keys: WINDOW_HOTKEYS.delete })}</ContextAction>}
+          {onMinimize && <ContextAction onClick={() => { setMenu(null); onMinimize(); }}>{tx('Minimize ({keys})', { keys: WINDOW_HOTKEYS.minimize })}</ContextAction>}
           {/* Close stops a chat's agent and drops its window; the chat stays listed. Archive takes it off the list. */}
-          <ContextAction onClick={() => { setMenu(null); if (pane.kind === 'terminal') void deleteWindow(); else onClose(); }}>{pane.kind === 'terminal' ? `Close (${WINDOW_HOTKEYS.delete})` : 'Close'}</ContextAction>
+          <ContextAction onClick={() => { setMenu(null); if (pane.kind === 'terminal') void deleteWindow(); else onClose(); }}>{pane.kind === 'terminal' ? tx('Close ({keys})', { keys: WINDOW_HOTKEYS.delete }) : tx('Close')}</ContextAction>
         </ContextMenu>
       )}
 

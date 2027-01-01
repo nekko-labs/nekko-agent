@@ -1,0 +1,52 @@
+/* The app's colours and fonts arrive as variables (see nekko-bridge.js). */
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  font: 13px/1.4 var(--font-sans, system-ui, sans-serif);
+  color: var(--ink, #1c1a26);
+  background: var(--paper, #fff);
+}
+main { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; padding: 8px 12px; gap: 6px; }
+header { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+h1 { margin: 0; font-size: 13px; font-weight: 600; }
+.count { color: var(--ink-faint, #888); font-variant-numeric: tabular-nums; }
+header button { margin-left: auto; }
+.message { margin: 0; color: var(--ink-soft, #555); }
+.message.error { color: var(--accent, #7c5cff); font-weight: 600; }
+#view { flex: 1; min-height: 0; overflow: auto; }
+p.empty { margin: 4px 0; color: var(--ink-soft, #555); }
+ol { list-style: none; margin: 0; padding: 0; }
+li { display: flex; align-items: center; gap: 4px; min-height: 28px; }
+li .title {
+  flex: 1; min-width: 0; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  background: none; border: 0; padding: 2px 4px; color: var(--ink, #1c1a26); font: inherit; cursor: pointer;
+}
+button {
+  font: inherit;
+  padding: 3px 8px;
+  border: 1px solid var(--line, #ccc);
+  border-radius: 6px;
+  color: var(--ink, #1c1a26);
+  background: var(--surface, #f5f5f5);
+  cursor: pointer;
+}
+button:disabled { color: var(--ink-faint, #888); cursor: default; }
+button.primary { background: var(--accent-soft, #eee); border-color: var(--accent, #7c5cff); }
+button.danger { color: var(--accent, #7c5cff); }
+button:focus-visible, li .title:focus-visible { outline: 2px solid var(--accent, #7c5cff); outline-offset: 1px; }
+form { display: flex; flex-direction: column; gap: 4px; }
+label { display: flex; flex-direction: column; gap: 2px; color: var(--ink-soft, #555); }
+input, textarea {
+  font: inherit;
+  color: var(--ink, #1c1a26);
+  background: var(--surface, #fff);
+  border: 1px solid var(--line, #ccc);
+  border-radius: 6px;
+  padding: 4px 6px;
+  box-sizing: border-box;
+  width: 100%;
+}
+textarea { resize: none; }
+.hint { color: var(--ink-faint, #888); font-size: 12px; font-variant-numeric: tabular-nums; }
+.actions { display: flex; gap: 6px; align-items: center; }
+.actions .spacer { flex: 1; }

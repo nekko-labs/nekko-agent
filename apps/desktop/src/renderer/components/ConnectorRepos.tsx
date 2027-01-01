@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import type { ConnectorKind, RemoteRepoList, RepoExclusions } from '@nekko-agent/shared';
 import { ChevronIcon } from '../icons.js';
 import { groupRepos, withChoice } from '../connectorRepos.js';
@@ -19,20 +19,20 @@ export function ConnectorRepos({
   onChange: (next: RepoExclusions) => void;
 }) {
   const [list, setList] = useState<RemoteRepoList | string | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    window.nekko
-      .connectorRepos(kind)
-      .then((l) => live && setList(l))
-      .catch((e) => live && setList((e as Error).message || 'Could not list repositories.'));
-    return () => {
-      live = false;
-    };
-  }, [kind]);
-
-  if (list === null) return null;
-  return <RepoChoice kind={kind} list={list} exclusions={exclusions} onChange={onChange} />;
+  const [loading, setLoading] = useState(false);
+  const browse = async () => {
+    if (loading || (list && typeof list !== 'string')) return;
+    setLoading(true);
+    setList(null);
+    try {
+      setList(await window.nekko.connectorRepos(kind));
+    } catch {
+      setList('Could not list repositories. Reopen Repositories to try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+  return <RepoChoice kind={kind} list={list} exclusions={exclusions} onChange={onChange} onOpen={() => void browse()} />;
 }
 
 /** The disclosure itself, for a loaded list (or the error that stopped it). */
@@ -42,17 +42,19 @@ export function RepoChoice({
   exclusions,
   onChange,
   startOpen = false,
+  onOpen,
 }: {
   kind: ConnectorKind;
-  list: RemoteRepoList | string;
+  list: RemoteRepoList | string | null;
   exclusions: RepoExclusions;
   onChange: (next: RepoExclusions) => void;
   startOpen?: boolean;
+  onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(startOpen);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const error = typeof list === 'string' ? list : list.providers.find((p) => p.error)?.error;
-  const view = groupRepos(typeof list === 'string' ? [] : list.repos, exclusions);
+  const error = typeof list === 'string' ? list : list?.providers.find((p) => p.error)?.error;
+  const view = groupRepos(list && typeof list !== 'string' ? list.repos : [], exclusions);
   const removedCount = view.removedOwners.length + view.removedRepos.length;
   // One owner needs no second click.
   const groupOpen = (key: string) => openGroups[key] ?? view.groups.length === 1;
@@ -61,7 +63,7 @@ export function RepoChoice({
 
   return (
     <div className="pb-2" style={{ paddingLeft: 48 }} data-connector-repos={kind}>
-      <Disclosure open={open} onToggle={() => setOpen(!open)} label="Repositories" meta={view.kept === view.total ? `${view.total}` : `${view.kept} of ${view.total}`} strong />
+      <Disclosure open={open} onToggle={() => { setOpen(!open); if (!open) onOpen?.(); }} label="Repositories" meta={!list || error ? undefined : view.kept === view.total ? `${view.total}` : `${view.kept} of ${view.total}`} strong />
       <div className={`collapse-wrap ${open ? '' : 'collapsed'}`} aria-hidden={!open}>
         <div className="min-h-0 overflow-hidden">
           {open && (
@@ -71,7 +73,8 @@ export function RepoChoice({
                   {error}
                 </p>
               )}
-              {!error && view.total === 0 && <p className="text-xs text-ink-faint">No repositories reachable with this token.</p>}
+              {list === null && <p role="status" className="text-xs text-ink-faint">Loading repositories…</p>}
+              {list && !error && view.total === 0 && <p className="text-xs text-ink-faint">No repositories reachable with this token.</p>}
               {view.groups.map((g) => {
                 const key = g.owner.toLowerCase();
                 const gOpen = groupOpen(key);
@@ -120,13 +123,13 @@ export function RepoChoice({
 }
 
 /** A quiet disclosure line: chevron, label, count, and an optional action at the right. */
-export function Disclosure({ open, onToggle, label, meta, action, strong = false }: { open: boolean; onToggle: () => void; label: string; meta: string; action?: React.ReactNode; strong?: boolean }) {
+export function Disclosure({ open, onToggle, label, meta, action, strong = false }: { open: boolean; onToggle: () => void; label: string; meta?: string; action?: React.ReactNode; strong?: boolean }) {
   return (
     <div className="flex min-w-0 items-center gap-2" data-quiet-row>
       <button type="button" className="flex min-w-0 items-center gap-2 py-1 text-left text-xs" aria-expanded={open} onClick={onToggle}>
         <ChevronIcon className={`h-3 w-3 shrink-0 text-ink-faint transition-transform duration-200 ${open ? 'rotate-90' : ''}`} />
         <span className={`truncate font-medium ${strong ? '' : 'text-ink-soft'}`}>{label}</span>
-        <span className="shrink-0 tabular-nums text-ink-faint">{meta}</span>
+        {meta && <span className="shrink-0 tabular-nums text-ink-faint">{meta}</span>}
       </button>
       {action && <span className="ml-auto shrink-0">{action}</span>}
     </div>
