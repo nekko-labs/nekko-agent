@@ -138,6 +138,12 @@ app.whenReady().then(async () => {
       await open({ type: 'video' }); await paste(0); await paste(1); await sleep(800); await type('Keep both');
       await click('[data-composer-action="send"]'); await sleep(700); await shot('multiple-frames');
       await check('multiple frames stay editable', 'photoStage.calls.some(c => c.toast?.includes("one photo")) && !photoStage.calls.some(c => c.chat) && document.querySelector(".composer [contenteditable]").textContent.includes("Keep both")');
+      const clipId = 'clip-' + Date.now();
+      await open({ type: 'video', pictures: 1, reopen: clipId, clipOffline: true }); await run('photoStage.pairedFrame()'); await sleep(600);
+      await click('[data-composer-action="send"]'); await sleep(800);
+      await check('offline clip keeps frame until admission', 'photoStage.calls.some(c => c.chat?.localClipFrame && c.chat.clientMessageId === photoStage.parked()?.firstSendId) && photoStage.parked()?.images.length === 1');
+      await open({ type: 'chat', reopen: clipId }); await click('[data-composer-action="send"]'); await sleep(600);
+      await check('switched draft cannot send a private frame', 'photoStage.calls.some(c => c.toast?.includes("reattach")) && !photoStage.calls.some(c => c.chat) && photoStage.parked()?.images.length === 1');
       await open({ type: 'video', reopen: '@paired:drop', clean: false }); await paste(0); await sleep(700); await type('Keep paired'); await sleep(800);
       await check('dropping a paired first frame syncs only words', 'photoStage.calls.some(c => c.imageShape) && photoStage.calls.some(c => c.autosave === "Keep paired") && !photoStage.calls.some(c => c.imageCount)');
       await open({ type: 'video', reopen: '@paired:photo' }); await run('photoStage.pairedFrame()'); await sleep(800);

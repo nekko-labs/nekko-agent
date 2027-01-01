@@ -311,3 +311,5 @@ With a private first frame, explicit and Fusion-selected cloud clip calls are re
 Video retains the draft and refuses a private first frame before dispatch when a paired computer owns the chat. Sending that frame from a paired client is unsupported. Incognito Photo retries use the held receipt while the chat remains in memory; Incognito saves retain only the pre-existing transcript and receipts on disk.
 
 Video first frames stay in the device-local draft across autosave, mode changes and reload. Only portable content such as text syncs to the host. Remove the private frame before moving a blank chat to another computer. Live paired transport remains unverified.
+
+After leaving Video, Send and Queue refuse a private frame until it is removed and deliberately reattached. Private Video drafts in existing chats use the same admission receipt as first sends. A failed session read leaves the local draft available for retry.

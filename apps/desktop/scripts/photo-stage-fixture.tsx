@@ -45,7 +45,7 @@ let stopped = false;
 const bridge: any = {
   getAppInfo: async () => ({ version: '0.0.0-fixture', platform: 'win32' }),
   getSettings: async () => settings, updateSettings: async (p: any) => ({ ...Object.assign(settings, p) }), listProviders: async () => [provider],
-  listSessionSummaries: async () => [], listRunners: async () => [], getSession: async () => { if (scene.trackReads) calls.push({ read: true }); return { ...record, messages: [...record.messages] }; }, listModels: async () => [chatModel],
+  listSessionSummaries: async () => [], listRunners: async () => [], getSession: async () => { if (scene.clipOffline && calls.some(c => c.chat)) throw new Error('Offline'); if (scene.trackReads) calls.push({ read: true }); return { ...record, messages: [...record.messages] }; }, listModels: async () => [chatModel],
   listTerminals: async () => [], listSkillSources: async () => [], skillTargets: async () => [], listConnectors: async () => [], getMessagingStatus: async () => ({}),
   pendingInput: async () => ({}), runningSessions: async () => [], listTasks: async () => [],
   listInstalledSkills: async () => [], listExternalSkills: async () => [], listTools: async () => [], getMcpStatus: async () => [], listSkills: async () => [], listShells: async () => [], listChanges: async () => [], listFiles: async () => [], getUsageSummary: async () => null,
@@ -63,7 +63,10 @@ const bridge: any = {
     return { revision: 'saved' };
   },
   localClipFrame: async () => true,
-  sendChat: async (opts: any) => { calls.push({ chat: opts }); },
+  sendChat: async (opts: any) => {
+    calls.push({ chat: opts });
+    if (scene.clipOffline) throw new Error('Offline');
+  },
   photoFields: async () => !scene.legacy,
   photoReceipts: async () => !scene.legacy,
   generateImageTurn: async (o: any) => {
@@ -101,9 +104,10 @@ const bridge: any = {
 };
 Object.assign(window, { nekko: new Proxy(bridge, { get(t, k: string) { if (k in t) return t[k]; if (k.startsWith('on')) return () => () => {}; return () => Promise.resolve(null); } }) });
 for (const k of ['image', 'video']) localStorage.setItem(`nekko.media-intro.${k}.v1`, 'seen');
+import { loadDraft } from '../src/renderer/composerDrafts.js';
 import { restoreHostDraft } from '../src/renderer/hostDraft.js';
 import { stageWrite } from '../src/renderer/components/agent-console/photoStage.js';
-(window as any).photoStage = { record, calls, pictures, pairedFrame: () => restoreHostDraft(record.id, {
+(window as any).photoStage = { record, calls, pictures, parked: () => loadDraft(record.id), pairedFrame: () => restoreHostDraft(record.id, {
   text: 'Keep paired', images: [pictures[0]], paths: [], videos: [],
 }), overflow: () => restoreHostDraft(record.id, {
   text: 'Recovered photo edit', images: [...pictures, ...pictures.slice(0, 2)], paths: [], videos: [],

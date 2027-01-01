@@ -99,7 +99,7 @@ import { reconcileModelAfterList } from './agent-console/modelPickerInteractions
 import { useAllProviderLimits, useProviderLimits } from '../useLimits.js';
 import { loadDraft, restoredDraftImages } from '../composerDrafts.js';
 import { windowKey } from '../windowKeys.js';
-import { attachHostDraft, liveDraft, restoreHostDraft, type LiveDraft } from '../hostDraft.js';
+import { attachHostDraft, hasLocalFrames, liveDraft, restoreHostDraft, type LiveDraft } from '../hostDraft.js';
 import { indentListSelection } from '../composerLists.js';
 import { atTrigger, fileSelectionEdit, promptInDraft, promptSelectionEdit, removePromptText, skillSelectionEdit, slashCommitEdit, slashStagedOnClose, slashTrigger, stagedBeforeSend, togglePromptText, type ComposerEdit } from '../composerSkills.js';
 import { PickList } from './ComposerPickList.js';
@@ -2446,8 +2446,17 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
    * Sends the draft, or `override` instead of it. False when a gate refused it (voice puts the text back then).
    * `admitted` fires once the turn has begun or been queued; the returned promise settles only when the turn ends.
    */
+  const refuseSwitchedFrame = () => {
+    if (videoMode || !pendingImages.length || !hasLocalFrames(sessionId)) return false;
+    useStore.getState().pushToast('info', 'This first frame is private. Return to Video, or remove and reattach it to share it here.');
+    return true;
+  };
   const send = async (override?: string, source?: PromptSource, admitted?: () => void): Promise<boolean | undefined> => {
-    if (recoveryAttempts.has(sessionId)) return false;
+    if (recoveryAttempts.has(sessionId) || refuseSwitchedFrame()) return false;
+    if (override !== undefined && videoMode && pendingImages.length) {
+      useStore.getState().pushToast('info', 'Use Send in the composer to animate a private first frame.');
+      return false;
+    }
     // Saved prompts still staged in the `/` menu go into the box first; that is the whole send.
     if (override === undefined && stagedBeforeSend({ touched: slashTouched, picks: slashPicks }) === 'apply') { finishSlash(); return false; }
     // The first send ends the first chat's coach for good (a refused send is rare enough to cost it too).
@@ -2456,7 +2465,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       try { return await sendNarration(override, admitted); }
       catch (e) { turnFailed(e); return false; }
     }
-    const firstDraft = override === undefined && session?.messages.length === 0 && !session.omittedMessages && !imageMode;
+    // Private frames have no host draft to restore, even in an established chat.
+    const firstDraft = override === undefined && !imageMode && ((videoMode && pendingImages.length > 0)
+      || (session?.messages.length === 0 && !session.omittedMessages));
     if (pending || (firstDraft && firstDraftAttempts.has(sessionId))) return false;
     if (firstDraft) firstDraftAttempts.add(sessionId);
     const attempt = override === undefined && !imageMode && !streamingRef.current ? {
@@ -2832,6 +2843,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Queue the draft to run after the current reply (and any earlier queued
   // items). Useful for lining up follow-ups while an agent is working.
   const queueDraft = async (report?: () => void) => {
+    if (refuseSwitchedFrame()) return;
     if (videoMode && pendingImages.length) {
       useStore.getState().pushToast('info', 'Wait for the current reply before sending a first frame.');
       return;
