@@ -179,6 +179,29 @@ describe('Plan and billing', () => {
     expect(sent[1]).toMatchObject({ expectedChargeMinor: 1190 });
   });
 
+  it('says a new total could not be read, and lets you ask again', async () => {
+    let down = false;
+    await show('billingActive', (r) => (async (m: 'GET', p: string, b: unknown) => {
+      if (p.endsWith('/change')) { down = true; throw new Error('quote-changed'); }
+      if (down && p.endsWith('/change/preview')) throw new Error('offline');
+      return r(m, p, b);
+    }) as BillingRequest);
+    await press(radio('Yearly'));
+    await press(q('billing-change-confirm'));
+    expect(q('billing-change-preview')!.textContent).toContain('offline');
+    expect(q('billing-change-preview')!.textContent).not.toContain('Check the new one');
+    down = false;
+    await press(q('billing-change-retry'));
+    expect(q('billing-change-preview')!.textContent).toContain('You pay $');
+    expect(q('billing-change-retry')).toBeNull();
+  });
+
+  it('offers a trial the service says is there, whatever an old notice says', async () => {
+    const notice = { id: 'payment-retries-ended:1', kind: 'payment-retries-ended', severity: 'urgent', text: '', date: null, action: 'view-plan', dismissible: false };
+    await show('billingFree', (r) => (async (m: 'GET', p: string, b: unknown) => ({ ...(await r<object>(m, p, b)), ...(p.endsWith('/account') ? { trialAvailable: true, notices: [notice] } : {}) })) as BillingRequest);
+    expect(q('trial-start-step')).toBeTruthy();
+  });
+
   it('hides the next charge when the account cannot be read after saving details', async () => {
     let saved = false;
     await show('billingActive', (r) => (async (m: string, p: string, b: unknown) => {

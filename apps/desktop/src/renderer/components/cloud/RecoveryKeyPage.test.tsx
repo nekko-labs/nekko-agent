@@ -59,6 +59,9 @@ describe('Recovery key page', () => {
     await kit(() => host.querySelector('[role=alert]'));
     expect(host.querySelector('[role=alert]')!.textContent).toContain('Could not make the kit');
     expect(q('recovery-kit').textContent).not.toContain('Check that');
+    await press('recovery-continue');
+    expect(host.querySelector('[role=alert]')?.textContent ?? '').toBe('');
+    await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Show the key again')!.click());
     url.createObjectURL = () => 'blob:kit';
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     await kit(() => q('recovery-kit').textContent!.includes('Check that'));
