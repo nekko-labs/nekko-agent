@@ -24,6 +24,12 @@ export interface Notice {
   link?: string;
 }
 
+/** Whether a notice shows at the person's level: When I'm needed leaves out what only says something finished. Pure. */
+export function noticeWanted(kind: Notice['kind'], settings: { desktopNotifications?: boolean; notifyWhenNeeded?: boolean } | null | undefined): boolean {
+  if (settings?.desktopNotifications === false) return false;
+  return !(settings?.notifyWhenNeeded === true && (kind === 'finished' || kind === 'run-finished'));
+}
+
 /** Events that are not failures, just the user pressing Stop. */
 const STOPS = new Set(['Stopped', 'Aborted', 'This operation was aborted']);
 

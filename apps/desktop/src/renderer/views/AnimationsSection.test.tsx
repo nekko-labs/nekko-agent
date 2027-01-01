@@ -53,10 +53,10 @@ describe('Settings > Look and layout > Accessibility', () => {
   it('offers Match system (the default) and Always, and no way to undo the OS', () => {
     const html = renderA({});
     expect(html).toContain('>Reduce motion<');
-    expect(html).toMatch(/<option value="system" selected="">Match system<\/option>/);
+    expect(html).toMatch(/aria-checked="true"[^>]*>Match system</);
     expect(html).toContain('>Always<');
     expect(html).not.toMatch(/Never|value="off"/);
-    expect(renderA({ reduceMotion: 'always' })).toMatch(/<option value="always" selected="">Always<\/option>/);
+    expect(renderA({ reduceMotion: 'always' })).toMatch(/aria-checked="true"[^>]*>Always</);
   });
 
   it('is found by searching motion or accessibility', () => {
