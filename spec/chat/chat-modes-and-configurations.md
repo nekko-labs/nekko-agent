@@ -295,3 +295,5 @@ The host claims the generation slot before reading receipts. Both desktop and Lo
 After model lookup, the daemon checks the current saved chat and appends the prompt and receipt together under its write lock. One-off pictures preserve settings saved by another window during lookup.
 
 Again is disabled when any original source photo is unavailable. Both open and folded Video stages send only first-frame dimensions; the host merges them under the chat lock. Older hosts may ignore the new shape patch.
+
+Stage edits send only the changed fields for the host to merge under its chat lock. Length does not request a transcript before saving. Older hosts that ignore the patch cannot save these edits. When Photo replaces a clip-only model it keeps shape and length but uses the new sampling defaults.

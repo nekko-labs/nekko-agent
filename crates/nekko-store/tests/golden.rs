@@ -532,5 +532,10 @@ fn first_frame_only_changes_dimensions_after_another_window_saves() {
     store.set_options(id, &json!({"imageParams":{"modelId":"newer","videoFrames":97}})).unwrap();
     let saved = store.set_options(id, &json!({"imageShape":{"width":1024,"height":576}})).unwrap().unwrap();
     assert_eq!(saved["imageParams"], json!({"modelId":"newer","videoFrames":97,"width":1024,"height":576}));
+    let length = store.set_options(id, &json!({"imageFields":{"videoFrames":65}})).unwrap().unwrap();
+    assert_eq!(length["imageParams"], json!({"modelId":"newer","videoFrames":65,"width":1024,"height":576}));
+    let reset = store.set_options(id, &json!({"imageFields":{"videoFrames":null}})).unwrap().unwrap();
+    assert!(reset["imageParams"].get("videoFrames").is_none());
+    assert!(store.set_options(id, &json!({"imageFields":{"unknown":1}})).is_err());
     std::fs::remove_dir_all(dir).unwrap();
 }

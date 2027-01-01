@@ -1626,6 +1626,26 @@ impl SessionStore {
                 patch.shift_remove("orchestrate");
                 s.shift_remove("orchestrate");
             }
+            // Stage controls own only the fields edited, never another window's settings.
+            if let Some(fields) = patch.shift_remove("imageFields") {
+                let fields = fields.as_object().ok_or("Invalid picture settings")?;
+                let params = s.entry("imageParams").or_insert_with(|| json!({}));
+                let params = params.as_object_mut().ok_or("Invalid picture settings")?;
+                for (key, value) in fields {
+                    match key.as_str() {
+                        "videoFrames" if value.is_null() => {
+                            params.shift_remove(key);
+                            continue;
+                        }
+                        "modelId" if value.is_string() => {}
+                        "steps" | "cfgScale" | "seed" if value.is_number() => {}
+                        "width" | "height" | "videoFrames"
+                            if value.as_u64().is_some_and(|v| (1..=16384).contains(&v)) => {}
+                        _ => return Err("Invalid picture setting".into()),
+                    }
+                    params.insert(key.clone(), value.clone());
+                }
+            }
             // A decoded first frame owns only the shape, not a stale window's model or length.
             if let Some(shape) = patch.shift_remove("imageShape") {
                 let params = s.entry("imageParams").or_insert_with(|| json!({}));

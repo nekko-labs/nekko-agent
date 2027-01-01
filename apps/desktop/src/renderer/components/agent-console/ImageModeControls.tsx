@@ -235,12 +235,13 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
     const write = async () => {
       // Measurement already owns the stage queue. Only the dimensions belong to this write.
       if (measuredShape) return window.nekko.setSessionOptions(session.id, { imageShape: measuredShape });
-      // A frame decode or preset ahead of this edit may have changed every other field.
-      const saved = await window.nekko.getSession(session.id);
-      if (!saved) throw new Error('This chat could not be saved.');
-      return window.nekko.setSessionOptions(session.id, {
-        imageParams: { ...DEFAULT_IMAGE_CHAT_PARAMS, ...saved.imageParams, ...patch },
-      });
+      const saved = await window.nekko.setSessionOptions(session.id, { imageFields: patch });
+      // Older hosts ignore unknown fields. Do not overwrite newer settings as a fallback.
+      if (saved && Object.entries(patch).some(([key, value]) =>
+        (saved.imageParams?.[key as keyof ImageChatParams] ?? null) !== (value ?? null))) {
+        throw new Error('The computer did not save these picture settings. Check for an update and try again.');
+      }
+      return saved;
     };
     return (measuredShape ? write() : stageWrite(session.id, write)).then((s) => {
       if (!s) throw new Error('This chat could not be saved.');

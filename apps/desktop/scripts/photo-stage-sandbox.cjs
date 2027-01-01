@@ -67,6 +67,14 @@ app.whenReady().then(async () => {
       await run(`(() => { const i = document.querySelector('.stage-length'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '5'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(300);
       await check('Length is saved in frames', `photoStage.record.imageParams.videoFrames === 81`);
       await shot('video-5s');
+      await open({ type: 'video', trackReads: true });
+      await run('photoStage.slow = 650; photoStage.calls.length = 0');
+      await run(`(() => { const i = document.querySelector('.stage-length'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '5'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(300);
+      await until('photoStage.calls.some(c => c.imageFields || c.imageParams)', 'length write');
+      await run('photoStage.record.imageParams = { ...photoStage.record.imageParams, modelId: "newer", width: 576, height: 1024 }');
+      await sleep(900);
+      await check('Length preserves a concurrent model and shape', '(() => { const p = photoStage.record.imageParams; return p.videoFrames === 81 && p.modelId === "newer" && p.width === 576 && p.height === 1024; })()');
+      await check('Length skips the transcript read', '!photoStage.calls.some(c => c.read)');
       // A second window commits a length while the open stage's shape write is in flight.
       await open({ type: 'video' });
       await run('photoStage.slow = 600; photoStage.calls.length = 0');

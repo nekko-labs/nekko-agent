@@ -49,7 +49,9 @@ export function choosePanelMode(sessionId: string, type: ChatType, session?: Ses
       });
       const choice = stills.find(m => m.id === saved.imageParams?.modelId) ?? stills.find(m => statuses[m.id]?.ready) ?? stills[0];
       if (choice && saved.imageParams && choice.id !== saved.imageParams.modelId) {
-        start.imageParams = { ...statuses[choice.id]?.defaults, ...saved.imageParams, modelId: choice.id };
+        const defaults = statuses[choice.id]?.defaults;
+        start.imageParams = { ...saved.imageParams, modelId: choice.id,
+          ...(defaults ? { steps: defaults.steps, cfgScale: defaults.cfgScale } : {}) };
       } else if (!choice && saved.imageParams) {
         start.imageParams = { ...saved.imageParams, modelId: undefined };
       }
