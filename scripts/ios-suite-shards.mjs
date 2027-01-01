@@ -136,11 +136,18 @@ export const IOS_PATHS = [
  * Whether a scheduled run has anything to test: `base` is the commit the last finished scheduled
  * run tested. The nightly run always does, and so does a re-run: someone wants that one tested again.
  */
-export function dueOnMain({ repository, sha, nightly, attempt = 1, now = Date.now() }, request = gh) {
+export function dueOnMain({ repository, sha, nightly, attempt = 1 }, request = gh) {
   const runs = JSON.parse(request(['api', `repos/${repository}/actions/workflows/ios-native.yml/runs?branch=main&event=schedule&status=completed&per_page=50`])).workflow_runs;
-  // A nightly compares with the night before: a daytime run never ran most of its tests.
-  const since = nightly ? now - 20 * 3_600_000 : now;
-  const base = runs.find(r => ['success', 'failure'].includes(r.conclusion) && Date.parse(r.created_at) < since)?.head_sha ?? '';
+  // A run that broke before its tests started tested nothing. A nightly compares with the last nightly: a daytime run never ran most of its tests.
+  const tested = run => {
+    if (!['success', 'failure'].includes(run.conclusion)) return false;
+    if (!nightly && run.conclusion === 'success') return true;
+    const { jobs } = JSON.parse(request(['api', `repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`]));
+    const legs = jobs.filter(j => j.name.startsWith('protocol-and-build ('));
+    const ran = leg => leg.steps.some(s => s.name.startsWith('Simulator tests') && ['success', 'failure'].includes(s.conclusion));
+    return nightly ? legs.some(leg => leg.name.includes('(fixtures)')) && legs.some(ran) : legs.length > 0 && legs.every(ran);
+  };
+  const base = runs.find(tested)?.head_sha ?? '';
   if (nightly || attempt > 1 || !base) return { skip: false, base };
   const files = JSON.parse(request(['api', `repos/${repository}/compare/${base}...${sha}`])).files ?? [];
   // GitHub lists at most 300 files, so a full list may be missing some.

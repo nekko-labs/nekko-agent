@@ -155,6 +155,7 @@ issue, or comments on the open one, naming each group and test that failed on bo
 forward from there, and close the issue once a nightly run is green.
 
 `main` is tested every four hours when something iPhone-related landed since its last run.
+A run that broke before its tests started does not count as one.
 An admin merge skips `gate`, so the next of those runs is the check it skipped. When one is
 red, it says so on the `ios-nightly` issue with a link to everything that landed since the
 run before: fix forward in a new PR, before the next iOS PR inherits the failure.

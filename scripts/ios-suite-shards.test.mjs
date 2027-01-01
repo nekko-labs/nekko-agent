@@ -189,9 +189,18 @@ test('a red nightly names the failing tests in one issue, and a green one says n
 
 test('a daytime run on main tests only what landed since the last scheduled run', () => {
   const run = { repository: 'owner/repo', sha: 'c'.repeat(40) };
-  const at = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
-  const due = (files, over = {}, runs = [{ conclusion: 'cancelled', head_sha: 'x', created_at: at(1) }, { conclusion: 'failure', head_sha: 'base', created_at: at(4) }, { conclusion: 'success', head_sha: 'last-night', created_at: at(24) }]) => dueOnMain({ ...run, ...over }, args => {
+  const leg = (name, tests) => ({ name: `protocol-and-build (${name})`, steps: [{ name: 'Simulator tests and live screenshots (light)', conclusion: tests }] });
+  const jobs = {
+    1: [leg('must-pass', 'skipped'), leg('pairing', 'success')],
+    2: [leg('must-pass', 'failure'), leg('pairing', 'success')],
+    3: [leg('fixtures', 'cancelled'), leg('pairing', 'success')],
+  };
+  const scheduled = [{ id: 0, conclusion: 'cancelled', head_sha: 'stopped' }, { id: 1, conclusion: 'failure', head_sha: 'broke-in-setup' },
+    { id: 2, conclusion: 'failure', head_sha: 'base' }, { id: 3, conclusion: 'failure', head_sha: 'last-night' }];
+  const due = (files, over = {}, runs = scheduled) => dueOnMain({ ...run, ...over }, args => {
     if (args[1].includes('/runs?')) return JSON.stringify({ workflow_runs: runs });
+    const [, id] = args[1].match(/runs\/(\d+)\/jobs/) ?? [];
+    if (id) return JSON.stringify({ jobs: jobs[id] });
     assert.equal(args[1], `repos/owner/repo/compare/base...${run.sha}`);
     return JSON.stringify({ files: files.map(filename => ({ filename })) });
   });
