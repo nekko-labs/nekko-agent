@@ -4055,7 +4055,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const stagePhotos: StagePhotos = {
     photos: pendingImages,
     onShown: setStageShown,
-    onAdd: () => (imageMode ? photoInputRef : imageInputRef).current?.click(),
+    onAdd: () => photoInputRef.current?.click(),
     onRemove: (index) => { setPendingImages((current) => current.filter((_, i) => i !== index)); setEditOffer(false); },
     onFirst: (index) => setPendingImages((current) => [current[index], ...current.filter((_, i) => i !== index)]),
     onPreview: (src) => setLightbox(src),
@@ -5136,19 +5136,21 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     >
                       <PhotoIcon className="h-4 w-4" />
                     </button>
+                  </>)}
+                  {(imageMode || videoMode) && (
                     <input
                       ref={photoInputRef}
                       className="hidden"
                       type="file"
                       accept="image/png,image/jpeg,image/webp,.heic,.heif"
-                      multiple
+                      multiple={imageMode}
                       onChange={(e) => {
                         const files = Array.from(e.target.files ?? []);
                         if (files.length) addPhotoFiles(files);
                         e.target.value = '';
                       }}
                     />
-                  </>)}
+                  )}
                   {!imageMode && (<>
                   <div
                     ref={attachMenuRef}
