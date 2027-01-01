@@ -5,6 +5,18 @@ area: context
 
 # Help for small local models on work requests
 
+## Adaptive code mode (#6336)
+
+Implemented separately from the size-based assistance below. Local code mode uses the existing direct core alongside scripts for small models and initially for IQ2 and Q2_K models. For other than small models, after 16 observed core/script results, four or more errors in the latest 16 select hybrid on the next turn; fewer restore ordinary code mode. History is in memory for the daemon lifetime, bounded to 128 profile/model pairs. Incognito neither trains nor reads this history. Hybrid adds short action and recovery guidance, not a replacement for permissions or project rules. The user's direct-list choice still wins.
+
+Code mode with bash offers tools.exec({program,args,cwd}) for simple arguments. Successful results separate stdout and stderr. The normal command approval, redaction and output limits apply. Native argv is limited to round-tripping commands for gh, hypergate, git, node, cargo, python and python3 on the ordinary runner. Managed, hardened and other commands retain shell handling. Complex argument characters can be refused. Failures still throw ToolError.
+
+Unchanged plan updates return a reminder without saving again. Distinct loop reasons get one recovery each, up to three per turn. Checkpoints and restored compacted history remind the model of up to eight active then pending titles and suggest moving to independent work when blocked. This is model-guided scheduling, not autonomous job dispatch.
+
+Verification: replay_duplicate_plan_then_shell_error and recovery_replay use synthetic data. Live completion rates, optimal thresholds and performance on individual quantizations remain unverified.
+
+## Size-based assistance
+
 **User intent:** a small local model finishes a coding request quickly and correctly, with code mode on or off. Measured on Gemma 4 E4B, about three quarters of a turn was the model thinking aloud, and the tasks it failed were mostly ones where it never opened the file the request named, or stopped with the named check still failing. The help was built for both approaches, but with the direct tool list it passed 5 of 10 unseen tasks against 7 of 10 without it, and was slower, so only code mode has it. The refusal of breaking edits (last point) applies with both.
 
 **Who gets it:** a chat turn in code mode on a known small local model (the same rule as the direct tool default in [code mode](code-mode-tools-as-code.md)), never a sandbox chat, Claude Code or another agent app. All but the last point, and leaving out the plan guidance, need a message that asks for work (`carry_on::requests_action`: "fix", "rename", "create report.json", "In config/app.json, turn on ..."). A question is thought through as before.

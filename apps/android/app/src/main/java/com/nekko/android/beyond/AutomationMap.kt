@@ -49,6 +49,7 @@ interface AutomationListCache {
 
 /** What the controller needs from the app: the connected computer, the others, signed changes and chats. */
 interface MapHost {
+    val linkEpoch: Long get() = 0L
     val activeId: String?
     fun online(): Boolean
     val caller: Caller
@@ -135,6 +136,8 @@ data class MapState(
     val needsStepUp: Boolean = false,
     /** Run now was sent for these since the map was opened, until their computer lists them again. */
     val started: Set<String> = emptySet(),
+    /** What the connected computer's chat-made automations last answered, by id. Never kept on the phone. */
+    val results: Map<String, String> = emptyMap(),
 ) {
     val items: List<FlowItem> get() = computers.flatMap { it.items }
     /** What the open automation needs its person for. Not while a draft is laid over it: that is what is looked at then. */
@@ -177,6 +180,7 @@ class AutomationMapController(
         val computers = host.computers()
         val out = ArrayList<FlowComputer>()
         var error: String? = null
+        var results = emptyMap<String, String>()
         for (c in computers) {
             if (c.id == active) {
                 try {
@@ -186,6 +190,7 @@ class AutomationMapController(
                         t.await() to w.await()
                     }
                     cache?.save(c.id, SavedAutomations.of(host.now(), workflows, tasks))
+                    results = com.nekko.protocol.AutomationTask.list(tasks).mapNotNull { t -> t.lastResult?.let { t.id to it } }.toMap()
                     out += FlowComputer(c.id, c.name, c.icon, active = true, online = true, items = FlowModel.itemsOf(workflows, tasks, c.id, remote = false))
                 } catch (e: CancellationException) {
                     throw e
@@ -212,7 +217,7 @@ class AutomationMapController(
                 out += saved(c, online = live != null)
             }
         }
-        _state.update { it.copy(computers = out, loaded = true, loading = false, error = error) }
+        _state.update { it.copy(computers = out, loaded = true, loading = false, error = error, results = results) }
         // What is open may have changed there.
         _state.value.open?.let { k -> if (k != DRAFT_KEY && _state.value.draft == null) openFlow(k) }
     }

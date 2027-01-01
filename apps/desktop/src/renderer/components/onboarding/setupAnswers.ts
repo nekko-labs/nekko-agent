@@ -2,7 +2,7 @@ import { ONBOARDING_VERSION, WORK_USES, findThemePreset, isPluginThemeId, teleme
 import { cloudApi } from '../../cloudApiHelper.js';
 import { useStore } from '../../store.js';
 import { PROFILES } from './aboutYou.js';
-import { OFFLINE_MODE_ID } from './MakeItYoursStep.js';
+import { localOnlyDefault, startsOffline } from './offlineDefault.js';
 import { seedDetailFromUses } from './seedDetail.js';
 
 /** What setup asked, as the person's Nekko account keeps it (#4621, decision 0173). Never the email, the About you note or anything about this computer. */
@@ -52,7 +52,7 @@ export function answersOf(s: AppSettings): SetupAnswers | null {
     ...s,
     name: s.userName,
     themePreset: themePresetOf(s) ?? s.theme,
-    internet: s.defaultSavedModeId !== OFFLINE_MODE_ID,
+    internet: !startsOffline(s),
     reports: s.telemetry?.enabled,
   });
 }
@@ -66,7 +66,7 @@ export function restorePatch(s: AppSettings, a: SetupAnswers): Partial<AppSettin
   const patch: Partial<AppSettings> = { ...rest, onboarding: { version: ONBOARDING_VERSION, ...s.onboarding, restored: true } };
   if (name) patch.userName = name;
   if (a.uses && !a.workProfile) patch.workProfile = workProfileForUse(a.uses[0]);
-  if (!internet) patch.defaultSavedModeId = OFFLINE_MODE_ID;
+  if (!internet) Object.assign(patch, localOnlyDefault(s));
   if (reports === false) patch.telemetry = telemetryChoice(false);
   return patch;
 }

@@ -57,6 +57,8 @@ export interface FlowLayout {
   computers: { id: string; side: 0 | 1; x: number; y: number }[];
   panels: Panel[]; rows: Row[]; folds: Fold[]; apps: AppHub[]; wires: Wire[];
   width: number; height: number; spineX: number;
+  /** Top of the person explicitly unfolded in the Top to bottom Automations map. */
+  unfolded?: { x: number; y: number; w: number };
   /** Each automation is a line of named steps from left to right. */
   lanes?: boolean;
 }
@@ -138,7 +140,8 @@ export function layoutFlow(input: LayoutInput): FlowLayout {
   const compH = (c: { id: string; items: FlowItem[] }, f: (i: FlowItem) => number) => blockH(c, f) + (fleet ? 26 : PANEL.gap);
   const groupH = (g: Group, f: (i: FlowItem) => number) => (g.folded ? FOLD_H : 40 + sum(g.computers, (c) => compH(c, f)) + 24);
 
-  if (sum(groups, (g) => groupH(g, closedH)) > FOLD_AT) {
+  const folding = sum(groups, (g) => groupH(g, closedH)) > FOLD_AT;
+  if (folding) {
     const found = scoped ? items.filter(lit) : [], few = found.length > 0 && found.length <= UNFOLD;
     const matchedPeople = new Set(found.map((i) => i.person));
     groups = groups.map((g) => {
@@ -176,6 +179,7 @@ export function layoutFlow(input: LayoutInput): FlowLayout {
         y += FOLD_H;
         continue;
       }
+      if (folding && !fleet && !lanes && g.id === input.person) out.unfolded = { x: from, y, w: wing };
       out.people.push({ id: g.id, x: from, y });
       y += 40;
       for (const c of g.computers) {
@@ -271,6 +275,12 @@ export function cameraFor(l: FlowLayout, size: { width: number; height: number }
     if (near <= z) return { z, ...mid };
     const left = pad.side - x0 * near, right = size.width - pad.side - x1 * near;
     return { z: near, x: stop ? Math.max(right, Math.min(left, size.width / 2 - (stop.x + stop.w / 2) * near)) : left, y: pad.top + room.h / 2 - ((y0 + y1) / 2) * near };
+  }
+  // Fit the selected wing, not the full height of its rows or the other wing.
+  if (!open && l.unfolded) {
+    const { x, y, w } = l.unfolded;
+    const near = Math.max(z, CAMERA.far, Math.min(0.8, room.w / w));
+    return { z: near, x: size.width / 2 - (x + w / 2) * near, y: pad.top - y * near };
   }
   // A line taller than the window is read from its top; so is a map of many lines.
   if (open || l.lanes) {

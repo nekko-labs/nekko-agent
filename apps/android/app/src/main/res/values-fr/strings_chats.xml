@@ -35,7 +35,7 @@
     <string name="chats_notify_preview_desc">Aperçu : une approbation avec Refuser, et une réponse terminée.</string>
     <string name="chats_notify_needs_approval">Requiert votre approbation</string>
     <string name="chats_notify_reply_ready">Réponse prête</string>
-    <string name="chats_notify_preview_text">%1$s · Ouvrez Nekko pour la voir.</string>
+    <string name="chats_notify_preview_text">%1$s · Ouvrez Nekko pour la voir</string>
     <string name="chats_notify_footer">Les notifications disent seulement ce qui s’est passé, jamais ce que disent vos discussions. Vous pouvez les modifier dans Paramètres.</string>
     <string name="chats_notify_now">Nekko Agent · maintenant</string>
     <string name="chats_deny">Refuser</string>

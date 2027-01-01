@@ -78,15 +78,16 @@ final class AskComputerIntentTests: XCTestCase {
         XCTAssertLessThanOrEqual(names.count, 3, "Apple reads at most three")
     }
 
-    func testTheSideButtonOpensNewChatWhenThereIsNoComputerToTalkTo() async throws {
+    func testTheSideButtonRequestsFallbackWhenThereIsNoComputerToTalkTo() async throws {
         let app = AppModel.shared
         try XCTSkipUnless(app.store.computers.isEmpty, "Never start a chat on a paired computer")
         let appLock = app.prefs.appLock
-        defer { app.prefs.appLock = appLock; app.newChatRequested = false }
+        defer { app.prefs.appLock = appLock; app.sideButtonFallbackRequested = false }
         app.prefs.appLock = false
-        app.newChatRequested = false
+        app.sideButtonFallbackRequested = false
         app.talkIn = nil
         await app.talkInNewChat()
+        XCTAssertTrue(app.sideButtonFallbackRequested)
         XCTAssertNil(app.talkIn)
         XCTAssertNil(app.openChat)
     }

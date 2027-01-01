@@ -153,9 +153,10 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
 
 async fn save_provider(ctx: &Ctx, provider: Value) -> Result<Value, String> {
     // Keep the original profile's store even if the user switches profiles while Claude Code runs.
-    let settings = crate::settings::active(ctx);
+    let (profile, stores) = ctx.profiles.active_stores();
+    let settings = &stores.settings;
     loop {
-        let current = crate::settings::route(&settings, "settings:get", &[]).await?;
+        let current = crate::settings::route(settings, "settings:get", &[]).await?;
         let saved = current.get("providers").filter(|v| !v.is_null());
         let list = saved.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
         crate::claude_policy::refuse_second_copy(ctx, list, &provider).await?;
@@ -164,10 +165,10 @@ async fn save_provider(ctx: &Ctx, provider: Value) -> Result<Value, String> {
         );
         let (store, expected, updated) = (settings.store.clone(), saved.cloned(), next.clone());
         // No settings lock is held during auth checks. If the checked list changed, validate again.
-        let committed =
-            tokio::task::spawn_blocking(move || store.compare_set_key("providers", expected.as_ref(), Some(&updated)))
-                .await
-                .map_err(|e| e.to_string())??;
+        let committed = crate::profiles::channels::commit_if_listed(&ctx.profiles, &profile, move || {
+            store.compare_set_key("providers", expected.as_ref(), Some(&updated))
+        })
+        .await?;
         if committed {
             return Ok(next);
         }

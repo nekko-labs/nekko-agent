@@ -6,6 +6,9 @@ ready-made ones, how you hear about their runs, and how to stop them all at once
 your own step by step, see the Automations tab's **How scheduled tasks work** strip; for running a repo's
 CI on your machine, see [Local CI runner](git-runner.md).
 
+On the **Top to bottom** Automations map, open a folded person to see their first matching
+automations at a readable zoom. Pan down to see more.
+
 ## Automations made in a chat
 
 What you set up from a chat's **⚡ Automate** menu to run once or on a repeat is in the same list,
@@ -21,6 +24,12 @@ their times, results, chats and on or off state. Going back to an older version 
 If your paired computer has no automations, **Automations** shows Nekko's office. Tap a room or an example dot, or swipe the office to see how each job works. The examples do not run anything.
 
 Choose **Start with this one** to edit the example's setup request, or **Make my first one** or **Start with my own** to start blank. Tap **Copy request** to use it on your computer. Nothing is saved or turned on from this screen. **Not now** dismisses the welcome on this phone; **Show examples** brings it back from the empty list. If the computer already has automations, you go straight to the list.
+
+## Choose where Fleet's work goes from your phone
+
+On the computer, turn on **Fleet** in **Settings > Developer > Experimental**. Then open **Automations** on the phone and choose **Allocation**. It shows the sizes of task, the computers that take each size and the model each one uses. Tap a computer to change its model, its size of task or when it takes work.
+
+Every window and phone of that computer shares one set of choices. To change them, the phone needs the **Change** permission: on the computer, open **Settings > Remote access** and choose the phone. Without it you can still look.
 
 ## Turn on a ready-made automation
 
@@ -159,6 +168,15 @@ computer. You can always say no.
 
 A step that sends email needs a yes earlier in the same run. One yes is good for one sending, and a
 sending that failed is not tried again by itself.
+
+## Answer a program's chat
+
+Other programs can start chats here through the API server, for example a bot that reviews or fixes
+pull requests. Agents leaves those chats out. When one needs an answer, an approval or a secret, it
+is at the top of **Automations** under **Waiting for your answer**, in Map and in List. Answer it
+there and the chat carries on. The program that started the chat can still answer it instead.
+
+Clicking the desktop notification for one opens that page. Phones do not show these yet.
 
 ## When a run stops
 

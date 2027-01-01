@@ -143,7 +143,9 @@ export function shouldAutoOpenOnboarding(settings: AppSettings | null | undefine
 }
 
 /** A hard-to-reach screen Settings > Developer can show: someone's first chat, or a computer with no local model yet. */
-export type DevState = 'firstChat' | 'firstLocalModel';
+export type DevState = 'firstChat' | 'firstLocalModel'
+  // Settings > Account > Plan and billing with a pretend account (components/cloud/fakeBilling.ts).
+  | 'billingFree' | 'billingTrial' | 'billingActive' | 'billingFailed' | 'billingEnding' | 'billingEnded';
 
 /** A message routed into a chat's composer from another surface (editor comment, design note). */
 export interface ComposerInbox {
@@ -276,8 +278,6 @@ export interface UiState {
   sessions: SessionSummary[];
   /** The chat list has arrived at least once: until then an empty list means "not here yet", not "none". */
   sessionsLoaded: boolean;
-  sessionCtxEstimate: Record<string, number>;
-  setSessionCtxEstimate: (sessionId: string, tokens: number | null) => void;
   activeSessionId: string | null;
   providers: ProviderConfig[];
   models: ModelInfo[];
@@ -866,18 +866,6 @@ export const useStore = create<UiState>((set, get) => ({
   view: 'command',
   sessions: [],
   sessionsLoaded: false,
-  sessionCtxEstimate: {},
-  setSessionCtxEstimate: (sessionId, tokens) => set((state) => {
-    if (tokens == null) {
-      if (!(sessionId in state.sessionCtxEstimate)) return state;
-      const next = { ...state.sessionCtxEstimate };
-      delete next[sessionId];
-      return { sessionCtxEstimate: next };
-    }
-    return state.sessionCtxEstimate[sessionId] === tokens
-      ? state
-      : { sessionCtxEstimate: { ...state.sessionCtxEstimate, [sessionId]: tokens } };
-  }),
   activeSessionId: null,
   providers: [],
   computers: [],
@@ -1310,6 +1298,8 @@ export const useStore = create<UiState>((set, get) => ({
     const fromSnapshot = !!snapshot && (!settings || snapshot.presetId === picked);
     const resolved = fromSnapshot ? undefined : resolveThemeAppearance(settings, prefersDark);
     const look: ThemeLook = resolved ? lookOf(resolved) : snapshot!;
+    // The person's own density beats the theme's; unset follows it.
+    if (settings?.density) look.shape.density = settings.density;
     if (gone) clearThemeSnapshot(storage);
     else if (settings && !awaitingPlugins) writeThemeSnapshot(look, storage);
 

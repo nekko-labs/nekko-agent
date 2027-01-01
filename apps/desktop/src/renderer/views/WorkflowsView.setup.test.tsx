@@ -35,6 +35,7 @@ async function show(wf: object, runs: WorkflowRun[]) {
   }) as never;
   await act(async () => { root.render(<WorkflowsView />); });
   await act(async () => {});
+  await act(async () => [...host.querySelectorAll<HTMLElement>('[role=tab]')].find((b) => b.textContent === 'List')!.click());
 }
 const row = () => host.querySelector('[data-workflow-row="w"]')!;
 const press = (label: string) => act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === label)!.click());

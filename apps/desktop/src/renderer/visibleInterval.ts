@@ -24,8 +24,8 @@ export function useDocumentVisible(): boolean {
 }
 
 export interface VisibleIntervalOptions {
-  /** Also run once when the effect starts (mount, `deps` change), if visible. */
-  immediate?: boolean;
+  /** Also run once when the effect starts (mount, `deps` change), if visible. `'after-paint'` waits for the next frame, for what every chat pane mounts. */
+  immediate?: boolean | 'after-paint';
   /** Restart the timer (and run it, with `immediate`) when these change. */
   deps?: readonly unknown[];
 }
@@ -51,7 +51,7 @@ export function useVisibleInterval(fn: (live: () => boolean) => void, ms: number
     let alive = true;
     const run = () => latest.current(() => alive);
     let cancel: (() => void) | undefined;
-    if (paused.current) cancel = afterPaint(() => { paused.current = false; run(); });
+    if (paused.current || immediate === 'after-paint') cancel = afterPaint(() => { paused.current = false; run(); });
     else if (immediate) run();
     const timer = setInterval(run, ms);
     return () => { alive = false; cancel?.(); clearInterval(timer); };

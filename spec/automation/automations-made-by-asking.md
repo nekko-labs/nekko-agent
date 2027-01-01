@@ -7,19 +7,20 @@ area: automation
 
 **User intent (Philip, 2026-12-25).** Setting up and looking after automations should be simple enough for someone who knows nothing technical, and still hold the detailed flows an advanced user builds. An agent does the setup with you. You see the result as a flow and as one sentence.
 
-**Status: `[planned]`, except the switch, drafting in a chat, the phone welcome, one list and what a phone may change below.** This file says what the new screens must do. What runs today is in [Scheduled tasks (procedural automation)](workflows-procedural-automation.md) and [the Automations tab](automating-repeatable-work-workflows-tab.md). Where every setting of today's form goes is in [Where each automation setting goes](automation-settings-in-the-new-screens.md).
+**Status: `[planned]`, except drafting in a chat, the phone welcome, one list and what a phone may change below.** This file says what the new screens must do. What runs today is in [Scheduled tasks (procedural automation)](workflows-procedural-automation.md) and [the Automations tab](automating-repeatable-work-workflows-tab.md). Where every setting of today's form goes is in [Where each automation setting goes](automation-settings-in-the-new-screens.md).
 
 - Work: parent issue #5799, one issue per step.
 - Decisions: [0194](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0194-automations-one-name-one-list-one-setup-screen.md) (accepted), [0195](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0195-automations-on-phones-new-icon-and-welcome.md) (phone changes accepted, the icon still open).
 - Designs: [desktop](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/automations-experience-design-v3.html), [phone](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/phone-automations-design.html). The approved [office welcome](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/automations-welcome-options-design-v2.html) replaces the train in the earlier designs.
 - The page's place in the sidebar and its icon are #5802 and #5830.
 
-## The switch `[implemented 2026-12-25; unit tests and a hidden renderer capture]`
+## On for everyone `[2027-01-01; unit, renderer and daemon tests; not yet in a release]`
 
-- Settings > Developer > Experimental > **New automations** (`experimental.newAutomations`), off by default, on desktop and in the Local Web UI. Reset all turns it off with the others.
-- On, the agent in a chat can draft an automation ([Drafting in a chat](#drafting-in-a-chat-5804)). Fleet and Automations are drawn as [the flow map](flow-map.md). A phone reads the switch (`experimental.newAutomations` in the settings a paired computer shows it, read only).
-- The new screens stay behind it until the rollout (#5829). The new name, icon and sidebar place do not need it. Engine work that adds a capability without changing existing runs does not need it either.
-- The setting is changed on the computer only.
+- User intent (Philip, 2027-01-01): "Turn on new automations experience everywhere as the default now and remove the switch and old code".
+- There is no switch. In any chat the agent can draft an automation ([Drafting in a chat](#drafting-in-a-chat-5804)), and Fleet and Automations are [the flow map](flow-map.md) on the desktop, in the Local Web UI and on the phones. A saved `experimental.newAutomations` is ignored.
+- Gone with it: Fleet's dotted map with its panel, totals and Customize, Allocation as a form, and the phones' Automations list.
+- **Kept:** Automations' **Map | List** list (history, the run a notification opens, categories, CI runners, System automations), the step editor, the gallery and the first-task wizard. Nothing replaces them yet; taking them away is what is left of #5829.
+- The settings a computer shows its phones still say `experimental.newAutomations: true`, always. Phone apps already installed show the map by it, and newer ones read it as "this computer can draft and change automations": without it they show the map with *Update Nekko Agent on <computer> to change automations from this phone.*
 
 ## One list `[implemented 2026-12-29, #5803; engine, daemon and renderer tests, hidden captures]`
 
@@ -35,7 +36,7 @@ area: automation
 
 ## Drafting in a chat (#5804)
 
-**Status: implemented 2026-12-29 behind the switch; crate, daemon and renderer tests, and a hidden renderer capture. How well models draft: see [Measured](#measured).**
+**Status: implemented 2026-12-29; crate, daemon and renderer tests, and a hidden renderer capture. How well models draft: see [Measured](#measured).**
 
 Say in a chat what should happen by itself, or what should change about an automation you have. The agent calls `propose_automation`, and the chat shows a card. This is the first part of [Setting one up](#setting-one-up); the setup screen with its flow is a later step.
 
@@ -55,7 +56,7 @@ Say in a chat what should happen by itself, or what should change about an autom
 - **Repairs:** times such as "8am", day names, steps given as one text, numbers given as text and a call given as a JSON string are read for what they mean. What cannot be read is refused with the reason and what to send instead.
 - **The model** is the chat's own. If it may not run with nobody there (a Claude subscription, an agent app on a consumer plan), the draft names no model, the card says why and Turn on waits until another is picked. The card checks a picked model by the same rules.
 - **In the list** it is under **From chats**, once. One step at a set time is the same kind of automation as the ones in [One list](#one-list-implemented-2026-12-29-5803-engine-daemon-and-renderer-tests-hidden-captures): its runs answer in one chat. That chat is its own, made at the first run, not the chat it was asked for in: a run puts the automation's limits and model on its chat, and the person's chat must keep its own. One started by GitHub, or with several steps, is an ordinary automation with a chat for each run, because it needs the event's details and the earlier steps' results. One made here and later changed to start on an event keeps its chat; a run started by an event is told what happened, a run by the clock or by hand gets the bare prompt.
-- **Where it is not offered:** with the switch off; in a turn nobody started, a sub-agent, an automation's own chat, a training run, incognito and Sandbox chats; and in chats Claude Code or another agent app runs, which have their own tools.
+- **Where it is not offered:** in a turn nobody started, a sub-agent, an automation's own chat, a training run, incognito and Sandbox chats; and in chats Claude Code or another agent app runs, which have their own tools.
 - The MCP tool `nekko-agent_task_create` keeps what it does and reads its input through the same checks (`draft::check_task`).
 - Code: `crates/nekko-turn/src/automation_tool.rs` (the tool), `crates/nekko-automation/src/draft.rs` (reading a call), `AutomationProposalCard.tsx` and `automationProposal.ts` (the card). What the person answered is kept on the chat as `automationAnswers`.
 
@@ -224,7 +225,7 @@ A failure with nothing for you to do is written in Results and does not interrup
 
 ### Setup, and the kinds of message (#5816)
 
-**Status: implemented on the computer, with engine and page tests. iPhone and Android say it on [the flow map](flow-map.md#what-a-stopped-one-needs) (behind New automations); with the switch off they show the run's plain message only.**
+**Status: implemented on the computer, with engine and page tests. iPhone and Android say it on [the flow map](flow-map.md#what-a-stopped-one-needs).**
 
 - **Setup is looked at before a run, not found by failing.** Before a run starts by hand or on a schedule, the engine checks what every step uses: the connector of an action or a trigger's reply, a model for an agent step, and the credential of a plain `hypergate run` command. Anything missing is kept on the automation as `needs` (`{ kind, id, label, stepIds, access? }`) and no run is recorded. An event is not lost silently: it gets a cancelled run that says setup is unfinished. A due schedule looks again every 5 minutes, and the page looks again when it opens, when its window gets the focus and on **Check again** (`workflow:checkSetup`).
 - **What Hypergate is asked.** `hypergate run --check` starts nothing and answers with its exit code: 78 is not set up or signed out, 77 is not allowed for this agent. A command that is not one plain `hypergate run` (pipes, variables, substitutions) is not checked. An older Hypergate without `--check` is judged by what the step says when it stops.
@@ -239,14 +240,14 @@ A failure with nothing for you to do is written in Results and does not interrup
 
 - **A press starts it, never a failure.** Reading a run costs a model, so nothing is read until **Ask Nekko to look**. The line under the button says which model reads it. It is offered for a stop with no reason and for one that went in circles. Setup, a sign-in and the network have their own answers.
 - **`workflow:look(runId)`** makes one chat for the run (in Ask mode, in the automation's folder) and returns the last 4,000 characters of what it said, without the lines that look like secrets. A second press opens the same chat. For **Local models only** the chat is held offline to a model on this computer, and it is refused when there is none.
-- **The chat reads and proposes, nothing else.** It has the reading tools, a question for the person and `propose_automation`, bound to this automation, even with the New automations switch off. The run's output is sent as a quote and called untrusted. It cannot run the automation or a command.
+- **The chat reads and proposes, nothing else.** It has the reading tools, a question for the person and `propose_automation`, bound to this automation. The run's output is sent as a quote and called untrusted. It cannot run the automation or a command.
 - **The rules are in the engine, not in the prompt.** A fix is refused if it widens what may be used, changes what starts the automation, or removes, changes, moves or goes round a step that waits for a yes. A person who wants one of those asks in an ordinary chat, where the card says in words that a yes is no longer asked for.
 - **The answer is the card of any change:** before and after, **Keep**, **Undo**, a refusal when the automation changed since, and no stored value copied into the chat. With no fix to suggest, it says so plainly.
 - **Limit:** a chat answered by Claude Code or another agent app has no `propose_automation`. There the fix comes in words, and that app's own tools ask first.
 
 ### Pausing itself (#5816)
 
-**Status: implemented on the computer, with engine and page tests. iPhone and Android say it on [the flow map](flow-map.md#what-a-stopped-one-needs), with **Turn it back on**; with the switch off they show it as off, without the reason.**
+**Status: implemented on the computer, with engine and page tests. iPhone and Android say it on [the flow map](flow-map.md#what-a-stopped-one-needs), with **Turn it back on**.**
 
 - **After 3 failures in a row** (`FAILURES_BEFORE_PAUSE`) of runs nobody started by hand, an automation turns itself off. Schedules and events both count, and so does a run that went in circles.
 - **What does not count:** unfinished setup, signed out, no network, interrupted, too many waiting, waiting for a yes, a no, no answer, and cancelled. These leave the count as it was. A success resets it, also one started by hand, and so does changing the steps or turning it on.

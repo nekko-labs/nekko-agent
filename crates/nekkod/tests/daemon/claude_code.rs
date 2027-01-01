@@ -1220,6 +1220,49 @@ async fn a_provider_save_stays_in_its_original_profile_during_auth() {
     assert_eq!(to["providers"], json!([]));
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_provider_save_cannot_recreate_a_profile_deleted_during_auth() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path().to_string_lossy();
+    let rig = rig_with_settings(
+        "deleted-profile-login",
+        "guardrails",
+        true,
+        json!({}),
+        &[("HOME", Some(&h)), ("USERPROFILE", Some(&h))],
+        Some(json!({ "experimental": { "profiles": true } })),
+    );
+    let slow_folder = home.path().join(".claude-account-2");
+    fake_plan_login(&slow_folder, "work");
+    let port = rig.d.port;
+    let (status, made) = post(port, "profiles:create", json!([{ "name": "Work", "color": 1 }]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{made}");
+    let work = made["profile"]["id"].as_str().unwrap();
+    let work_dir = rig.data.join("profiles").join(work);
+    let (_, original) = post(port, "settings:get", json!([]), Some(TOKEN)).await;
+    let (status, switched) = post(port, "profiles:setActive", json!([work]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{switched}");
+    assert!(work_dir.is_dir());
+    fake_plan_login(&home.path().join(".claude-personal"), "personal");
+    write_settings(&rig, json!({ "providers": [plan_provider("existing", "personal")] })).await;
+
+    let hold = slow_folder.join("fake-auth-hold");
+    std::fs::write(&hold, "").unwrap();
+    let save = tokio::spawn(async move {
+        post(port, "providers:save", json!([plan_provider("new", "account-2")]), Some(TOKEN)).await
+    });
+    wait_for_auth_probe(&slow_folder).await;
+    let (status, deleted) = post(port, "profiles:delete", json!([work]), Some(TOKEN)).await;
+    std::fs::remove_file(hold).unwrap();
+    assert_eq!(status, 200, "{deleted}");
+    let (status, refused) = save.await.unwrap();
+    assert_ne!(status, 200, "{refused}");
+    assert!(refused.to_string().contains("That profile is gone."), "{refused}");
+    assert!(!work_dir.exists(), "the save must not recreate the deleted folder");
+    let (_, settings) = post(port, "settings:get", json!([]), Some(TOKEN)).await;
+    assert_eq!(settings["providers"], original["providers"], "the remaining profile is unchanged");
+}
+
 fn plan_provider(id: &str, account: &str) -> Value {
     json!({ "id": id, "kind": "claude-code", "label": id, "baseUrl": "", "enabled": true, "claudeCode": { "account": account } })
 }

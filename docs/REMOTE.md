@@ -14,7 +14,7 @@ and tools always execute on **your** machine, under its guardrails; the phone is
 
 After pairing your first computer, the permissions checklist explains what Nekko uses and why. Tap an item to allow it, or **Continue** and decide later. Existing users can open **Settings → Device access → Permissions** without repeating onboarding.
 
-- **Notifications** let you know about approvals, questions, and finished or failed replies. Finished and failed replies share one notification per computer that counts the chats, so they never pile up. Choose the kinds in Settings. Permission alone does not guarantee delivery: your computer and relay must also be reachable, and iOS notification settings still apply.
+- **Notifications** let you know about approvals, questions, and finished or failed replies. On iPhone, chats, sub-agents, and automations waiting on the same computer share one notification. When a wait is answered, it moves quietly to another wait or clears if none remain. Finished and failed replies share a separate notification per computer that counts the chats. Choose the kinds in Settings. Permission alone does not guarantee delivery: your computer and relay must also be reachable, and iOS notification settings still apply.
 - **Local Network** finds nearby computers and reaches local connections. Looking does not pair. iOS does not expose a simple authorization status, so no discovery result means access is not verified, not necessarily denied. Check system Settings and your computer's network visibility.
 - **Optional tools:** Live Activities, camera for QR pairing, microphone and on-device speech recognition for dictation, device authentication, and add-only access to save images to Photos. Checking authentication does not change App lock. Live Activities has a separate system setting and app content controls.
 
@@ -616,10 +616,11 @@ On the iPhone a row is two lines at most, with no preview of the conversation an
 > - **On Android** the queue's Edit and Remove, the fork (touch and hold a message, then **Edit in a
 >   new chat** or **Fork from here**), saved prompts in `/` and under **+**, and **Search chats** at
 >   the top of the chat list work the same way, and **Settings → Automations** and **Settings → Usage
->   and limits** show the same lists and Run now.
-> - **Automations:** **Computers and settings → Automations** lists the computer's tasks and
->   workflows with how each last went, and **Run now**. You set them up on the computer.
->   One that waits for your yes is at the top. Open it to see all of what it asks about, then
+>   and limits** show the same things.
+> - **Automations:** **Computers and settings → Automations** shows every computer, its
+>   automations and the apps they use on one map. Tap one to see its steps, how it last went and
+>   **Run now**. Ask in the message box to change it or make a new one, then press **Keep** or
+>   **Turn on**. One that waits for your yes is at the top. Open it to see all of what it asks about, then
 >   answer. The first time, your computer asks you to allow automation changes from that phone.
 > - **Pull requests:** a chip shows the chat's pull request and its checks. **Commit these changes**,
 >   **Open a PR** and **Fix the failing checks** send a prompt to the chat, so the agent does the git

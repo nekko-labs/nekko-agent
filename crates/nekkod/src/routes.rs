@@ -235,7 +235,12 @@ impl Table {
             &["session:create"],
             // `session:create(workspaceId, { profileId })`: in that profile, else the active one.
             handler!(|ctx, channel, args| {
-                let profile = arg(&args, 1).get("profileId").and_then(Value::as_str);
+                let options = arg(&args, 1);
+                let expected = options.get("expectedProfile").and_then(Value::as_str);
+                if expected.is_some_and(|id| id != ctx.profiles.active()) {
+                    return Err("fleet-profile-changed".into());
+                }
+                let profile = expected.or_else(|| options.get("profileId").and_then(Value::as_str));
                 create_session_in(ctx, profile, arg(&args, 0).as_str(), None, None, arg(&args, 2) == true).await
             }),
         );
@@ -1028,6 +1033,7 @@ impl Table {
         register_routes!(t, notebook);
         register_routes!(t, plugins);
         register_routes!(t, activity);
+        register_routes!(t, fleet_allocation);
         register_routes!(t, fleet_setup);
         register_routes!(t, processes);
         t.add(crate::servers::CHANNELS, handler!(|ctx, channel, args| crate::servers::route(channel, &args).await));
@@ -1215,6 +1221,11 @@ pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<V
         let (security, ch) = (ctx.security.clone(), channel.to_string());
         tokio::task::spawn_blocking(move || security.refuse_unattended(&ch)).await.map_err(|e| e.to_string())??;
     }
+    if matches!(caller, Caller::Phone) && channel == "fleet:setAllocation" {
+        crate::fleet_allocation::admit_phone(ctx).await?;
+        args.resize(1, Value::Null);
+        args.push(json!(true));
+    }
     let bound = callers::admit(ctx, caller, channel, &mut args)?;
     if channel == "session:create" {
         // The third argument is internal. Never take origin from a client.
@@ -1238,6 +1249,26 @@ pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<V
                 && let Some(rows) = out.as_array_mut()
             {
                 rows.retain(|row| row.get("apiCreated") != Some(&Value::Bool(true)));
+            }
+            // What waits on a phone matches its list: a chat it cannot show never counts.
+            if channel == "chat:pending"
+                && matches!(caller, Caller::Phone)
+                && let Some(waits) = out.as_object_mut()
+            {
+                waits.retain(|_, w| w.get("apiCreated") != Some(&Value::Bool(true)));
+            }
+            // The app's list leaves these chats out, so their waits bring the name (#6333).
+            if channel == "chat:pending"
+                && matches!(caller, Caller::Window | Caller::LocalWebUi)
+                && let Some(waits) = out.as_object_mut()
+            {
+                for (id, wait) in waits.iter_mut().filter(|(_, w)| w.get("apiCreated") == Some(&Value::Bool(true))) {
+                    if let Some(title) =
+                        ctx.profiles.stores_of(id).sessions.summary(id).and_then(|s| s.get("title").cloned())
+                    {
+                        wait["title"] = title;
+                    }
+                }
             }
             Ok(out)
         }

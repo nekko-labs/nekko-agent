@@ -233,6 +233,10 @@ pub struct RunOutcome {
 /// Runs `bash` commands. [`ShellRunner`] is the real one; tests and, later,
 /// other sandboxes can substitute their own.
 pub trait CommandRunner: Send + Sync {
+    /// Managed runners keep their existing confinement and command handling.
+    fn run_structured<'a>(&'a self, req: RunRequest<'a>, _argv: Vec<String>) -> BoxFuture<'a, RunOutcome> {
+        self.run(req)
+    }
     fn run<'a>(&'a self, req: RunRequest<'a>) -> BoxFuture<'a, RunOutcome>;
 }
 
@@ -246,6 +250,9 @@ pub fn shell() -> String {
 pub struct ShellRunner;
 
 impl CommandRunner for ShellRunner {
+    fn run_structured<'a>(&'a self, req: RunRequest<'a>, argv: Vec<String>) -> BoxFuture<'a, RunOutcome> {
+        Box::pin(run_process(req, Some(argv)))
+    }
     fn run<'a>(&'a self, req: RunRequest<'a>) -> BoxFuture<'a, RunOutcome> {
         Box::pin(run_shell(req))
     }
@@ -345,19 +352,26 @@ enum Kill {
 /// How long a killed tree gets to let go of its pipes before we stop reading.
 const KILL_GRACE: Duration = Duration::from_secs(5);
 
-fn command(req: &RunRequest<'_>, shell: &str) -> tokio::process::Command {
+fn command(req: &RunRequest<'_>, shell: &str, argv: Option<&[String]>) -> tokio::process::Command {
     let mut cmd = crate::sandbox::os::shell_command(shell, req.confine);
+    if let Some(args) = argv {
+        cmd.args(args);
+    }
     #[cfg(windows)]
     {
         // Node passes `/d /s /c "<command>"` verbatim (windowsVerbatimArguments).
-        cmd.raw_arg(format!("/d /s /c \"{}\"", req.command));
+        if argv.is_none() {
+            cmd.raw_arg(format!("/d /s /c \"{}\"", req.command));
+        }
         // CREATE_NO_WINDOW: the daemon has no console, and a flashing one per
         // command would be worse than Node's default.
         cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
     }
     #[cfg(unix)]
     {
-        cmd.arg("-c").arg(req.command);
+        if argv.is_none() {
+            cmd.arg("-c").arg(req.command);
+        }
         // Its own group, so a timeout can signal everything it started.
         cmd.process_group(0);
     }
@@ -389,8 +403,12 @@ pub(crate) fn spawn_code(cwd: &str, e: &std::io::Error) -> &'static str {
 }
 
 async fn run_shell(req: RunRequest<'_>) -> RunOutcome {
-    let shell = shell();
-    let mut child = match command(&req, &shell).spawn() {
+    run_process(req, None).await
+}
+
+async fn run_process(req: RunRequest<'_>, argv: Option<Vec<String>>) -> RunOutcome {
+    let shell = argv.as_ref().map_or_else(shell, |args| args[0].clone());
+    let mut child = match command(&req, &shell, argv.as_deref().map(|v| &v[1..])).spawn() {
         Ok(c) => c,
         Err(e) => {
             return RunOutcome {
@@ -688,6 +706,28 @@ mod tests {
         })
         .await;
         assert_eq!(out.stdout.trim(), "1");
+    }
+
+    #[tokio::test]
+    async fn native_argv_preserves_query() {
+        let cancel = Cancel::new();
+        let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+        let out = ShellRunner
+            .run_structured(
+                RunRequest {
+                    command: "git -c test.query=one&two config test.query",
+                    cwd: &cwd,
+                    limits: BashLimits::default(),
+                    cancel: &cancel,
+                    on_output: &|_| {},
+                    env: &[],
+                    owner: None,
+                    confine: None,
+                },
+                ["git", "-c", "test.query=one&two", "config", "test.query"].into_iter().map(String::from).collect(),
+            )
+            .await;
+        assert_eq!(out.stdout.trim(), "one&two", "{}", out.stderr);
     }
 
     #[test]

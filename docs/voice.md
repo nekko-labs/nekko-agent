@@ -135,7 +135,7 @@ To hear how many chats need you, say **"Check Nekko"**.
 
 ### Hold the Side button (Japan)
 
-In Japan, with a Japanese Apple Account and iOS 26.2 or later, you can choose Nekko Agent for the Side button in your iPhone's Settings, in place of Siri. Hold it and Nekko Agent opens a new chat that is already listening. With the app lock on, Face ID comes first.
+In Japan, with a Japanese Apple Account and iOS 26.2 or later, you can choose Nekko Agent for the Side button in your iPhone's Settings, in place of Siri. Hold it and Nekko Agent opens a new chat that is already listening. With the app lock on, Face ID comes first. If you have neither a paired computer nor chats set up on this iPhone, the **Pair** screen shows how to connect a computer instead.
 
 ### Talk on iPhone
 

@@ -40,6 +40,7 @@ app.whenReady().then(async () => {
       b.cloudStatus = async () => s; b.cloudRefresh = async () => s; f.emitCloud(s);
       b.cloudApi = async (m, p) => p.endsWith('/profile') ? ${js(account)} : p.endsWith('/billing/account') ? ${js(bill)} : p.endsWith('/invoices') ? { invoices: [] } : null;
       b.orgList = async () => (${fleets} && s.signedIn ? { orgs: [${js(org)}], invites: [] } : { orgs: [], invites: [] }); b.orgGet = async () => (${js(detail)}); b.fleetList = async () => (${js(fleet)});
+      b.claudeFolderTrust = async () => ({ waiting: null, trusted: [] });
       b.getStorageUsage = async () => (${js(storage)}); b.listRunnerImages = async () => []; b.getRemoteStatus = async () => ({ enabled: false, devices: [] });
       b.importBatches = async () => []; b.listPlugins = async () => [{ id: 'x' }]; b.listWorkflows = async () => ({ workflows: [{}], runs: [] }); b.connectionsStatus = async () => ({ connections: [] }); b.telemetryStatus = async () => ({ configured: true });
       Object.assign(f.settings, { language: '${language}', guardrails: [], userName: 'Alex', profiles: ${js(profiles)}, activeProfileId: 'p1', experimental: { profiles: true }, theme: '${theme}', themePreset: '${theme === 'dark' ? 'x-plum-dark' : 'x-plum-white'}' });
@@ -60,6 +61,12 @@ app.whenReady().then(async () => {
     await check('signed out: one primary in the invite, no Plan or Privacy panel', "document.querySelectorAll('[data-testid=invite-sync] .btn-primary').length === 1 && !document.getElementById('settings-plan') && !document.getElementById('settings-data')");
     await only('fleet'); await shot('out-fleet');
     await open(signedIn('pro')); await only(null); await shot('pro'); await fits('pro');
+    await run(`document.querySelector('[data-testid=membership-card] .member-action button').click()`);
+    await shot('membership-edit');
+    await check('membership Edit opens the visible display-name editor', `(() => {
+      const input = document.querySelector('#settings-profile [data-testid=account-name-input]');
+      return input?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && document.getElementById('settings-data-body').hidden;
+    })()`);
     for (const id of ['plan', 'cloud', 'fleet', 'hosting', 'profile', 'storage', 'data', 'support']) { await only(id); await shot(`p-${id}`); await fits(id); await still(id); }
     await only(null);
     const move = (x, y) => win.webContents.sendInputEvent({ type: 'mouseMove', x, y });

@@ -222,6 +222,48 @@ private final class MapConnection: RemoteConnection, ProofCaller, @unchecked Sen
         }
     }
 
+    // MARK: Fleet's Allocation: a made-up fleet of four
+
+    private var preference = "Balanced"
+    private var parts: [String: [String: JSONValue]] = [
+        "here": ["tier": "Standard", "when": "idle", "model": "qwen3-14b"],
+        "tower": ["tier": "Heavy", "when": "always", "model": "gpt-oss-120b"],
+        "laptop": ["tier": "Quick", "when": "hours", "model": "gemma-4-e4b", "hours": ["days": [1, 2, 3, 4, 5], "from": "18:00", "to": "08:00"]],
+        "spare": ["tier": "Standard", "when": "idle"],
+    ]
+
+    private func apply(_ change: JSONValue) {
+        if let p = change.str("preference") { preference = p }
+        for (id, part) in change["hosts"]?.object ?? [:] {
+            for (k, v) in part.object ?? [:] { parts[id, default: [:]][k] = v.string == "" ? nil : v }
+            if parts[id]?["when"] == "hours", parts[id]?["hours"] == nil { parts[id]?["hours"] = ["days": [0, 1, 2, 3, 4, 5, 6], "from": "18:00", "to": "08:00"] }
+        }
+    }
+
+    private var fleet: JSONValue {
+        lock.withLock {
+            let told: [(String, JSONValue, String, [JSONValue])] = [("here", .null, "person", ["qwen3-14b", "gemma-4-e4b"]), ("tower", "GPU tower", "free", ["gpt-oss-120b", "qwen3-coder-30b"]),
+                                                                  ("laptop", "Travel laptop", "hours", ["gemma-4-e4b"]), ("spare", "Reception iMac", "free", ["gemma-4-e4b"])]
+            var free: [String: Int] = [:]
+            let rank = ["Quick": 0, "Standard": 1, "Heavy": 2]
+            let computers = told.map { id, name, live, loaded -> JSONValue in
+                var c = parts[id] ?? [:]
+                let now = c["model"] == nil ? "unset" : c["when"] == "off" ? "paused" : live == "hours" && c["when"] != "hours" ? "free" : live
+                if now == "free" { free[id] = rank[c["tier"]?.string ?? ""] ?? 1 }
+                c["id"] = .string(id); c["live"] = .string(now); c["loaded"] = .array(loaded)
+                if !name.isNull { c["name"] = name }
+                if id == "tower" { c["form"] = "server" }
+                return .object(c)
+            }
+            let sizes = ["Quick", "Standard", "Heavy"].map { s -> JSONValue in
+                let first = free.filter { $0.value >= rank[s]! }.min { ($0.value, $0.key) < ($1.value, $1.key) }.map { [JSONValue.string($0.key)] } ?? []
+                let can = parts.values.filter { $0["model"] != nil && $0["when"] != "off" && (rank[$0["tier"]?.string ?? ""] ?? 1) >= rank[s]! }.count
+                return ["size": .string(s), "state": .string(first.isEmpty ? can > 0 ? "waits" : "none" : "goes"), "first": .array(first), "can": .int(Int64(can))]
+            }
+            return ["preference": .string(preference), "sizes": .array(sizes), "computers": .array(computers)]
+        }
+    }
+
     func call(_ channel: String, _ args: [JSONValue], proof: JSONValue?, timeout: TimeInterval?) async throws -> JSONValue {
         switch channel {
         case Channels.workflowUpdate:
@@ -242,7 +284,7 @@ private final class MapConnection: RemoteConnection, ProofCaller, @unchecked Sen
     func call(_ channel: String, _ args: [JSONValue], timeout: TimeInterval?) async throws -> JSONValue {
         switch channel {
         case Channels.settingsGet:
-            return ["experimental": ["newAutomations": .bool(!Self.has("-uiTestAutomationMapOff"))], "defaultProviderId": "p", "defaultModelId": "m"]
+            return ["experimental": ["newAutomations": .bool(!Self.has("-uiTestAutomationMapOlder"))], "defaultProviderId": "p", "defaultModelId": "m"]
         case Channels.workflowsList: return workflows
         case Channels.tasksList: return tasks
         case Channels.automationsFlow: return try flow(args.first?.string ?? "")
@@ -256,6 +298,13 @@ private final class MapConnection: RemoteConnection, ProofCaller, @unchecked Sen
             answerChat(args.first?.str("text") ?? "")
             return .null
         case Channels.workflowRun, Channels.taskRunNow: return ["id": "run1"]
+        case Channels.fleetAllocation:
+            guard Self.has("-uiTestAutomationMapFleet") else { return .null }
+            return fleet
+        case Channels.fleetSetAllocation:
+            if Self.has("-uiTestAutomationMapFleetRefused") { throw RelayError("Not allowed from a paired phone (change-off): \(channel)", fromComputer: true) }
+            lock.withLock { apply(args.first ?? .null) }
+            return ["saved": true]
         default: return .null
         }
     }

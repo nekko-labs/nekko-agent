@@ -37,16 +37,38 @@ app.whenReady().then(async () => {
     // A hidden window never finishes an entrance animation, so a shot would catch it at opacity 0.
     await run("document.head.insertAdjacentHTML('beforeend', '<style>*, *::before, *::after { animation: none !important; transition: none !important; }</style>')");
     await sleep(700);
-    await run('window.integration.show("subscription")'); await sleep(700);
+    const has = (t) => run(`document.body.innerText.includes(${js(t)})`);
+    const until = async (t) => { for (let i = 0; i < 100; i++) { if (await has(t)) return; await sleep(100); } throw Error('Timed out: ' + t); };
+    await run('window.integration.fx.installed = false; window.integration.calls.length = 0; window.integration.show("missing-cli")');
+    if (before) {
+      await until('Add another Claude account');
+      await shot('add-missing-cli');
+    } else {
+      await until('Install Claude Code');
+      await shot('add-missing-cli');
+      check('no folder scan or sign-in while Claude Code is missing', await run('!window.integration.calls.some(c => c.status?.account || c.terminal)'));
+      await click('Install');
+      await until('Installing Claude Code');
+      check('installer runs without a Claude account folder', await run('!window.integration.calls.filter(c => c.terminal).at(-1).terminal.claudeAccount'));
+      check('installer does not start sign-in', await run('!window.integration.calls.some(c => c.run?.includes("auth login"))'));
+      await run('window.integration.fx.installed = true');
+      await until('Sign in to a different one');
+      check('scan after install finds a free folder without starting sign-in', await run('window.integration.calls.some(c => c.status?.account === "account-2") && !window.integration.calls.some(c => c.run?.includes("auth login"))'));
+      await run('window.integration.fx.installed = false; window.integration.show("recheck-cli")');
+      await until('Install Claude Code');
+      await run('window.integration.fx.installed = true');
+      await click('Already installed? Check again');
+      await until('Sign in to a different one');
+      check('recheck resumes account discovery without opening a terminal', await run('window.integration.calls.filter(c => c.terminal).length === 1'));
+    }
+    await run('window.integration.fx.installed = true; window.integration.show("subscription")'); await sleep(700);
     // Two subscription accounts are connected, so the wizard opens on them and offers another.
     if (!before) {
       check('says what is connected', await run('document.querySelectorAll("[data-claude-accounts=connected] .claude-account").length === 2'));
-      check('setup has not launched a terminal', await run('!window.integration.calls.some(c => c.terminal)'));
+      check('account discovery launches no additional terminal', await run('window.integration.calls.filter(c => c.terminal).length === 1'));
     }
     await shot('subscription-another');
     if (!before) {
-      const has = (t) => run(`document.body.innerText.includes(${js(t)})`);
-      const until = async (t) => { for (let i = 0; i < 100; i++) { if (await has(t)) return; await sleep(100); } throw Error('Timed out: ' + t); };
       const type = (value) => run(`(() => { const i = document.querySelector('input[type=email]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${js(value)}); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       const last = (key) => run(`window.integration.calls.filter(c => c.${key}).at(-1).${key}`);
       // The browser was still on the connected account: nothing is added, and the next try says so and starts clean.

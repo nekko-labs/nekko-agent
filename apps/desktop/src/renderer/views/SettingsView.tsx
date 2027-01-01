@@ -14,8 +14,6 @@ import { QuietTabs, StatusDot } from '../components/primitives/index.js';
 import { UpdateProgress, useUpdater } from '../components/UpdateBanner.js';
 import { openWhatsNew } from '../whatsNew.js';
 import { hasNotices, OpenSourceLicenses } from '../components/OpenSourceLicenses.js';
-import { themeName, ThemeLine } from '../components/ThemeGallery.js';
-import { pixelWaveFor } from '../components/PixelWaveBackground.js';
 import { DEFAULT_SPEC_METHODOLOGY, SPEC_METHODOLOGIES, ORCHESTRATION_CHOICES, DEFAULT_ORCHESTRATION, updateChecks, DEFAULT_TURN_WRAPPER } from '@nekko-agent/shared';
 import { ArchiveIcon, BellIcon, BoltIcon, BranchIcon, ChatIcon, CodeIcon, DocTextIcon, DownloadIcon, GlobeIcon, HandIcon, LaptopIcon, LayoutIcon, LockIcon, MoonIcon, PanelLeftIcon, PhoneIcon, PhotoIcon, PlugIcon, RepeatIcon, RobotIcon, RouteIcon, ShieldCheckIcon, ShieldIcon, SlidersIcon, SparkleIcon, SunIcon, TerminalIcon, TrashIcon, UserIcon, WaveformIcon, WorktreeIcon, WrenchIcon } from '../icons.js';
 import { VoiceSettings } from '../components/VoiceSettings.js';
@@ -23,8 +21,10 @@ import { VoicePacksSection } from '../components/VoicePacks.js';
 import { RemoteAccess } from '../components/RemoteAccess.js';
 import { ComputersSection } from '../components/ComputersSection.js';
 import { SecuritySettings } from '../components/security/SecuritySettings.js';
+import { LookPage } from '../components/look/LookPage.js';
+import { NotificationsPage } from '../components/look/NotificationsPage.js';
 import { AccountPage } from '../components/account/AccountPage.js';
-import { goToSettingsPanel, isPanelPage, openSettingsPanel, settingsPageOf } from '../components/settingsPanels.js';
+import { goToSettingsPanel, isHubPage, isPanelPage, openSettingsPanel, settingsPageOf, useSettingsPanels } from '../components/settingsPanels.js';
 import { SearchingSettings, SettingsPageId, SettingsPanel, useSettingsPanelOpen } from '../components/SettingsPanel.js';
 import { ConnectionsSettings } from '../components/ConnectionsSettings.js';
 import { BrowserSettings } from '../components/BrowserSettings.js';
@@ -44,25 +44,13 @@ import { SettingsSearch } from '../components/SettingsSearch.js';
 import { WorkflowSetting } from '../components/WorkflowPicker.js';
 import { AgentsBreadcrumb } from '../components/AgentsBreadcrumb.js';
 import { ProjectManagementToggles, PullRequestToggles } from '../components/WorkTrackingToggles.js';
-import { WallLayoutSettings } from './WallLayoutSettings.js';
-import { AccessibilitySection, AnimationsSection, DesktopBehaviorSection, FunSection } from './DesktopBehaviorSections.js';
-import { SidebarSettings } from './SidebarSettings.js';
+import { DesktopBehaviorSection } from './DesktopBehaviorSections.js';
 import { formatBytes } from '../components/StorageSettings.js';
 import { SETTINGS_PAGE_EVENT, openSettingsPage, takePendingSettingsPage } from '../settingsPage.js';
 import { usePluginConnectors, usePluginHooks } from '../components/pluginConnectors.js';
 import { DeleteEverythingDialog, startFresh, wipeEverything } from '../components/DeleteEverythingDialog.js';
-import { PLAN_DISPLAYS, type PlanDisplay } from '../planDisplay.js';
-import { StyleSection } from './StyleSection.js';
-import { WhatShowsSettings } from '../components/WhatShowsSettings.js';
-import { WorkingStepsExample } from '../components/WorkingStepsExample.js';
-import { OpenNewAgentsSettings } from '../components/ScreensControl.js';
-import { useAgentsView } from '../agentsView.js';
 import { forwardWheelToContent } from '../railWheel.js';
 import { AgentServerSection } from '../components/server/AgentServerSection.js';
-import { YourLookSection } from '../components/YourLookSection.js';
-import { EditLayoutSection } from '../components/EditLayoutSection.js';
-import { LayoutSection } from '../components/LayoutSection.js';
-import { ComposerStyleSection } from '../components/ComposerStyleSection.js';
 import { ChoiceList, SettingRow, SettingsLabel, SettingsSection } from '../components/SettingsSection.js';
 import { RowsSkeleton } from '../components/Skeleton.js';
 import { ConnectorAccountsSettings } from '../components/ConnectorAccountsSettings.js';
@@ -101,6 +89,7 @@ export const SETTINGS_GROUPS = [
   { id: 'account', label: msg('Account'), icon: UserIcon },
   { id: 'usage', label: msg('Usage and limits'), icon: GfGaugeIcon },
   { id: 'general', label: msg('General'), icon: SunIcon, section: msg('Nekko Agent') },
+  { id: 'notifications', label: msg('Notifications'), icon: BellIcon, section: msg('Nekko Agent') },
   { id: 'customize', label: msg('Look and layout'), icon: SlidersIcon, section: msg('Nekko Agent') },
   { id: 'agents', label: msg('Agents'), icon: RobotIcon, section: msg('Nekko Agent') },
   { id: 'git', label: msg('Git'), icon: ({ className }: { className: string }) => <GfIcon name="git-merge" className={className} />, section: msg('Nekko Agent') },
@@ -125,11 +114,13 @@ let lastPage: SettingsGroupId = SETTINGS_GROUPS[0].id;
 
 function SettingsGroup({ id, label, children }: { id: SettingsGroupId; label?: string; children: React.ReactNode }) {
   const page = useContext(PageContext);
+  const nested = useSettingsPanels((s) => isHubPage(id) && !!s[id]);
   const title = label ?? tx(SETTINGS_GROUPS.find((g) => g.id === id)!.label);
   // Every group stays mounted, only hidden: deep links, anchors and search find it by id.
   return (
     <div id={`settings-${id}`} data-settings-group={id} className="settings-group" aria-labelledby={`settings-${id}-title`} role="region" hidden={!page.all && page.active !== id}>
-      <h2 id={`settings-${id}-title`} className="settings-group-title">{title}</h2>
+      {/* A nested page has its own title and way back (SettingsHub). */}
+      <h2 id={`settings-${id}-title`} className={nested && !page.all ? 'sr-only' : 'settings-group-title'}>{title}</h2>
       <SettingsPageId.Provider value={id}>{children}</SettingsPageId.Provider>
     </div>
   );
@@ -149,7 +140,6 @@ export function SettingsView() {
   useTexts();
   const { applyTheme, onboardingOpen, wavePreset, settings, settingsError, refreshSettings } = useStore(useShallow((s) => ({ applyTheme: s.applyTheme, onboardingOpen: s.onboardingOpen, wavePreset: s.resolvedPreset, settings: s.settings, settingsError: s.settingsError, refreshSettings: s.refreshSettings })));
   const tr = useT();
-  const agentsView = useAgentsView();
   const prevOnboardingOpen = useRef(onboardingOpen);
   const pageRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -166,8 +156,11 @@ export function SettingsView() {
     if (pageRef.current) pageRef.current.style.minHeight = ''; // keepInPlace's spare height is for the page you left.
   };
   const [searching, setSearching] = useState(false);
+  /** One of the page's own pages is open in its place. */
+  const nested = useSettingsPanels((s) => isHubPage(active) && !!s[active]);
   const goTo = (id: SettingsGroupId) => {
     setActive(id);
+    if (isHubPage(id)) useSettingsPanels.setState({ [id]: null });
     const scroller = scrollRef.current;
     if (!scroller) return;
     // While searching every page is shown, so jump to the group; otherwise its page starts at the top.
@@ -193,6 +186,7 @@ export function SettingsView() {
     setActive(group as SettingsGroupId);
     const panel = el.closest<HTMLElement>('[data-settings-panel]')?.dataset.settingsPanel;
     if (panel) openSettingsPanel(panel, group);
+    else if (isHubPage(group)) useSettingsPanels.setState({ [group]: null });
     requestAnimationFrame(() => el.scrollIntoView({ block }));
     return true;
   };
@@ -277,7 +271,7 @@ export function SettingsView() {
         <PageContext.Provider value={{ active, all: searching }}>
         <SearchingSettings.Provider value={searching}>
         <div ref={pageRef} className="settings-page" data-settings-paged={searching ? undefined : ''} data-presenter-exempt>
-          <AgentsBreadcrumb />
+          {(!nested || searching) && <AgentsBreadcrumb />}
           {settingsError && <ServiceLoadState label="settings" error={settingsError} retry={reload} />}
           <div className="min-w-0">
             <SettingsGroup id="account">
@@ -294,10 +288,7 @@ export function SettingsView() {
             </SettingsGroup>
             <SettingsGroup id="general" label={tr('settings.general')}>
               <div className="settings-panels">
-                <SettingsPanel id="notify" title={tx('Notifications')} Icon={BellIcon} line={settings.desktopNotifications !== false ? tx('On') : tx('Off')} openByDefault>
-                  <ErrorBoundary label="Notifications"><NotificationsSection settings={settings} update={update} /></ErrorBoundary>
-                </SettingsPanel>
-                <SettingsPanel id="chats-files" title={tx('Chats')} Icon={ChatIcon} line={archiveDays ? tx('Archive after {n} days', { n: archiveDays }) : tx('Never archived')}>
+                <SettingsPanel id="chats-files" title={tx('Chats')} Icon={ChatIcon} line={archiveDays ? tx('Archive after {n} days', { n: archiveDays }) : tx('Never archived')} openByDefault>
                   <SettingsSection id="chats" title={tx('Chats')}>
                     <SettingRow
                       htmlFor="chat-pane-action"
@@ -361,64 +352,11 @@ export function SettingsView() {
                 </SettingsPanel>
               </div>
             </SettingsGroup>
+            <SettingsGroup id="notifications">
+              <ErrorBoundary label="Notifications"><NotificationsPage settings={settings} update={update} active={active === 'notifications' || searching} onPhone={() => openPage('phone')} /></ErrorBoundary>
+            </SettingsGroup>
             <SettingsGroup id="customize">
-              <div className="settings-panels">
-                <SettingsPanel id="look-theme" title={tx('Theme and text')} Icon={SunIcon} line={themeName(settings)} openByDefault>
-                  <ErrorBoundary label="Appearance"><ThemeLine settings={settings} /></ErrorBoundary>
-                  <div id="settings-style">
-                    <ErrorBoundary label="Style"><StyleSection settings={settings} update={update} /></ErrorBoundary>
-                  </div>
-                </SettingsPanel>
-                <SettingsPanel id="agents-page" title={tx('Agents page')} Icon={LayoutIcon} line={agentsView === 'tabs' ? tx('Tabs') : tx('Board')}>
-                  <ErrorBoundary label="Layout"><LayoutSection /></ErrorBoundary>
-                  <SettingsSection id="agents-wall" title={tx('Agents wall')}>
-                    <WallLayoutSettings settings={settings} update={update} />
-                    <SettingRow
-                      title={tx('Auto-add new agents')}
-                      detail={tx('Add newly created top-level agents to the wall automatically.')}
-                      control={<Toggle aria-label={tx('Auto-add new agents')} on={loadWallState(localStorage, settings.commandWall).autoAdd} onChange={async (v) => {
-                        const wall = { ...loadWallState(localStorage, settings.commandWall), autoAdd: v };
-                        await update({ commandWall: toWallSetting(wall) });
-                        saveWallState(localStorage, wall);
-                      }} />}
-                    />
-                  </SettingsSection>
-                  <ErrorBoundary label="Open new agents"><OpenNewAgentsSettings /></ErrorBoundary>
-                </SettingsPanel>
-                <SettingsPanel id="in-chat" title={tx('In a chat')} Icon={ChatIcon}>
-                  <ErrorBoundary label="Message box"><ComposerStyleSection>
-                    <SettingRow title={tx('Plan display')} htmlFor="plan-display" detail={tx('Choose how much of the plan appears above the message box.')}
-                      control={<select id="plan-display" className="quiet-field" value={settings.planDisplay ?? 'balanced'} onChange={e => update({ planDisplay: e.target.value as PlanDisplay })}>
-                        {PLAN_DISPLAYS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-                      </select>} />
-                  </ComposerStyleSection></ErrorBoundary>
-                  <SettingsSection id="working-steps" title={tx('Working steps')} help={tx('The tools and reasoning behind each reply. The status line under the conversation always says what is happening now.')}>
-                    <WorkingStepsExample />
-                  </SettingsSection>
-                  <ErrorBoundary label="What shows"><WhatShowsSettings /></ErrorBoundary>
-                </SettingsPanel>
-                <SettingsPanel id="places" title={tx('Sidebar and places')} Icon={PanelLeftIcon}>
-                  <ErrorBoundary label="Sidebar"><SidebarSettings settings={settings} update={update} /></ErrorBoundary>
-                  <ErrorBoundary label="Edit layout"><EditLayoutSection /></ErrorBoundary>
-                </SettingsPanel>
-                <SettingsPanel id="motion" title={tx('Motion and fun')} Icon={SparkleIcon}>
-                  {/* The old subsection anchors. */}
-                  <div id="settings-accessibility"><AccessibilitySection settings={settings} update={update} /></div>
-                  <SettingRow
-                    title={tx('Background animation')}
-                    detailId="background-animation-hint"
-                    detail={pixelWaveFor(wavePreset)
-                      ? tx('Moving pixel dots only in empty new-agent windows. Turn off for lower power use.')
-                      : tx('Pixel dots in empty new-agent windows with Lilac, Lavender and Experimental themes. This theme has none.')}
-                    control={<Toggle aria-label={tx('Background animation')} aria-describedby="background-animation-hint" on={settings.backgroundAnimation !== false} onChange={(v) => update({ backgroundAnimation: v })} />}
-                  />
-                  <div id="settings-animations"><AnimationsSection settings={settings} update={update} /></div>
-                  <FunSection settings={settings} update={update} />
-                </SettingsPanel>
-                <SettingsPanel id="look" title={tx('Your look')} Icon={RepeatIcon}>
-                  <ErrorBoundary label="Your look"><YourLookSection /></ErrorBoundary>
-                </SettingsPanel>
-              </div>
+              <ErrorBoundary label="Look and layout"><LookPage settings={settings} update={update} wavePreset={wavePreset} /></ErrorBoundary>
             </SettingsGroup>
             <SettingsGroup id="agents">
               <div className="settings-panels">
@@ -1505,25 +1443,6 @@ export function AutomationsSection({ settings, update }: { settings: AppSettings
           {tx('minutes')}
         </span>}
       />
-    </SettingsSection>
-  );
-}
-
-export function NotificationsSection({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
-  return (
-    <SettingsSection id="notifications" title={tx('Notifications')}>
-      <SettingRow
-        title={tx('Desktop notifications')}
-        detail={tx('When a chat you are not looking at finishes, fails, or stops to ask you something. Clicking it opens that chat.')}
-        control={<Toggle aria-label={tx('Desktop notifications')} on={settings.desktopNotifications !== false} onChange={(v) => update({ desktopNotifications: v })} />}
-      />
-      {settings.desktopNotifications !== false && (
-        <SettingRow
-          title={tx('Billing notifications')}
-          detail={tx('When a payment fails or a trial is about to end. Emails are always sent. Clicking it opens Settings, Account.')}
-          control={<Toggle aria-label={tx('Billing notifications')} on={settings.billingNotifications !== false} onChange={(v) => update({ billingNotifications: v })} />}
-        />
-      )}
     </SettingsSection>
   );
 }

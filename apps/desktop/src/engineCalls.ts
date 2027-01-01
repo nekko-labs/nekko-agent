@@ -155,6 +155,14 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     machineSpeedEstimates: (query) => call(IpcChannels.machineSpeedEstimates, query),
 
     fleetActivity: () => call(IpcChannels.activityState),
+    fleetAllocationSupported: async () => {
+      try { await call(IpcChannels.fleetAllocation); return true; }
+      catch (error) {
+        if (String(error).includes('unknown channel fleet:allocation')) return false;
+        throw error;
+      }
+    },
+    fleetSetAllocation: (change) => call(IpcChannels.fleetSetAllocation, change),
     getSystemStats: () => call(IpcChannels.systemStats),
     serversList: () => call(IpcChannels.serversList),
     simulatorsState: () => call(IpcChannels.simulatorsState),
@@ -171,7 +179,9 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     markReplyViewed: (id, reply) => call(IpcChannels.sessionSetOptions, id, { reviewedReply: reply }),
     // The daemon honors this opt-in only on the desktop window's socket.
     listSessionSummaries: (review) => call(IpcChannels.sessionsSummaries, review ?? null, true),
-    createSession: (workspaceId) => call(IpcChannels.sessionCreate, workspaceId),
+    createSession: (workspaceId, expectedProfile) => expectedProfile
+      ? call(IpcChannels.sessionCreate, workspaceId, { expectedProfile })
+      : call(IpcChannels.sessionCreate, workspaceId),
 
     getSessionPage: (id, before, limit) => call(IpcChannels.sessionPage, id, before ?? null, ...(limit ? [limit] : [])),
     readToolOutput: (id, messageId, offset) => call(IpcChannels.sessionToolOutput, id, messageId, offset),

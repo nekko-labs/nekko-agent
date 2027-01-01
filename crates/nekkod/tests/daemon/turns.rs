@@ -1394,6 +1394,35 @@ async fn a_daemon_turn_parks_approvals_and_answers_them_itself() {
     assert_ne!(status, 200);
 }
 
+/// A chat another program started is on no list, so its question says so to
+/// whoever passes it on (#5990), and its own caller still reads and answers it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_in_an_api_run_says_the_chat_is_not_listed() {
+    let session = json!({
+        "id": "s_api", "title": "Named", "mode": "yolo", "workspaceId": "w1", "messages": [], "createdAt": 1,
+        "updatedAt": 1, "apiCreated": true
+    });
+    let rig = turn_rig("api-question", session);
+    let model = scripted_model(vec![
+        call_tool("c_q", "ask_user", json!({ "questions": [{ "question": "Go on?", "options": ["Yes", "No"] }] })),
+        say_text("done"),
+    ])
+    .await;
+    let spec = turn_spec(&rig, &model, "turn_api", "s_api", json!({}));
+    post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    wait_pending(rig.d.port, "s_api", "question", "c_q").await;
+    let (_, pending) = post(rig.d.port, "chat:pending", json!([]), Some(TOKEN)).await;
+    assert_eq!(pending["s_api"]["apiCreated"], true, "{pending}");
+    // No list has the chat, so what it waits on says its name (#6333).
+    assert_eq!(pending["s_api"]["title"], "Named", "{pending}");
+    let answers = json!([{ "questionId": "q1", "labels": ["Yes"] }]);
+    post(rig.d.port, "chat:answer", json!(["s_api", "c_q", answers]), Some(TOKEN)).await;
+    let (events, end) = turn_record(&rig, "turn_api", "s_api").await;
+    assert_eq!(end["stop"], "complete", "{end}");
+    let question = events.iter().find(|e| e.to_string().contains(r#""type":"question""#)).expect("a question");
+    assert!(question.to_string().contains(r#""apiCreated":true"#), "{question}");
+}
+
 /// A command that controls another Mac app waits for the person in the chat,
 /// even in No restrictions, and macOS is asked only after a yes. The command
 /// never reaches the real `osascript` (`false &&`).
@@ -3044,6 +3073,7 @@ async fn two_new_chats_on_a_local_model_share_their_request_prefix() {
         "spawn_agent",
         "agent_watch",
         "set_chat_title",
+        "propose_automation",
     ];
     assert!(nb[own..].iter().all(|n| per_chat.contains(&n.as_str()) || n == "complete_session"), "{nb:?}\n{nc:?}");
     assert!(own > nb.iter().rposition(|n| n.starts_with("mcp__")).unwrap(), "the MCP tools are shared");
@@ -3624,8 +3654,6 @@ async fn a_photo_waits_for_the_file_its_local_model_needs_to_see() {
 async fn a_drafted_change_copies_no_stored_value_into_the_chat() {
     let chat = json!({ "id": "s_change", "title": "New chat", "workspaceId": "w1", "mode": "yolo", "messages": [], "createdAt": 1, "updatedAt": 1 });
     let rig = turn_rig("draft-change", chat);
-    let on = json!([{ "experimental": { "newAutomations": true } }]);
-    assert_eq!(post(rig.d.port, "settings:update", on, Some(TOKEN)).await.0, 200);
     let made_up = ["QmadeUpHook7", "madeUpTok3nValue99", "madeUpPassw0rd"];
     let steps = json!([
         { "id": "hook", "name": "Tell", "kind": "action", "run": "webhook.post", "params": { "url": format!("https://hooks.example.com/in/{}", made_up[0]) } },
@@ -3662,7 +3690,7 @@ async fn a_drafted_change_copies_no_stored_value_into_the_chat() {
 }
 
 /// #5816: a run stopped and the person asks Nekko to look. The chat can read
-/// and propose a change to that automation, with no switch on; it can run
+/// and propose a change to that automation; it can run
 /// nothing, and what the run said cannot talk it into more.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
@@ -3715,7 +3743,7 @@ async fn looking_into_a_stopped_automation_only_reads_and_proposes() {
 
 /// #5804: the agent drafts an automation. The chat keeps the draft for its
 /// card, the model reads only words, and nothing is saved, turned on or run.
-/// With the switch off, or in a turn nobody started, there is no such tool.
+/// In a turn nobody started there is no such tool.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_drafted_automation_is_shown_and_never_saved() {
     let session = |id: &str| json!({ "id": id, "title": "New chat", "workspaceId": "w1", "mode": "yolo", "messages": [], "createdAt": 1, "updatedAt": 1 });
@@ -3725,8 +3753,6 @@ async fn a_drafted_automation_is_shown_and_never_saved() {
         "steps": [{ "name": "Read", "do": "Say who is waiting." }],
     });
     let model = scripted_model(vec![
-        call_tool("c_off", "propose_automation", draft.clone()),
-        say_text("no tool"),
         call_tool("c_ask", "propose_automation", json!({ "start": "daily", "steps": "Say hi." })),
         call_tool("c_on", "propose_automation", draft.clone()),
         say_text("done"),
@@ -3753,20 +3779,13 @@ async fn a_drafted_automation_is_shown_and_never_saved() {
         messages.into_iter().filter(|m| m["role"] == "tool").map(|m| m["toolResult"].clone()).collect()
     };
 
-    turn("turn_off", json!({})).await;
-    assert!(!offered(), "offered with the switch off");
-    assert_eq!(results()[0]["isError"], true);
-
-    let on = json!([{ "experimental": { "newAutomations": true } }]);
-    let (status, body) = post(rig.d.port, "settings:update", on, Some(TOKEN)).await;
-    assert_eq!(status, 200, "{body}");
     turn("turn_on", json!({})).await;
     assert!(offered());
     let all = results();
-    assert!(all[1]["output"].as_str().unwrap().contains("at what time of day"), "{}", all[1]);
-    assert!(all[1].get("automation").is_none(), "an unfinished draft has no card");
-    let card = &all[2]["automation"];
-    assert_eq!(card["kind"], "new", "{}", all[2]);
+    assert!(all[0]["output"].as_str().unwrap().contains("at what time of day"), "{}", all[0]);
+    assert!(all[0].get("automation").is_none(), "an unfinished draft has no card");
+    let card = &all[1]["automation"];
+    assert_eq!(card["kind"], "new", "{}", all[1]);
     assert_eq!(card["draft"]["triggers"][0]["cron"], "0 8 * * 1-5");
     assert_eq!(card["draft"]["chat"], json!({}), "its runs never land in, or limit, this chat");
     assert!(card["draft"].get("enabled").is_none());
@@ -3775,7 +3794,7 @@ async fn a_drafted_automation_is_shown_and_never_saved() {
 
     turn("turn_alone", json!({ "unattended": true })).await;
     assert!(!offered(), "offered with nobody there");
-    assert!(results()[3].get("automation").is_none());
+    assert!(results()[2].get("automation").is_none());
 
     let (_, list) = post(rig.d.port, "workflows:list", json!([]), Some(TOKEN)).await;
     assert_eq!(list, json!({ "workflows": [], "runs": [] }));

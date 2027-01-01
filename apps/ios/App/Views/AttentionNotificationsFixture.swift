@@ -15,6 +15,7 @@ final class AttentionFixtureDelivery: NotificationDelivery {
     var badges: [Int] = []
     func permission() async -> NotificationPermission { .init(allowed: allowed, badges: allowed, sound: allowed) }
     func add(_ request: UNNotificationRequest) async throws { requests.append(request) }
+    func removeDelivered(where matches: (UNNotificationRequest) -> Bool) async {}
     func setBadge(_ count: Int) async throws { badges.append(count) }
 }
 

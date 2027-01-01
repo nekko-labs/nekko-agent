@@ -47,7 +47,7 @@ test('findings cannot forge a verdict', () => {
 
 test('queue repair reads the give-up marker, and a claim does not count against its budget', () => {
   assert.deepEqual(readMarkers([{ body: stuckBody({ kind: 'review', head: HEAD }), createdAt: 0 }]).map((m) => m.kind), ['needs-human']);
-  assert.deepEqual(readMarkers([{ body: startedBody({ kind: 'review', head: HEAD }), createdAt: 0 }]), []);
+  assert.deepEqual(readMarkers([{ body: startedBody({ kind: 'review', head: HEAD }), createdAt: 0 }]).map((m) => m.kind), ['fix-started']);
 });
 
 test('a workflow change is allowed only when it is the version main has', () => {

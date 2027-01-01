@@ -245,11 +245,11 @@ final class AutomationMapTests: XCTestCase {
         shot(app, "24-many-open")
     }
 
-    func testWithTheSwitchOffTheScreenIsAsItWas() {
-        let app = launch(["-uiTestAutomationMapOff"])
-        XCTAssertTrue(has(app, "Workflows").waitForExistence(timeout: 15) || has(app, "Tasks").waitForExistence(timeout: 5))
-        XCTAssertFalse(app.descendants(matching: .any)["map.screen"].exists)
-        shot(app, "25-switch-off")
+    func testAnOlderComputerStillShowsTheMapAndSaysToUpdate() {
+        let app = launch(["-uiTestAutomationMapOlder"])
+        XCTAssertTrue(row(app, "Monthly report").waitForExistence(timeout: 15))
+        XCTAssertTrue(has(app, "Update Nekko Agent on").exists)
+        shot(app, "25-older-computer")
     }
 
     /// The whole way through once, as recorded for the pull request: the list, the rail, one opened, a stop, a draft, Keep.
@@ -369,6 +369,69 @@ final class AutomationMapTests: XCTestCase {
         openRow(app, "Send the monthly invoice")
         XCTAssertTrue(has(app, "2 things to connect").waitForExistence(timeout: 10))
         shot(app, "36-needs-largest-text")
+    }
+
+    /// Fleet's Allocation (#6197): where the next task goes, a computer opened in place, a change, and who goes first.
+    func testAllocationShowsWhereWorkGoesAndChangesAComputersPart() {
+        let app = launch(["-uiTestAutomationMapFleet"])
+        let chip = app.descendants(matching: .any)["map.filter.allocation"].firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 15))
+        chip.tap()
+        XCTAssertTrue(has(app, "Next to GPU tower").waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["map.input"].exists, "the message box is about automations")
+        shot(app, "50-allocation")
+        app.buttons["alloc.computer.tower"].tap()
+        XCTAssertTrue(app.buttons["alloc.when.off"].waitForExistence(timeout: 5))
+        sleep(1)
+        shot(app, "51-allocation-computer")
+        app.buttons["alloc.when.off"].tap()
+        XCTAssertTrue(has(app, "No computer takes these").waitForExistence(timeout: 5), "the only one for heavy tasks takes none now")
+        app.buttons["alloc.when.hours"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["alloc.day.1"].firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
+        shot(app, "52-allocation-hours")
+        app.swipeUp(); app.swipeUp()
+        app.buttons["alloc.first.Dedicated"].tap()
+        XCTAssertTrue(app.buttons["alloc.balanced"].waitForExistence(timeout: 5))
+        shot(app, "53-allocation-first")
+        app.swipeDown(); app.swipeDown(); app.swipeDown()
+        app.descendants(matching: .any)["map.filter.needs"].firstMatch.tap()
+        XCTAssertTrue(row(app, "Monthly report").waitForExistence(timeout: 5), "a filter goes back to the rows")
+    }
+
+    func testARefusedAllocationSaysWhyAndShowsWhatIsSaved() {
+        let app = launch(["-uiTestAutomationMapFleet", "-uiTestAutomationMapFleetRefused"])
+        let chip = app.descendants(matching: .any)["map.filter.allocation"].firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 15))
+        chip.tap()
+        app.buttons["alloc.computer.here"].tap()
+        XCTAssertTrue(app.buttons["alloc.largest.Heavy"].waitForExistence(timeout: 5))
+        app.buttons["alloc.largest.Heavy"].tap()
+        XCTAssertTrue(has(app, "turned off on Studio Mac").waitForExistence(timeout: 5))
+        XCTAssertTrue(has(app, "turned off on Studio Mac").isHittable)
+        XCTAssertTrue(app.buttons["alloc.largest.Standard"].isSelected)
+        shot(app, "56-allocation-refused")
+    }
+
+    func testAllocationAtTheLargestText() {
+        let app = launch(["-uiTestAutomationMapFleet", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let chip = app.descendants(matching: .any)["map.filter.allocation"].firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 15))
+        chip.tap()
+        XCTAssertTrue(has(app, "Where the next task goes").waitForExistence(timeout: 5))
+        shot(app, "54-allocation-largest")
+        let tower = app.buttons["alloc.computer.tower"]
+        for _ in 0..<4 where !tower.isHittable { app.swipeUp() }
+        tower.tap()
+        app.swipeUp()
+        shot(app, "55-allocation-largest-open")
+    }
+
+    /// With Fleet off on the computer, or an older one, there is nothing to open.
+    func testNoAllocationWhereThereIsNone() {
+        let app = launch()
+        XCTAssertTrue(row(app, "Monthly report").waitForExistence(timeout: 15))
+        XCTAssertFalse(app.descendants(matching: .any)["map.filter.allocation"].exists)
     }
 
     /// An iPad, both ways up: the list and what is open stand side by side, and every step is there in full without a tap.

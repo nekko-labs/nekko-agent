@@ -61,6 +61,8 @@ final class AppModel {
     /// The repeating Nekko Cloud sync that keeps the account's computers current.
     private var reachSync: Task<Void, Never>?
     private var foreground = true
+    /// Computers whose needs-you notification was not compared with what waits since the app was opened.
+    private var uncheckedWaits: Set<String> = []
     var backgroundReturn = BackgroundReturn()
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
@@ -98,6 +100,8 @@ final class AppModel {
     var openLibrary = false
     /// `nekko-agent://new` (the Control Center control): open New chat once.
     var newChatRequested = false
+    /// The Side button could not start Talk; show New chat or pairing guidance once.
+    var sideButtonFallbackRequested = false
     enum ComposerEntry { case text, photos }
     /// One-shot intent on the existing new-chat route; never a second draft.
     var composerEntry: ComposerEntry?
@@ -331,7 +335,10 @@ final class AppModel {
         // Out of sight only: in the app, the Automations list shows it.
         store.onAutomationWaiting = { [weak self] computerId in
             guard let self, !self.foreground, self.prefs.wants(.needsYou) else { return }
-            Task { await self.notifier.postWaiting(self.store.waitingAutomations(on: computerId), computerId: computerId) }
+            Task {
+                let runs = await self.store.waitingAutomations(on: computerId)
+                self.notifier.postWaiting(runs, computerId: computerId, needsYouId: self.store.needsYouNotificationId(computerId))
+            }
         }
         notifier.onOpenComputer = { [weak self] id in
             guard let self else { return }
@@ -351,7 +358,8 @@ final class AppModel {
         // A mode raise the computer wants a security key or a code for (SK-6).
         store.stepUpPrompt = { [weak self] request in await self?.askStepUp(request) }
         store.pushKinds = [] // Permission is reconciled asynchronously before enrollment.
-        store.onDismiss = { tag in Task { await Notifier.dismissNeedsYou(tag: tag) } }
+        store.onAttentionRead = { [weak self] id in self?.checkWaits(on: id) }
+        store.onDismiss = { [weak self] tag in self?.notifier.answered(tag: tag) }
         WatchBridge.shared.start()
         watchWidget()
         let network = NetworkWatcher(
@@ -374,10 +382,19 @@ final class AppModel {
         }
     }
 
+    /// Once per opening: take down a needs-you notification that was answered elsewhere.
+    private func checkWaits(on id: String) {
+        guard foreground, uncheckedWaits.remove(id) != nil else { return }
+        Task {
+            guard let tags = await store.waitingTags(on: id) else { return }
+            notifier.keepWaiting(id, id: store.needsYouNotificationId(id), tags: tags)
+        }
+    }
+
     private func openChat(tag: String) -> Bool {
-        guard let chat = store.chats(on: nil).first(where: { E2E.activityTag($0.id) == tag }) else { return false }
-        store.focus(chat: chat.id)
-        openChat = chat.id
+        guard let id = store.chat(tag: tag) else { return false }
+        store.focus(chat: id)
+        openChat = id
         return true
     }
 
@@ -426,6 +443,7 @@ final class AppModel {
         backgroundReturn.activate()
         foreground = true
         notifier.clearFinished()
+        uncheckedWaits = Set(store.computers.map(\.id))
         endBackgroundTask()
         OutboxRefresh.cancel()
         if started {
@@ -775,7 +793,6 @@ final class AppModel {
     }
 
     private func onEvent(_ e: AgentEvent, computerId: String) {
-        let chat = store.chats(on: computerId).first { $0.id == e.sessionId }
         let computer = store.computers.first { $0.id == computerId }
         // Every computer's runs: the card counts the whole chat list.
         activities.onEvent(e)
@@ -788,9 +805,11 @@ final class AppModel {
             break
         }
         // Only currently listed chats and enabled kinds. Attention also reaches an unrelated foreground chat.
-        guard let kind = PushKind.of(e), (!foreground || kind == .needsYou), prefs.wants(kind), let chat else { return }
+        guard let kind = PushKind.of(e), (!foreground || kind == .needsYou), prefs.wants(kind),
+              let chat = store.chatForNotification(e.sessionId, kind: kind, on: computerId) else { return }
         notifier.post(e, chatTitle: chat.title.isEmpty ? "Chat" : chat.title, computer: computer?.name ?? "Your computer",
-                      hideContent: prefs.appLock, computerId: computerId, finishedId: store.finishedNotificationId(computerId))
+                      hideContent: prefs.appLock, computerId: computerId, finishedId: store.finishedNotificationId(computerId),
+                      needsYouId: store.needsYouNotificationId(computerId))
     }
 
     /// From a notification action or a Live Activity button: wait for the
@@ -1021,7 +1040,7 @@ final class AppModel {
     func receivedRemoteNotification(_ info: NativeNotificationInfo) {
         // Invalidate synchronously before any queued local badge write resumes.
         store.withdrawAttentionAuthority()
-        if let tag = info.dismiss { Task { await Notifier.dismissNeedsYou(tag: tag) } }
+        if let tag = info.dismiss { notifier.answered(tag: tag) }
         if started { Task { await store.reconcileAttention() } }
     }
 

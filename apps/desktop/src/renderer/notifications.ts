@@ -5,7 +5,7 @@
  */
 
 import type { AgentEvent, WorkflowsSnapshot } from '@nekko-agent/shared';
-import { decideNotification, decideRunNotice, runNoticeKey, parseWorkflowRunLink, type NotificationContext, type Notice } from '../notificationPolicy.js';
+import { AUTOMATIONS_LINK, noticeWanted, decideNotification, decideRunNotice, runNoticeKey, parseWorkflowRunLink, type NotificationContext, type Notice } from '../notificationPolicy.js';
 export { decideNotification, parseWorkflowRunLink, type NotificationContext, type Notice } from '../notificationPolicy.js';
 import { useStore } from './store.js';
 
@@ -55,6 +55,7 @@ export function startDesktopNotifications(): () => void {
     };
   };
   const post = (notice: Notice) => {
+    if (!noticeWanted(notice.kind, useStore.getState().settings)) return;
     const key = `${notice.sessionId}:${notice.kind}`;
     const now = Date.now();
     if ((recent.get(key) ?? 0) > now - DEDUPE_MS) return;
@@ -65,6 +66,7 @@ export function startDesktopNotifications(): () => void {
         window.focus();
         const run = notice.link ? parseWorkflowRunLink(notice.link) : null;
         if (run) openWorkflowRun(run);
+        else if (notice.link === AUTOMATIONS_LINK) useStore.getState().setView('workflows');
         else openNotifiedChat(notice.sessionId);
         n.close();
       };

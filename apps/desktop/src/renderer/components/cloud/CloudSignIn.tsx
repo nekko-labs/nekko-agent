@@ -531,7 +531,7 @@ function AutoHeight({ children }: { children: React.ReactNode }) {
 function SyncStep({ sync, email, onRetry, onKeyDone, onSkip }: {
   sync: SyncState | null; email: string; onRetry: () => void; onKeyDone: (confirmed: boolean) => void; onSkip: () => void;
 }) {
-  if (sync?.state === 'key') return <RecoveryKeySteps recoveryKey={sync.key} email={email} onDone={onKeyDone} inWalkthrough />;
+  if (sync?.state === 'key') return <RecoveryKeySteps recoveryKey={sync.key} email={email} onDone={onKeyDone} />;
   if (sync?.state === 'join') {
     return (
       <>

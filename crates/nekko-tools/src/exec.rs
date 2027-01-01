@@ -726,6 +726,40 @@ pub fn sanitize_for_terminal(text: &str) -> String {
     out
 }
 
+// Only dispatch argv when it round trips to exactly the command checked by
+// the host. Never replace a hardened Git command or a managed launch.
+fn checked_argv(command: &str, input: &Value) -> Option<Vec<String>> {
+    let args: Vec<String> = serde_json::from_value(input.clone()).ok()?;
+    let program = args.first()?;
+    if !matches!(program.as_str(), "gh" | "hypergate" | "git" | "node" | "cargo" | "python" | "python3") {
+        return None;
+    }
+    let mut rendered = program.clone();
+    for arg in &args[1..] {
+        if arg.chars().any(|c| c.is_control() || c == '\\' || r#""$%!`^"#.contains(c)) {
+            return None;
+        }
+        let quote = arg.is_empty() || !arg.bytes().all(|b| b.is_ascii_alphanumeric() || b"_./:=+-".contains(&b));
+        rendered.push(' ');
+        if quote {
+            rendered.push('"');
+        }
+        rendered.push_str(arg);
+        if quote {
+            rendered.push('"');
+        }
+    }
+    (rendered == command).then_some(args)
+}
+
+#[test]
+fn replay_quoted_query_and_refuse_mismatched_arguments() {
+    let args = serde_json::json!(["gh", "api", "commits?path=file&per_page=6"]);
+    assert!(checked_argv(r#"gh api "commits?path=file&per_page=6""#, &args).is_some());
+    assert!(checked_argv("git status", &args).is_none());
+    assert!(checked_argv("gh api commits?path=file&per_page=6", &args).is_none());
+}
+
 async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     let raw_command = arg(call, "command");
     let command = js::to_string(raw_command);
@@ -849,18 +883,24 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     let outcome = match raw_command {
         // `exec` validates its argument before spawning anything.
         Some(Value::String(cmd)) => {
-            ctx.runner
-                .run(RunRequest {
-                    command: hardened.as_deref().unwrap_or(cmd),
-                    cwd: &cwd,
-                    limits: ctx.limits,
-                    cancel: &ctx.cancel,
-                    on_output: &mirror,
-                    env: &env,
-                    owner: ctx.session_id.as_deref(),
-                    confine: Some(managed.as_ref().map_or(&confinement, |scope| &scope.confinement)),
-                })
-                .await
+            let req = RunRequest {
+                command: hardened.as_deref().unwrap_or(cmd),
+                cwd: &cwd,
+                limits: ctx.limits,
+                cancel: &ctx.cancel,
+                on_output: &mirror,
+                env: &env,
+                owner: ctx.session_id.as_deref(),
+                confine: Some(managed.as_ref().map_or(&confinement, |scope| &scope.confinement)),
+            };
+            if hardened.is_none()
+                && managed.is_none()
+                && let Some(argv) = arg(call, "argv").and_then(|v| checked_argv(cmd, v))
+            {
+                ctx.runner.run_structured(req, argv).await
+            } else {
+                ctx.runner.run(req).await
+            }
         }
         other => crate::bash::RunOutcome {
             failure: Some(Failure::Error(js::invalid_string_arg("command", other))),
@@ -910,6 +950,10 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
             ToolResult::ok(call, format!("{cwd_note}{}", fit(call, ctx, &output)))
         }
         None => {
+            if arg(call, "splitOutput").and_then(Value::as_bool) == Some(true) {
+                let streams = serde_json::json!({"stdout":outcome.stdout,"stderr":outcome.stderr,"exitCode":0,"note":format!("{cwd_note}{hint}")});
+                return Ok(ToolResult::ok(call, fit(call, ctx, &streams.to_string())));
+            }
             let mut output = outcome.stdout.clone();
             if !outcome.stderr.is_empty() {
                 output.push_str("\n[stderr]\n");

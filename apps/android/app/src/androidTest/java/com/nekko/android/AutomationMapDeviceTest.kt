@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
@@ -23,7 +24,9 @@ import com.nekko.android.ui.theme.NekkoTheme
 import com.nekko.protocol.Channels
 import com.nekko.protocol.Events
 import com.nekko.protocol.PairingLink
+import com.nekko.protocol.PhoneRefusal
 import com.nekko.protocol.RelayConfig
+import com.nekko.protocol.RelayException
 import com.nekko.protocol.RelayState
 import com.nekko.protocol.RelayStatus
 import com.nekko.protocol.SavedAutomations
@@ -42,6 +45,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -66,7 +70,7 @@ class AutomationMapDeviceTest {
     @Volatile private var flowUpdatedAt = 5L
     @Volatile private var many = 0
     @Volatile private var silent = false
-    @Volatile private var mapOn = true
+    @Volatile private var current = true
     @Volatile private var draftJson: String? = null
     private lateinit var repo: ComputersRepository
 
@@ -99,6 +103,46 @@ class AutomationMapDeviceTest {
         ${if (signed.isEmpty()) """"autoPaused":{"at":1,"failures":5,"since":${System.currentTimeMillis() - 5 * 86_400_000L}},""" else ""}
         "steps":[{"id":"copy","kind":"shell","name":"Copy the photos","run":"rsync -a ~/Pictures /Volumes/Backup","cwd":"~/Pictures","timeoutSec":600},{"id":"tell","kind":"prompt","name":"Say what was copied","run":"Say it."}]},
         "runs":[{"id":"r","status":"failure","startedAt":1,"steps":[{"stepId":"copy","status":"failure","attempt":1,"startedAt":1,"error":"rsync: /Volumes/Backup is not there"}]}]}"""
+
+    // Fleet's Allocation: the iPhone fixture's made-up fleet of four.
+    @Volatile private var withFleet = false
+    @Volatile private var fleetRefused = false
+    private var preference = "Balanced"
+    private val parts = mutableMapOf(
+        "here" to json("""{"tier":"Standard","when":"idle","model":"qwen3-14b"}"""),
+        "tower" to json("""{"tier":"Heavy","when":"always","model":"gpt-oss-120b"}"""),
+        "laptop" to json("""{"tier":"Quick","when":"hours","model":"gemma-4-e4b","hours":{"days":[1,2,3,4,5],"from":"18:00","to":"08:00"}}"""),
+        "spare" to json("""{"tier":"Standard","when":"idle"}"""),
+    )
+    private fun json(s: String) = WireJson.parseToJsonElement(s) as JsonObject
+    private fun JsonObject.word(k: String) = (this[k] as? JsonPrimitive)?.content.orEmpty()
+
+    private fun apply(change: JsonObject) {
+        change.word("preference").takeIf { it.isNotEmpty() }?.let { preference = it }
+        (change["hosts"] as? JsonObject).orEmpty().forEach { (id, part) ->
+            val now = JsonObject(parts.getValue(id) + (part as JsonObject))
+            parts[id] = if (now.word("when") == "hours" && "hours" !in now) JsonObject(now + ("hours" to json("""{"days":[0,1,2,3,4,5,6],"from":"18:00","to":"08:00"}"""))) else now
+        }
+    }
+
+    private fun fleet(): JsonElement {
+        val rank = listOf("Quick", "Standard", "Heavy")
+        val told = listOf(
+            listOf("here", "", "person", """["qwen3-14b","gemma-4-e4b"]"""), listOf("tower", "GPU tower", "free", """["gpt-oss-120b","qwen3-coder-30b"]"""),
+            listOf("laptop", "Travel laptop", "hours", """["gemma-4-e4b"]"""), listOf("spare", "Reception iMac", "free", """["gemma-4-e4b"]"""),
+        )
+        val computers = told.map { (id, name, live, loaded) ->
+            val c = parts.getValue(id)
+            val now = when { c.word("model").isEmpty() -> "unset"; c.word("when") == "off" -> "paused"; live == "hours" && c.word("when") != "hours" -> "free"; else -> live }
+            JsonObject(c + json("""{"id":"$id","live":"$now","loaded":$loaded,"form":"${if (id == "tower") "server" else "laptop"}"}""") + (if (name.isEmpty()) emptyMap() else mapOf("name" to JsonPrimitive(name))))
+        }
+        val sizes = rank.mapIndexed { i, s ->
+            val first = computers.filter { it.word("live") == "free" && rank.indexOf(it.word("tier")) >= i }.minByOrNull { rank.indexOf(it.word("tier")) }
+            val can = computers.count { it.word("live") !in setOf("unset", "paused") && rank.indexOf(it.word("tier")) >= i }
+            json("""{"size":"$s","first":[${first?.let { "\"${it.word("id")}\"" }.orEmpty()}],"can":$can}""")
+        }
+        return JsonObject(mapOf("preference" to JsonPrimitive(preference), "sizes" to JsonArray(sizes), "computers" to JsonArray(computers)))
+    }
 
     private fun workflows(): String {
         if (needing) return needingRows()
@@ -135,7 +179,7 @@ class AutomationMapDeviceTest {
         override fun reconnect() = Unit
         override suspend fun callWithTimeout(timeoutMs: Long, channel: String, vararg args: JsonElement) = call(channel, *args)
         override suspend fun call(channel: String, vararg args: JsonElement): JsonElement = when (channel) {
-            Channels.SETTINGS_GET -> WireJson.parseToJsonElement("""{"defaultProviderId":"anthropic","defaultModelId":"claude-opus-4-7","experimental":{"newAutomations":$mapOn}}""")
+            Channels.SETTINGS_GET -> WireJson.parseToJsonElement("""{"defaultProviderId":"anthropic","defaultModelId":"claude-opus-4-7","experimental":{"newAutomations":$current}}""")
             Channels.TASKS_LIST -> WireJson.parseToJsonElement("""[{"id":"day","title":"Daily wrap","status":"active","nextRunAt":${System.currentTimeMillis() + 86_400_000},"waitingSince":${System.currentTimeMillis() - 120_000}}]""")
             Channels.WORKFLOWS_LIST -> WireJson.parseToJsonElement(workflows())
             Channels.AUTOMATIONS_WAITING -> WireJson.parseToJsonElement("[]")
@@ -151,6 +195,12 @@ class AutomationMapDeviceTest {
                     events.emit(Events.AGENT_EVENT to WireJson.parseToJsonElement("""{"type":"tool_result","sessionId":"s1","result":{"toolCallId":"c1","output":"drafted","automation":$it}}"""))
                 }
                 JsonNull
+            }
+            Channels.FLEET_ALLOCATION -> if (withFleet) fleet() else JsonNull
+            Channels.FLEET_SET_ALLOCATION -> {
+                if (fleetRefused) throw RelayException("Not allowed from a paired phone (change-off): $channel", PhoneRefusal("change-off", channel))
+                apply(args.first() as JsonObject)
+                WireJson.parseToJsonElement("""{"saved":true}""")
             }
             else -> JsonNull
         }
@@ -205,7 +255,6 @@ class AutomationMapDeviceTest {
                 }
             }
         }
-        if (!mapOn) return
         awaitTag("map.body")
         compose.onNodeWithTag("map.switch.automations").performClick()
         if (rows) awaitTag("map.row.report")
@@ -329,13 +378,11 @@ class AutomationMapDeviceTest {
         assertTrue(signed[0], signed[0].contains("\"enabled\":true"))
     }
 
-    /** The "before": the same computer with the switch off shows the screen as it was. */
-    @Test fun withTheSwitchOffTheScreenIsAsItWas() {
-        mapOn = false
+    @Test fun anOlderComputerStillShowsTheMapAndSaysToUpdate() {
+        current = false
         open()
-        awaitTag("automations.list")
-        compose.onNodeWithTag("map.body").assertDoesNotExist()
-        shots("map-switch-off")
+        compose.onNodeWithTag("map.note").assertTextContains("Update Nekko Agent on", substring = true)
+        shots("map-older-computer")
     }
 
     /** The tour for the pull request, recorded: list, the rail, an open automation, a stop, a draft, Keep. */
@@ -418,6 +465,85 @@ class AutomationMapDeviceTest {
         compose.onNodeWithTag("map.row.report").assertExists()
         compose.onNodeWithTag("map.detail").assertExists()
         shots("map-landscape")
+    }
+
+    private fun openAllocation() {
+        withFleet = true
+        open()
+        compose.onNodeWithTag("map.switch.fleet").performClick()
+        awaitTag("map.filter.allocation")
+        compose.onNodeWithTag("map.filter.allocation").performClick()
+        awaitTag("alloc.screen")
+    }
+
+    /** Fleet's Allocation (#6197): where the next task goes, a computer opened in place, a change, and who goes first. */
+    @Test fun allocationShowsWhereWorkGoesAndChangesAComputersPart() {
+        openAllocation()
+        compose.onNodeWithTag("alloc.size.Heavy").assertTextContains("Next to GPU tower")
+        compose.onNodeWithTag("map.input").assertDoesNotExist()
+        shots("alloc")
+        compose.onNodeWithTag("alloc.computer.tower").performScrollTo().performClick()
+        compose.onNodeWithTag("alloc.when.off").performScrollTo()
+        shots("alloc-computer")
+        compose.onNodeWithTag("alloc.when.off").performClick()
+        awaitText("No computer takes these", substring = true)
+        compose.onNodeWithTag("alloc.when.hours").performScrollTo().performClick()
+        awaitTag("alloc.day.1")
+        compose.onNodeWithTag("alloc.ends").performScrollTo()
+        shots("alloc-hours")
+        compose.onNodeWithTag("alloc.starts").performClick()
+        awaitTag("alloc.time.ok")
+        shots("alloc-time")
+        compose.onNodeWithTag("alloc.time.ok").performClick()
+        compose.onNodeWithTag("alloc.first.Dedicated").performScrollTo().performClick()
+        awaitTag("alloc.balanced")
+        compose.onNodeWithTag("alloc.balanced").performScrollTo()
+        shots("alloc-first")
+        compose.onNodeWithTag("map.filter.needs").performClick()
+        awaitTag("map.pane")
+        compose.onNodeWithTag("alloc.screen").assertDoesNotExist()
+    }
+
+    @Test fun refusalStaysWhenFleetIsTurnedOff() {
+        fleetRefused = true
+        openAllocation()
+        compose.onNodeWithTag("alloc.computer.here").performScrollTo().performClick()
+        withFleet = false
+        compose.onNodeWithTag("alloc.largest.Heavy").performScrollTo().performClick()
+        awaitTag("map.pane")
+        shots("alloc-off")
+        compose.onNodeWithTag("alloc.notice").assertIsDisplayed()
+    }
+
+    @Test fun aRefusedAllocationSaysWhyAndBackLeavesIt() {
+        fleetRefused = true
+        openAllocation()
+        compose.onNodeWithTag("alloc.computer.here").performScrollTo().performClick()
+        compose.onNodeWithTag("alloc.largest.Heavy").performScrollTo().performClick()
+        awaitTag("alloc.notice")
+        compose.onNodeWithTag("alloc.largest.Standard").assertIsSelected()
+        compose.onNodeWithTag("alloc.notice").assertIsDisplayed()
+        shots("alloc-refused")
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        awaitTag("map.pane")
+        compose.onNodeWithTag("alloc.screen").assertDoesNotExist()
+    }
+
+    @Test fun allocationAtTheLargestText() {
+        fontScale.floatValue = 2f
+        openAllocation()
+        shots("alloc-largest")
+        compose.onNodeWithTag("alloc.computer.laptop").performScrollTo().performClick()
+        compose.onNodeWithTag("alloc.when.hours").performScrollTo()
+        shots("alloc-largest-open")
+    }
+
+    /** With Fleet off on the computer, or an older one, there is nothing to open. */
+    @Test fun noAllocationWhereThereIsNone() {
+        open()
+        compose.onNodeWithTag("map.switch.fleet").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("map.filter.allocation").assertDoesNotExist()
     }
 
     @Test fun aHundredRowsFoldIntoGroupsAndStaySmooth() {

@@ -1,4 +1,4 @@
-import { chatError, isChatStoreCode, type TerminalStream, type TerminalStreamHandlers } from '@nekko-agent/shared';
+import { ENGINE_LAGGED, chatError, isChatStoreCode, type TerminalStream, type TerminalStreamHandlers } from '@nekko-agent/shared';
 
 /**
  * The preload's connection to the engine: one WebSocket carrying requests,
@@ -67,6 +67,7 @@ export function createEngineSocket(getEndpoint: (operation?: string) => Promise<
   let nextId = 1;
   let socket: WebSocket | null = null;
   let open = false;
+  let recovering = false;
   let queued: string[] = [];
   let endpoint: EngineEndpoint | null = null;
   let retry = 100;
@@ -137,6 +138,8 @@ export function createEngineSocket(getEndpoint: (operation?: string) => Promise<
       clearInterval(beat);
       if (socket !== ws) return;
       open = false;
+      recovering = true;
+      listeners.get('daemon:disconnected')?.forEach((notify) => notify(undefined, undefined));
       socket = null;
       endpoint = null;
       queued = [];
@@ -157,6 +160,8 @@ export function createEngineSocket(getEndpoint: (operation?: string) => Promise<
       queued = [];
       out.forEach((f) => ws.send(f));
       sendSubscription();
+      if (recovering) listeners.get(ENGINE_LAGGED)?.forEach((notify) => notify(undefined, undefined));
+      recovering = false;
       beat = setInterval(() => {
         if (socket !== ws) return clearInterval(beat);
         if (Date.now() - heard >= deadMs) {

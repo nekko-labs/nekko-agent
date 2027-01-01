@@ -138,6 +138,10 @@ impl Profiles {
         Arc::new(Self { shared: Arc::new(shared), bound: None })
     }
 
+    pub fn is_bound(&self) -> bool {
+        self.bound.is_some()
+    }
+
     /// A view of `profile` alone, over the same stores: what a caller bound
     /// to that profile acts through. `profile` is a listed one: the callers
     /// are refused before a view is made for an id that is not (callers.rs).
