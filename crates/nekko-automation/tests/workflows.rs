@@ -1732,16 +1732,19 @@ async fn a_full_line_holds_off_only_the_polls_that_would_join_it() {
     *fake.hold.lock().unwrap() = Some(Arc::new(tokio::sync::Semaphore::new(0)));
     polled(&engine, "o/a", "pr_opened").await;
     polled(&engine, "o/b", "workflow_run_failed").await;
+    // The same event in another repo has a line of its own.
+    polled(&engine, "o/c", "pr_opened").await;
     list_page(&fake, "o/a", page(&(1..=60).collect::<Vec<_>>()));
     engine.tick_listeners().await;
     settle().await;
 
     list_page(&fake, "o/a", page(&[61]));
     list_page(&fake, "o/b", page_of("workflow_run_failed", &[7]));
+    list_page(&fake, "o/c", page(&[8]));
     engine.tick_listeners().await;
     settle().await;
     assert_eq!(polls_of(&fake, "o/a"), 1);
-    assert_eq!(commands(&fake), ["o/a 1", "o/b 7"]);
+    assert_eq!(commands(&fake), ["o/a 1", "o/b 7", "o/c 8"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

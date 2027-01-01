@@ -2926,24 +2926,18 @@ impl Workflows {
         Some(Polling { engine: self.clone(), trigger_id: tid })
     }
 
-    /// Whether a workflow this trigger's events may start already has
+    /// Whether the workflow this trigger's poll starts already has
     /// [`MAX_QUEUED`] waiting. Polling holds off then: the provider keeps what
     /// is new, where accepting it would grow the line without end.
     fn line_is_full(&self, trigger: &Value) -> bool {
-        let event = |t: &Value| str_field(t, "event").filter(|e| !e.is_empty()).map(str::to_string);
-        let shares_events = |t: &Value| {
-            str_field(t, "kind") == Some("connector")
-                && rules::trigger_enabled(t)
-                && t.get("connector") == trigger.get("connector")
-                && event(t).zip(event(trigger)).is_none_or(|(a, b)| a == b)
-        };
+        let polled = |t: &Value| rules::trigger_enabled(t) && t.get("id") == trigger.get("id");
         let list = {
             let _io = lock(&self.io);
             self.load_workflows()
         };
         list.iter()
             .filter(|wf| nekko_js::truthy(wf.get("enabled")))
-            .filter(|wf| wf.get("triggers").and_then(Value::as_array).is_some_and(|ts| ts.iter().any(shares_events)))
+            .filter(|wf| wf.get("triggers").and_then(Value::as_array).is_some_and(|ts| ts.iter().any(polled)))
             .filter_map(id_of)
             .any(|id| self.waiting(id) >= MAX_QUEUED)
     }
