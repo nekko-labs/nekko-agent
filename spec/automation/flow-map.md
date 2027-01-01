@@ -145,3 +145,5 @@ A retry after a failed first connection refreshes Allocation too. If another win
 Before routing a prompt, Fleet reads the active profile even with a healthy connection. Local and remote chat creation reject a different active profile and leave the prompt queued.
 
 When a refused edit is followed by an empty Allocation, both phones keep its explanation on Fleet above the map.
+
+A daemon that explicitly lacks shared Allocation uses this profile’s local choices. An empty reply, disabled Fleet or a failed read never authorizes local fallback.

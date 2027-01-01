@@ -1391,6 +1391,7 @@ export interface NekkoApi {
   /** CPU load + RAM use for the monitor surfaces (null if unavailable). */
   fleetActivity?(): Promise<unknown>;
   /** Lay a change over Fleet's Allocation (`fleet:setAllocation`). */
+  fleetAllocationSupported?(): Promise<boolean>;
   fleetSetAllocation?(change: import('./fleet-allocation.js').FleetAllocationChange): Promise<import('./fleet-allocation.js').FleetAllocation>;
   onFleetAllocation?(cb: (now: import('./fleet-allocation.js').FleetAllocationEvent) => void): () => void;
   getSystemStats(): Promise<import('./monitor.js').SystemStats | null>;

@@ -269,7 +269,14 @@ export async function allocationReady(placement = false): Promise<boolean> {
       void useStore.getState().refreshComputers();
       return false;
     }
-    if (!current.experimental?.fleet || !current.fleetAllocation) return false;
+    if (!current.experimental?.fleet) return false;
+    if (!current.fleetAllocation) {
+      // Only an explicit unsupported-channel response permits the legacy local choices.
+      const supported = await window.nekko.fleetAllocationSupported?.();
+      if (supported !== false || revision !== at || disconnected || settings.fleetAllocation) return false;
+      stale = false;
+      return true;
+    }
     useStore.setState({ settings: { ...settings, fleetAllocation: current.fleetAllocation } });
     useFleet.getState().follow(current.fleetAllocation);
     stale = false;

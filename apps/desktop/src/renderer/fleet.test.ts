@@ -119,6 +119,16 @@ describe('the setting every window and phone shares (#6197)', () => {
     expect(await allocationReady()).toBe(true);
     expect(useFleet.getState().preference).toBe('Balanced');
   });
+  it('uses local choices only on a confirmed older daemon', async () => {
+    useStore.setState({ settings: {} as never });
+    window.nekko.getSettings = vi.fn().mockResolvedValue({ experimental: { fleet: true } });
+    window.nekko.fleetAllocationSupported = vi.fn().mockResolvedValueOnce(true).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(false);
+    expect(await allocationReady(true)).toBe(false);
+    expect(await allocationReady(true)).toBe(false);
+    expect(await allocationReady(true)).toBe(true);
+    window.nekko.getSettings = vi.fn().mockResolvedValue({ experimental: { fleet: false } });
+    expect(await allocationReady(true)).toBe(false);
+  });
   it('leaves a prompt another window queued where it is', () => {
     const mine = JSON.parse(localStorage.getItem('fleet:p') ?? '{}');
     localStorage.setItem('fleet:p', JSON.stringify({ ...mine, queue: [{ id: 'q9', sessionId: 's9', text: 'from another window', effort: 'Quick', at: 1 }] }));
