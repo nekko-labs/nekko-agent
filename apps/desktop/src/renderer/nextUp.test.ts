@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SKILLS } from '@nekko-agent/shared';
 import type { PendingInput, SessionSummary } from '@nekko-agent/shared';
 import { canMoveTodo, composeBrief, dueWords, indentTodo, moveNote, moveTodo, needsYou, nextUpCount, outdentTodo, readNextUp, readNotebook, repeatWords, reminderWords, shiftTodo, sortAssigned, sortTodos, todoRows, unfinishedWork, waited, writeNotebook, NOTEBOOK_KEY, type AssignedItem, type Todo } from './nextUp.js';
 import { loadWallState, toWallSetting, DEFAULT_WALL_STATE } from './commandWall.js';
@@ -201,7 +202,8 @@ describe('follow-up review', () => {
     const plan = chat('plan', { agentPlan: [step], updatedAt: NOW - 12 * 86400000 });
     const offer = chat('offer', { replyFollowUps: [{ kind: 'suggestion', text: 'Optional check' }] });
     const rows = unfinishedWork([plan, offer, chat('done', { agentPlan: [{ ...step, status: 'skipped' }], prUrls: ['https://example.com/pr/1'] }),
-      { ...offer, id: 'archived', archivedAt: NOW }, { ...plan, id: 'watch', activeWatchCount: 1 }, { ...offer, id: 'child', parentSessionId: 'plan' }], new Set(), [], NOW);
+      { ...offer, id: 'archived', archivedAt: NOW }, { ...plan, id: 'watch', activeWatchCount: 1 }, { ...offer, id: 'child', parentSessionId: 'plan' },
+      { ...offer, id: 'review', firstUserText: SKILLS.find((k) => k.id === 'unfinished')!.template.slice(0, 2000) }], new Set(), [], NOW);
     expect(rows.map((r) => [r.sessionId, r.steps, r.suggestions])).toEqual([['offer', [], ['Optional check']], ['plan', ['Open PR'], []]]);
   });
 });
