@@ -6,10 +6,11 @@
 //! `packages/host/src/engine/server.ts` as it runs under the engine daemon,
 //! held to it by `tests/golden/server.json`.
 
-use crate::capacity::{FitRequest, Hardware, PlanOptions, compute_fit};
+use crate::capacity::{self, FitRequest, Hardware, LaunchShape, PlanOptions, compute_fit};
 use crate::launch::{
-    Companions, build_args, diffusion_args, explain_load_error, flyx_args, is_missing_dll_exit, lora_args,
-    missing_dll_message, mlx_args, mlx_dflash2_args, output_ceiling, resolve_companions, unsupported_load_reason,
+    Companions, bloomery_args, build_args, diffusion_args, effective_kv_for, explain_load_error, explicit_whole_on_gpu,
+    flyx_args, is_missing_dll_exit, lora_args, missing_dll_message, mlx_args, mlx_dflash2_args, output_ceiling,
+    resolve_companions, unsupported_load_reason,
 };
 use crate::library::{
     default_context_tokens, dependent_weights, gguf_is_dependent_now, model_facts_for, validate_lora_pair,
@@ -27,6 +28,11 @@ use std::time::Duration;
 /// falls back to llama.cpp even when flyx is the preferred GGUF runtime.
 /// Source: flyx docs/models.md at v0.2.3.
 const FLYX_GGUF_ARCHES: &[&str] = &["qwen35", "qwen3", "qwen4exp", "inkling2_loop"];
+
+/// Shared by setup and the loader so the picker doesn't offer a fallback as a native load.
+pub fn flyx_reads_gguf(model: &Value) -> bool {
+    model.get("architecture").and_then(Value::as_str).is_some_and(|a| FLYX_GGUF_ARCHES.contains(&a))
+}
 
 /// A cold start of a large model off a slow disk is genuinely slow.
 const LOAD_BUDGET_SECS: u64 = 600;
@@ -102,10 +108,15 @@ pub trait Env: Send + Sync {
     fn basalt_paths(&self) -> Option<(String, String, String)> {
         None
     }
-    /// The user-preferred GGUF runtime when it overrides llama.cpp: `Some("flyx")` when
-    /// the setting names flyx and flyx is installed; `None` otherwise (use llama.cpp).
+    /// The user-preferred GGUF runtime when it overrides llama.cpp: `Some("flyx")` or
+    /// `Some("bloomery")` when the engine in use is that one and it is installed;
+    /// `None` otherwise (use llama.cpp).
     fn preferred_gguf_runtime(&self) -> BoxFuture<Option<String>> {
         Box::pin(async { None })
+    }
+    /// The folder Bloomery keeps its caches in (`BLOOMERY_CACHE`), inside its own install.
+    fn bloomery_cache_dir(&self) -> Option<String> {
+        None
     }
     /// Free bytes on the disk that holds `dir`.
     fn disk_free(&self, dir: &str) -> Option<f64> {
@@ -121,6 +132,12 @@ pub trait Env: Send + Sync {
     fn clock(&self) -> String;
     /// The engine started serving at this address (the daemon keeps a provider entry pointing at it).
     fn on_serving(&self, base_url: String) -> BoxFuture<()>;
+    /// What one process holds in graphics memory, `(dedicated, shared)` bytes,
+    /// summed over the adapters: Windows' GPU Process Memory counters. Shared
+    /// is system memory the driver maps for the GPU. `None` where nothing reads it.
+    fn gpu_process_memory(&self, _pid: u32) -> BoxFuture<Option<(f64, f64)>> {
+        Box::pin(async { None })
+    }
 }
 
 /// The share of a llama.cpp model's layers on the GPU under these params.
@@ -218,6 +235,9 @@ struct Child {
     gpu_layers: Option<Value>,
     loaded_on: Option<&'static str>,
     active_requests: f64,
+    /// What the load changed or found that the person should know: a context
+    /// capped to fit the GPU, or a load the driver spilled into system memory.
+    warning: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -244,6 +264,13 @@ struct VramFill {
 /// Overload protection's default floor: a load stops before less than this
 /// is left free, so the machine stays usable (`overloadReserveMB`).
 const OVERLOAD_RESERVE_MB: f64 = 500.0;
+// Machine safety is independent of the optional graphics reserve. An isolated
+// test daemon can share Windows commit with another daemon's resident models.
+const SYSTEM_FLOOR: f64 = 1024.0 * 1024.0 * 1024.0;
+
+fn critical(left: Option<f64>) -> bool {
+    left.is_some_and(|n| n < SYSTEM_FLOOR)
+}
 /// What a load must have taken before a shortage is put down to it: memory
 /// that was already short when it began is someone else's doing.
 const OVERLOAD_BLAME_BYTES: f64 = 128.0 * 1024.0 * 1024.0;
@@ -256,6 +283,14 @@ pub fn overloaded(reserve: f64, before: Option<f64>, now: Option<f64>) -> bool {
         (Some(before), Some(now)) => now < reserve && before - now >= OVERLOAD_BLAME_BYTES,
         _ => false,
     }
+}
+
+/// Whether overload protection watches the card's memory while `runtime`
+/// loads. Bloomery fills the card on purpose: it measures the free memory
+/// itself, places experts to fit it with its own reserve, and refuses (exit
+/// 80 or 81) when the card cannot take them. System memory is still watched.
+pub fn guards_graphics_memory(runtime: &str) -> bool {
+    runtime != "bloomery"
 }
 
 /// Which memory ran short, for the sentence that says so.
@@ -292,6 +327,76 @@ fn mb(bytes: f64) -> String {
     if mb >= 1024.0 { format!("{:.1} GB", mb / 1024.0) } else { format!("{mb:.0} MB") }
 }
 
+/// "262,144".
+fn grouped(n: f64) -> String {
+    let digits = format!("{:.0}", n.max(0.0));
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The launch the fit guard sizes, read back from the `llama-server` command line.
+fn launch_shape(args: &[String], params: &Value, companions: &Companions, backend: Option<&str>) -> LaunchShape {
+    let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1));
+    let number = |flag: &str| value(flag).and_then(|v| v.parse::<f64>().ok());
+    LaunchShape {
+        context_tokens: number("--ctx-size").unwrap_or(0.0),
+        parallel_slots: number("--parallel").unwrap_or(1.0),
+        kv_cache_dtype: effective_kv_for(params, backend),
+        ubatch: number("--ubatch-size").unwrap_or(0.0),
+        projector_bytes: companions
+            .mmproj
+            .as_ref()
+            .and_then(|p| std::fs::metadata(p).ok())
+            .map_or(0.0, |m| m.len() as f64),
+        mtp: value("--spec-type").is_some_and(|v| v.contains("draft-mtp")),
+    }
+}
+
+/// What a load whose context was capped to fit the GPU says.
+fn capped_message(asked: f64, ctx: f64, need: f64, free: f64, f16: bool) -> String {
+    let mut s = format!(
+        "Its context is {} tokens, not the {} its settings ask for: that needs about {} of graphics memory and {} is free, and on Windows the rest would spill into system memory and run several times slower.",
+        grouped(ctx),
+        grouped(asked),
+        mb(need),
+        mb(free),
+    );
+    if f16 {
+        s.push_str(" A q8_0 KV cache holds about twice the context in the same memory.");
+    }
+    s
+}
+
+/// Shared GPU memory a process may hold without having spilled: llama.cpp
+/// pins host buffers, which Windows counts as shared. A healthy Qwen4-35B-A3B
+/// load at 262,144 tokens held 1.14 GiB of it with the card's memory to spare;
+/// the spilled one at 542,720 held 7.5 GB with the card full (#4759).
+const SPILL_SHARED_BYTES: f64 = 1.5 * 1024.0 * 1024.0 * 1024.0;
+/// The driver only falls back to system memory once dedicated memory runs
+/// out: less than this free on the card after the load reads as full.
+const SPILL_FULL_FREE_BYTES: f64 = 1024.0 * 1024.0 * 1024.0;
+
+/// Whether a load spilled into system memory: more shared GPU memory than
+/// pinned buffers explain, with the card full (or no reading of it).
+pub fn spilled(shared: f64, free_after: Option<f64>) -> bool {
+    shared > SPILL_SHARED_BYTES && free_after.is_none_or(|f| f < SPILL_FULL_FREE_BYTES)
+}
+
+/// What a load the driver spilled into system memory says, and the fix.
+fn spill_message(name: &str, shared: f64, f16: bool) -> String {
+    format!(
+        "{name} did not fit in graphics memory: Windows put {} of it in shared system memory, which runs several times slower. Lower its context{} and load it again.",
+        mb(shared),
+        if f16 { " or use a q8_0 KV cache" } else { "" }
+    )
+}
+
 #[derive(Default)]
 struct State {
     /// Insertion order, as the TS `Map` keeps it.
@@ -306,6 +411,10 @@ struct State {
     /// Each model's last few successful loads, oldest first. They outlive the
     /// unload: how long a model takes to come back is what a preload needs.
     load_times: Vec<(String, Vec<LoadTime>)>,
+    /// Model files Bloomery refused as unsupported (no server of its own reads
+    /// their architecture). They load on llama.cpp from then on, without
+    /// asking Bloomery again, until the daemon restarts.
+    bloomery_refused: HashSet<String>,
 }
 
 /// How many loads per model `load_times` keeps.
@@ -361,7 +470,7 @@ fn js_eq(a: Option<&Value>, b: Option<&Value>) -> bool {
 
 /// A reload with the same settings is not a reload (`sameParams`).
 fn same_params(a: &Value, b: &Value) -> bool {
-    const KEYS: [&str; 23] = [
+    const KEYS: [&str; 24] = [
         "contextTokens",
         "gpuLayers",
         "kvCacheDtype",
@@ -385,6 +494,7 @@ fn same_params(a: &Value, b: &Value) -> bool {
         "lazyTables",
         "threadsBatch",
         "airllmCompression",
+        "engine",
     ];
     let diffusion = |v: &Value| nekko_js::stringify(v.get("diffusion").filter(|d| !d.is_null()).unwrap_or(&json!({})));
     KEYS.iter().all(|k| js_eq(a.get(*k), b.get(*k))) && diffusion(a) == diffusion(b)
@@ -455,6 +565,30 @@ pub fn model_row(model: &Value, loaded: bool) -> Value {
         m.insert("location".into(), json!(label));
     }
     m.insert("modality".into(), model.get("modality").filter(|v| !v.is_null()).cloned().unwrap_or(json!("chat")));
+    // What the model loads with when a chat picks it: the saved load settings
+    // that matter at pick time. A draft is only ever picked as a base's
+    // configuration, so a picker shows the pairing on the base's row and the
+    // draft's own row reads as the model it configures.
+    if let Some(preset) = model.get("preset").filter(|p| !p.is_null()) {
+        let mut cfg = Map::new();
+        for (k, from) in [
+            ("contextTokens", "contextTokens"),
+            ("gpuLayers", "gpuLayers"),
+            ("kvCacheDtype", "kvCacheDtype"),
+            ("parallelSlots", "parallelSlots"),
+            ("draftModelId", "draftModelId"),
+        ] {
+            if let Some(v) = preset.get(from).filter(|v| !v.is_null()) {
+                cfg.insert(k.into(), v.clone());
+            }
+        }
+        if preset.get("speculative") == Some(&Value::Bool(false)) {
+            cfg.insert("speculative".into(), json!(false));
+        }
+        if !cfg.is_empty() {
+            m.insert("config".into(), Value::Object(cfg));
+        }
+    }
     if let Some(inputs) = input_modalities(model) {
         m.insert("input_modalities".into(), inputs);
     }
@@ -507,11 +641,15 @@ pub const LAN_NEEDS_KEY: &str = "Set an API key before making the engine reachab
 pub fn serve_config(s: &Value) -> Result<Value, String> {
     // Settings > Connections can keep the server on this computer.
     let lan = s.get("bind").and_then(Value::as_str) == Some("lan") && nekko_net::allowed("model-server-lan");
+    if !lan {
+        nekko_net::ask::unwant("model-server-lan");
+    }
     let key = s.get("apiKey").and_then(Value::as_str).map(nekko_js::trim).filter(|k| !k.is_empty());
     if lan && key.is_none() {
         return Err(LAN_NEEDS_KEY.to_string());
     }
-    let host = if lan { "0.0.0.0" } else { "127.0.0.1" };
+    // This computer only until the person has said to go on to Windows' question.
+    let host = if lan && !nekko_net::ask::wait_for_ok("model-server-lan") { "0.0.0.0" } else { "127.0.0.1" };
     let mut cfg = Map::new();
     cfg.insert("port".into(), s.get("port").cloned().unwrap_or(Value::Null));
     cfg.insert("host".into(), json!(host));
@@ -602,9 +740,9 @@ impl ModelServer {
             self.env.on_serving(format!("http://127.0.0.1:{}/v1", text(self.env.settings().get("port")))).await;
             return reply(true, "The engine is already running.");
         }
-        // Any managed engine is enough to listen: flyx or Basalt alone need no llama.cpp.
+        // Any managed engine is enough to listen: flyx, Bloomery or Basalt alone need no llama.cpp.
         let mut bin = None;
-        for runtime in ["llama", "diffusion", "flyx", "basalt"] {
+        for runtime in ["llama", "diffusion", "flyx", "bloomery", "basalt"] {
             if bin.is_none() {
                 bin = self.env.bin(runtime).await;
             }
@@ -739,6 +877,7 @@ impl ModelServer {
                 gpu_layers: gpu,
                 loaded_on: on,
                 active_requests: nekko_js::to_number(c.get("activeRequests")),
+                warning: None,
             };
             upsert(&mut self.state.lock().unwrap().children, &id, child);
             self.say(format!("{id} was still loaded; carrying on with it."));
@@ -905,14 +1044,31 @@ impl ModelServer {
         // flyx runs a GGUF when the person chose it as the chat engine or the
         // load's run option names it, and only for the architectures it reads.
         let run_option = run_option_combo(&params);
-        let wants_flyx = run_option.is_some_and(|c| c.engine == "flyx")
-            || self.env.preferred_gguf_runtime().await.as_deref() == Some("flyx");
-        let flyx_reads =
-            model.get("architecture").and_then(Value::as_str).is_some_and(|a| FLYX_GGUF_ARCHES.contains(&a));
+        // The model's own engine choice (its saved setup) wins over the run option and the global one.
+        let own_engine = params.get("engine").and_then(Value::as_str);
+        let preferred = match own_engine {
+            Some(_) => None,
+            None => self.env.preferred_gguf_runtime().await,
+        };
+        let requested = requested_gguf_runtime(&params, preferred.as_deref());
+        let wants_flyx = requested == "flyx";
+        let flyx_reads = flyx_reads_gguf(&model);
         if wants_flyx && !flyx_reads && !image && !mlx && !airllm && !basalt {
             self.say(format!("{id}: flyx does not read this GGUF architecture; loading on llama.cpp."));
         }
         let prefer_flyx = !image && !mlx && !airllm && !basalt && dflash2.is_none() && wants_flyx && flyx_reads;
+        // Bloomery runs a GGUF when it is the engine in use or this model's own
+        // engine. It decides for itself which files it serves: a file it
+        // refused as unsupported loads on llama.cpp (see the spawn below).
+        let gguf = !image && !mlx && !airllm && !basalt && dflash2.is_none();
+        let wants_bloomery = gguf && requested == "bloomery";
+        let bloomery_refused = wants_bloomery && self.state.lock().unwrap().bloomery_refused.contains(&target_path);
+        if bloomery_refused {
+            self.say(format!("{id}: Bloomery does not serve this file; loading on llama.cpp."));
+        } else if wants_bloomery && adapter_path.is_some() {
+            self.say(format!("{id}: Bloomery takes no LoRA adapter; loading on llama.cpp."));
+        }
+        let prefer_bloomery = wants_bloomery && !bloomery_refused && adapter_path.is_none();
         // A drafter goes on flyx only when the load asks for it: the run
         // option's combo or an explicit draft model. Otherwise flyx runs its
         // own default (the GGUF's MTP layer plus prompt lookup).
@@ -937,6 +1093,8 @@ impl ModelServer {
             "basalt"
         } else if prefer_flyx {
             "flyx"
+        } else if prefer_bloomery {
+            "bloomery"
         } else {
             "llama"
         };
@@ -960,6 +1118,8 @@ impl ModelServer {
                 "Basalt runs this pack and is not installed. Install it from Engines (it needs an NVIDIA RTX 50 series card).".to_string()
             } else if prefer_flyx {
                 "Install flyx from Model Server to run this GGUF model.".to_string()
+            } else if prefer_bloomery {
+                "Install Bloomery from Engines to run this GGUF model on it.".to_string()
             } else {
                 "No engine is installed.".to_string()
             };
@@ -971,9 +1131,11 @@ impl ModelServer {
             return reply(false, reason);
         }
         // What this engine makes of the file: the verdict the library rows carry too.
+        // Bloomery reads the file itself and refuses what it cannot serve.
         if !image
             && !mlx
             && !basalt
+            && !prefer_bloomery
             && let Some(check) = load_check(&model, &in_use)
         {
             if check.level == Level::Blocked {
@@ -1076,7 +1238,15 @@ impl ModelServer {
         // when the load names no draft and the head fits beside it (twice its
         // size: its weights and its own context).
         let mut default_head = None;
-        if !image && !mlx && !airllm && !basalt && !prefer_flyx && adapter_path.is_none() && draft_id.is_none() {
+        if !image
+            && !mlx
+            && !airllm
+            && !basalt
+            && !prefer_flyx
+            && !prefer_bloomery
+            && adapter_path.is_none()
+            && draft_id.is_none()
+        {
             let library = self.env.list_models().await;
             if let Some(head) = crate::drafters::default_draft(&model, &params, in_use.backend.as_deref(), &library) {
                 let room = match (need, free) {
@@ -1095,7 +1265,8 @@ impl ModelServer {
             }
         }
 
-        let mut companions = if image || mlx || basalt {
+        // Bloomery finds a vision projector or MTP draft beside the model by itself.
+        let mut companions = if image || mlx || basalt || prefer_bloomery {
             Companions::default()
         } else {
             match resolve_companions(&model, self.env.work_dir().as_deref(), self.env.companions_dir(id).as_deref()) {
@@ -1106,7 +1277,12 @@ impl ModelServer {
 
         // A draft model must be the same kind of file as its target.
         let mut draft_path = default_head.as_ref().map(|h| text(h.get("path")));
-        if let Some(draft_id) = draft_id.filter(|_| !prefer_flyx) {
+        if let Some(draft_id) = draft_id.as_ref().filter(|_| prefer_bloomery) {
+            self.say(format!(
+                "{id}: Bloomery drafts with the model's own MTP layer or prompt lookup; {draft_id} is not attached."
+            ));
+        }
+        if let Some(draft_id) = draft_id.filter(|_| !prefer_flyx && !prefer_bloomery) {
             match &draft {
                 Some(d) if !is_dspine(d) && (d.get("format").and_then(Value::as_str) == Some("mlx")) == mlx => {
                     draft_path = Some(text(d.get("path")));
@@ -1167,6 +1343,11 @@ impl ModelServer {
             basalt_app_dir = Some(app_dir);
             basalt_cudart_dir = Some(cudart_dir);
         }
+        // What the fit guard below changed, if anything: the context it capped
+        // a whole-GPU llama.cpp load to, or that it handed placement to llama.cpp.
+        let mut capped_context: Option<f64> = None;
+        let mut llama_placed = false;
+        let mut launch_note: Option<String> = None;
         let args = if let Some((script, layers)) = &airllm_paths {
             Ok(crate::launch::airllm_args(&model, DAEMON_PORT, &params, script, layers))
         } else if image {
@@ -1191,6 +1372,9 @@ impl ModelServer {
         } else if prefer_flyx {
             let drafter = flyx_drafter.as_ref().map(|(kind, path)| (*kind, path.as_str()));
             Ok(flyx_args(&model, DAEMON_PORT, &params, drafter))
+        } else if prefer_bloomery {
+            let context = context.as_ref().and_then(Value::as_f64).unwrap_or(crate::library::ENGINE_DEFAULT_CONTEXT);
+            Ok(bloomery_args(&model, DAEMON_PORT, context))
         } else {
             let flags = self.env.flags(bin.clone()).await;
             companions.draft_model = draft_path.clone();
@@ -1209,15 +1393,62 @@ impl ModelServer {
                 // Automatic speculation was not validated with a LoRA attached.
                 p.insert("speculative".into(), Value::Bool(false));
             }
-            let mut args = build_args(
-                &model,
-                DAEMON_PORT,
-                &Value::Object(p),
-                &companions,
-                &|f| flags.contains(f),
-                caching,
-                in_use.backend.as_deref(),
-            );
+            let backend = in_use.backend.as_deref();
+            let build =
+                |p: &Value| build_args(&model, DAEMON_PORT, p, &companions, &|f| flags.contains(f), caching, backend);
+            let mut launch = Value::Object(p);
+            let mut args = build(&launch);
+            // Every layer on the GPU with `--fit off` is a promise nothing in
+            // llama.cpp checks: a load that does not fit is not refused, and on
+            // Windows the driver quietly spills the rest into system memory
+            // (#4759: 7.5 GB of a 542k-token Qwen4 load, prefill 20x slower).
+            // Never launch one the planner says will not fit.
+            if gpu_capable
+                && explicit_whole_on_gpu(&model, &launch)
+                && args.windows(2).any(|w| w[0] == "--fit" && w[1] == "off")
+                && let Some(now_free) = self.free_vram().await
+            {
+                let free_now = now_free.max(free.unwrap_or(0.0) + freed);
+                let facts = model_facts_for(&model);
+                let shape = launch_shape(&args, &launch, &companions, backend);
+                if let Some(need) = capacity::launch_need(&facts, &shape)
+                    && !capacity::launch_fits(&need, free_now)
+                {
+                    let name = text(model.get("name").filter(|n| n.is_string()).or(model.get("id")));
+                    let f16 = shape.kv_cache_dtype == "f16";
+                    match capacity::largest_launch_context(&facts, &shape, free_now) {
+                        Some(ctx) => {
+                            launch["contextTokens"] = num(ctx);
+                            args = build(&launch);
+                            capped_context = Some(ctx);
+                            launch_note = Some(capped_message(shape.context_tokens, ctx, need.total(), free_now, f16));
+                        }
+                        None => {
+                            // Not even the smallest context fits whole: llama.cpp's
+                            // own fit places the layers it can (the rest on the CPU).
+                            if let Some(o) = launch.as_object_mut() {
+                                o.shift_remove("gpuLayers");
+                            }
+                            args = build(&launch);
+                            llama_placed = true;
+                            launch_note = Some(format!(
+                                "{name} does not fit on the GPU whole, even at {} tokens of context, so llama.cpp chose how many layers to put there; the rest run on the CPU, which is slower.",
+                                grouped(capacity::LAUNCH_MIN_CONTEXT)
+                            ));
+                        }
+                    }
+                    self.say(format!(
+                        "{id}: needs about {} of graphics memory at {} tokens with {} free; {}",
+                        mb(need.total()),
+                        grouped(shape.context_tokens),
+                        mb(free_now),
+                        match capped_context {
+                            Some(c) => format!("loading at {} tokens instead.", grouped(c)),
+                            None => "letting llama.cpp place the layers.".into(),
+                        }
+                    ));
+                }
+            }
             args.extend(adapter_args.into_iter().flatten());
             Ok(args)
         };
@@ -1233,7 +1464,7 @@ impl ModelServer {
             &args,
             flyx_drafter.as_ref().map(|(kind, _)| *kind),
             default_head.is_some(),
-            params.get("speculative") == Some(&Value::Bool(false)),
+            args.iter().any(|a| a == "--no-spec"),
         );
 
         let vram_before = self.vram().await;
@@ -1253,10 +1484,12 @@ impl ModelServer {
             l.vram = Some(VramFill { total, before: free, free, need: need.unwrap_or(size * gpu_share) });
         }
         let reserve = self.overload_reserve();
-        let ram_before = match reserve {
-            Some(_) => self.env.ram_headroom().await,
-            None => None,
-        };
+        let ram_before = self.env.ram_headroom().await;
+        if critical(ram_before) {
+            let message = "Not loaded: less than 1 GiB of system memory or Windows commit available. Unload an unused model or close other apps first.";
+            self.set_error(id, message);
+            return reply(false, message.to_string());
+        }
 
         let spec = json!({
             "modelId": id,
@@ -1298,6 +1531,14 @@ impl ModelServer {
             if airllm {
                 spec.insert("env".into(), json!({ "HF_HUB_OFFLINE": "1", "PYTHONUNBUFFERED": "1" }));
             }
+            if prefer_bloomery {
+                // A local file never reaches the hub, and Bloomery's caches stay in its own folder.
+                let mut env = json!({ "HF_HUB_OFFLINE": "1" });
+                if let Some(cache) = self.env.bloomery_cache_dir() {
+                    env["BLOOMERY_CACHE"] = json!(cache);
+                }
+                spec.insert("env".into(), env);
+            }
             spec.insert("healthExpect".into(), json!("\"ok\""));
         }
         // Splitting a large model into layers the first time takes far longer than any other load.
@@ -1309,14 +1550,20 @@ impl ModelServer {
         let watch = self.watch_load(
             id.to_string(),
             measured_load.map(|(free, _)| (free, size * gpu_share)),
-            reserve.map(|r| (r, before, ram_before)),
+            Some((
+                reserve.unwrap_or(0.0),
+                before.filter(|_| reserve.is_some() && guards_graphics_memory(runtime)),
+                ram_before,
+            )),
         );
         let outcome = tokio::select! {
             outcome = self.daemon.spawn(Value::Object(spec)) => outcome,
             what = watch => {
                 let reserve = reserve.unwrap_or(OVERLOAD_RESERVE_MB * 1024.0 * 1024.0);
                 let name = model.get("name").and_then(Value::as_str).unwrap_or(id);
-                let message = overload_message(name, what, reserve);
+                let message = if what != Overload::Graphics && reserve <= SYSTEM_FLOOR {
+                    format!("Stopped loading {name}: less than 1 GiB of system memory or Windows commit available. Unload an unused model or close other apps first.")
+                } else { overload_message(name, what, reserve) };
                 self.say(format!("Overload protection stopped loading {id}."));
                 self.set_error(id, &message);
                 return reply(false, message);
@@ -1331,6 +1578,20 @@ impl ModelServer {
                 .unwrap_or_default();
             self.push(&log[log.len().saturating_sub(4)..]);
             let exit = outcome.get("message").and_then(Value::as_str);
+            if prefer_bloomery {
+                // No Bloomery server reads this architecture: the file is
+                // llama.cpp's, now and for the rest of this run.
+                if crate::bloomery::refused_as_unsupported(&log) {
+                    self.state.lock().unwrap().bloomery_refused.insert(target_path.clone());
+                    return Box::pin(self.do_load(id, params)).await;
+                }
+                let message = match crate::bloomery::error_message(&log) {
+                    Some(why) => format!("Bloomery could not start {}: {why}", text(model.get("name"))),
+                    None => exit.unwrap_or("Bloomery did not start.").to_string(),
+                };
+                self.set_error(id, &message);
+                return reply(false, message);
+            }
             let explained = explain_load_error(&log);
             // A quantized cache that will not start (a llama.cpp build that
             // breaks it, a backend without the kernel) must not leave the
@@ -1380,7 +1641,27 @@ impl ModelServer {
             (Some(b), Some(a)) if b - a > 0.0 => Some(b - a),
             _ => None,
         };
-        let (total, gpu, on) = placement_for(&model, &params, gpu_capable);
+        // A load the driver spilled: its own shared GPU memory, with the card full.
+        let spill = match outcome.get("pid").and_then(Value::as_u64) {
+            Some(pid) if gpu_share > 0.0 && !mlx => self.env.gpu_process_memory(pid as u32).await,
+            _ => None,
+        }
+        .and_then(|(_, shared)| spilled(shared, after).then_some(shared));
+        if let Some(shared) = spill {
+            let name = text(model.get("name").filter(|n| n.is_string()).or(model.get("id")));
+            let f16 = !image && crate::launch::effective_kv(&params) == "f16";
+            self.say(format!("{id}: {} of it is in shared system memory; the GPU is full.", mb(shared)));
+            let spill_note = spill_message(&name, shared, f16);
+            launch_note = Some(match launch_note {
+                Some(note) => format!("{note} {spill_note}"),
+                None => spill_note,
+            });
+        }
+        let (total, mut gpu, mut on) = placement_for(&model, &params, gpu_capable);
+        if llama_placed {
+            // llama.cpp chose the layers; nothing here knows how many.
+            (gpu, on) = (None, None);
+        }
         let now = self.env.now();
         let child = Child {
             params,
@@ -1391,11 +1672,12 @@ impl ModelServer {
             last_used_at: now,
             vram_bytes: measured,
             size_bytes: measured.unwrap_or(size),
-            context_tokens: context.filter(|c| !c.is_null()),
+            context_tokens: capped_context.map(num).or(context).filter(|c| !c.is_null()),
             total_layers: total,
             gpu_layers: gpu,
             loaded_on: on,
             active_requests: 0.0,
+            warning: launch_note.clone(),
         };
         let took =
             LoadTime { spawn_ms: ready_at - spawned_at, total_ms: ready_at - begun, size_bytes: size, at: ready_at };
@@ -1411,7 +1693,19 @@ impl ModelServer {
             upsert(&mut s.load_times, id, times);
         }
         self.say(format!("Loaded {id} on port {}.", text(outcome.get("port"))));
-        reply(true, format!("Loaded {id}."))
+        match launch_note {
+            Some(note) => {
+                let mut r = reply(true, format!("Loaded {id}. {note}"));
+                if let Some(ctx) = capped_context {
+                    r["contextTokens"] = num(ctx);
+                }
+                if spill.is_some() {
+                    r["spilled"] = json!(true);
+                }
+                r
+            }
+            None => reply(true, format!("Loaded {id}.")),
+        }
     }
 
     /// Free VRAM in bytes, when a GPU probe answers (`freeVramBytes`).
@@ -1463,7 +1757,8 @@ impl ModelServer {
                 if overloaded(reserve, vram_before, free) {
                     return Overload::Graphics;
                 }
-                if ram_before.is_some() && overloaded(reserve, ram_before, self.env.ram_headroom().await) {
+                let left = self.env.ram_headroom().await;
+                if critical(left) || overloaded(reserve, ram_before, left) {
                     return if self.env.commit_bound().await { Overload::Commit } else { Overload::System };
                 }
             }
@@ -1478,6 +1773,22 @@ impl ModelServer {
         self.daemon.kill(id.to_string()).await;
         self.say(format!("Unloaded {id}."));
         reply(true, format!("Unloaded {id}."))
+    }
+
+    /// Load a running model again with the settings it has, once it is not
+    /// answering anything: one started before its projector was fetched runs
+    /// without it, and refuses the pictures its row now says it takes.
+    pub async fn reload_when_idle(&self, id: &str) {
+        loop {
+            self.sync().await;
+            let Some(child) = get(&self.state.lock().unwrap().children, id).cloned() else { return };
+            if child.active_requests == 0.0 {
+                self.unload(id).await;
+                self.load(id, child.params).await;
+                return;
+            }
+            tokio::time::sleep(SYNC_INTERVAL).await;
+        }
     }
 
     fn ttl_ms(&self, child: &Child) -> f64 {
@@ -1583,6 +1894,9 @@ impl ModelServer {
                 }
                 if let Some(on) = c.loaded_on {
                     m.insert("loadedOn".into(), json!(on));
+                }
+                if let Some(w) = &c.warning {
+                    m.insert("warning".into(), json!(w));
                 }
                 if let Some(r) = c.runtime {
                     m.insert("runtime".into(), json!(r));
@@ -1742,6 +2056,20 @@ fn run_option_combo(params: &Value) -> Option<&'static crate::run_options::Combo
     crate::run_options::COMBOS.iter().find(|c| c.id == id)
 }
 
+/// GGUF engine preference before model compatibility and runtime fallback.
+/// Shared by the setup editor and loader.
+pub fn requested_gguf_runtime(params: &Value, preferred: Option<&str>) -> &'static str {
+    let run_option = run_option_combo(params);
+    match params.get("engine").and_then(Value::as_str) {
+        Some("flyx") => "flyx",
+        Some("bloomery") => "bloomery",
+        Some(_) => "llama",
+        None if run_option.is_some_and(|c| c.engine == "flyx") || preferred == Some("flyx") => "flyx",
+        None if run_option.is_none() && preferred == Some("bloomery") => "bloomery",
+        None => "llama",
+    }
+}
+
 /// A DSpine drafter is made for one target: a Qwen-family architecture with
 /// the block count the drafter was trained against (`num_target_layers`; a
 /// conversion that kept the MTP layer counts one more).
@@ -1786,6 +2114,8 @@ pub fn drafter_of(
         "mlx" if has("--draft-model") => "draft",
         "flyx" if off => "none",
         "flyx" => flyx.unwrap_or("default"),
+        // Bloomery attaches the file's MTP layer or prompt lookup itself.
+        "bloomery" => "default",
         "llama" if dflash2_head && has("--spec-draft-model") => "dflash2",
         "llama" if spec_type.is_some_and(|t| t.contains("draft-mtp")) => {
             if has("--spec-draft-model") {
@@ -1889,6 +2219,25 @@ mod tests {
         // A reading that is not there never stops a load.
         assert!(!overloaded(reserve, None, Some(0.0)));
         assert!(!overloaded(reserve, Some(8192.0 * MIB), None));
+    }
+
+    #[test]
+    fn bloomery_filling_the_card_is_its_plan_not_an_overload() {
+        assert!(!guards_graphics_memory("bloomery"));
+        for runtime in ["llama", "flyx", "mlx", "airllm", "basalt", "diffusion"] {
+            assert!(guards_graphics_memory(runtime), "{runtime}");
+        }
+        // The load's graphics reading goes, so the guard cannot trip on the card.
+        let before = Some(8192.0 * MIB).filter(|_| guards_graphics_memory("bloomery"));
+        assert!(!overloaded(500.0 * MIB, before, Some(200.0 * MIB)));
+    }
+
+    #[test]
+    fn emergency_floor_does_not_require_a_previous_sample_or_opt_in() {
+        assert!(critical(Some(0.0)));
+        assert!(critical(Some(SYSTEM_FLOOR - 1.0)));
+        assert!(!critical(Some(SYSTEM_FLOOR)));
+        assert!(!critical(None));
     }
 
     #[test]

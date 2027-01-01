@@ -13,9 +13,14 @@ pub struct Views {
     pub usage_days: usize,
     pub usage_models: usize,
     pub prompt: Vec<String>,
+    /// `PHONE_MCP_SERVER_VIEW` and `PHONE_CONNECTOR_VIEW`: a chat's Configurations lists.
+    pub mcp_server: Vec<String>,
+    pub connector: Vec<String>,
     pub task: Vec<String>,
     pub workflow: Vec<String>,
     pub workflow_run: Vec<String>,
+    /// `SHAPE_APPS`: the apps a shape may name.
+    pub shape_apps: Vec<String>,
     pub pr: Vec<String>,
     pub limits: Vec<String>,
     pub limit_window: Vec<String>,
@@ -57,9 +62,12 @@ impl Views {
             usage_days: n("usageDays"),
             usage_models: n("usageModels"),
             prompt: strings(&v["promptView"]),
+            mcp_server: strings(&v["mcpServerView"]),
+            connector: strings(&v["connectorView"]),
             task: strings(&v["taskView"]),
             workflow: strings(&v["workflowView"]),
             workflow_run: strings(&v["workflowRunView"]),
+            shape_apps: strings(&v["shapeApps"]),
             pr: strings(&v["prView"]),
             limits: strings(&v["limitsView"]),
             limit_window: strings(&v["limitWindowView"]),
@@ -133,6 +141,28 @@ pub fn prompts(prompts: &Value, views: &Views) -> Value {
     )
 }
 
+/// `phoneMcpServersView`: MCP servers with a string id and name, as `PHONE_MCP_SERVER_VIEW` (never a command or URL).
+pub fn mcp_servers(servers: &Value, views: &Views) -> Value {
+    let Some(list) = servers.as_array() else { return json!([]) };
+    Value::Array(
+        list.iter()
+            .filter(|m| m.get("id").is_some_and(Value::is_string) && m.get("name").is_some_and(Value::is_string))
+            .map(|m| Value::Object(pick_keys(m, &views.mcp_server)))
+            .collect(),
+    )
+}
+
+/// `phoneConnectorsView`: the connected connectors, as `PHONE_CONNECTOR_VIEW` (never an account or token).
+pub fn connectors(connectors: &Value, views: &Views) -> Value {
+    let Some(list) = connectors.as_array() else { return json!([]) };
+    Value::Array(
+        list.iter()
+            .filter(|c| c.get("kind").is_some_and(Value::is_string) && c.get("connected") == Some(&Value::Bool(true)))
+            .map(|c| Value::Object(pick_keys(c, &views.connector)))
+            .collect(),
+    )
+}
+
 /// `phoneQueueView`: each queued prompt's text and skill, its photos as `''`.
 pub fn queue(queue: &Value) -> Value {
     let Some(list) = queue.as_array() else { return json!([]) };
@@ -143,7 +173,10 @@ pub fn queue(queue: &Value) -> Value {
                 let mut out = Map::new();
                 out.insert("text".into(), json!(o.get("text").and_then(Value::as_str).unwrap_or("")));
                 if let Some(skill) = o.get("skill").filter(|s| s.is_object()) {
-                    out.insert("skill".into(), Value::Object(pick_keys(skill, &["input".into(), "name".into()])));
+                    out.insert(
+                        "skill".into(),
+                        Value::Object(pick_keys(skill, &["input".into(), "name".into(), "names".into()])),
+                    );
                 }
                 let count = |k: &str| o.get(k).and_then(Value::as_array).map_or(0, Vec::len);
                 let photos = count("images") + count("videos");
@@ -172,19 +205,54 @@ pub fn tasks(tasks: &Value, views: &Views) -> Value {
 }
 
 /// `phoneWorkflowsView`: the workflows of a `workflows:list` snapshot, with a step count.
-pub fn workflows(snapshot: &Value, views: &Views) -> Value {
+/// The ones made in a chat are left out unless asked for (`includeChats`):
+/// phones from before the one list also read `tasks:list`, which has them.
+pub fn workflows(snapshot: &Value, views: &Views, include_chats: bool) -> Value {
     let Some(list) = snapshot.get("workflows").and_then(Value::as_array) else { return json!([]) };
+    let runs = snapshot.get("runs").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     Value::Array(
         list.iter()
-            .filter(|w| w.is_object())
+            .filter(|w| w.is_object() && (include_chats || !w.get("chat").is_some_and(Value::is_object)))
             .map(|w| {
                 let mut out = pick_keys(w, &views.workflow);
                 cut_field(&mut out, "description", views.text_chars);
                 out.insert("stepCount".into(), json!(w.get("steps").and_then(Value::as_array).map_or(0, Vec::len)));
+                out.insert("shape".into(), json!(shape(w, &views.shape_apps)));
+                let why = crate::phone_automations::why(w, runs, &views.shape_apps);
+                if !why.is_empty() {
+                    out.insert("why".into(), json!(why));
+                }
                 Value::Object(out)
             })
             .collect(),
     )
+}
+
+/// `automationShape`: the kinds of a workflow's starts and steps, and the app where
+/// one belongs to it. Fixed words and apps of the catalog only, never a name, prompt or command.
+fn shape(w: &Value, apps: &[String]) -> Vec<String> {
+    const MAX: usize = 12;
+    const STARTS: [&str; 7] = ["manual", "schedule", "cli", "slack", "git", "connector", "webhook"];
+    const STEPS: [&str; 6] = ["prompt", "skill", "workflow", "shell", "action", "approve"];
+    let list = |key: &str| w.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let app = |v: Option<&str>| v.filter(|s| apps.iter().any(|a| a == s)).map(|s| format!(":{s}")).unwrap_or_default();
+    let text = |v: &'_ Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_owned);
+    let starts =
+        list("triggers").iter().filter(|t| t.get("enabled").and_then(Value::as_bool) != Some(false)).filter_map(|t| {
+            let kind = text(t, "kind").filter(|k| STARTS.contains(&k.as_str()))?;
+            let id = match kind.as_str() {
+                "connector" => text(t, "connector"),
+                "git" => text(t, "provider"),
+                _ => None,
+            };
+            Some(format!("start:{kind}{}", app(id.as_deref())))
+        });
+    let steps = list("steps").iter().filter_map(|s| {
+        let kind = text(s, "kind").filter(|k| STEPS.contains(&k.as_str()))?;
+        let run = if kind == "action" { text(s, "run") } else { None };
+        Some(format!("{kind}{}", app(run.as_deref().and_then(|r| r.split_once('.')).map(|(id, _)| id))))
+    });
+    starts.chain(steps).take(MAX).collect()
 }
 
 /// `phonePrsView`.
@@ -194,7 +262,7 @@ pub fn prs(prs: &Value, views: &Views) -> Value {
 }
 
 /// `phoneWatchesView`: a chat's watches picked to `PHONE_WATCH_VIEW` (never the
-/// continuation prompt), `lastError` cut to the text limit, non-objects dropped.
+/// continuation prompt), `lastError` and `name` cut to the text limit, non-objects dropped.
 pub fn watches(watches: &Value, view: &[String], text_chars: usize) -> Value {
     let Some(list) = watches.as_array() else { return json!([]) };
     Value::Array(
@@ -203,6 +271,7 @@ pub fn watches(watches: &Value, view: &[String], text_chars: usize) -> Value {
             .map(|w| {
                 let mut o = pick_keys(w, view);
                 cut_field(&mut o, "lastError", text_chars);
+                cut_field(&mut o, "name", text_chars);
                 Value::Object(o)
             })
             .collect(),
@@ -289,13 +358,35 @@ pub fn usage(usage: &Value, views: &Views) -> Value {
             json!({ "date": d["date"], "input": num(d.get("input")), "output": num(d.get("output")), "cost": num(d.get("cost")) })
         })
         .collect();
-    json!({
+    let mut result = json!({
         "totalInput": num(u.get("totalInput")),
         "totalOutput": num(u.get("totalOutput")),
         "totalCost": num(u.get("totalCost")),
         "byModel": models.into_iter().map(Value::Object).collect::<Vec<_>>(),
         "daily": daily,
-    })
+    });
+    if let Some(m) = u.get("spending").filter(|m| {
+        m["month"].as_str().is_some_and(|s| s.len() == 7 && s.bytes().all(|c| c.is_ascii_digit() || c == b'-'))
+    }) {
+        let mut safe = json!({"month": m["month"]});
+        for k in [
+            "peerUsd",
+            "reportedUsd",
+            "estimatedUsd",
+            "cacheNetUsd",
+            "codeModeNetUsd",
+            "gpuElectricityUsd",
+            "unpricedRecords",
+            "alertPercent",
+            "limitUsd",
+        ] {
+            if m[k].is_number() {
+                safe[k] = m[k].clone();
+            }
+        }
+        result["spending"] = safe;
+    }
+    result
 }
 
 /// `limitsKeyFor` (packages/shared/src/limits.ts): a subscription's token
@@ -546,7 +637,7 @@ pub fn monitor(sources: &Map<String, Value>, now: f64, views: &Views) -> Value {
 
     let mut needs: Vec<Map<String, Value>> = Vec::new();
     for (id, p) in pending {
-        if !p.is_object() {
+        if !p.is_object() || crate::agent::api_run(p) {
             continue;
         }
         if let Some(a) = p.get("approval").filter(|a| a.is_object())
@@ -617,7 +708,9 @@ pub fn monitor(sources: &Map<String, Value>, now: f64, views: &Views) -> Value {
         }
     }
     for w in src("workflows:list").get("workflows").and_then(Value::as_array).into_iter().flatten() {
+        // One made in a chat is among the tasks already.
         if w.is_object()
+            && !w.get("chat").is_some_and(Value::is_object)
             && w.get("enabled") != Some(&Value::Bool(false))
             && let Some(id) = w.get("id").filter(|i| i.is_string())
             && let Some(next) = finite(w.get("nextRunAt"))
@@ -736,5 +829,33 @@ mod tests {
         );
         let only = json!({ "system:stats": { "temps": { "gpuC": 55 } } });
         assert_eq!(monitor(only.as_object().unwrap(), 0.0, views)["hardware"]["gpu"], json!({ "tempC": 55 }));
+    }
+
+    #[test]
+    fn a_queued_prompt_keeps_every_skill_it_carries() {
+        let q = json!([{ "text": "go", "skill": { "name": "plan", "names": ["plan", "review"], "input": "x", "template": "secret" }, "images": ["data:secret"] }]);
+        assert_eq!(
+            queue(&q),
+            json!([{ "text": "go", "skill": { "name": "plan", "names": ["plan", "review"], "input": "x" }, "images": [""] }])
+        );
+    }
+}
+
+#[cfg(test)]
+mod one_list_tests {
+    use serde_json::json;
+
+    #[test]
+    fn automations_made_in_chats_are_listed_once_for_a_phone_that_reads_both_lists() {
+        let views = &crate::phone::policy().views;
+        let snapshot = json!({ "workflows": [
+            { "id": "a", "name": "Flow", "enabled": true, "steps": [], "nextRunAt": 20 },
+            { "id": "b", "name": "From a chat", "enabled": true, "steps": [{}], "nextRunAt": 10, "chat": { "sessionId": "s", "lastResult": "secret" } },
+        ] });
+        let ids = |v: serde_json::Value| v.as_array().unwrap().iter().map(|w| w["id"].clone()).collect::<Vec<_>>();
+        assert_eq!(ids(super::workflows(&snapshot, views, false)), [json!("a")]);
+        let all = super::workflows(&snapshot, views, true);
+        assert!(!all.to_string().contains("secret"), "{all}");
+        assert_eq!(ids(all), [json!("a"), json!("b")]);
     }
 }

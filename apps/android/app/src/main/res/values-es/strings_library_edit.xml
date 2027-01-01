@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_library_edit.xml. -->
+<resources>
+    <string name="library_edit">Editar</string>
+    <string name="library_edit_done">Listo</string>
+    <string name="library_edit_field">Texto del archivo</string>
+    <string name="library_edit_too_long">Este archivo es demasiado largo para editarlo en un teléfono. Edítalo en un ordenador.</string>
+    <string name="library_edit_sending">Enviando tus cambios…</string>
+    <string name="library_edit_saved">Guardado. Lo ven todos los que tienen acceso</string>
+    <string name="library_edit_current">Al día</string>
+    <string name="library_edit_updated">Actualizado a la versión más reciente</string>
+    <string name="library_edit_gone">Ya no se comparte. Esta es la última versión que abriste</string>
+    <string name="library_edit_not_sent">Sin enviar</string>
+    <string name="library_edit_conflict">Alguien cambió las mismas líneas que tú. Tus cambios se guardan aquí y aún no se han enviado.</string>
+    <string name="library_edit_refused">Ya no puedes editar este archivo. Tus últimos cambios están solo en este teléfono.</string>
+    <string name="library_edit_gone_unsent">Ya no se comparte. Tus últimos cambios están solo en este teléfono.</string>
+    <string name="library_edit_offline">Tus cambios se guardan aquí y se envían cuando Nekko Cloud responda.</string>
+    <string name="library_edit_sign_in">Tus cambios se guardan aquí. Inicia sesión como alguien con quien se compartió para enviarlos.</string>
+    <string name="library_edit_keep_mine">Conservar lo mío</string>
+    <string name="library_edit_use_theirs">Usar lo suyo</string>
+    <string name="library_edit_theirs_now">Ahora tienes su versión.</string>
+    <string name="library_edit_yours_back">Tu versión ha vuelto.</string>
+    <string name="library_edit_discard_title">¿Quitar los cambios sin enviar?</string>
+    <string name="library_edit_discard_body">Tus cambios en «%1$s» están solo en este teléfono.</string>
+    <string name="library_edit_discard_keep">Conservar</string>
+    <string name="library_edit_arrived">«%1$s» tiene un cambio de alguien con quien lo compartiste.</string>
+    <string name="library_edit_undone">Cambio deshecho para todos</string>
+    <string name="library_edit_own">Tiene cambios de personas con quienes lo compartiste. El archivo en %1$s no ha cambiado.</string>
+    <string name="library_edit_own_conflict">El archivo en %1$s y alguien con quien lo compartiste cambiaron las mismas líneas.</string>
+    <string name="library_edit_computers">Usar el archivo del ordenador</string>
+    <string name="library_edit_computers_now">Ahora todos tienen el archivo del ordenador.</string>
+    <string name="library_edit_computers_here">Ahora es el archivo del ordenador.</string>
+    <string name="library_edit_edits_back">Sus cambios han vuelto.</string>
+    <string name="library_share_they_can">Pueden</string>
+    <string name="library_share_view">Ver</string>
+    <string name="library_share_edit">Editar</string>
+    <string name="library_share_link_edit_line">Para editar hacen falta la app y una cuenta</string>
+</resources>

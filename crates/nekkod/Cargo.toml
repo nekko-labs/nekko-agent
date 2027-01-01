@@ -26,6 +26,7 @@ iana-time-zone = "0.1"
 anyhow.workspace = true
 axum.workspace = true
 base64.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 bytes.workspace = true
 futures-util.workspace = true
 # The computer's name and addresses, for "Visible on this network" and the local relay.
@@ -40,6 +41,7 @@ nekko-codemode = { path = "../nekko-codemode" }
 nekko-privacy = { path = "../nekko-privacy" }
 nekko-connectors = { path = "../nekko-connectors" }
 nekko-context = { path = "../nekko-context" }
+nekko-docs = { path = "../nekko-docs" }
 nekko-appconfig = { path = "../nekko-appconfig" }
 nekko-decide = { path = "../nekko-decide" }
 nekko-engine = { path = "../nekko-engine" }
@@ -58,6 +60,7 @@ nekko-native = { path = "../nekko-native" }
 nekko-net = { path = "../nekko-net" }
 nekko-sandbox = { path = "../nekko-sandbox" }
 nekko-import = { path = "../nekko-import" }
+nekko-plugins = { path = "../nekko-plugins" }
 nekko-store = { path = "../nekko-store" }
 nekko-term = { path = "../nekko-term" }
 nekko-tools = { path = "../nekko-tools" }
@@ -67,13 +70,10 @@ nekko-vault = { path = "../nekko-vault" }
 nekko-web = { path = "../nekko-web" }
 regress.workspace = true
 nekko-workspace = { path = "../nekko-workspace" }
-# native-tls: `image:fetch` loads https photos. It is the TLS stack reqwest already uses here.
-reqwest = { workspace = true, features = ["native-tls"] }
+reqwest.workspace = true
 # SVG from cloud vector models: parsed to be made safe (svg_safe.rs), drawn as a PNG preview.
 resvg.workspace = true
 roxmltree.workspace = true
-# Local vector pictures: a local picture traced to SVG.
-vtracer.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
@@ -88,7 +88,8 @@ tokio-tungstenite.workspace = true
 url = "2.5"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys.workspace = true
+windows-sys = { workspace = true, features = ["Win32_System_Registry"] }
+windows = { version = "0.62.2", features = ["Graphics_Imaging", "Storage_Streams"] }
 
 # The .exe's icon and version information (windows/nekkod.rc): the name Task Manager shows.
 [target.'cfg(windows)'.build-dependencies]

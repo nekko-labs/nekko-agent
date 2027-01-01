@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
-import { childEnv, DaemonProcess, findNekkod, nekkodPackageName } from './engine.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { childEnv, DaemonProcess, findNekkod, nekkodPackageName, oldLinuxReason } from './engine.js';
 
 const dirs: string[] = [];
 const scratch = () => {
@@ -23,8 +23,8 @@ const touch = (p: string, mtime?: number) => {
 
 describe('nekkodPackageName', () => {
   it("names this platform's package, and the x64 one on Windows on Arm", () => {
-    expect(nekkodPackageName('linux', 'arm64')).toBe('@nekko-agent/nekkod-linux-arm64');
-    expect(nekkodPackageName('win32', 'arm64')).toBe('@nekko-agent/nekkod-win32-x64');
+    expect(nekkodPackageName('linux', 'arm64')).toBe('@nekko-labs/nekkod-linux-arm64');
+    expect(nekkodPackageName('win32', 'arm64')).toBe('@nekko-labs/nekkod-win32-x64');
   });
 });
 
@@ -51,7 +51,7 @@ describe('findNekkod', () => {
     touch(join(here, 'bin', exe));
     expect(findNekkod({ ...opts, resolvePackage: none })?.source).toBe('bundled');
 
-    const pkg = join(root, 'node_modules/@nekko-agent/nekkod-linux-x64');
+    const pkg = join(root, 'node_modules/@nekko-labs/nekkod-linux-x64');
     touch(join(pkg, 'bin', exe));
     touch(join(pkg, 'package.json'));
     const resolvePackage = (name: string) => (name === nekkodPackageName('linux', 'x64') ? join(pkg, 'package.json') : null);
@@ -84,6 +84,23 @@ describe('childEnv', () => {
 });
 
 describe('DaemonProcess', () => {
+  it('says which Linux it needs only where the system is too old', () => {
+    expect(oldLinuxReason('linux', () => '2.31')).toContain('This system has 2.31');
+    expect(oldLinuxReason('linux', () => undefined)).toContain('Alpine');
+    expect(oldLinuxReason('linux', () => '2.35')).toBeNull();
+    expect(oldLinuxReason('linux', () => '3.0')).toBeNull();
+    expect(oldLinuxReason('win32', () => undefined)).toBeNull();
+  });
+
+  it('keeps a quiet engine\'s log back, and shows it when the engine stops on its own', async () => {
+    const lines: string[] = [];
+    // Node stands in for an engine that stops at start: it refuses the engine's flag on stderr.
+    const daemon = new DaemonProcess({ exe: process.execPath, dataDir: scratch(), restart: false, quiet: true, log: (line) => lines.push(line) });
+    daemon.start();
+    await expect(daemon.endpoint()).rejects.toThrow(/exited \(9\)/);
+    await vi.waitFor(() => expect(lines.join('\n')).toContain('bad option: --config-stdin'));
+  });
+
   it('fails at once, with why, when nekkod cannot be spawned at all', async () => {
     const daemon = new DaemonProcess({ exe: join(scratch(), 'no-such-nekkod'), dataDir: scratch(), restart: false, log: () => {} });
     daemon.start();

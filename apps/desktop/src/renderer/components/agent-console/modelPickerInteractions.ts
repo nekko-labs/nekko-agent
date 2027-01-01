@@ -1,5 +1,5 @@
 import type { ModelInfo, ProviderConfig } from '@nekko-agent/shared';
-import { AUTO_MODEL_ID } from '@nekko-agent/shared';
+import { AUTO_MODEL_ID, isLocalProvider } from '@nekko-agent/shared';
 
 // Kept out of ModelPicker.tsx so that file only exports components and Fast Refresh keeps working.
 /** How long one provider's model list may take before it is shown as unreachable. */
@@ -11,6 +11,42 @@ export function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
     work.then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); });
   });
 }
+
+/**
+ * Whether a picker lists this provider's models as Local: an on-device model
+ * server, or a connected computer's Model Server. The latter is an
+ * openai-compat provider on loopback, so its kind alone would file it under Cloud.
+ */
+export const servesLocalModels = (provider: Pick<ProviderConfig, 'kind' | 'computerId'>): boolean =>
+  isLocalProvider(provider.kind) || !!provider.computerId;
+
+/**
+ * Whether the picker lists this provider at all. A connected computer's Model
+ * Server is another machine's: when this machine runs its own Model Server
+ * (any provider that is a local kind), the picker lists only the local one and
+ * hides the other machine's models. A provider that is not another computer's
+ * server is always listed.
+ */
+export const pickerListsProvider = (
+  provider: Pick<ProviderConfig, 'kind' | 'computerId' | 'ownComputerId'>,
+  hasLocal: boolean,
+): boolean =>
+  !provider.computerId || provider.ownComputerId === provider.computerId || !hasLocal;
+
+/**
+ * The models a picker lists for one provider. A draft a listed base runs with
+ * is not a row of its own: the base's row shows the pairing, and the draft's
+ * row would be a model that cannot be picked alone. A draft no listed base
+ * claims keeps its row (with its own explanation), so nothing disappears.
+ */
+export const pickerModels = (
+  models: readonly ModelInfo[],
+  { local }: { local: boolean },
+): ModelInfo[] => {
+  if (!local) return [...models];
+  const claimed = new Set(models.map((m) => m.config?.draftModelId).filter((id): id is string => !!id));
+  return models.filter((m) => !claimed.has(m.id));
+};
 
 export const modelPickerKey = (providerId: string, modelId: string) => `${providerId}::${modelId}`;
 
@@ -42,9 +78,9 @@ export function modelRowLabel(model: Pick<ModelInfo, 'id' | 'name' | 'details'>,
   const path = typeof model.details?.path === 'string' ? model.details.path : undefined;
   // Only a local server's ids are file layouts; a cloud id like `meta/llama`
   // keeps its name and its price line.
-  const pathLike = local && model.name === model.id && /[\\/]/.test(model.id);
+  const pathLike = local && /[\\/]/.test(model.name) && (model.name === model.id || model.name === path || /^(?:[A-Za-z]:[\\/]|[\\/])/.test(model.name));
   if (!pathLike) return { name: model.name, sub: path };
-  const parts = model.id.split(/[\\/]/).filter(Boolean);
+  const parts = model.name.split(/[\\/]/).filter(Boolean);
   const name = (parts.pop() ?? model.id).replace(/\.gguf$/i, '');
   return { name, sub: path ?? (parts.join('/') || undefined) };
 }
@@ -86,7 +122,7 @@ export function shouldDismissModelPickerPointer(
   popupRoot: PickerRoot | null,
 ): boolean {
   const element = target as PickerTarget | null;
-  if (element?.closest?.('[role=menu]')) return false;
+  if (element?.closest?.('[role=menu]') || element?.closest?.('[role=tooltip] [data-model-details]')) return false;
   if (target && triggerRoot?.contains?.(target as never)) return false;
   if (target && popupRoot?.contains?.(target as never)) return false;
   return true;

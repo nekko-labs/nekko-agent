@@ -76,6 +76,11 @@ pub fn child_interrupted_message(child_id: &str, failure: &str, messages: Option
 
 /// `subAgentFailure(callId, message)`: the tool result, with a code the model can act on.
 pub fn sub_agent_failure(call_id: &str, message: &str) -> Value {
+    delegation_failure(call_id, message, false)
+}
+
+/// A Swarm lead must not be told to fall back to executing the task itself.
+pub fn delegation_failure(call_id: &str, message: &str, swarm_lead: bool) -> Value {
     let code = if message.contains("exact model ID is not available") {
         "model_unavailable"
     } else if message.contains("not a chat model") {
@@ -92,6 +97,8 @@ pub fn sub_agent_failure(call_id: &str, message: &str) -> Value {
         "delegation_failed"
     };
     let body = json!({ "ok": false, "code": code, "message": format!("Sub-agent failed: {message}"), "fallbackUsed": false,
-            "recovery": "Delegation did not complete. Report this failure to the user immediately. If the user has not stopped or paused the task, inspect the child's saved checkpoint and continue directly when safe; otherwise name the exact blocker. Do not silently stop, retry the same failure, or switch provider/model." });
+            "recovery": if swarm_lead {
+                "Delegation did not complete. Report the blocker immediately and stop. Do not take over the task, retry the same failure, or switch provider/model."
+            } else { "Delegation did not complete. Report this failure to the user immediately. If the user has not stopped or paused the task, inspect the child's saved checkpoint and continue directly when safe; otherwise name the exact blocker. Do not silently stop, retry the same failure, or switch provider/model." } });
     json!({ "toolCallId": call_id, "output": nekko_js::stringify(&body), "isError": true })
 }

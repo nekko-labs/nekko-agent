@@ -1,0 +1,22 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="panel.css">
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Notes</h1>
+        <span id="count" class="count"></span>
+        <button id="add" type="button">Add note</button>
+      </header>
+      <p id="message" class="message" role="status" hidden></p>
+      <div id="view"></div>
+    </main>
+    <!-- Plain scripts: a plugin's frame has no origin of its own, so module scripts don't load. -->
+    <script src="nekko-bridge.js"></script>
+    <script src="notes-core.js"></script>
+    <script src="panel.js"></script>
+  </body>
+</html>

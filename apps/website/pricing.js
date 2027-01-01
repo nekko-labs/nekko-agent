@@ -39,8 +39,9 @@
     return null;
   }
 
-  /** Render tier cards into [data-pricing-tiers] from the catalog. */
-  function renderTiers(doc, catalog, proPrice) {
+  /** Render tier cards into [data-pricing-tiers] from the catalog.
+   *  When waitlistMode is true the Pro CTA becomes "Join the waitlist" linking to /account. */
+  function renderTiers(doc, catalog, proPrice, waitlistMode) {
     var host = doc.querySelector('[data-pricing-tiers]');
     if (!host || !catalog || !Array.isArray(catalog.plans)) return;
     host.innerHTML = catalog.plans.map(function (p) {
@@ -50,7 +51,10 @@
         priceDisplay = '$0';
         priceSmall = '';
       } else if (p.price === 'stripe') {
-        if (proPrice) {
+        if (waitlistMode) {
+          priceDisplay = t('Coming soon');
+          priceSmall = '';
+        } else if (proPrice) {
           var sep = proPrice.lastIndexOf(' a ');
           priceDisplay = sep >= 0 ? proPrice.slice(0, sep) : proPrice;
           priceSmall = sep >= 0 ? 'a ' + proPrice.slice(sep + 3) : '';
@@ -62,8 +66,22 @@
         priceDisplay = t('Talk to us');
         priceSmall = '';
       }
-      var ctaText = p.id === 'free' ? t('Download') : p.id === 'pro' ? t('Get Pro in the app') : t('Email us');
-      var ctaHref = p.id === 'free' ? (window.NekkoSiteLanguage?.path('/#download') || '/#download') : p.id === 'pro' ? null : 'mailto:hello@nekkoagent.com';
+      var ctaText, ctaHref;
+      if (p.id === 'free') {
+        ctaText = t('Download');
+        ctaHref = window.NekkoSiteLanguage ? window.NekkoSiteLanguage.path('/#download') : '/#download';
+      } else if (p.id === 'pro') {
+        if (waitlistMode) {
+          ctaText = t('Join the waitlist');
+          ctaHref = '/account?source=pricing';
+        } else {
+          ctaText = t('Get Pro in the app');
+          ctaHref = null;
+        }
+      } else {
+        ctaText = t('Email us');
+        ctaHref = 'mailto:hello@nekkoagent.com';
+      }
       var cta = ctaHref
         ? '<a href="' + esc(ctaHref) + '" class="pr-cta">' + esc(ctaText) + '</a>'
         : '<button class="pr-cta"' + (proPrice ? '' : ' disabled') + '>' + esc(ctaText) + '</button>';
@@ -142,8 +160,9 @@
   }
 
   /**
-   * Fetch the catalog and billing API, render from catalog immediately,
-   * then fill in the Pro price and hide the banner if billing is on.
+   * Fetch the catalog, billing API and cloud availability, render from catalog
+   * immediately, then fill in the Pro price and hide the banner if billing is on.
+   * When cloud sign-up is in waitlist mode the Pro CTA becomes "Join the waitlist".
    */
   function load(doc, fetchImpl) {
     return Promise.all([
@@ -153,16 +172,21 @@
       fetchImpl(API + '/v1/billing/plans')
         .then(function (r) { return r.ok ? r.json() : null; })
         .catch(function () { return null; }),
+      fetchImpl(API + '/v1/cloud/availability', {cache: 'no-store'})
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .catch(function () { return null; }),
     ]).then(function (results) {
       var catalog = results[0];
       var billingBody = results[1];
-      var p = pro(billingBody);
+      var availability = results[2];
+      var waitlistMode = availability && availability.signups === 'waitlist';
+      var p = !waitlistMode ? pro(billingBody) : null;
       var proPrice = p ? price(p) : null;
 
       // Render from catalog. The [data-plans] section shows immediately (tiers
       // with "Coming soon" for Pro) even if billing is off.
       if (catalog) {
-        renderTiers(doc, catalog, proPrice);
+        renderTiers(doc, catalog, proPrice, waitlistMode);
         renderTable(doc, catalog);
       } else if (p) {
         // Catalog not available but billing is on: at least fill the price
@@ -173,8 +197,8 @@
 
       if (typeof window !== 'undefined') showOffer(doc, window, fetchImpl);
 
-      // Hide the "not on sale yet" banner once billing is on.
-      if (p) {
+      // Hide the "not on sale yet" banner once billing is on (and not in waitlist mode).
+      if (p && !waitlistMode) {
         var notYetEl = doc.querySelector('[data-not-yet]');
         if (notYetEl) notYetEl.hidden = true;
       }

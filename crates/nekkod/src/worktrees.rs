@@ -8,14 +8,18 @@
 //! `runWorktreeSetup`, with Git run the same way (30-second limit, no console
 //! window) and the same notices and errors. `chatWorktrees:list` and
 //! `chatWorktrees:remove` are served here while the daemon knows the data
-//! directory; chat admission uses [`prepare`] and [`chat_workspaces`].
+//! directory; chat admission uses [`prepare_turn`] and [`chat_workspaces`].
 
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+pub(crate) mod managed;
+mod outputs;
 
 pub const CHANNELS: &[&str] = &[
     "chatWorktrees:list",
@@ -23,6 +27,7 @@ pub const CHANNELS: &[&str] = &[
     "storage:idleWorktrees",
     "storage:mergedReminder",
     "storage:removeWorktrees",
+    "storage:worktreeOutputs",
 ];
 
 const WORD_A: [&str; 20] = [
@@ -136,10 +141,16 @@ pub(crate) fn run_with_env(
         .stderr(Stdio::piped());
     if program == "git" {
         cmd.env("GIT_TERMINAL_PROMPT", "0");
+        // Git Credential Manager asks in a window of its own (which GitHub
+        // account?), whatever the line above says. Nobody asked for this git.
+        cmd.env("GCM_INTERACTIVE", "never");
     }
-    for (k, v) in env {
-        cmd.env(k, v);
-    }
+    // A folder's own configuration must not name programs for these to run.
+    cmd.envs(match program {
+        "git" => nekko_tools::git_safe::git_env(cwd, args, env),
+        "gh" => env.iter().cloned().chain(nekko_tools::git_safe::gh_env(cwd)).collect(),
+        _ => env.to_vec(),
+    });
     // Its own process group, so a timeout also ends what it started (a
     // fetch's `git remote-https`), which would otherwise hold the pipes open.
     #[cfg(unix)]
@@ -195,8 +206,12 @@ pub(crate) fn run_with_env(
 }
 
 /// `git(cwd, args)`: trimmed stdout, or the error `execFileSync` throws.
+///
+/// Never takes an optional lock. A `git status` that did would rewrite the index,
+/// which can collide with an agent committing in that worktree at the same moment,
+/// and would make looking at an idle worktree count as using it ([`last_activity`]).
 pub fn git(cwd: &str, args: &[&str]) -> Result<String, GitError> {
-    git_env(cwd, args, &[])
+    git_env(cwd, args, &[("GIT_OPTIONAL_LOCKS".into(), "0".into())])
 }
 
 fn git_env(cwd: &str, args: &[&str], env: &[(String, String)]) -> Result<String, GitError> {
@@ -396,26 +411,28 @@ fn escape_pointer(k: &str) -> String {
 /// `prepareChatWorktrees`: provision a worktree chat's checkouts lazily (and
 /// restore removed ones). Returns the checkouts made on this call, by folder
 /// id, for the caller to run each project's setup command in.
-pub fn prepare(session: &mut Value, settings: &Value) -> Result<Vec<(String, Value)>, String> {
+#[cfg(test)]
+fn prepare(session: &mut Value, settings: &Value) -> Result<Vec<(String, Value)>, String> {
+    prepare_turn(session, settings, false)
+}
+
+pub fn prepare_turn(session: &mut Value, settings: &Value, defer: bool) -> Result<Vec<(String, Value)>, String> {
     if !nekko_js::truthy(session.get("gitIsolation")) {
         return Ok(Vec::new());
     }
     if !session.get("gitWorktrees").is_some_and(Value::is_object) {
         session["gitWorktrees"] = json!({});
     }
-    let mut created = restore_removed(session)?;
     let workspaces = workspaces_of(settings);
-    for id in session_workspace_ids(session) {
+    let selected = session_workspace_ids(session);
+    let mut new = Vec::new();
+    let mut groups = std::collections::HashMap::new();
+    // Check aliases before any checkout is written. A supporting workspace must not
+    // silently inherit a different placement from the first workspace visited.
+    for id in &selected {
         let Some(folder) = workspaces.iter().find(|w| s(w, "id") == id) else { continue };
-        if let Some(saved) = session["gitWorktrees"].get(&id).filter(|w| nekko_js::truthy(Some(w))).cloned() {
-            let sub = p_relative(s(&saved, "sourceRoot"), s(folder, "path"));
-            if sub == ".."
-                || sub.starts_with(&format!("..{}", std::path::MAIN_SEPARATOR))
-                || Path::new(&sub).is_absolute()
-            {
-                return Err("The configured folder no longer belongs to this chat worktree.".into());
-            }
-            session["gitWorktrees"][&id]["path"] = json!(p_join(&[s(&saved, "root"), &sub]));
+        if let Some(saved) = session["gitWorktrees"].get(id).filter(|w| nekko_js::truthy(Some(w))) {
+            groups.insert(norm(s(saved, "sourceRoot")), saved.get("managedProjectId").and_then(Value::as_str));
             continue;
         }
         let (folder_path, folder_name) = (s(folder, "path").to_string(), s(folder, "name").to_string());
@@ -430,16 +447,57 @@ pub fn prepare(session: &mut Value, settings: &Value) -> Result<Vec<(String, Val
                 return Err(format!("Could not inspect Git project {folder_name}: {message}"));
             }
         };
-        let existing = session["gitWorktrees"]
-            .as_object()
-            .and_then(|m| m.values().find(|w| norm(s(w, "sourceRoot")) == norm(&root)).cloned());
+        let group = managed::project(settings, id)?;
+        new.push((id.clone(), folder_path, folder_name, root, group));
+    }
+    for (_, _, _, root, group) in &new {
+        if let Some(previous) = groups.insert(norm(root), *group)
+            && previous != *group
+        {
+            return Err("The selected folders in this checkout do not have the same dependency project placement. Start a new chat with folders from one group.".into());
+        }
+    }
+    let mut created = restore_removed(session, settings, defer)?;
+    for id in &selected {
+        let Some(folder) = workspaces.iter().find(|w| s(w, "id") == id) else { continue };
+        if let Some(saved) = session["gitWorktrees"].get(id).filter(|w| nekko_js::truthy(Some(w))).cloned() {
+            let sub = p_relative(s(&saved, "sourceRoot"), s(folder, "path"));
+            if sub == ".."
+                || sub.starts_with(&format!("..{}", std::path::MAIN_SEPARATOR))
+                || Path::new(&sub).is_absolute()
+            {
+                return Err("The configured folder no longer belongs to this chat worktree.".into());
+            }
+            let root = s(&saved, "root");
+            let path = if saved.get("managedProjectId").is_some() {
+                managed::workspace_path(root, &sub, saved.get("followUpFrom").is_none())?
+            } else {
+                p_join(&[root, &sub])
+            };
+            session["gitWorktrees"][id]["path"] = json!(path);
+        }
+    }
+    for (id, folder_path, folder_name, root, group) in new {
+        let existing = session["gitWorktrees"].as_object().and_then(|m| {
+            m.iter()
+                .find(|(id, w)| selected.contains(id) && norm(s(w, "sourceRoot")) == norm(&root))
+                .map(|(_, w)| w.clone())
+        });
         if let Some(mut existing) = existing {
-            let path = p_join(&[s(&existing, "root"), &p_relative(&root, &folder_path)]);
+            if existing.get("managedProjectId").and_then(Value::as_str) != group {
+                return Err("The selected folders in this checkout do not have the same dependency project placement. Start a new chat with folders from one group.".into());
+            }
+            let sub = p_relative(&root, &folder_path);
+            let path = if group.is_some() {
+                managed::workspace_path(s(&existing, "root"), &sub, existing.get("followUpFrom").is_none())?
+            } else {
+                p_join(&[s(&existing, "root"), &sub])
+            };
             existing["path"] = json!(path);
             session["gitWorktrees"][&id] = existing;
             continue;
         }
-        let checkout = make_checkout(session, settings, &root, &folder_path, &id).map_err(|e| {
+        let checkout = make_checkout(session, settings, &root, &folder_path, &id, group).map_err(|e| {
             format!("Could not prepare isolated checkout for {folder_name}. No shared-checkout fallback was used: {e}")
         });
         let checkout = checkout?;
@@ -455,6 +513,7 @@ fn make_checkout(
     root: &str,
     folder_path: &str,
     workspace_id: &str,
+    group: Option<&str>,
 ) -> Result<Value, String> {
     let gm = |e: GitError| e.message;
     let parent = session.get("gitStackParent").filter(|p| s(p, "workspaceId") == workspace_id);
@@ -467,65 +526,94 @@ fn make_checkout(
     }
     let dirty = !git(root, &["status", "--porcelain"]).map_err(gm)?.is_empty();
     let common = p_resolve(&[root, &git(root, &["rev-parse", "--git-common-dir"]).map_err(gm)?]);
-    let home = p_join(&[&common, "nekko-worktrees"]);
-    let taken = |n: &str| {
-        exists(&p_join(&[&home, n]))
-            || git_ok(root, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/nekko/{n}")])
-    };
-    let name = worktree_name(session, &taken, &mut math_random);
-    let target = p_join(&[&home, &name]);
-    let branch = format!("nekko/{name}");
-    std::fs::create_dir_all(&home).map_err(|e| format!("Error: {e}"))?;
-    git(root, &["worktree", "add", "-b", &branch, &target, parent.map(|p| s(p, "sha")).unwrap_or("HEAD")])
-        .map_err(gm)?;
-    if let Some(parent) = parent {
-        git(&target, &["config", &format!("branch.{branch}.gh-merge-base"), s(parent, "branch")]).map_err(gm)?;
-    }
-    let local_changes = settings.pointer("/gitManagement/baseline").and_then(Value::as_str) == Some("local-changes");
-    if parent.is_none() && dirty && local_changes {
-        let (code, patch, err) = run("git", &["diff", "--binary", "HEAD"], root, None, GIT_TIMEOUT)?;
-        if code != 0 {
-            return Err(format!("Error: Command failed: git diff --binary HEAD\n{}", String::from_utf8_lossy(&err)));
+    let sub = p_relative(root, folder_path);
+    let build = |target: &str, branch: &str| -> Result<Value, String> {
+        let base = parent.map(|p| s(p, "sha")).unwrap_or("HEAD");
+        git(root, &["worktree", "add", "-b", branch, target, base]).map_err(gm)?;
+        let path = match group {
+            Some(_) => managed::workspace_path(target, &sub, true)?,
+            None => p_join(&[target, &sub]),
+        };
+        if let Some(parent) = parent {
+            git(target, &["config", &format!("branch.{branch}.gh-merge-base"), s(parent, "branch")]).map_err(gm)?;
         }
-        if !patch.is_empty() {
-            let patch_path = p_join(&[&common, "nekko-worktrees", &format!("{}.patch", s(session, "id"))]);
-            std::fs::write(&patch_path, &patch).map_err(|e| format!("Error: {e}"))?;
-            let applied = git(&target, &["apply", &patch_path]);
-            let _ = std::fs::remove_file(&patch_path);
-            applied.map_err(gm)?;
+        let local_changes =
+            settings.pointer("/gitManagement/baseline").and_then(Value::as_str) == Some("local-changes");
+        if parent.is_none() && dirty && local_changes {
+            let (code, patch, err) =
+                run("git", &["diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD"], root, None, GIT_TIMEOUT)?;
+            if code != 0 {
+                return Err(format!(
+                    "Error: Command failed: git diff --binary HEAD\n{}",
+                    String::from_utf8_lossy(&err)
+                ));
+            }
+            if !patch.is_empty() {
+                let (code, _, err) = run("git", &["apply", "-"], target, Some(&patch), GIT_TIMEOUT)?;
+                if code != 0 {
+                    return Err(format!(
+                        "Error: Git could not copy tracked changes: {}",
+                        String::from_utf8_lossy(&err)
+                    ));
+                }
+            }
         }
-        // Untracked files are not copied: they may include secrets or large build artifacts.
-    }
-    let copied = copy_worktree_includes(root, &target).map_err(|e| e.to_string())?;
-    let parent_notice = parent.map(stack_notice);
-    let base = if let Some(notice) = &parent_notice {
-        notice.as_str()
-    } else if dirty {
-        if local_changes {
-            "This chat uses an isolated worktree with tracked local edits copied in. Untracked files were not copied."
+        let copied = copy_includes(root, target, group.is_some())?;
+        if group.is_some() {
+            managed::workspace_path(target, &sub, true)?;
+        }
+        let parent_notice = parent.map(stack_notice);
+        let base = if let Some(notice) = &parent_notice {
+            notice.as_str()
+        } else if dirty {
+            if local_changes {
+                "This chat uses an isolated worktree with tracked local edits copied in. Untracked files were not copied."
+            } else {
+                "This chat starts in an isolated worktree from committed HEAD. Existing local changes are not included."
+            }
         } else {
-            "This chat starts in an isolated worktree from committed HEAD. Existing local changes are not included."
+            "This chat uses an isolated Git worktree from committed HEAD."
+        };
+        let notice = include_notice(base.to_string(), &copied);
+        let mut checkout =
+            json!({"sourceRoot": root, "root": target, "path": path, "branch": branch, "notice": notice});
+        if let Some(group) = group {
+            checkout["managedProjectId"] = json!(group);
         }
-    } else {
-        "This chat uses an isolated Git worktree from committed HEAD."
+        Ok(checkout)
     };
-    let notice = if copied.is_empty() {
-        base.to_string()
+    if let Some(group) = group {
+        managed::Placement::open(root, group, s(session, "profileId"), true)?
+            .provision(session, root, None, false, false, build)
+            .map(|(checkout, _)| checkout)
     } else {
-        format!("{base} Copied from .worktreeinclude: {}.", copied.join(", "))
-    };
-    Ok(json!({
-        "sourceRoot": root,
-        "root": target,
-        "path": p_join(&[&target, &p_relative(root, folder_path)]),
-        "branch": branch,
-        "notice": notice,
-    }))
+        let home = p_join(&[&common, "nekko-worktrees"]);
+        let taken = |n: &str| {
+            exists(&p_join(&[&home, n]))
+                || git_ok(root, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/nekko/{n}")])
+        };
+        let name = worktree_name(session, &taken, &mut math_random);
+        std::fs::create_dir_all(&home).map_err(|e| format!("Error: {e}"))?;
+        build(&p_join(&[&home, &name]), &format!("nekko/{name}"))
+    }
 }
 
-/// `restoreRemovedWorktrees`: bring back a removed checkout from its branch
-/// (or freshly from HEAD under the same name when the branch went too).
-fn restore_removed(session: &mut Value) -> Result<Vec<(String, Value)>, String> {
+fn include_notice(mut notice: String, copied: &[String]) -> String {
+    if !copied.is_empty() {
+        notice.push_str(&format!(" Copied from .worktreeinclude: {}.", copied.join(", ")));
+    }
+    notice
+}
+
+pub fn pending(session: &Value) -> bool {
+    session
+        .get("gitWorktrees")
+        .and_then(Value::as_object)
+        .is_some_and(|m| m.values().any(|w| w.get("followUpFrom").is_some()))
+}
+
+/// Plan a distinct path before building the prompt. No Git write or setup until a tool needs it.
+fn restore_removed(session: &mut Value, settings: &Value, defer: bool) -> Result<Vec<(String, Value)>, String> {
     let entries: Vec<(String, Value)> = session["gitWorktrees"]
         .as_object()
         .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
@@ -539,54 +627,89 @@ fn restore_removed(session: &mut Value) -> Result<Vec<(String, Value)>, String> 
     }
     let mut restored = Vec::new();
     for root in roots {
-        // A linked worktree has a `.git` file; a bare folder left behind is not a checkout.
-        if exists(&p_join(&[&root, ".git"])) {
+        let Some((first_id, first)) = entries.iter().find(|(_, w)| s(w, "root") == root).cloned() else { continue };
+        if first.get("managedProjectId").is_some() || managed::reserved(&root) || managed::reserved(&norm(&root)) {
+            if let Some(checkout) = restore_managed(session, settings, &entries, &first, defer)? {
+                restored.push(checkout);
+            }
             continue;
         }
-        let Some((first_id, first)) = entries.iter().find(|(_, w)| s(w, "root") == root).cloned() else { continue };
+        // A linked worktree has a `.git` file; a bare folder left behind is not a checkout.
+        if exists(&p_join(&[&root, ".git"]))
+            && !entries.iter().any(|(_, w)| s(w, "root") == root && w.get("followUpFrom").is_some())
+        {
+            continue;
+        }
         let (source, branch) = (s(&first, "sourceRoot").to_string(), s(&first, "branch").to_string());
         let parent = session
             .get("gitStackParent")
             .filter(|p| session["gitWorktrees"].get(s(p, "workspaceId")).is_some_and(|w| s(w, "root") == root))
             .cloned();
-        if parent.is_some() && !git_ok(&source, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")])
-        {
-            return Err(
-                "This stacked chat's branch was deleted. Start a new stacked chat; it cannot safely resume from HEAD."
-                    .into(),
+        let pending = first.get("followUpFrom").and_then(Value::as_str);
+        let mut target = root.clone();
+        let mut next = branch.clone();
+        let previous = pending.unwrap_or(&branch);
+        if parent.is_none() && (pending.is_none() || (defer && exists(&root))) {
+            let home = Path::new(&root).parent().ok_or("Invalid worktree path")?;
+            let name = worktree_name(
+                session,
+                &|n| {
+                    let candidate = format!("nekko/{n}");
+                    candidate == branch
+                        || candidate == previous
+                        || home.join(n).exists()
+                        || git_ok(&source, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{candidate}")])
+                },
+                &mut math_random,
             );
+            target = home.join(&name).to_string_lossy().into_owned();
+            next = format!("nekko/{name}");
         }
-        let attempt = (|| -> Result<String, GitError> {
-            git_ok(&source, &["worktree", "prune"]);
-            if git_ok(&source, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]) {
-                git(&source, &["worktree", "add", &root, &branch])?;
-                Ok(format!("This chat's worktree had been removed; it was restored from its branch {branch}."))
+        let notice = if parent.is_none() && defer {
+            format!("The old checkout was cleaned up. Project tools will create {next}. Use a new PR for changes.")
+        } else {
+            let reference = format!("refs/heads/{previous}");
+            let kept = git_ok(&source, &["rev-parse", "--verify", "--quiet", &reference]);
+            let mut notice = if let Some(parent) = &parent {
+                if !kept {
+                    return Err("This stacked chat's branch was deleted. Start a new stacked chat; it cannot safely resume from HEAD.".into());
+                }
+                git_ok(&source, &["worktree", "prune"]);
+                git(&source, &["worktree", "add", &target, &branch]).map_err(|e| e.message)?;
+                format!("{} Restored from {branch}.", stack_notice(parent))
             } else {
-                git(&source, &["worktree", "add", "-b", &branch, &root, "HEAD"])?;
-                Ok(format!(
-                    "This chat's worktree and branch had been removed; it continues on {branch}, freshly created from committed HEAD."
-                ))
+                let base = if kept && !git_ok(&source, &["merge-base", "--is-ancestor", &reference, "HEAD"]) {
+                    reference.as_str()
+                } else {
+                    "HEAD"
+                };
+                git(&source, &["worktree", "add", "-b", &next, &target, base])
+                    .map_err(|e| format!("Could not create a fresh isolated checkout: {}", e.message))?;
+                format!("Fresh checkout on {next} from {base}. Use a new PR for changes.")
+            };
+            let copied = copy_worktree_includes(&source, &target).map_err(|e| e.to_string())?;
+            if !copied.is_empty() {
+                notice.push_str(&format!(" Copied from .worktreeinclude: {}.", copied.join(", ")));
             }
-        })();
-        let mut notice = attempt.map_err(|e| {
-            format!(
-                "Could not restore this chat's worktree at {root}. No shared-checkout fallback was used: {}",
-                e.message
-            )
-        })?;
-        if let Some(parent) = parent {
-            notice = format!("{} {notice}", stack_notice(&parent));
-        }
-        let copied = copy_worktree_includes(&source, &root).map_err(|e| e.to_string())?;
-        if !copied.is_empty() {
-            notice.push_str(&format!(" Copied from .worktreeinclude: {}.", copied.join(", ")));
-        }
+            notice
+        };
         if let Some(m) = session["gitWorktrees"].as_object_mut() {
             for w in m.values_mut() {
                 if s(w, "root") == root {
+                    w["path"] = json!(p_join(&[&target, &p_relative(&root, s(w, "path"))]));
+                    w["root"] = json!(target);
+                    w["branch"] = json!(next);
+                    if parent.is_none() && defer {
+                        w["followUpFrom"] = json!(previous);
+                    } else if let Some(fields) = w.as_object_mut() {
+                        fields.remove("followUpFrom");
+                    }
                     w["notice"] = json!(notice);
                 }
             }
+        }
+        if defer && parent.is_none() {
+            continue;
         }
         let first_now = session["gitWorktrees"].get(&first_id).cloned().unwrap_or(first);
         restored.push((first_id, first_now));
@@ -594,10 +717,121 @@ fn restore_removed(session: &mut Value) -> Result<Vec<(String, Value)>, String> 
     Ok(restored)
 }
 
+fn restore_managed(
+    session: &mut Value,
+    settings: &Value,
+    entries: &[(String, Value)],
+    first: &Value,
+    defer: bool,
+) -> Result<Option<(String, Value)>, String> {
+    let root = s(first, "root");
+    let group = s(first, "managedProjectId");
+    let source = s(first, "sourceRoot");
+    let mut aliases = Vec::new();
+    let workspaces = workspaces_of(settings);
+    let selected = session_workspace_ids(session);
+    for (id, entry) in entries.iter().filter(|(_, w)| s(w, "root") == root) {
+        if !selected.contains(id) {
+            continue;
+        }
+        let workspace =
+            workspaces.iter().find(|w| s(w, "id") == id).ok_or("The managed workspace is no longer saved.")?;
+        if group.is_empty()
+            || managed::project(settings, id)?.filter(|g| *g == group).is_none()
+            || s(entry, "managedProjectId") != group
+            || s(entry, "sourceRoot") != source
+        {
+            return Err(
+                "The managed checkout no longer belongs to its saved dependency project. No legacy fallback was used."
+                    .into(),
+            );
+        }
+        let actual = git(s(workspace, "path"), &["rev-parse", "--show-toplevel"]).map_err(|e| e.message)?;
+        if norm(&actual) != norm(source) {
+            return Err("The configured folder no longer belongs to this managed checkout's source repository.".into());
+        }
+        aliases.push((id, p_relative(source, s(workspace, "path"))));
+    }
+    if aliases.is_empty() {
+        return Ok(None);
+    }
+    let placement = managed::Placement::open(source, group, s(session, "profileId"), false)?;
+    let pending = first.get("followUpFrom").is_some();
+    let old = if pending {
+        first.get("managedPrevious").ok_or("The managed checkout recovery record is missing.")?
+    } else {
+        first
+    };
+    if placement.present(session, source, old)? {
+        if pending {
+            return Err("The old managed checkout has reappeared. Inspect it before continuing.".into());
+        }
+        return Ok(None);
+    }
+    let parent = session.get("gitStackParent").filter(|p| aliases.iter().any(|(id, _)| *id == s(p, "workspaceId")));
+    let previous = s(old, "branch");
+    let (mut checkout, ready) = placement.provision(session, source, Some(old), parent.is_some(), defer && parent.is_none(), |target, branch| {
+        let reference = format!("refs/heads/{previous}");
+        let kept = git_ok(source, &["rev-parse", "--verify", "--quiet", &reference]);
+        let notice = if let Some(parent) = parent {
+            if !kept {
+                return Err("This stacked chat's branch was deleted. Start a new stacked chat; it cannot safely resume from HEAD.".into());
+            }
+            git(source, &["worktree", "add", target, branch]).map_err(|e| e.message)?;
+            format!("{} Restored from {branch}.", stack_notice(parent))
+        } else {
+            let base = if kept && !git_ok(source, &["merge-base", "--is-ancestor", &reference, "HEAD"]) {
+                reference.as_str()
+            } else {
+                "HEAD"
+            };
+            git(source, &["worktree", "add", "-b", branch, target, base]).map_err(|e| e.message)?;
+            format!("Fresh checkout on {branch} from {base}. Use a new PR for changes.")
+        };
+        for (_, sub) in &aliases {
+            managed::workspace_path(target, sub, true)?;
+        }
+        let copied = copy_includes(source, target, true)?;
+        Ok(json!({"sourceRoot": source, "root": target, "branch": branch, "managedProjectId": group, "notice": include_notice(notice, &copied)}))
+    })?;
+    if !ready {
+        checkout["sourceRoot"] = json!(source);
+        checkout["managedProjectId"] = json!(group);
+        checkout["followUpFrom"] = json!(previous);
+        checkout["managedPrevious"] = json!({"root": s(old, "root"), "branch": previous});
+        checkout["notice"] = json!(format!(
+            "The old checkout was cleaned up. Project tools will create {}. Use a new PR for changes.",
+            s(&checkout, "branch")
+        ));
+    }
+    let setup_workspace = parent.map(|p| s(p, "workspaceId").to_string());
+    let mut restored = None;
+    for (id, sub) in aliases {
+        let mut entry = checkout.clone();
+        entry["path"] = json!(managed::workspace_path(s(&checkout, "root"), &sub, ready)?);
+        if ready && (restored.is_none() || setup_workspace.as_ref() == Some(id)) {
+            restored = Some((id.clone(), entry.clone()));
+        }
+        session["gitWorktrees"][id] = entry;
+    }
+    Ok(restored)
+}
+
 /// `copyWorktreeIncludes`: the gitignored files `.worktreeinclude` lists,
 /// copied into a new checkout, never over an existing file.
 pub fn copy_worktree_includes(root: &str, target: &str) -> Result<Vec<String>, String> {
+    copy_includes(root, target, false)
+}
+
+fn copy_includes(root: &str, target: &str, managed: bool) -> Result<Vec<String>, String> {
     let list = p_join(&[root, ".worktreeinclude"]);
+    if managed {
+        match std::fs::symlink_metadata(&list) {
+            Ok(m) if m.is_file() => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            _ => return Err("A managed checkout requires a regular .worktreeinclude file.".into()),
+        }
+    }
     if !exists(&list) {
         return Ok(Vec::new());
     }
@@ -619,10 +853,16 @@ pub fn copy_worktree_includes(root: &str, target: &str) -> Result<Vec<String>, S
     let mut copied = Vec::new();
     for rel in ignored {
         let to = p_join(&[target, &rel]);
-        if exists(&to) {
-            continue;
+        if managed {
+            if !managed::copy_include(root, target, &rel)? {
+                continue;
+            }
+        } else {
+            if exists(&to) {
+                continue;
+            }
+            copy_recursive(Path::new(&p_join(&[root, &rel])), Path::new(&to)).map_err(|e| format!("Error: {e}"))?;
         }
-        copy_recursive(Path::new(&p_join(&[root, &rel])), Path::new(&to)).map_err(|e| format!("Error: {e}"))?;
         copied.push(rel.trim_end_matches('/').to_string());
     }
     Ok(copied)
@@ -784,8 +1024,10 @@ pub struct Owner {
 }
 
 /// A linked worktree found through Git, before its status is read.
-struct Candidate {
-    root: String,
+pub(crate) struct Candidate {
+    pub(crate) root: String,
+    common: String,
+    listed_head: String,
     source_root: String,
     project_name: String,
     branch: Option<String>,
@@ -793,29 +1035,23 @@ struct Candidate {
     locked: Option<String>,
     chat: Option<Owner>,
     /// Made by a chat: under `<git-common-dir>/nekko-worktrees/`, or a chat's
-    /// own record names it. Only these are ever removed automatically.
+    /// own record names it, or a managed receipt proves ownership.
     made_by_chat: bool,
+    managed: bool,
 }
 
 /// At most this many worktrees are read at once: each read is two Git
 /// processes, and a repository can have dozens of worktrees.
 const LIST_THREADS: usize = 8;
 
-/// Git status for a listing never takes the index lock, so it cannot collide
-/// with an agent committing in that worktree at the same moment.
-fn git_no_locks(cwd: &str, args: &[&str]) -> Result<String, GitError> {
-    git_env(cwd, args, &[("GIT_OPTIONAL_LOCKS".into(), "0".into())])
-}
-
 /// `(dirtyCount, unmergedCount)` of one worktree.
 fn worktree_counts(c: &Candidate) -> (usize, f64) {
-    let dirty = git_no_locks(&c.root, &["status", "--porcelain"])
-        .map(|o| o.split('\n').filter(|l| !l.is_empty()).count())
-        .unwrap_or(0);
+    let dirty =
+        git(&c.root, &["status", "--porcelain"]).map(|o| o.split('\n').filter(|l| !l.is_empty()).count()).unwrap_or(0);
     let unmerged = c
         .branch
         .as_ref()
-        .and_then(|br| git_no_locks(&c.source_root, &["rev-list", "--count", &format!("HEAD..{br}")]).ok())
+        .and_then(|br| git(&c.source_root, &["rev-list", "--count", &format!("HEAD..{br}")]).ok())
         .map(|n| nekko_js::string_to_number(&n))
         .filter(|n| nekko_js::truthy_number(*n))
         .unwrap_or(0.0);
@@ -856,14 +1092,85 @@ pub(crate) fn parallel_map<T: Sync, R: Send + Default + Clone>(
 /// the configured projects' repositories, found through Git, so deleted
 /// chats' checkouts show too, and so do worktrees made outside Nekko (by an
 /// agent running `git worktree add`, or another tool). `madeByChat` tells
-/// them apart: only those are ever removed automatically.
-pub fn list(settings: &Value, lookup: &dyn Fn(&str) -> Option<Owner>) -> Vec<Value> {
+/// them apart: the others are removed automatically only with `removeMergedOutside` on.
+#[cfg(test)]
+fn list(settings: &Value, lookup: &dyn Fn(&str) -> Option<Owner>) -> Vec<Value> {
     list_with(settings, lookup, &|_| true, LIST_THREADS)
 }
 
 /// Every listed worktree's root, without reading any worktree's status.
-pub fn roots(settings: &Value) -> Vec<String> {
-    candidates(settings, &|_| None).into_iter().map(|c| c.root).collect()
+pub(crate) fn inventory(settings: &Value) -> Vec<Candidate> {
+    candidates(settings, &|_| None)
+}
+
+pub(crate) type InventoryScope = [u8; 32];
+
+pub(crate) fn inventory_scope(settings: &Value) -> InventoryScope {
+    Sha256::digest(settings.get("workspaces").unwrap_or(&Value::Null).to_string()).into()
+}
+
+/// A read-only identity for this particular linked checkout, not the path Git may reuse.
+/// Creation time also protects against immediate reuse of a Unix inode.
+fn file_identity(path: &Path, directory: bool) -> Option<Value> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if (directory && !meta.is_dir()) || (!directory && !meta.is_file()) {
+        return None;
+    }
+    let created = meta.created().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let fallback = (!directory && created.is_none()).then(|| (meta.ctime(), meta.ctime_nsec()));
+        Some(json!([meta.dev(), meta.ino(), created, fallback]))
+    }
+    #[cfg(not(unix))]
+    {
+        Some(json!([nekko_tools::filesystem_file_id(path)?, created?]))
+    }
+}
+
+impl Candidate {
+    fn incarnation(&self) -> Option<(Value, String)> {
+        let gitfile = Path::new(&self.root).join(".git");
+        let marker = file_identity(&gitfile, false)?;
+        // A Git-generated pointer, not a walk into the checkout or a read of user files.
+        let mut text = String::new();
+        std::fs::File::open(&gitfile).ok()?.take(8192).read_to_string(&mut text).ok()?;
+        let gitdir = norm(&p_resolve(&[&self.root, text.trim_end().strip_prefix("gitdir: ")?]));
+        let common = norm(&self.common);
+        if Path::new(&gitdir).parent()? != Path::new(&common).join("worktrees") {
+            return None;
+        }
+        let identity = json!([
+            common,
+            file_identity(Path::new(&self.common), true)?,
+            norm(&self.root),
+            marker,
+            gitdir,
+            file_identity(Path::new(&gitdir), true)?,
+            self.branch,
+            self.listed_head,
+        ]);
+        Some((identity, gitdir))
+    }
+
+    fn review_key(&self, reason: &str) -> Option<String> {
+        let (identity, _) = self.incarnation()?;
+        Some(format!("v1:{:x}", Sha256::digest(json!([identity, reason]).to_string())))
+    }
+
+    pub(crate) fn measurement_key(&self) -> Option<[u8; 32]> {
+        let (identity, gitdir) = self.incarnation()?;
+        let modified =
+            |path: &Path| std::fs::metadata(path).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok();
+        Some(
+            Sha256::digest(
+                json!([identity, modified(Path::new(&self.root)), modified(&Path::new(&gitdir).join("index")),])
+                    .to_string(),
+            )
+            .into(),
+        )
+    }
 }
 
 fn list_with(
@@ -873,11 +1180,14 @@ fn list_with(
     threads: usize,
 ) -> Vec<Value> {
     let candidates: Vec<Candidate> = candidates(settings, lookup).into_iter().filter(|c| keep(c)).collect();
-    let counts = parallel_map(&candidates, threads, worktree_counts);
-    candidates
-        .iter()
+    describe_worktrees(&candidates, threads, None)
+}
+
+fn describe_worktrees(cs: &[Candidate], threads: usize, sizes: Option<&crate::storage::Storage>) -> Vec<Value> {
+    let counts = parallel_map(cs, threads, |c| (worktree_counts(c), sizes.and_then(|s| s.bytes(c))));
+    cs.iter()
         .zip(counts)
-        .map(|(c, (dirty, unmerged))| {
+        .map(|(c, ((dirty, unmerged), bytes))| {
             let mut entry = Map::new();
             entry.insert("root".into(), json!(c.root));
             entry.insert("sourceRoot".into(), json!(c.source_root));
@@ -904,6 +1214,9 @@ fn list_with(
             }
             entry.insert("dirtyCount".into(), json!(dirty));
             entry.insert("unmergedCount".into(), nekko_oauth::num(unmerged));
+            if let Some(bytes) = bytes {
+                entry.insert("bytes".into(), json!(bytes));
+            }
             Value::Object(entry)
         })
         .collect()
@@ -961,16 +1274,24 @@ fn candidates(settings: &Value, lookup: &dyn Fn(&str) -> Option<Owner>) -> Vec<C
             // whole line as the value when there is no reason.
             let locked =
                 b.get("locked").and_then(Value::as_str).map(|v| if v == "locked" { "" } else { v }.to_string());
+            let real = norm(&root);
+            let managed = managed::reserved(&root) || managed::reserved(&real);
+            if managed && managed::owned(&common, &root).is_err() {
+                continue;
+            }
             let chat = lookup(&root);
-            let made_by_chat = norm(&root).starts_with(&format!("{}{sep}", norm(&home))) || chat.is_some();
+            let made_by_chat = managed || real.starts_with(&format!("{}{sep}", norm(&home))) || chat.is_some();
             out.push(Candidate {
                 root,
+                common: common.clone(),
+                listed_head: b.get("HEAD").and_then(Value::as_str).unwrap_or_default().to_owned(),
                 source_root: source_root.clone(),
                 project_name: project_name.clone(),
                 branch,
                 locked,
                 chat,
                 made_by_chat,
+                managed,
             });
         }
     }
@@ -992,6 +1313,8 @@ pub enum Kept {
     Locked,
     Open,
     Ignored,
+    Linked,
+    Unmerged,
 }
 
 impl Kept {
@@ -1004,6 +1327,8 @@ impl Kept {
             Kept::Locked => "locked",
             Kept::Open => "open",
             Kept::Ignored => "ignored",
+            Kept::Linked => "linked",
+            Kept::Unmerged => "unmerged",
         }
     }
 }
@@ -1041,21 +1366,26 @@ fn check(
     if now.duration_since(last_activity(c)?).unwrap_or_default() < IDLE_AFTER {
         return Err(Kept::Recent);
     }
-    match git_no_locks(&c.root, &["rev-list", "-n1", "HEAD", "--not", "--remotes"]) {
+    match git(&c.root, &["rev-list", "-n1", "HEAD", "--not", "--remotes"]) {
         Ok(out) if out.trim().is_empty() => return Ok("pushed"),
         Ok(_) => {}
         Err(_) => return Err(Kept::Unpushed),
     }
-    let head = git_no_locks(&c.root, &["rev-parse", "HEAD"]).unwrap_or_default();
     match merged_head {
-        Some(m) if c.branch.is_some() && !m.is_empty() && head.trim().eq_ignore_ascii_case(m) => Ok("merged"),
+        Some(m)
+            if c.branch.is_some()
+                && !m.is_empty()
+                && git(&c.root, &["rev-parse", "HEAD"]).is_ok_and(|head| head.trim().eq_ignore_ascii_case(m)) =>
+        {
+            Ok("merged")
+        }
         _ => Err(Kept::Unpushed),
     }
 }
 
 /// Most recent activity on the checkout or its private Git metadata (not the branch commit date).
 fn last_activity(c: &Candidate) -> Result<std::time::SystemTime, Kept> {
-    let gitdir = git_no_locks(&c.root, &["rev-parse", "--absolute-git-dir"]).map_err(|_| Kept::Dirty)?;
+    let gitdir = git(&c.root, &["rev-parse", "--absolute-git-dir"]).map_err(|_| Kept::Dirty)?;
     let gitdir = gitdir.trim();
     ["HEAD", "index", "logs/HEAD"]
         .iter()
@@ -1066,7 +1396,10 @@ fn last_activity(c: &Candidate) -> Result<std::time::SystemTime, Kept> {
         .ok_or(Kept::Recent)
 }
 
-fn clean_and_unused(c: &Candidate, cwds: &[std::path::PathBuf]) -> Result<(), Kept> {
+fn protect_in_use(c: &Candidate, cwds: &[std::path::PathBuf]) -> Result<(), Kept> {
+    if c.managed && managed::owned(&c.common, &c.root).is_err() {
+        return Err(Kept::Dirty);
+    }
     if c.locked.is_some() {
         return Err(Kept::Locked);
     }
@@ -1077,16 +1410,67 @@ fn clean_and_unused(c: &Candidate, cwds: &[std::path::PathBuf]) -> Result<(), Ke
     if cwds.iter().any(|d| d.starts_with(&real)) {
         return Err(Kept::Open);
     }
-    // Untracked and ignored files both: `git worktree remove` deletes ignored files without asking,
-    // so only build output a tool recreates may be ignored. Flags override any status config.
-    let status = git_no_locks(
-        &c.root,
-        &["status", "--porcelain", "--ignored", "--untracked-files=normal", "--ignore-submodules=none"],
-    )
-    .map_err(|_| Kept::Dirty)?;
+    Ok(())
+}
+
+fn clean_and_unused(c: &Candidate, cwds: &[std::path::PathBuf]) -> Result<(), Kept> {
+    protect_in_use(c, cwds)?;
+    clean(c)
+}
+
+const LINKED: &str =
+    "A folder in it links to files outside it, which removing it would delete. Remove that link first.";
+
+/// Whether something inside `root` links to a folder outside it. Git for Windows
+/// removes a worktree straight through a junction (a `node_modules` shared with
+/// the main checkout, say) and empties the folder it points at. A link that
+/// cannot be read counts. `deep` walks every folder, for right before a removal;
+/// otherwise the places a shared folder is put: three levels, not inside packages.
+fn links_outside(root: &Path, deep: bool) -> bool {
+    let Ok(real) = std::fs::canonicalize(root) else { return true };
+    let mut folders = vec![(real.clone(), 0)];
+    while let Some((folder, depth)) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else { return true };
+        for entry in entries {
+            let Ok((path, kind)) = entry.and_then(|e| Ok((e.path(), e.file_type()?))) else { return true };
+            if kind.is_symlink() {
+                // One that points nowhere has nothing to lose.
+                match std::fs::canonicalize(&path) {
+                    Ok(target) if target.starts_with(&real) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    _ => return true,
+                }
+            } else if kind.is_dir() && (deep || (depth < 3 && !regenerable(&entry_name(&path)))) {
+                folders.push((path, depth + 1));
+            }
+        }
+    }
+    false
+}
+
+fn entry_name(path: &Path) -> String {
+    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Everywhere else Git removes the link and leaves what it points at.
+fn unsafe_links(root: &str, deep: bool) -> bool {
+    cfg!(windows) && links_outside(Path::new(root), deep)
+}
+
+fn clean(c: &Candidate) -> Result<(), Kept> {
+    check_files(c, false)
+}
+
+fn check_files(c: &Candidate, allow_root_shots: bool) -> Result<(), Kept> {
+    // Git removes ignored files without asking. Only the opt-in merged sweep may discard
+    // the whole ignored root .shots/ directory. Never classify it as regenerable.
+    let status =
+        git(&c.root, &["status", "--porcelain", "--ignored", "--untracked-files=normal", "--ignore-submodules=none"])
+            .map_err(|_| Kept::Dirty)?;
     let mut ignored = false;
     for line in status.lines().filter(|l| !l.is_empty()) {
         match line.strip_prefix("!! ") {
+            Some(".shots/") if allow_root_shots => {}
             Some(path) if regenerable(path) => {}
             Some(_) => ignored = true,
             None => return Err(Kept::Dirty),
@@ -1094,6 +1478,9 @@ fn clean_and_unused(c: &Candidate, cwds: &[std::path::PathBuf]) -> Result<(), Ke
     }
     if ignored {
         return Err(Kept::Ignored);
+    }
+    if unsafe_links(&c.root, false) {
+        return Err(Kept::Linked);
     }
     Ok(())
 }
@@ -1112,9 +1499,9 @@ fn old_candidate(c: &Candidate, now: std::time::SystemTime, cwds: &[std::path::P
         return None;
     }
     clean_and_unused(c, cwds).ok()?;
-    let head = git_no_locks(&c.root, &["rev-parse", "--verify", "HEAD"]).ok()?;
+    let head = git(&c.root, &["rev-parse", "--verify", "HEAD"]).ok()?;
     // A feature remote ref is not a merge. Use origin's recorded default, never the main checkout's current HEAD.
-    if git_no_locks(&c.root, &["merge-base", "--is-ancestor", head.trim(), "refs/remotes/origin/HEAD"]).is_ok() {
+    if git(&c.root, &["merge-base", "--is-ancestor", head.trim(), "refs/remotes/origin/HEAD"]).is_ok() {
         return Some(MergeProof::Integrated);
     }
     Some(MergeProof::NeedsPr { root: c.root.clone(), branch: c.branch.clone()?, head: head.trim().into() })
@@ -1131,9 +1518,9 @@ async fn merged_reminder(ctx: &crate::routes::Ctx) -> Result<Value, String> {
         return Ok(json!(show));
     }
     let settings = crate::settings::current(ctx).await;
-    let (store, running) = (ctx.sessions.clone(), crate::routes::running_chats(ctx));
+    let (sets, running) = (ctx.profiles.each(), crate::routes::running_chats(ctx));
     let proofs = tokio::task::spawn_blocking(move || {
-        let sessions = store.list_meta();
+        let sessions = every_chat_meta(&sets);
         let cs = candidates(&settings, &|r| owner_in(&sessions, &running, r));
         if cs.len() < REMINDER_THRESHOLD {
             return Vec::new();
@@ -1168,63 +1555,89 @@ async fn merged_reminder(ctx: &crate::routes::Ctx) -> Result<Value, String> {
     Ok(json!(show))
 }
 
-/// Every listed worktree with whether it is idle (merged PRs not yet looked up).
-pub fn idle_states(
-    settings: &Value,
-    lookup: &dyn Fn(&str) -> Option<Owner>,
+/// Preview only: age and active-use checks can rule a checkout out without walking it.
+/// Removal still runs the fresh, independent `check` above.
+fn preview_check<'a>(
+    c: &Candidate,
     now: std::time::SystemTime,
     cwds: &[std::path::PathBuf],
-) -> Vec<(Value, Result<&'static str, Kept>)> {
-    let cs = candidates(settings, lookup);
-    let states = parallel_map(&cs, LIST_THREADS, |c| Some(check(c, now, cwds, None)));
-    cs.iter()
-        .zip(states)
-        .map(|(c, st)| {
-            let head = git_no_locks(&c.root, &["rev-parse", "HEAD"]).unwrap_or_default();
-            let entry = json!({ "root": c.root, "sourceRoot": c.source_root, "projectName": c.project_name, "branch": c.branch, "head": head.trim() });
-            (entry, st.unwrap_or(Err(Kept::Dirty)))
-        })
-        .collect()
+    remote_tips: impl FnOnce() -> &'a std::collections::HashSet<String>,
+) -> Result<&'static str, Kept> {
+    protect_in_use(c, cwds)?;
+    let recent = |t| now.duration_since(t).unwrap_or_default() < IDLE_AFTER;
+    if std::fs::metadata(&c.root).and_then(|m| m.modified()).is_ok_and(recent) || recent(last_activity(c)?) {
+        return Err(Kept::Recent);
+    }
+    clean(c)?;
+    let head = &c.listed_head;
+    if !matches!(head.len(), 40 | 64) || !head.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(Kept::Dirty);
+    }
+    if remote_tips().contains(head)
+        || git(&c.root, &["rev-list", "-n1", head, "--not", "--remotes"]).is_ok_and(|out| out.trim().is_empty())
+    {
+        return Ok("pushed");
+    }
+    Err(Kept::Unpushed)
 }
 
-/// Remove one worktree only if it is still idle, keeping its branch.
-pub fn remove_idle(
-    settings: &Value,
-    root: &str,
-    lookup: &dyn Fn(&str) -> Option<Owner>,
+const REVIEW_CHANGED: &str = "This checkout or its eligibility changed. Open the preview and review it again.";
+
+/// Remove only the just-checked checkout, never force and never delete its branch.
+fn remove_idle(
+    c: &Candidate,
     now: std::time::SystemTime,
     cwds: &[std::path::PathBuf],
     merged_head: Option<&str>,
+    expected_key: Option<&str>,
+    still_running: impl FnOnce() -> bool,
 ) -> Result<(), String> {
-    let target = norm(root);
-    let c = candidates(settings, lookup)
-        .into_iter()
-        .find(|c| norm(&c.root) == target)
-        .ok_or("That folder is not a worktree of a configured project.")?;
-    if let Err(kept) = check(&c, now, cwds, merged_head) {
-        return Err(match kept {
-            Kept::Recent => "It was used in the last 3 days.",
-            Kept::Dirty => "It has uncommitted changes.",
-            Kept::Unpushed => "It has commits that are on no remote.",
-            Kept::Running => "Its chat is running.",
-            Kept::Locked => "It is locked.",
-            Kept::Open => "A program is working in it.",
-            Kept::Ignored => "It has ignored files that aren't build output.",
-        }
-        .into());
+    remove_checked(c, || check(c, now, cwds, merged_head), expected_key, still_running)
+}
+
+fn remove_checked(
+    c: &Candidate,
+    verdict: impl FnOnce() -> Result<&'static str, Kept>,
+    expected_key: Option<&str>,
+    still_running: impl FnOnce() -> bool,
+) -> Result<(), String> {
+    let before = c.incarnation().map(|(identity, _)| identity);
+    let reason = verdict().map_err(kept_message)?;
+    if unsafe_links(&c.root, true) {
+        return Err(LINKED.into());
     }
-    if let Err(e) = git(&c.source_root, &["worktree", "remove", &c.root]) {
-        // As in `remove_with`: Windows may keep an empty folder a terminal has open.
-        git_ok(&c.source_root, &["worktree", "prune"]);
-        let listing = git(&c.source_root, &["worktree", "list", "--porcelain"]).map_err(|e| e.message)?;
-        if listing
-            .lines()
-            .any(|l| l.trim_end_matches('\r').strip_prefix("worktree ").is_some_and(|p| norm(p) == target))
-        {
-            return Err(format!("Git could not remove the worktree: {}", nekko_js::trim(&e.stderr_or_message())));
-        }
+    if expected_key.is_some_and(|key| c.review_key(reason).as_deref() != Some(key)) {
+        return Err(REVIEW_CHANGED.into());
     }
+    let branch = git(&c.root, &["rev-parse", "--abbrev-ref", "HEAD"]).map_err(|_| REVIEW_CHANGED)?;
+    let head = git(&c.root, &["rev-parse", "--verify", "HEAD"]).map_err(|_| REVIEW_CHANGED)?;
+    if branch.trim() != c.branch.as_deref().unwrap_or("HEAD")
+        || head.trim() != c.listed_head
+        || c.incarnation().map(|(identity, _)| identity) != before
+    {
+        return Err(REVIEW_CHANGED.into());
+    }
+    if still_running() {
+        return Err(kept_message(Kept::Running).into());
+    }
+    let _managed_lock = c.managed.then(|| managed::lock_owned(&c.common, &c.root)).transpose()?;
+    git(&c.source_root, &["worktree", "remove", &c.root])
+        .map_err(|e| format!("Git could not remove the worktree: {}", nekko_js::trim(&e.stderr_or_message())))?;
     Ok(())
+}
+
+fn kept_message(kept: Kept) -> &'static str {
+    match kept {
+        Kept::Recent => "It was used in the last 3 days.",
+        Kept::Dirty => "It has uncommitted changes.",
+        Kept::Unpushed => "It has commits that are on no remote.",
+        Kept::Running => "Its chat is running.",
+        Kept::Locked => "It is locked.",
+        Kept::Open => "A program is working in it.",
+        Kept::Ignored => "It has ignored files that aren't build output.",
+        Kept::Linked => LINKED,
+        Kept::Unmerged => "No pull request merged at its current commit.",
+    }
 }
 
 /// `removeChatWorktree`: Git refuses a dirty worktree and the branch goes
@@ -1265,7 +1678,25 @@ fn remove_with(
         ));
     }
     let (source, wt) = (s(&entry, "sourceRoot").to_string(), s(&entry, "root").to_string());
+    if unsafe_links(&wt, true) {
+        return Err(LINKED.into());
+    }
+    let managed = managed::reserved(&wt) || managed::reserved(&norm(&wt));
+    let _managed_lock = if managed {
+        let c = target_in(settings, &wt, lookup)?;
+        let lock = managed::lock_owned(&c.common, &c.root)?;
+        clean_and_unused(&c, &nekko_machine::probe::process_cwds()).map_err(kept_message)?;
+        Some(lock)
+    } else {
+        None
+    };
     if let Err(e) = git(&source, &["worktree", "remove", &wt]) {
+        if managed {
+            return Err(format!(
+                "Git could not remove the managed worktree: {}",
+                nekko_js::trim(&e.stderr_or_message())
+            ));
+        }
         // Windows: Git deletes the files, then cannot delete a folder a terminal
         // still has open. Once Git has let go of it, the empty folder is harmless.
         git_ok(&source, &["worktree", "prune"]);
@@ -1278,17 +1709,21 @@ fn remove_with(
         }
     }
     let branch = entry.get("branch").and_then(Value::as_str).unwrap_or_default();
-    let deleted = !branch.is_empty() && git_ok(&source, &["branch", "-d", branch]);
+    let deleted = !managed && !branch.is_empty() && git_ok(&source, &["branch", "-d", branch]);
     Ok(json!({ "branchDeleted": deleted }))
 }
 
 /// The host's `chatOwner`: the chat whose checkout lives at `root`.
 fn owner_in(sessions: &[Value], running: &[String], root: &str) -> Option<Owner> {
-    let session = sessions.iter().find(|s| {
+    let normalized = norm(root);
+    let mut owners = sessions.iter().filter(|s| {
         s.get("gitWorktrees")
             .and_then(Value::as_object)
-            .is_some_and(|m| m.values().any(|w| norm(self::s(w, "root")) == norm(root)))
-    })?;
+            .is_some_and(|m| m.values().any(|w| norm(self::s(w, "root")) == normalized))
+    });
+    let first = owners.next()?;
+    let session =
+        std::iter::once(first).chain(owners).find(|s| running.iter().any(|id| id == self::s(s, "id"))).unwrap_or(first);
     let id = self::s(session, "id").to_string();
     Some(Owner { running: running.contains(&id), title: self::s(session, "title").to_string(), id })
 }
@@ -1313,18 +1748,19 @@ fn sweep_candidates(entries: Vec<Value>) -> Vec<Value> {
 /// (from GitHub) says the work landed, and the branch is force-deleted. The
 /// PR only counts when its head commit is the local branch tip; anything
 /// dirty, locked, a running chat, an unmerged PR or a failed lookup is left
-/// alone, and so is every worktree made outside Nekko. Never fails: one
+/// alone. Worktrees made outside Nekko go through `sweep_outside`, only when
+/// `removeMergedOutside` is on. Never fails: one
 /// stuck worktree does not stop the others. `(root, branch)` of each one removed.
 pub async fn sweep_merged(ctx: &crate::routes::Ctx) -> Vec<(String, String)> {
     let settings = crate::settings::current(ctx).await;
     if settings.pointer("/gitManagement/removeMerged") == Some(&Value::Bool(false)) {
         return Vec::new();
     }
-    let store = ctx.sessions.clone();
-    let owners = |store: Arc<nekko_store::SessionStore>, running: Vec<String>| {
+    let store = ctx.profiles.each();
+    let owners = |sets: Vec<Arc<crate::profiles::ProfileStores>>, running: Vec<String>| {
         // Owners need only `id`, `title` and `gitWorktrees`: never the transcripts,
         // which are hundreds of MB across every chat.
-        let sessions = store.list_meta();
+        let sessions = every_chat_meta(&sets);
         move |r: &str| owner_in(&sessions, &running, r)
     };
     let running = crate::routes::running_chats(ctx);
@@ -1337,7 +1773,9 @@ pub async fn sweep_merged(ctx: &crate::routes::Ctx) -> Vec<(String, String)> {
     let mut removed = Vec::new();
     for w in sweep_candidates(entries) {
         let (root, branch) = (self::s(&w, "root").to_string(), self::s(&w, "branch").to_string());
-        let Some((state, head)) = ctx.workspace.prs().branch_pr_head(&root, &branch).await else { continue };
+        let Some((state, head)) = crate::workspace::active(ctx).prs().branch_pr_head(&root, &branch).await else {
+            continue;
+        };
         if state != "merged" {
             continue;
         }
@@ -1358,97 +1796,542 @@ pub async fn sweep_merged(ctx: &crate::routes::Ctx) -> Vec<(String, String)> {
             if remove_with(&s, &r, &lookup, true).is_err() {
                 return false;
             }
-            let _ = git(&source, &["branch", "-D", &b]);
+            if !managed::reserved(&r) {
+                let _ = git(&source, &["branch", "-D", &b]);
+            }
             true
         })
         .await
         .unwrap_or(false);
         if done {
+            ctx.storage.invalidate_worktrees();
             removed.push((root, branch));
+        }
+    }
+    if settings.pointer("/gitManagement/removeMergedOutside") == Some(&Value::Bool(true)) {
+        // Reading hundreds of worktrees takes a minute or more, and none is due sooner than a day.
+        static LAST: tokio::sync::Mutex<Option<Instant>> = tokio::sync::Mutex::const_new(None);
+        let mut last = LAST.lock().await;
+        if last.is_none_or(|at| at.elapsed() >= OUTSIDE_EVERY) {
+            *last = Some(Instant::now());
+            removed.extend(sweep_outside(ctx).await);
         }
     }
     removed
 }
 
-/// Each entry with `bytes` from the last storage walk, when it measured that root.
-fn with_sizes(entries: Vec<Value>, sizes: &std::collections::HashMap<String, u64>) -> Vec<Value> {
-    entries
-        .into_iter()
-        .map(|mut w| {
-            if let Some(b) = sizes.get(s(&w, "root")) {
-                w["bytes"] = json!(b);
-            }
-            w
-        })
-        .collect()
+/// Quiet this long before the sweep takes a merged worktree made outside Nekko:
+/// no chat record says whether its agent is done, so its own activity does.
+const MERGED_QUIET: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// How often worktrees made outside Nekko are looked at.
+const OUTSIDE_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// Everything but the merge itself: on a branch, not in use, quiet for a day, nothing to lose.
+fn done_with(c: &Candidate, now: std::time::SystemTime, cwds: &[std::path::PathBuf]) -> Result<(), Kept> {
+    protect_in_use(c, cwds)?;
+    if now.duration_since(last_activity(c)?).unwrap_or_default() < MERGED_QUIET {
+        return Err(Kept::Recent);
+    }
+    if c.branch.is_none() {
+        return Err(Kept::Unmerged);
+    }
+    check_files(c, true)
 }
 
-/// The head of `branch`'s PR when it merged, for a worktree whose commits are on no remote.
-async fn merged_head(ctx: &crate::routes::Ctx, root: &str, branch: &str) -> Option<String> {
-    let (state, head) = ctx.workspace.prs().branch_pr_head(root, branch).await?;
-    (state == "merged").then_some(head)
+/// `done_with`, and its branch's PR merged with exactly the commit it has checked out.
+fn merged_and_done(
+    c: &Candidate,
+    now: std::time::SystemTime,
+    cwds: &[std::path::PathBuf],
+    merged_head: &str,
+) -> Result<&'static str, Kept> {
+    done_with(c, now, cwds)?;
+    match git(&c.root, &["rev-parse", "HEAD"]) {
+        Ok(head) if !merged_head.is_empty() && head.trim().eq_ignore_ascii_case(merged_head) => Ok("merged"),
+        _ => Err(Kept::Unmerged),
+    }
 }
 
-/// `storage:idleWorktrees`: what "Remove idle worktrees" would remove, and how many it keeps and why.
-async fn idle_preview(ctx: &crate::routes::Ctx) -> Result<Value, String> {
+/// The worktrees made outside Nekko that the sweep would remove, and how many it keeps for each reason.
+async fn merged_outside(ctx: &crate::routes::Ctx) -> Result<(Vec<Candidate>, Map<String, Value>), String> {
+    use futures_util::{StreamExt, stream};
     let settings = crate::settings::current(ctx).await;
-    let (store, running) = (ctx.sessions.clone(), crate::routes::running_chats(ctx));
-    let states = tokio::task::spawn_blocking(move || {
-        let sessions = store.list_meta();
-        let lookup = |r: &str| owner_in(&sessions, &running, r);
-        idle_states(&settings, &lookup, std::time::SystemTime::now(), &nekko_machine::probe::process_cwds())
+    let (sets, running, local) = (ctx.profiles.each(), crate::routes::running_chats(ctx), ctx.clone());
+    let cs = tokio::task::spawn_blocking(move || {
+        let sessions = every_chat_meta(&sets);
+        let mut cs = candidates(&settings, &|r| owner_in(&sessions, &running, r));
+        cs.retain(|c| !c.made_by_chat);
+        cs
     })
     .await
     .map_err(|e| e.to_string())?;
-    let merged = futures_util::future::join_all(states.iter().map(|(w, st)| async move {
-        match (st, w["branch"].as_str()) {
-            (Err(Kept::Unpushed), Some(b)) => {
-                merged_head(ctx, s(w, "root"), b).await.is_some_and(|h| h.eq_ignore_ascii_case(s(w, "head")))
-            }
-            _ => false,
+    // GitHub is asked while the worktrees are read: both take a while with hundreds of them.
+    let repos: std::collections::BTreeSet<String> = cs.iter().map(|c| c.source_root.clone()).collect();
+    let asked = async {
+        let mut heads = std::collections::HashMap::new();
+        for repo in repos {
+            let merged = crate::workspace::active(ctx).prs().merged_heads(&repo).await;
+            heads.insert(repo, merged);
         }
-    }))
-    .await;
-    let sizes = crate::storage::worktree_bytes();
-    let (mut idle, mut kept) = (Vec::new(), Map::new());
-    for ((mut w, st), merged) in states.into_iter().zip(merged) {
-        let reason = if merged { Ok("merged") } else { st };
-        match reason {
-            Ok(reason) => {
-                w["reason"] = json!(reason);
-                w["bytes"] = sizes.get(s(&w, "root")).map_or(Value::Null, |b| json!(b));
-                idle.push(w);
-            }
+        heads
+    };
+    let read = tokio::task::spawn_blocking(move || {
+        let (cwds, now) = (active_cwds(&local), std::time::SystemTime::now());
+        let states = parallel_map(&cs, LIST_THREADS, |c| Some(done_with(c, now, &cwds)));
+        cs.into_iter().zip(states).map(|(c, st)| (c, st.unwrap_or(Err(Kept::Dirty)))).collect::<Vec<_>>()
+    });
+    let (merged, checked) = tokio::join!(asked, read);
+    let (merged, checked) = (&merged, checked.map_err(|e| e.to_string())?);
+    let checked: Vec<_> = stream::iter(checked)
+        .map(|(c, state)| async move {
+            let listed = c.listed_head.to_ascii_lowercase();
+            let known = merged.get(&c.source_root);
+            let state = match (&state, &c.branch) {
+                (Ok(()), _) if known.is_some_and(|(heads, _)| heads.contains(&listed)) => Ok(()),
+                (Ok(()), _) if known.is_some_and(|(_, all)| *all) => Err(Kept::Unmerged),
+                (Ok(()), Some(branch)) => match merged_head(ctx, &c.root, branch).await {
+                    Some(head) if head.eq_ignore_ascii_case(&c.listed_head) => Ok(()),
+                    _ => Err(Kept::Unmerged),
+                },
+                _ => state,
+            };
+            (c, state)
+        })
+        .buffered(4)
+        .collect()
+        .await;
+    let (mut merged, mut kept) = (Vec::new(), Map::new());
+    for (c, state) in checked {
+        match state {
+            Ok(()) => merged.push(c),
             Err(k) => {
                 let n = kept.get(k.key()).and_then(Value::as_u64).unwrap_or(0);
                 kept.insert(k.key().into(), json!(n + 1));
             }
         }
     }
-    Ok(json!({ "idle": idle, "kept": kept }))
+    Ok((merged, kept))
+}
+
+/// What the sweep would remove if it ran now, in the shape of the idle preview. Removes nothing.
+async fn merged_preview(ctx: &crate::routes::Ctx) -> Result<Value, String> {
+    let (merged, kept) = merged_outside(ctx).await?;
+    let sizes = ctx.storage.cached(&ctx.profiles.active());
+    let total = merged.len() as u64 + kept.values().filter_map(Value::as_u64).sum::<u64>();
+    let idle: Vec<Value> = merged
+        .iter()
+        .map(|c| {
+            json!({
+                "root": c.root, "sourceRoot": c.source_root, "projectName": c.project_name, "branch": c.branch,
+                "head": c.listed_head, "reason": "merged", "bytes": sizes.as_ref().and_then(|s| s.bytes(c)),
+            })
+        })
+        .collect();
+    Ok(json!({ "id": 0, "total": total, "checked": total, "preview": { "idle": idle, "kept": kept } }))
+}
+
+/// `removeMergedOutside`: remove merged worktrees made outside Nekko, each checked
+/// again right before it goes. Never forced, and the branch is always kept.
+async fn sweep_outside(ctx: &crate::routes::Ctx) -> Vec<(String, String)> {
+    let Ok((merged, _)) = merged_outside(ctx).await else { return Vec::new() };
+    let mut removed = Vec::new();
+    for found in merged {
+        let lock = ctx.idle_scans.removing.clone().lock_owned().await;
+        // The switch may have been turned off, or a chat started, since the check began.
+        let settings = crate::settings::current(ctx).await;
+        if settings.pointer("/gitManagement/removeMerged") == Some(&Value::Bool(false))
+            || settings.pointer("/gitManagement/removeMergedOutside") != Some(&Value::Bool(true))
+        {
+            break;
+        }
+        let ctx = ctx.clone();
+        let done = tokio::task::spawn_blocking(move || {
+            let _lock = lock;
+            let sessions = every_chat_meta(&ctx.profiles.each());
+            let running = crate::routes::running_chats(&ctx);
+            let c = target_in(&settings, &found.root, &|r| owner_in(&sessions, &running, r))?;
+            if c.made_by_chat {
+                return Err("A chat uses this worktree now.".to_string());
+            }
+            let cwds = active_cwds(&ctx);
+            let verdict = || merged_and_done(&c, std::time::SystemTime::now(), &cwds, &found.listed_head);
+            remove_checked(&c, verdict, None, || {
+                owner_in(&sessions, &crate::routes::running_chats(&ctx), &c.root).is_some_and(|o| o.running)
+            })?;
+            ctx.storage.invalidate_worktrees();
+            Ok((c.root, c.branch.unwrap_or_default()))
+        })
+        .await;
+        if let Ok(Ok(gone)) = done {
+            removed.push(gone);
+        }
+    }
+    removed
+}
+
+/// Every profile's chats without their transcripts: a worktree on disk is
+/// kept while any chat, in any profile, still owns it.
+fn every_chat_meta(sets: &[Arc<crate::profiles::ProfileStores>]) -> Vec<Value> {
+    sets.iter().flat_map(|stores| stores.sessions.list_meta()).collect()
+}
+
+/// The head of `branch`'s PR when it merged, for a worktree whose commits are on no remote.
+async fn merged_head(ctx: &crate::routes::Ctx, root: &str, branch: &str) -> Option<String> {
+    let (state, head) = crate::workspace::active(ctx).prs().branch_pr_head(root, branch).await?;
+    (state == "merged").then_some(head)
+}
+
+const SCAN_LIFETIME: Duration = Duration::from_secs(600);
+const MAX_RUNNING_SCANS: usize = 4;
+const MAX_SCAN_HANDLES: usize = 64;
+const MAX_PROFILE_HANDLES: usize = 16;
+
+#[derive(Default)]
+struct ScanProgress {
+    total: Option<usize>,
+    checked: usize,
+    result: Option<Result<Value, String>>,
+}
+
+struct IdleScan {
+    profile: String,
+    scope: InventoryScope,
+    started: Instant,
+    cancelled: tokio::sync::watch::Sender<bool>,
+    finished: tokio::sync::watch::Sender<bool>,
+    progress: std::sync::Mutex<ScanProgress>,
+    readers: std::sync::atomic::AtomicUsize,
+}
+
+impl IdleScan {
+    fn new(profile: String, scope: InventoryScope) -> Self {
+        Self {
+            profile,
+            scope,
+            started: Instant::now(),
+            cancelled: tokio::sync::watch::channel(false).0,
+            finished: tokio::sync::watch::channel(false).0,
+            progress: Default::default(),
+            readers: Default::default(),
+        }
+    }
+
+    fn progress(&self) -> std::sync::MutexGuard<'_, ScanProgress> {
+        self.progress.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn stopped(&self) -> bool {
+        *self.cancelled.borrow() || self.started.elapsed() >= SCAN_LIFETIME
+    }
+}
+
+struct ScanLease(Arc<IdleScan>);
+
+impl Drop for ScanLease {
+    fn drop(&mut self) {
+        use std::sync::atomic::Ordering;
+        // Pair with enrollment under the watch lock so an arriving subscriber
+        // cannot inherit a cancellation from a reader that just left.
+        self.0.cancelled.send_if_modified(|cancelled| {
+            if self.0.readers.fetch_sub(1, Ordering::Relaxed) == 1 {
+                *cancelled = true;
+                true
+            } else {
+                false
+            }
+        });
+    }
+}
+
+#[derive(Default)]
+struct ScanRegistry {
+    next: u64,
+    running: Vec<Arc<IdleScan>>,
+    handles: std::collections::HashMap<u64, ScanLease>,
+}
+
+impl ScanRegistry {
+    fn reap(&mut self) {
+        self.handles.retain(|_, lease| lease.0.started.elapsed() < SCAN_LIFETIME);
+        self.running.retain(|scan| !*scan.finished.borrow());
+    }
+
+    fn join(&mut self, profile: String, scope: InventoryScope) -> Result<(ScanLease, bool), String> {
+        use std::sync::atomic::Ordering;
+        self.reap();
+        for scan in self.running.iter().filter(|s| s.profile == profile && s.scope == scope) {
+            let cancelled = scan.cancelled.borrow();
+            if !*cancelled && !*scan.finished.borrow() && scan.started.elapsed() < SCAN_LIFETIME {
+                scan.readers.fetch_add(1, Ordering::Relaxed);
+                return Ok((ScanLease(scan.clone()), false));
+            }
+        }
+        if self.running.len() >= MAX_RUNNING_SCANS {
+            return Err("Too many worktree checks are running. Try again shortly.".into());
+        }
+        let scan = Arc::new(IdleScan::new(profile, scope));
+        scan.readers.store(1, Ordering::Relaxed);
+        self.running.push(scan.clone());
+        Ok((ScanLease(scan), true))
+    }
+}
+
+#[derive(Default)]
+pub struct IdleScans {
+    scans: std::sync::Mutex<ScanRegistry>,
+    removing: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl IdleScans {
+    fn lock(&self) -> std::sync::MutexGuard<'_, ScanRegistry> {
+        self.scans.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+async fn subscribe_scan(
+    ctx: &crate::routes::Ctx,
+    handle: bool,
+) -> Result<(Option<u64>, Arc<IdleScan>, Option<ScanLease>), String> {
+    let (profile, stores) = ctx.profiles.active_stores();
+    let settings = stores.settings.store.shared();
+    let scope = inventory_scope(&settings);
+    let mut registry = ctx.idle_scans.lock();
+    registry.reap();
+    if handle
+        && (registry.handles.len() >= MAX_SCAN_HANDLES
+            || registry.handles.values().filter(|l| l.0.profile == profile).count() >= MAX_PROFILE_HANDLES)
+    {
+        return Err("Too many worktree previews are open. Close another preview and try again.".into());
+    }
+    let (lease, start) = registry.join(profile, scope)?;
+    let scan = lease.0.clone();
+    let (id, lease) = if handle {
+        registry.next += 1;
+        let id = registry.next;
+        registry.handles.insert(id, lease);
+        (Some(id), None)
+    } else {
+        (None, Some(lease))
+    };
+    if start {
+        let (job, ctx) = (scan.clone(), ctx.clone());
+        tokio::spawn(async move {
+            let result = scan_idle(&ctx, stores, job.clone(), settings).await;
+            job.progress().result = Some(result);
+            job.finished.send_replace(true);
+        });
+    }
+    Ok((id, scan, lease))
+}
+
+/// No-argument callers also subscribe to the same in-flight check.
+pub(crate) async fn idle_preview(ctx: &crate::routes::Ctx) -> Result<Value, String> {
+    let (_, scan, _lease) = subscribe_scan(ctx, false).await?;
+    let _ = scan.finished.subscribe().wait_for(|done| *done).await;
+    if ctx.profiles.active() != scan.profile
+        || inventory_scope(&ctx.profiles.stores(&scan.profile).settings.store.shared()) != scan.scope
+    {
+        return Err("The active profile or configured projects changed. Open the preview again.".into());
+    }
+    scan.progress().result.clone().ok_or("The worktree check did not finish.")?
+}
+
+async fn idle_scan_route(ctx: &crate::routes::Ctx, request: Option<&Value>) -> Result<Value, String> {
+    let Some(request) = request else { return idle_preview(ctx).await };
+    if request["action"] == "merged" {
+        return merged_preview(ctx).await;
+    }
+    if request["action"] == "start" {
+        let (id, _, _) = subscribe_scan(ctx, true).await?;
+        return Ok(json!({ "total": null, "checked": 0, "id": id }));
+    }
+    let id = request["id"].as_u64().ok_or("Expected a worktree check ID.")?;
+    let (profile, stores) = ctx.profiles.active_stores();
+    let mut registry = ctx.idle_scans.lock();
+    registry.reap();
+    let scan = registry.handles.get(&id).filter(|s| s.0.profile == profile).map(|lease| lease.0.clone());
+    match request["action"].as_str() {
+        Some("cancel") => {
+            if scan.is_some() {
+                registry.handles.remove(&id);
+            }
+            Ok(Value::Null)
+        }
+        Some("status") => {
+            let scan = scan.ok_or("This worktree check is no longer available. Open the preview again.")?;
+            drop(registry);
+            if inventory_scope(&stores.settings.store.shared()) != scan.scope {
+                return Err("Configured projects changed. Open the preview again.".into());
+            }
+            let progress = scan.progress();
+            let preview = progress.result.as_ref().map(Result::as_ref).transpose().map_err(Clone::clone)?;
+            Ok(json!({ "total": progress.total, "checked": progress.checked, "id": id, "preview": preview }))
+        }
+        _ => Err("Expected a worktree check action.".into()),
+    }
+}
+
+async fn scan_idle(
+    ctx: &crate::routes::Ctx,
+    stores: Arc<crate::profiles::ProfileStores>,
+    scan: Arc<IdleScan>,
+    settings: Arc<Value>,
+) -> Result<Value, String> {
+    use futures_util::{StreamExt, stream};
+    use std::collections::{HashMap, HashSet};
+    let (sets, running) = (ctx.profiles.each(), crate::routes::running_chats(ctx));
+    let local = scan.clone();
+    let ctx_for_cwds = ctx.clone();
+    let (cs, mut states) = tokio::task::spawn_blocking(move || {
+        let sessions = every_chat_meta(&sets);
+        let lookup = |r: &str| owner_in(&sessions, &running, r);
+        let cs = candidates(&settings, &lookup);
+        local.progress().total = Some(cs.len());
+        if cs.is_empty() || local.stopped() {
+            return (cs, Vec::new());
+        }
+        let cwds = active_cwds(&ctx_for_cwds);
+        let now = std::time::SystemTime::now();
+        // Probe shared refs at most once per repository, and only when an old
+        // clean candidate needs them. A head matching a remote tip is already pushed.
+        let tips: HashMap<_, std::sync::OnceLock<HashSet<String>>> =
+            cs.iter().map(|c| (c.source_root.clone(), Default::default())).collect();
+        let states = parallel_map(&cs, LIST_THREADS, |c| {
+            if local.stopped() {
+                return None;
+            }
+            let remote_tips = || {
+                tips[&c.source_root].get_or_init(|| {
+                    git(&c.source_root, &["for-each-ref", "--format=%(objectname)", "refs/remotes"])
+                        .map(|out| out.lines().map(str::to_owned).collect())
+                        .unwrap_or_default()
+                })
+            };
+            let status = preview_check(c, now, &cwds, remote_tips);
+            if status != Err(Kept::Unpushed) || c.branch.is_none() {
+                local.progress().checked += 1;
+            }
+            let observed = (status.is_ok() || (status == Err(Kept::Unpushed) && c.branch.is_some()))
+                .then(|| c.review_key("merged"))
+                .flatten();
+            Some((status, observed))
+        });
+        (cs, states)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let stopped = || "The worktree check was cancelled or timed out. Open the preview again.".to_string();
+    if scan.stopped() {
+        return Err(stopped());
+    }
+    let prs = stores.workspace.prs();
+    let pending: Vec<_> = states
+        .iter()
+        .zip(&cs)
+        .enumerate()
+        .filter_map(|(i, (st, c))| {
+            let branch = c.branch.as_ref().filter(|_| matches!(st, Some((Err(Kept::Unpushed), _))))?;
+            Some((i, c.root.clone(), branch.clone(), c.listed_head.clone()))
+        })
+        .collect();
+    let merged = stream::iter(pending)
+        .map(|(i, root, branch, listed_head)| async move {
+            let merged = prs
+                .branch_pr_head(&root, &branch)
+                .await
+                .is_some_and(|(state, head)| state == "merged" && head.eq_ignore_ascii_case(&listed_head));
+            (i, merged)
+        })
+        .buffer_unordered(4)
+        .map(|result| {
+            scan.progress().checked += 1;
+            result
+        })
+        .collect::<Vec<_>>();
+    let mut cancel = scan.cancelled.subscribe();
+    let merged = tokio::select! {
+        biased;
+        _ = cancel.wait_for(|value| *value) => return Err(stopped()),
+        r = tokio::time::timeout(SCAN_LIFETIME.saturating_sub(scan.started.elapsed()), merged) => r.map_err(|_| stopped())?,
+    };
+    for (i, merged) in merged {
+        if merged && let Some((state, _)) = &mut states[i] {
+            *state = Ok("merged");
+        }
+    }
+    let sizes = ctx.storage.cached(&scan.profile);
+    tokio::task::spawn_blocking(move || {
+        let (mut idle, mut kept) = (Vec::new(), Map::new());
+        for (c, st) in cs.into_iter().zip(states) {
+            let (status, observed) = st.unwrap_or((Err(Kept::Dirty), None));
+            let status = status.and_then(|reason| {
+                if observed.is_some() && c.review_key("merged") != observed { Err(Kept::Dirty) } else { Ok(reason) }
+            });
+            match status {
+                Ok(reason) => {
+                    let mut row = json!({
+                        "root": c.root, "sourceRoot": c.source_root, "projectName": c.project_name,
+                        "branch": c.branch, "head": c.listed_head, "reason": reason,
+                        "bytes": sizes.as_ref().and_then(|sizes| sizes.bytes(&c)),
+                    });
+                    if observed.is_some()
+                        && let Some(key) = c.review_key(reason)
+                    {
+                        row["reviewKey"] = json!(key);
+                    }
+                    idle.push(row);
+                }
+                Err(k) => {
+                    let n = kept.get(k.key()).and_then(Value::as_u64).unwrap_or(0);
+                    kept.insert(k.key().into(), json!(n + 1));
+                }
+            }
+        }
+        json!({ "idle": idle, "kept": kept })
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+pub(crate) enum RemoveTarget {
+    Legacy(String),
+    Reviewed {
+        root: String,
+        #[serde(rename = "expectedReviewKey")]
+        expected_review_key: String,
+    },
+}
+
+fn target_in(settings: &Value, root: &str, lookup: &dyn Fn(&str) -> Option<Owner>) -> Result<Candidate, String> {
+    let target = norm(root);
+    candidates(settings, lookup)
+        .into_iter()
+        .find(|c| norm(&c.root) == target)
+        .ok_or_else(|| "That folder is not a worktree of a configured project.".into())
+}
+
+fn active_cwds(ctx: &crate::routes::Ctx) -> Vec<std::path::PathBuf> {
+    let mut cwds = nekko_machine::probe::process_cwds();
+    cwds.extend(ctx.terminals.list().iter().filter_map(|t| std::fs::canonicalize(&t.cwd).ok()));
+    cwds
 }
 
 /// `storage:removeWorktrees`: each one checked again right before it goes; one failing never stops the rest.
-async fn remove_many(ctx: &crate::routes::Ctx, roots: Vec<String>) -> Result<Value, String> {
-    let sizes = crate::storage::worktree_bytes();
+pub(crate) async fn remove_many(ctx: &crate::routes::Ctx, targets: Vec<RemoveTarget>) -> Result<Value, String> {
+    let (profile, stores) = ctx.profiles.active_stores();
     let (mut removed, mut failed, mut freed) = (Vec::new(), Vec::new(), 0u64);
-    for root in roots {
-        let branch = git_no_locks(&root, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_default();
-        let branch = branch.trim();
-        let merged = if branch.is_empty() || branch == "HEAD" { None } else { merged_head(ctx, &root, branch).await };
-        let settings = crate::settings::current(ctx).await;
-        let (store, running, r) = (ctx.sessions.clone(), crate::routes::running_chats(ctx), root.clone());
-        let done = tokio::task::spawn_blocking(move || {
-            let sessions = store.list_meta();
-            let lookup = |x: &str| owner_in(&sessions, &running, x);
-            let cwds = nekko_machine::probe::process_cwds();
-            remove_idle(&settings, &r, &lookup, std::time::SystemTime::now(), &cwds, merged.as_deref())
-        })
-        .await
-        .map_err(|e| e.to_string())?;
+    for target in targets {
+        let (root, expected) = match target {
+            RemoveTarget::Legacy(root) => (root, None),
+            RemoveTarget::Reviewed { root, expected_review_key } => (root, Some(expected_review_key)),
+        };
+        let done = remove_one(ctx, &profile, &stores, &root, expected).await;
         match done {
-            Ok(()) => {
-                freed += sizes.get(&root).copied().unwrap_or(0);
+            Ok(bytes) => {
+                freed = freed.saturating_add(bytes);
                 removed.push(root);
             }
             Err(error) => failed.push(json!({ "root": root, "error": error })),
@@ -1457,45 +2340,108 @@ async fn remove_many(ctx: &crate::routes::Ctx, roots: Vec<String>) -> Result<Val
     Ok(json!({ "removed": removed, "freed": freed, "failed": failed }))
 }
 
+async fn remove_one(
+    ctx: &crate::routes::Ctx,
+    profile: &str,
+    stores: &crate::profiles::ProfileStores,
+    root: &str,
+    expected: Option<String>,
+) -> Result<u64, String> {
+    let settings = stores.settings.store.shared();
+    let path = root.to_string();
+    // Resolve the target in a configured repo before asking GitHub. Only worktrees
+    // with no remote proof need an external lookup at all.
+    let pending_merge = tokio::task::spawn_blocking(move || {
+        let c = target_in(&settings, &path, &|_| None)?;
+        let pushed =
+            git(&c.root, &["rev-list", "-n1", "HEAD", "--not", "--remotes"]).is_ok_and(|out| out.trim().is_empty());
+        let proof = (!pushed).then(|| Some((c.branch.clone()?, c.review_key("merged")?))).flatten();
+        Ok::<_, String>(proof)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let merged = if let Some((branch, key)) = pending_merge {
+        stores
+            .workspace
+            .prs()
+            .branch_pr_head(root, &branch)
+            .await
+            .and_then(|(state, head)| (state == "merged").then_some((key, head)))
+    } else {
+        None
+    };
+    let remove = ctx.idle_scans.removing.clone().lock_owned().await;
+    let settings = stores.settings.store.clone();
+    let (ctx, profile, root) = (ctx.clone(), profile.to_string(), root.to_string());
+    tokio::task::spawn_blocking(move || {
+        let _remove = remove;
+        if ctx.profiles.active() != profile {
+            return Err("The active profile changed. Open the worktree preview again.".into());
+        }
+        let sessions = every_chat_meta(&ctx.profiles.each());
+        let running = crate::routes::running_chats(&ctx);
+        let lookup = |x: &str| owner_in(&sessions, &running, x);
+        let c = target_in(&settings.shared(), &root, &lookup)?;
+        let merged_head = merged
+            .as_ref()
+            .filter(|(key, _)| c.review_key("merged").as_ref() == Some(key))
+            .map(|(_, head)| head.as_str());
+        let size = ctx.storage.cached(&profile).and_then(|storage| storage.bytes(&c)).unwrap_or(0);
+        let cwds = active_cwds(&ctx);
+        remove_idle(&c, std::time::SystemTime::now(), &cwds, merged_head, expected.as_deref(), || {
+            owner_in(&sessions, &crate::routes::running_chats(&ctx), &c.root).is_some_and(|o| o.running)
+        })?;
+        ctx.storage.invalidate_worktrees();
+        Ok(size)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 pub async fn route(ctx: &crate::routes::Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
     match channel {
+        "storage:worktreeOutputs" => return outputs::route(ctx, args.first()).await,
         "storage:mergedReminder" => return merged_reminder(ctx).await,
-        "storage:idleWorktrees" => return idle_preview(ctx).await,
+        "storage:idleWorktrees" => return idle_scan_route(ctx, args.first()).await,
         "storage:removeWorktrees" => {
-            let roots = args.first().and_then(Value::as_array).ok_or("Expected a list of worktree folders.")?;
-            let roots = roots.iter().filter_map(Value::as_str).map(str::to_string).collect();
-            return remove_many(ctx, roots).await;
+            let targets = serde_json::from_value(args.first().cloned().unwrap_or_default())
+                .map_err(|_| "Expected worktree folders or reviewed targets with an expectedReviewKey.")?;
+            return remove_many(ctx, targets).await;
         }
         _ => {}
     }
-    let settings = crate::settings::current(ctx).await;
-    let store = ctx.sessions.clone();
+    let profile = ctx.profiles.active();
+    let settings = crate::settings::current_for(ctx, &profile).await;
+    let sizes = ctx.storage.cached(&profile);
+    let sets = ctx.profiles.each();
     let running = crate::routes::running_chats(ctx);
     let root = args.first().and_then(Value::as_str).unwrap_or_default().to_string();
+    let channel_is_remove = channel == "chatWorktrees:remove";
     let channel = channel.to_string();
-    tokio::task::spawn_blocking(move || {
+    let result = tokio::task::spawn_blocking(move || {
         // Owners need only `id`, `title` and `gitWorktrees`: never the transcripts,
         // which are hundreds of MB across every chat.
-        let sessions = store.list_meta();
+        let sessions = every_chat_meta(&sets);
         let lookup = |r: &str| owner_in(&sessions, &running, r);
         match channel.as_str() {
             "chatWorktrees:list" => {
-                Ok(Value::Array(with_sizes(list(&settings, &lookup), &crate::storage::worktree_bytes())))
+                Ok(Value::Array(describe_worktrees(&candidates(&settings, &lookup), LIST_THREADS, sizes.as_deref())))
             }
             _ => remove(&settings, &root, &lookup),
         }
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    if channel_is_remove && result.is_ok() {
+        ctx.storage.invalidate_worktrees();
+    }
+    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A timed-out command returns on time even when something it started
-    /// still holds its output, and that something is ended too.
-    #[cfg(unix)]
     fn linked(r: &Repo, name: &str, args: &[&str]) -> String {
         let path = format!("{}/.worktrees/{name}", r.root);
         let mut a = vec!["worktree", "add", "-q"];
@@ -1519,7 +2465,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     fn candidate(r: &Repo, root: &str) -> Candidate {
         candidates(&r.settings(), &|_| None).into_iter().find(|c| norm(&c.root) == norm(root)).expect("listed")
     }
@@ -1546,6 +2491,29 @@ mod tests {
         assert!(old_candidate(&c, later, &[std::fs::canonicalize(&wt).unwrap()]).is_none());
         std::fs::write(Path::new(&wt).join("draft"), "keep").unwrap();
         assert!(old_candidate(&c, later + WEEK, &[]).is_none());
+    }
+
+    #[test]
+    fn preview_skips_recent_git_checks_but_never_shortcuts_cleanliness() {
+        let r = Repo::new("preview-tips");
+        std::fs::write(Path::new(&r.root).join(".git/info/exclude"), "node_modules/\n.shots/\n").unwrap();
+        let wt = linked(&r, "topic", &["-b", "topic"]);
+        let c = candidate(&r, &wt);
+        let now = std::time::SystemTime::now();
+        let later = now + IDLE_AFTER + Duration::from_secs(60);
+        let no_remote = Default::default();
+        let tips = std::collections::HashSet::from([c.listed_head.clone()]);
+        assert_eq!(preview_check(&c, now, &[], || panic!("remote check for recent worktree")), Err(Kept::Recent));
+        assert_eq!(preview_check(&c, later, &[], || &no_remote), Err(Kept::Unpushed));
+        r.git(&["update-ref", "refs/remotes/origin/topic", "topic"]);
+        assert_eq!(preview_check(&c, later, &[], || &no_remote), Ok("pushed"));
+        assert_eq!(preview_check(&c, later, &[], || &tips), Ok("pushed"));
+        std::fs::write(Path::new(&wt).join("draft"), "keep").unwrap();
+        assert_eq!(preview_check(&c, later, &[], || &tips), Err(Kept::Dirty));
+        std::fs::remove_file(Path::new(&wt).join("draft")).unwrap();
+        std::fs::create_dir_all(Path::new(&wt).join(".shots")).unwrap();
+        std::fs::write(Path::new(&wt).join(".shots/proof.png"), "keep").unwrap();
+        assert_eq!(preview_check(&c, later, &[], || &tips), Err(Kept::Ignored));
     }
 
     #[cfg(unix)]
@@ -1655,7 +2623,7 @@ mod tests {
         let wt = linked(&r, "a", &["-b", "a"]);
         r.git(&["update-ref", "refs/remotes/origin/a", "a"]);
         age(&wt);
-        remove_idle(&r.settings(), &wt, &|_| None, now(), &[], None).unwrap();
+        remove_idle(&candidate(&r, &wt), now(), &[], None, None, || false).unwrap();
         assert!(!Path::new(&wt).exists());
         assert_eq!(r.git(&["branch", "--list", "a"]).trim(), "a");
     }
@@ -1668,16 +2636,175 @@ mod tests {
         r.git(&["update-ref", "refs/remotes/origin/a", "a"]);
         age(&wt);
         std::fs::write(Path::new(&wt).join("file.txt"), "edited\n").unwrap();
-        assert!(remove_idle(&r.settings(), &wt, &|_| None, now(), &[], None).is_err());
+        assert!(remove_idle(&candidate(&r, &wt), now(), &[], None, None, || false).is_err());
         assert!(Path::new(&wt).exists());
     }
 
     #[test]
-    fn listed_worktrees_carry_their_measured_size() {
-        let sizes = std::collections::HashMap::from([("/r/a".to_string(), 42u64)]);
-        let out = with_sizes(vec![json!({ "root": "/r/a" }), json!({ "root": "/r/b" })], &sizes);
-        assert_eq!(out[0]["bytes"], 42);
-        assert!(out[1].get("bytes").is_none(), "unmeasured has no size");
+    fn a_merged_worktree_goes_only_after_a_quiet_day_at_the_merged_commit() {
+        let r = Repo::new("merged-outside");
+        std::fs::write(Path::new(&r.root).join(".git/info/exclude"), "node_modules/\n.shots/\n").unwrap();
+        let wt = linked(&r, "topic", &["-b", "topic"]);
+        let c = candidate(&r, &wt);
+        let head = c.listed_head.clone();
+        let last = last_activity(&c).unwrap();
+        let later = last + MERGED_QUIET + Duration::from_secs(3600);
+        assert_eq!(merged_and_done(&c, last + MERGED_QUIET / 2, &[], &head), Err(Kept::Recent));
+        assert_eq!(merged_and_done(&c, later, &[], &head), Ok("merged"));
+        assert_eq!(merged_and_done(&c, later, &[], ""), Err(Kept::Unmerged));
+        assert_eq!(merged_and_done(&c, later, &[], &"0".repeat(40)), Err(Kept::Unmerged));
+        assert_eq!(merged_and_done(&c, later, &[std::fs::canonicalize(&wt).unwrap()], &head), Err(Kept::Open));
+        std::fs::create_dir_all(Path::new(&wt).join(".shots")).unwrap();
+        std::fs::write(Path::new(&wt).join(".shots/proof.png"), "keep").unwrap();
+        assert_eq!(clean(&c), Err(Kept::Ignored));
+        assert_eq!(done_with(&c, later, &[]), Ok(()));
+        assert_eq!(merged_and_done(&c, later, &[], ""), Err(Kept::Unmerged));
+        let exclude = Path::new(&r.root).join(".git/info/exclude");
+        std::fs::write(&exclude, ".shots/\n.env\n").unwrap();
+        let env = Path::new(&wt).join(".env");
+        std::fs::write(&env, "keep").unwrap();
+        assert_eq!(merged_and_done(&c, later, &[], &head), Err(Kept::Ignored));
+        std::fs::remove_file(env).unwrap();
+        let nested = Path::new(&wt).join("nested/.shots");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(nested.join("proof.png"), "keep").unwrap();
+        assert_eq!(merged_and_done(&c, later, &[], &head), Err(Kept::Ignored));
+        std::fs::remove_file(nested.join("proof.png")).unwrap();
+        std::fs::write(&exclude, "!/.shots/\n!/.shots/**\n").unwrap();
+        assert_eq!(done_with(&c, later, &[]), Err(Kept::Dirty));
+        std::fs::write(&exclude, ".shots/\n").unwrap();
+        std::fs::write(Path::new(&wt).join("draft"), "keep").unwrap();
+        assert_eq!(merged_and_done(&c, later, &[], &head), Err(Kept::Dirty));
+        std::fs::remove_file(Path::new(&wt).join("draft")).unwrap();
+        // A chat that starts at the last moment keeps it.
+        let verdict = || merged_and_done(&c, later, &[], &head);
+        assert!(remove_checked(&c, verdict, None, || true).is_err());
+        assert!(Path::new(&wt).exists());
+        remove_checked(&c, verdict, None, || false).unwrap();
+        assert!(!Path::new(&wt).exists());
+        assert_eq!(r.git(&["branch", "--list", "topic"]).trim(), "topic");
+    }
+
+    #[test]
+    fn looking_at_a_worktree_does_not_count_as_using_it() {
+        let r = Repo::new("look");
+        let wt = linked(&r, "a", &["-b", "a"]);
+        let index = format!("{}/index", git(&wt, &["rev-parse", "--absolute-git-dir"]).unwrap().trim());
+        let old = std::time::SystemTime::now() - Duration::from_secs(73 * 60 * 60);
+        std::fs::File::options().write(true).open(&index).unwrap().set_modified(old).unwrap();
+        git(&wt, &["status", "--porcelain"]).unwrap();
+        let age = std::fs::metadata(&index).unwrap().modified().unwrap().elapsed().unwrap();
+        assert!(age > Duration::from_secs(72 * 60 * 60), "{age:?}");
+    }
+
+    #[test]
+    fn a_detached_worktree_is_never_swept_as_merged() {
+        let r = Repo::new("merged-detached");
+        let c = candidate(&r, &linked(&r, "d", &["--detach"]));
+        let later = std::time::SystemTime::now() + MERGED_QUIET * 2;
+        assert_eq!(merged_and_done(&c, later, &[], &c.listed_head), Err(Kept::Unmerged));
+    }
+
+    /// Git for Windows deletes through a junction: a shared `node_modules` must survive every kind of removal.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_shared_through_a_junction_is_never_emptied() {
+        let junction = |link: &Path, target: &Path| {
+            let native = |p: &Path| p.to_string_lossy().replace('/', "\\");
+            let made =
+                Command::new("cmd").args(["/c", "mklink", "/J", &native(link), &native(target)]).output().unwrap();
+            assert!(made.status.success(), "{made:?}");
+        };
+        let r = Repo::new("junction");
+        std::fs::write(Path::new(&r.root).join(".git/info/exclude"), "node_modules\n").unwrap();
+        let shared = Path::new(&r.root).join("node_modules");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::write(shared.join("keep.js"), "x").unwrap();
+        let later = std::time::SystemTime::now() + IDLE_AFTER * 2;
+
+        let top = linked(&r, "top", &["-b", "top"]);
+        junction(&Path::new(&top).join("node_modules"), &shared);
+        let c = candidate(&r, &top);
+        assert_eq!(merged_and_done(&c, later, &[], &c.listed_head), Err(Kept::Linked));
+        assert_eq!(remove(&r.settings(), &top, &|_| None).unwrap_err(), LINKED);
+
+        // Deep inside build output the quick look misses it; the one before removal does not.
+        let deep = linked(&r, "deep", &["-b", "deep"]);
+        let inside = Path::new(&deep).join("node_modules/a/b/c");
+        std::fs::create_dir_all(&inside).unwrap();
+        junction(&inside.join("shared"), &shared);
+        let c = candidate(&r, &deep);
+        let verdict = || merged_and_done(&c, later, &[], &c.listed_head);
+        assert_eq!(remove_checked(&c, verdict, None, || false).unwrap_err(), LINKED);
+        assert!(shared.join("keep.js").exists());
+
+        // A link that stays inside the worktree (an npm workspace) is no reason to keep it.
+        let own = linked(&r, "own", &["-b", "own"]);
+        std::fs::create_dir_all(Path::new(&own).join("node_modules")).unwrap();
+        std::fs::create_dir_all(Path::new(&own).join("node_modules/pkg")).unwrap();
+        junction(&Path::new(&own).join("node_modules/link"), &Path::new(&own).join("node_modules/pkg"));
+        assert!(!unsafe_links(&own, true));
+    }
+
+    #[test]
+    fn previews_share_jobs_only_for_the_same_profile_and_projects() {
+        let mut registry = ScanRegistry::default();
+        let (one, start) = registry.join("personal".into(), [1; 32]).unwrap();
+        assert!(start);
+        let (two, start) = registry.join("personal".into(), [1; 32]).unwrap();
+        assert!(!start);
+        assert!(Arc::ptr_eq(&one.0, &two.0));
+        let (other, start) = registry.join("work".into(), [1; 32]).unwrap();
+        assert!(start);
+        let (changed, start) = registry.join("personal".into(), [2; 32]).unwrap();
+        assert!(start);
+        drop(one);
+        assert!(!two.0.stopped());
+        let cancelled = two.0.clone();
+        drop(two);
+        assert!(cancelled.stopped());
+        assert!(!other.0.stopped() && !changed.0.stopped());
+        let (replacement, start) = registry.join("personal".into(), [1; 32]).unwrap();
+        assert!(start && !Arc::ptr_eq(&replacement.0, &cancelled));
+        assert!(registry.join("fifth".into(), [1; 32]).is_err(), "still draining the cancelled job");
+        cancelled.finished.send_replace(true);
+        assert!(registry.join("fifth".into(), [1; 32]).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sizes_reuse_unchanged_samples_and_rewalk_changed_or_refreshed_checkouts() {
+        use crate::storage::measure_checkout;
+        let r = Repo::new("inventory-size");
+        let wt = linked(&r, "a", &["-b", "a"]);
+        let c = candidate(&r, &wt);
+        let output = Path::new(&wt).join("target");
+        std::fs::create_dir(&output).unwrap();
+        let generated = output.join("generated");
+        std::fs::write(&generated, b"one").unwrap();
+        let (size, sample) = measure_checkout(&c, None);
+        let sample = sample.unwrap();
+        assert_eq!(size.1, 3);
+        std::fs::write(&generated, b"one plus two").unwrap();
+        assert_eq!(measure_checkout(&c, Some(&sample)).0, size, "a nested edit can evade the cheap fingerprint");
+        assert_eq!(measure_checkout(&c, None).0.1, 12, "explicit refresh always walks");
+        age(&wt);
+        assert_eq!(measure_checkout(&c, Some(&sample)).0.1, 12, "a changed root/index fingerprint walks again");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn review_key_binds_head_branch_and_eligibility_reason() {
+        let r = Repo::new("review-key");
+        let wt = linked(&r, "a", &["-b", "a"]);
+        let c = candidate(&r, &wt);
+        let pushed = c.review_key("pushed").unwrap();
+        assert_ne!(pushed, c.review_key("merged").unwrap());
+        git(&wt, &["branch", "-m", "renamed"]).unwrap();
+        let renamed = candidate(&r, &wt).review_key("pushed").unwrap();
+        assert_ne!(pushed, renamed);
+        git(&wt, &["commit", "--allow-empty", "-m", "new head"]).unwrap();
+        assert_ne!(renamed, candidate(&r, &wt).review_key("pushed").unwrap());
     }
 
     #[cfg(unix)]
@@ -1918,11 +3045,41 @@ mod tests {
         assert!(!Path::new(&wt).exists());
         std::fs::create_dir_all(&wt).unwrap();
         assert_eq!(prepare(&mut a, &settings).unwrap().len(), 1);
-        assert_eq!(read(&wt, "file.txt"), "work in progress\n");
-        assert!(s(&a["gitWorktrees"]["repo"], "notice").contains("restored from its branch"));
+        let next = s(&a["gitWorktrees"]["repo"], "root");
+        assert_ne!(wt, next);
+        assert_ne!(branch, s(&a["gitWorktrees"]["repo"], "branch"));
+        assert_eq!(read(next, "file.txt"), "work in progress\n");
         repo.git(&["merge", "-q", "--ff-only", &branch]);
-        assert_eq!(remove(&settings, &wt, &owner).unwrap(), json!({ "branchDeleted": true }));
+        assert_eq!(remove(&settings, next, &owner).unwrap(), json!({ "branchDeleted": true }));
         assert!(remove(&settings, &repo.root, &owner).unwrap_err().contains("not a worktree"));
+    }
+
+    #[test]
+    fn cleanup_leaves_chat_usable_without_recreating_a_checkout() {
+        let repo = Repo::new("followup");
+        let settings = repo.settings();
+        let mut chat = session("s_followup");
+        chat["title"] = json!("Follow up");
+        chat["titleAuto"] = json!(false);
+        let old = prepare(&mut chat, &settings).unwrap().remove(0).1;
+        let path = s(&old, "root");
+        repo.git(&["worktree", "remove", path]);
+        repo.git(&["branch", "-d", s(&old, "branch")]);
+        std::fs::create_dir_all(path).unwrap();
+        std::fs::write(Path::new(path).join("keep"), "mine").unwrap();
+        assert!(prepare_turn(&mut chat, &settings, true).unwrap().is_empty());
+        assert!(pending(&chat));
+        let plan = chat["gitWorktrees"]["repo"].clone();
+        assert!(prepare_turn(&mut chat, &settings, true).unwrap().is_empty());
+        assert_eq!(plan, chat["gitWorktrees"]["repo"]);
+        assert!(!exists(s(&plan, "root")));
+        assert_ne!(old["branch"], plan["branch"]);
+        assert_ne!(old["root"], plan["root"]);
+        assert_eq!(prepare(&mut chat, &settings).unwrap().len(), 1);
+        assert!(!pending(&chat));
+        assert_eq!(git(s(&plan, "root"), &["branch", "--show-current"]).unwrap(), plan["branch"]);
+        assert_eq!(read(path, "keep"), "mine");
+        assert!(prepare(&mut chat, &settings).unwrap().is_empty());
     }
 
     #[test]

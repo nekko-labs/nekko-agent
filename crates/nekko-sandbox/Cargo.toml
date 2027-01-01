@@ -11,6 +11,7 @@ publish.workspace = true
 base64.workspace = true
 nekko-js = { path = "../nekko-js" }
 nekko-settings = { path = "../nekko-settings" }
+nekko-tools = { path = "../nekko-tools" }
 serde_json.workspace = true
 sha2 = "0.10"
 tokio.workspace = true

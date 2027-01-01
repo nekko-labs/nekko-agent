@@ -1,8 +1,9 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { copyFileSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { readCliLink, resolveTarget } from './lib.js';
+import { readCliLink, resolveTarget, terminalText } from './lib.js';
 
 /**
  * Where the CLI points, in precedence order. Runs against a throwaway data
@@ -61,16 +62,36 @@ describe('a link left by an app that is gone', () => {
     process.env = { ...saved };
   });
 
-  it('is not a target once its process has exited', () => {
+  it('is not a target once its process has exited, or its pid went to another program', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'nekko-deadlink-'));
     for (const k of Object.keys(process.env)) if (/^NEKKO_/.test(k)) delete process.env[k];
     process.env.NEKKO_DATA_DIR = dir;
     const write = (pid: number) =>
       writeFileSync(join(dir, 'cli-link.json'), JSON.stringify({ url: 'http://127.0.0.1:1439', token: 't', enabled: true, updatedAt: 1, pid }));
-    write(process.pid);
-    expect(resolveTarget().source).toBe('app');
+    if (process.platform === 'win32') {
+      write(process.pid);
+      expect(resolveTarget().source).toBe('app');
+    } else {
+      const exe = join(dir, 'nekkod');
+      copyFileSync('/bin/sleep', exe);
+      const engine = spawn(exe, ['30']);
+      await new Promise((r) => engine.once('spawn', r));
+      write(engine.pid!);
+      expect(resolveTarget().source).toBe('app');
+      engine.kill();
+      // This test's own process is alive, but it is not the engine.
+      write(process.pid);
+      expect(resolveTarget().source).toBe('local');
+    }
     // A pid far above anything a real process gets.
     write(2 ** 30);
     expect(resolveTarget().source).toBe('local');
+  });
+});
+
+describe('terminalText', () => {
+  it('keeps text, tabs and new lines, and drops what starts an escape sequence', () => {
+    expect(terminalText('naïve 猫 🐈\n\tok')).toBe('naïve 猫 🐈\n\tok');
+    expect(terminalText('a\x1b]52;c;eA==\x07b\x9b2Kc\rd')).toBe('a]52;c;eA==b2Kcd');
   });
 });

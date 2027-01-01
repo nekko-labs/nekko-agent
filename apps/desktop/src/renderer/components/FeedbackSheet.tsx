@@ -4,7 +4,7 @@ import {
   agentPrompt, appInfoLine, feedbackContactProblem, feedbackNote, feedbackNoteLength, includeContactLabel, savedFeedbackContact, sentFeedbackContact,
   type FeedbackAppInfo, type FeedbackKind,
 } from '@nekko-agent/shared';
-import { CheckIcon, CloseIcon, WrenchIcon } from '../icons.js';
+import { ArrowUpIcon, CheckIcon, CloseIcon, WrenchIcon } from '../icons.js';
 import { FeedbackScreenshots, useFeedbackScreenshots } from './FeedbackScreenshots.js';
 import { StarryNekko } from './StarryNekko.js';
 import { GitHubStarSupport } from './GitHubStarSupport.js';
@@ -21,6 +21,8 @@ export type FeedbackSource = typeof FEEDBACK_SOURCES[number];
 export interface FeedbackDraft {
   kind: FeedbackKind;
   summary: string;
+  /** A written-up description; with one, the note is ready and the sheet points at Send (`ReadyHint`). */
+  description?: string;
   includeInfo?: boolean;
 }
 
@@ -180,11 +182,28 @@ function KindTile({ value, chosen, onChoose, inputRef, icon, title, hint }: {
   );
 }
 
+/**
+ * Under Send when the sheet opens with a note already written (the crash
+ * offer): says it is ready, sends from its own link, and its arrow nudges up
+ * at Send three times, then rests. Reduced motion keeps only the fade in.
+ */
+export function ReadyHint({ onSend }: { onSend: () => void }) {
+  return (
+    <div className="feedback-ready flex justify-end pt-4" data-testid="feedback-ready">
+      <div className="relative max-w-[360px] rounded-[10px] border border-line bg-surface px-3 py-2 text-xs text-ink-soft shadow-(--shadow-float)">
+        <ArrowUpIcon className="feedback-ready-arrow absolute -top-5 right-5 h-4 w-4 text-accent" />
+        <strong className="font-semibold text-ink">Good to go!</strong>{' '}
+        <button type="button" className="font-medium text-accent underline underline-offset-2" onClick={onSend} data-testid="feedback-ready-send">Click here to send</button>, or make any edits first.
+      </div>
+    </div>
+  );
+}
+
 export function FeedbackBody({ onClose, draft }: { onClose: () => void; draft?: FeedbackDraft }) {
   const [info, setInfo] = useState<FeedbackAppInfo | null>(null);
   const [kind, setKind] = useState<FeedbackKind | null>(draft?.kind ?? null);
   const [summary, setSummary] = useState(draft?.summary ?? '');
-  const [description, setDescription] = useState('');
+  const [description, setDescription] = useState(draft?.description ?? '');
   const settings = useStore(s => s.settings);
   const saved = savedFeedbackContact(settings);
   const cloudEmail = useCloudAccountEmail();
@@ -244,7 +263,7 @@ export function FeedbackBody({ onClose, draft }: { onClose: () => void; draft?: 
     try {
       // Only Needs improvement offers app info and screenshots; anything set before changing to Good stays behind.
       const improving = kind === 'improve';
-      await window.nekko.feedbackSend(feedbackNote(kind, summary, description, contact), improving && includeInfo, improving && SCREENSHOTS_ENABLED ? await screenshots.forUpload() : []);
+      await window.nekko.feedbackSend(feedbackNote(kind, summary, description, contact), improving && includeInfo, improving && SCREENSHOTS_ENABLED ? await screenshots.forUpload() : [], { source: 'feedback_sheet', details: { kind } });
       setDiscarding(false);
       setSent(kind);
     } catch (e) {
@@ -259,7 +278,7 @@ export function FeedbackBody({ onClose, draft }: { onClose: () => void; draft?: 
     if (discarding) {
       setDiscarding(false);
       requestAnimationFrame(() => sendButton.current?.focus());
-    } else if (!sent && (summary.trim() || description.trim() || name.trim() !== saved.name || email.trim() !== defaultEmail || screenshots.shots.length)) {
+    } else if (!sent && (summary.trim() !== (draft?.summary ?? '').trim() || description.trim() !== (draft?.description ?? '').trim() || name.trim() !== saved.name || email.trim() !== defaultEmail || screenshots.shots.length)) {
       setDiscarding(true);
     } else {
       onClose();
@@ -372,7 +391,7 @@ export function FeedbackBody({ onClose, draft }: { onClose: () => void; draft?: 
                       <textarea
                         ref={descriptionField}
                         id="feedback-description"
-                        className="block min-h-28 w-full resize-y bg-transparent px-3 pb-1 pt-2 text-sm text-ink outline-hidden placeholder:text-ink-faint"
+                        className={`block w-full resize-y bg-transparent px-3 pb-1 pt-2 text-sm text-ink outline-hidden placeholder:text-ink-faint ${draft?.description ? 'min-h-52' : 'min-h-28'}`}
                         placeholder={PROMPTS[kind].description}
                         value={description}
                         maxLength={FEEDBACK_MAX_CHARS * 2}
@@ -404,7 +423,7 @@ export function FeedbackBody({ onClose, draft }: { onClose: () => void; draft?: 
                       {emailDraft === undefined && !saved.email && cloudEmail
                         ? ' Email filled in from Nekko Cloud.'
                         : ((nameDraft === undefined && saved.name) || (emailDraft === undefined && saved.email))
-                          ? ' Filled in from Settings > Profile.' : null}
+                          ? ' Filled in from Settings > Account.' : null}
                     </p>
                     {attempted && contactProblem && <p id="feedback-contact-error" className="mt-1 text-xs text-danger" role="alert">{contactProblem}</p>}
                   </fieldset>
@@ -462,6 +481,7 @@ export function FeedbackBody({ onClose, draft }: { onClose: () => void; draft?: 
                     </button>
                   </div>
                 )}
+                {draft?.description && !discarding && <ReadyHint onSend={() => { void send(); }} />}
               </div>
             )}
           </form>

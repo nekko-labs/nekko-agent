@@ -64,6 +64,7 @@ describe('wall composer layout', () => {
     const privacy = renderToStaticMarkup(<ChatControls session={session} isCloudModel={false} onChange={() => {}} only="privacy" />);
     const all = renderToStaticMarkup(<ChatControls session={session} isCloudModel={false} onChange={() => {}} />);
     expect(mode).toContain('data-chat-mode-button');
+    expect(mode).toContain('ctl-menu lifted-chip');
     expect(mode).not.toContain('Incognito');
     expect(privacy).toContain('Incognito');
     expect(privacy).not.toContain('data-chat-mode-button');

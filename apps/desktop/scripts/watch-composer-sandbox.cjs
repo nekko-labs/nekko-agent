@@ -24,7 +24,7 @@ app.whenReady().then(async () => {
     await shot('desktop');
     const before = !!process.env.NEKKO_TEST_SOURCE;
     if (!before) {
-      assert.equal(await run('document.querySelectorAll("[data-active-watch-chips] details").length'), 1);
+      assert.equal(await run('document.querySelectorAll(".transcript-column [data-active-watch-chips] details").length'), 1);
       assert.equal(await run('document.body.innerText.includes("Continue work")'), false);
       await run('document.querySelector("[data-active-watch-chips] summary").click()');
       await sleep(150);
@@ -35,7 +35,7 @@ app.whenReady().then(async () => {
       await shot('due');
       await clickCancel(); await sleep(200);
       assert.equal(await run('!!document.querySelector("[data-active-watch-chips]")'), false);
-      report.checks.push('live watch without transcript; expand; pending delivery status; cancel removes chip; no response row');
+      report.checks.push('live watch without transcript; expand; pending delivery status; cancel removes row; no response row');
       await shot('cancelled');
       // Reload synthetic seed, never mutate a real chat.
       await win.reload(); await sleep(800);

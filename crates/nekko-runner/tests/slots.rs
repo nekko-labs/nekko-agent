@@ -125,9 +125,9 @@ fn warm_slots_by_mode() {
             warm_slots(&s(Priority::Balanced), 2),
             warm_slots(&s(Priority::RunnerFirst), 2)
         ),
-        (0, 1, 2)
+        (0, 0, 2)
     );
-    assert_eq!(warm_slots(&s(Priority::Balanced), 0), 0);
+    assert_eq!(warm_slots(&s(Priority::RunnerFirst), 0), 0);
 }
 
 #[test]

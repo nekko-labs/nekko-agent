@@ -66,6 +66,8 @@ export default defineConfig({
   },
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
+    // How old this build is, for the update prompts (updateMoments.ts).
+    define: { __BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)) },
     // The renderer must bundle exactly one copy of React. zustand is hoisted to
     // the monorepo root, so its `react` peer resolves to the react 18 npm keeps
     // there, while this app renders with its own react 19 - two React instances
@@ -79,6 +81,10 @@ export default defineConfig({
     // link and stayed blank through every reload.
     resolve: { dedupe: ['react', 'react-dom'], conditions: ['source', ...defaultClientConditions] },
     build: {
+      // electron-vite disables minification by default, even for the renderer.
+      // Shrink the JS the desktop and Local Web UI parse without rewriting CSS.
+      minify: true,
+      cssMinify: false,
       rollupOptions: {
         input: { index: resolve(__dirname, 'src/renderer/index.html') },
       },

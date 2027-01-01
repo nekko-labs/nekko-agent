@@ -1,0 +1,7 @@
+{
+  "id": "local.shape-fixture", "name": "Shape fixture", "version": "1.0.0",
+  "contributes": { "themes": [
+    { "id": "ide-light", "label": "IDE Light", "mode": "light", "accent": "#2f6fdb", "accent2": "#1f62c9", "paper": "#ffffff", "surface": "#f7f8fa", "surface2": "#eef0f3", "line": "#dcdfe4", "ink": "#1f2328", "inkSoft": "#4b525c", "inkFaint": "#6a717b", "font": "geist-mono", "corners": "square", "density": "compact", "panes": "flat" },
+    { "id": "ide-dark", "label": "IDE Dark", "mode": "dark", "accent": "#4d9df8", "accent2": "#61afef", "paper": "#1e1f22", "surface": "#26282c", "surface2": "#2e3035", "line": "#393b40", "ink": "#dfe1e5", "inkSoft": "#a9adb5", "inkFaint": "#868a92", "font": "geist-mono", "corners": "square", "density": "compact", "panes": "flat" }
+  ] }
+}

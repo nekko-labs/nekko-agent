@@ -42,7 +42,8 @@ test('a_missing_provisioning_profile_fails_the_signed_build', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'profile-'));
   try {
     assert.throws(() => resolveProvisioningProfile('build/nekko-agent.provisionprofile', root), (e) => {
-      assert.match(e.message, /^Provisioning profile .*build\/nekko-agent\.provisionprofile not found\./);
+      const missing = path.join(root, 'build', 'nekko-agent.provisionprofile');
+      assert.ok(e.message.startsWith(`Provisioning profile ${missing} not found.`), e.message);
       assert.match(e.message, /docs\/signing\.md, "Provisioning profile"/);
       return true;
     });

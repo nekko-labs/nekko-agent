@@ -12,7 +12,7 @@ function strings(locale, group) {
   return new Map(entries.map((m) => [m[1], m[2]]));
 }
 for (const locale of ['de', 'es', 'fr', 'pt', 'ja', 'b+zh+Hans']) {
-  for (const group of ['voice', 'image']) {
+  for (const group of ['voice', 'image', 'voice_chat']) {
     test(`${locale} ${group} UI strings cover every default key and preserve arguments`, () => {
       const source = strings('values', group);
       const translated = strings(`values-${locale}`, group);

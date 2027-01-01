@@ -4,6 +4,7 @@ import { TerminalIcon } from '../../icons.js';
 import { TerminalPane } from '../TerminalPane.js';
 import { useClaudeCodeStatus } from './ClaudeAgent.js';
 import { claudeIdentityLine, useInlineTerminal } from './ClaudeSetup.js';
+import { tx, useTexts } from '../../texts.js';
 
 /**
  * A signed-out Claude Code's fix, on the chat's Sign-in expired notice (#3782):
@@ -14,6 +15,7 @@ import { claudeIdentityLine, useInlineTerminal } from './ClaudeSetup.js';
  * notice make Retry the next step. Nekko never sees the login.
  */
 export function ClaudeSignInAgain({ provider, onSignedIn }: { provider: ProviderConfig; onSignedIn: (who: string) => void }) {
+  useTexts();
   const account = provider.claudeCode?.account;
   const { status, refresh } = useClaudeCodeStatus(provider.id, account);
   const terminal = useInlineTerminal(refresh);
@@ -31,17 +33,17 @@ export function ClaudeSignInAgain({ provider, onSignedIn }: { provider: Provider
   return <>
     {/* Once open, the terminal's own Start again takes over. */}
     {!terminal.term && <button type="button" className="btn btn-primary shrink-0 px-3 py-0.5 text-2xs" data-notice-sign-in-again
-      title={account ? `Sign Claude Code in again for ${account}` : 'Sign Claude Code in again'}
+      title={account ? tx('Sign Claude Code in again for {account}', { account }) : tx('Sign Claude Code in again')}
       onClick={() => void terminal.open('signin', account)}>
-      Sign in again
+      {tx('Sign in again')}
     </button>}
     {/* Under the whole row of actions, however many there are. */}
     {terminal.term && <div className="claude-terminal order-last basis-full" data-notice-sign-in-terminal>
       <div className="claude-terminal-bar">
         <TerminalIcon className="h-4 w-4" />
-        <span className="min-w-0 flex-1">Finish in your browser: Claude Code opened Anthropic’s sign-in page. No page? Open the link below, and paste any code it gives you here.</span>
-        <button type="button" className="btn btn-ghost py-1 text-xs" onClick={terminal.retry}>Start again</button>
-        <button type="button" className="btn btn-ghost py-1 text-xs" onClick={terminal.close}>Hide</button>
+        <span className="min-w-0 flex-1">{tx('Finish in your browser: Claude Code opened Anthropic’s sign-in page. No page? Open the link below, and paste any code it gives you here.')}</span>
+        <button type="button" className="btn btn-ghost py-1 text-xs" onClick={terminal.retry}>{tx('Start again')}</button>
+        <button type="button" className="btn btn-ghost py-1 text-xs" onClick={terminal.close}>{tx('Hide')}</button>
       </div>
       <div className="claude-terminal-body"><TerminalPane terminalId={terminal.term.id} embedded /></div>
     </div>}

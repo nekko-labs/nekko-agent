@@ -2,6 +2,7 @@ package com.nekko.android
 
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nekko.android.ui.chat.BlockView
+import com.nekko.android.ui.theme.Nekko
 import com.nekko.android.ui.theme.NekkoTheme
 import com.nekko.protocol.Block
 import com.nekko.protocol.Voice
@@ -63,6 +65,41 @@ Now fix the dark theme preview too"""
         compose.waitForIdle()
     }
 
+    @Test fun compactionSection() = compaction(dark = false)
+
+    @Test fun compactionSectionDark() = compaction(dark = true)
+
+    private fun compaction(dark: Boolean) {
+        val marker = com.nekko.protocol.ChatMessage.from(kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"id":"cut","role":"assistant","content":"Both themes passed the contrast check.","compaction":{"summarized":148,"completedAt":1797257220000,"tokensBefore":96840,"tokensAfter":13270,"estimated":true}}"""
+        ))!!
+        val block = com.nekko.protocol.Transcript.fromMessages(listOf(marker)).single()
+        compose.setContent {
+            NekkoTheme(dark = dark) {
+                Column(Modifier.fillMaxSize().background(Nekko.palette.paper).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    BlockView(Block.User("ask", "Check both themes."))
+                    BlockView(block)
+                }
+            }
+        }
+        // Both revisions fold the summary behind Show summary.
+        val expected = "Show summary"
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasText(expected, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        if (dark) {
+            shot("compaction-dark")
+            return
+        }
+        shot("compaction-closed")
+        if (before) return
+        compose.onNode(hasText("Show summary")).performClick()
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodes(hasText(marker.content, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        shot("compaction-expanded")
+    }
+
     @Test fun summaryAndProgressNotesFoldAway() {
         show()
         shot("1-default")
@@ -83,7 +120,21 @@ Now fix the dark theme preview too"""
 
     private fun shot(name: String) {
         Thread.sleep(500)
-        val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: error("No screenshot for $name")
+        // Compose may be idle before the emulator presents the app's first frame.
+        // Require ink below the prompt, outside the status and navigation bars.
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        var frame: Bitmap? = null
+        compose.waitUntil(10_000) {
+            val image = automation.takeScreenshot() ?: return@waitUntil false
+            val drawn = (image.height / 7 until image.height / 2 step 3).any { y ->
+                (image.width / 20 until image.width / 2 step 3).count { x ->
+                    android.graphics.Color.green(image.getPixel(x, y)) < 180
+                } > 10
+            }
+            if (drawn) frame = image else image.recycle()
+            drawn
+        }
+        val bitmap = checkNotNull(frame) { "No screenshot for $name" }
         val dir = File(ApplicationProvider.getApplicationContext<NekkoApp>().getExternalFilesDir(null), "evidence").apply { mkdirs() }
         File(dir, "quiet-$name-${if (before) "before" else "after"}.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }

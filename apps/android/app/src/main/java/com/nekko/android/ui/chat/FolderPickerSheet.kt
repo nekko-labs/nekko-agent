@@ -40,7 +40,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekko.android.R
-import com.nekko.android.chat.ChatEnvironment
+import com.nekko.android.chat.FolderSource
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.WorkspaceFolder
 import kotlinx.coroutines.CancellationException
@@ -54,7 +54,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FolderPickerSheet(env: ChatEnvironment, onDismiss: () -> Unit, onAdded: (String) -> Unit) {
+fun FolderPickerSheet(env: FolderSource, onDismiss: () -> Unit, onAdded: (String) -> Unit) {
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current

@@ -421,6 +421,17 @@ async fn an_app_that_needs_a_sign_in_says_so_without_authenticating() {
 }
 
 #[tokio::test]
+async fn sign_in_state_reads_the_apps_own_answer() {
+    assert_eq!(nekko_acp::sign_in_state("Fake", process_launch(&[])).await, nekko_acp::SignIn::SignedIn);
+    assert_eq!(
+        nekko_acp::sign_in_state("Fake", process_launch(&[("FAKE_ACP_AUTH", "1")])).await,
+        nekko_acp::SignIn::SignedOut
+    );
+    let missing = Launch { command: vec!["nekko-acp-no-such-app".into()], cwd: std::env::temp_dir(), env: Vec::new() };
+    assert!(matches!(nekko_acp::sign_in_state("Fake", missing).await, nekko_acp::SignIn::Failed(_)));
+}
+
+#[tokio::test]
 async fn a_missing_program_is_a_plain_message() {
     let launch = Launch { command: vec!["nekko-acp-no-such-app".into()], cwd: std::env::temp_dir(), env: Vec::new() };
     let err = Agent::start("Fake", launch, CAPS, None).await.err().expect("not found");

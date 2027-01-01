@@ -2,7 +2,8 @@
 //!
 //! `golden/*.json` is a frozen record of the deleted TS code (edit it by hand
 //! per docs/runbooks/golden-fixtures.md), apart from `phone-files.json`, `phone-artifacts.json` and
-//! `phone-git.json`, which packages/shared still writes. Everything must come
+//! `phone-git.json`, which packages/shared still writes, and `phone-profiles.json`,
+//! written by hand after the TS was gone (tests/phone_profiles.rs). Everything must come
 //! out exactly as the TS wrote it:
 //! keys, sealed blobs, verdicts, `remote.json` and the relay agent's frames.
 
@@ -30,7 +31,7 @@ struct AllOn;
 
 impl Devices for AllOn {
     fn device(&self, _id: &str) -> Option<PhoneDevice> {
-        Some(PhoneDevice { access: nekko_remote::DeviceAccess::default(), key: None, computer: false })
+        Some(PhoneDevice { access: nekko_remote::DeviceAccess::default(), key: None, computer: false, owner: false })
     }
     fn register_key(&self, id: &str, _key: &str) -> Result<bool, &'static str> {
         panic!("register_key({id})")
@@ -266,6 +267,8 @@ fn the_relay_agent_sends_the_same_frames() {
             let mut said = e2e::open(key, s(&d["enc"])).unwrap();
             if said.get("protocol").is_some() {
                 said["protocol"] = json!(hello::PROTOCOL_VERSION);
+                // Newer than the record.
+                said["features"] = json!(hello::FEATURES);
             }
             format!("{} {said}", f["cid"])
         };
@@ -279,7 +282,9 @@ fn the_relay_agent_sends_the_same_frames() {
                 opened(f, session.map_or(&key, |(k, ..)| k))
             })
             .collect();
-        let want: Vec<String> = want.iter().map(|f| opened(f, &key)).collect();
+        // A chat's end now waits for the chat list (finishes.rs); the record told it at once.
+        let ends = |f: &str| f.contains(r#""type":"notify","kind":"fi"#) || f.contains(r#""kind":"failed","tag""#);
+        let want: Vec<String> = want.iter().filter(|f| !ends(f)).map(|f| opened(f, &key)).collect();
         assert_eq!(got, want, "step {i}: {input}");
         // A kick ends the connection here, and the record goes on using it, so
         // the device says hello again.

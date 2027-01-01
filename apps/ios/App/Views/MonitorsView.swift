@@ -257,7 +257,7 @@ struct MonitorsView: View {
             }
             ForEach(m.automations) { a in
                 HStack(spacing: 10) {
-                    Image(systemName: a.kind == .task ? "bolt.badge.clock" : "point.3.connected.trianglepath.dotted")
+                    Image("nav-automations").renderingMode(.template).resizable().scaledToFit().frame(width: 18, height: 18)
                         .foregroundStyle(palette.inkSoft).accessibilityHidden(true)
                     Text(a.name.isEmpty ? String(localized: "Automation") : a.name).font(.subheadline).foregroundStyle(palette.ink).lineLimit(1)
                     Spacer(minLength: 0)

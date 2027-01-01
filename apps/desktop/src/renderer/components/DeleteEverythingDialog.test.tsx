@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./primitives/Modal.js', () => ({ Modal: ({ children }: { children: React.ReactNode }) => <div role="dialog">{children}</div> }));
 
-import { DeleteEverythingDialog, WIPE_ITEMS, wipeEverything } from './DeleteEverythingDialog.js';
+import { DeleteEverythingDialog, startFresh, WIPE_ITEMS, wipeEverything } from './DeleteEverythingDialog.js';
 
 afterEach(() => vi.unstubAllGlobals());
 const esc = (s: string) => renderToStaticMarkup(<>{s}</>);
@@ -28,6 +28,20 @@ describe('Delete everything', () => {
     expect(local.clear).toHaveBeenCalledOnce();
     await wipeEverything(false, []);
     expect(wipeAllData).toHaveBeenLastCalledWith({ models: false });
+  });
+
+  it('has the desktop app open itself again, and loads the page again in a browser', async () => {
+    const open = vi.fn(async () => {});
+    const reload = vi.fn();
+    vi.stubGlobal('Storage', class { setItem() { throw new Error('saved on leaving'); } });
+    vi.stubGlobal('window', { nekko: { startFresh: open }, location: { reload } });
+    await startFresh();
+    expect(open).toHaveBeenCalledOnce();
+    expect(reload).not.toHaveBeenCalled();
+    vi.stubGlobal('window', { nekko: {}, location: { reload } });
+    await startFresh();
+    expect(reload).toHaveBeenCalledOnce();
+    expect(() => new Storage().setItem('draft', 'x')).not.toThrow();
   });
 
   it('keeps the window storage when the engine refuses', async () => {

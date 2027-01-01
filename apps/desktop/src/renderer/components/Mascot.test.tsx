@@ -60,16 +60,17 @@ describe('Pixel Nekko', () => {
     expect(spooky).not.toContain('orange-wizard-hat');
     expect(await renderApp({})).not.toContain('orange-wizard-hat');
   });
-  it("wears Winter's knitted cat-ear beanie, with holly at Christmas, and only one hat at a time", () => {
+  it("wears Winter's knitted beanie, with holly at Christmas, and only one hat at a time", () => {
     const beanie = renderToStaticMarkup(<NekkoAvatar hat="beanie" />);
     expect(beanie).toContain('data-part="winter-beanie"');
-    expect(beanie).toContain('data-part="snowflake"');
+    expect(beanie).toContain('data-motif="snowflake"');
+    expect(beanie).not.toContain('data-part="holly"');
     expect(beanie).not.toContain('orange-wizard-hat');
-    // The knitted ears rise above the head's box, so the avatar lets them show.
+    // The crown and pom-pom rise above the head's box, so the avatar lets them show.
     expect(beanie).toContain('overflow="visible"');
     const holly = renderToStaticMarkup(<NekkoAvatar hat="holly" />);
     expect(holly).toContain('data-motif="holly"');
-    expect(holly).not.toContain('data-part="snowflake"');
+    expect(holly).toContain('data-part="holly"');
     expect(renderToStaticMarkup(<NekkoAvatar />)).not.toContain('overflow="visible"');
     expect(renderToStaticMarkup(<Mascot mood="idle" enabled={false} hat="beanie" />)).toBe('');
   });

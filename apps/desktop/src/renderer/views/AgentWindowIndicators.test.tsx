@@ -36,6 +36,12 @@ describe('agent status from events', () => {
     expect(statusFromEvent('session_meta')).toBeUndefined();
     expect(statusFromEvent('session_meta', 'input')).toBeUndefined();
   });
+  it('marks a saved remote send working before output, but not ordinary metadata', () => {
+    expect(statusFromEvent('session_meta', undefined, true)).toBe('working');
+    expect(statusFromEvent('session_meta', 'input', true)).toBeUndefined();
+    expect(statusFromEvent('done', 'working')).toBeNull();
+    expect(statusFromEvent('session_meta')).toBeUndefined();
+  });
   it('does not call a finished chat working again for news about the chat', () => {
     // After `done` the card has no status, and no second `done` would clear one.
     expect(statusFromEvent('done', 'working')).toBeNull();
@@ -53,18 +59,23 @@ describe('agent status from events', () => {
 });
 
 describe('agent window indicators', () => {
-  it('shows a done check without watches and idle only for a watched sidebar chat', () => {
-    // The Done activity group says it already and leaves the check out, so look at the chats by project.
+  it('places a hydrated queued chat in Building before its first event and returns it to Done when cleared', () => {
+    localStorage.setItem('nekko.agentPanelView', JSON.stringify({ groupBy: 'status' }));
+    const panel = (queue: string[]) => renderSidebar({ sessions: [agentSummary('remote', { exchangeCount: 2, queue })] });
+    expect(panel(['Follow up'])).toContain('data-agent-group="status:building"');
+    expect(panel([])).toContain('data-agent-group="status:done"');
+  });
+  it('shows a watching glyph while a watch is active and the check-circle when it stops', () => {
     localStorage.setItem('nekko.agentPanelView', JSON.stringify({ groupBy: 'project' }));
     const html = renderSidebar({ sessions: [agentSummary('done', { activeWatchCount: 0 }), agentSummary('watched', { activeWatchCount: 1 })] });
-    expect(html).toContain('aria-label="Done"');
+    expect(html).toContain('data-status-icon="check-circle"');
     expect(html).toContain('aria-label="Idle, watching"');
     const afterCancel = renderSidebar({ sessions: [agentSummary('watched', { activeWatchCount: 0 })] });
-    expect(afterCancel).toContain('aria-label="Done"');
+    expect(afterCancel).toContain('data-status-icon="check-circle"');
     expect(afterCancel).not.toContain('aria-label="Idle, watching"');
   });
 
-  const two = { root: { id: 'r', dir: 'row', sizes: [0.5, 0.5], children: [{ id: 'a', kind: 'chat', refId: 'a' }, { id: 'b', kind: 'chat', refId: 'b' }] } as never, layout: { mode: 'grid' as const, cols: 2, rows: 1 } };
+  const two = { root: { id: 'r', dir: 'row', sizes: [0.5, 0.5], children: [{ id: 'a', kind: 'chat', refId: 'a' }, { id: 'b', kind: 'chat', refId: 'b' }] } as never, layout: { mode: 'grid' as const } };
 
   it('wears the warm attention ring when waiting on you', async () => {
     const wall = (await loadWall()).render(two, { sessions: [summary('a'), summary('b')], pending: { a: { sessionId: 'a', approval: { call: { id: 'c', name: 'bash', input: {} }, reason: 'r', severity: 'high', requestedAt: 0 } } } });
@@ -76,14 +87,14 @@ describe('agent window indicators', () => {
     }
   });
 
-  it('replaces the Online label with an internet toggle and moves Tools and MCP to the footer', () => {
+  it('replaces the Online label with an internet toggle in the footer, which stays while the internet is off; Tools and MCP are fixed hidden', () => {
     withProvider();
-    const html = renderChatPane(chatSession());
+    const html = renderChatPane({ ...chatSession(), offline: true });
     expect(html).not.toMatch(/>Online</);
     expect(html).not.toMatch(/>Offline</);
     const footer = html.slice(html.indexOf('data-agent-footer-controls'));
     const order = [...footer.matchAll(/(class="ctl-menu-label">(Tools|MCP)<|class="agent-internet-toggle)/g)].map((m) => m[2] ?? 'internet');
-    expect(order).toEqual(['Tools', 'MCP', 'internet']);
+    expect(order).toEqual(['internet']);
     // That footer is the message box's own bottom row; nothing renders under the box.
     const box = composerBox(html);
     for (const marker of ['data-composer-details', 'data-agent-footer-controls', 'aria-haspopup="listbox"']) expect(box, marker).toContain(marker);

@@ -1,12 +1,13 @@
 import { TerminalContext } from './TerminalContext.js';
 import React, { useEffect, useRef, useState } from 'react';
-import type { TerminalEvent, TerminalInfo, TerminalStream, TerminalRenderer } from '@nekko-agent/shared';
+import type { TerminalEvent, TerminalInfo, TerminalStream } from '@nekko-agent/shared';
 import '@xterm/xterm/css/xterm.css';
 import { PaneActions, useInPaneFrame } from './PaneFrame.js';
 import { useStore } from '../store.js';
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { terminalKeyAction, terminalKeyLabels } from './terminalClipboard.js';
 import { TerminalViewersBadge } from './TerminalViewersBadge.js';
+import { tx, useTexts } from '../texts.js';
 
 /**
  * A real terminal wired to a pty. Keystrokes stream to the pty and raw output
@@ -14,13 +15,8 @@ import { TerminalViewersBadge } from './TerminalViewersBadge.js';
  * full-screen TUIs (vim, htop, lazygit) all work as they would in a native
  * terminal.
  *
- * Two renderers, one surface. The default is xterm.js on its WebGL renderer.
- * ghostty-web (Ghostty's own terminal core compiled to WebAssembly, drawing to
- * a canvas) is an experimental opt-in: it parses correctly and renders well,
- * but measured under a 40 MB flood it kept the UI thread busy 20-30 ms a
- * frame, against xterm's one frame, so it does not meet the speed contract
- * yet. A ghostty terminal falls back to xterm if its WebAssembly cannot load.
- * Both implement the slice of xterm's API this pane uses.
+ * It draws with xterm.js on its WebGL renderer, which holds the one-frame
+ * budget under heavy output.
  *
  * Two data paths. On the desktop the engine daemon streams each terminal on
  * its own socket: output arrives at most once per frame, and every chunk is
@@ -33,8 +29,7 @@ import { TerminalViewersBadge } from './TerminalViewersBadge.js';
  * Text fonts first, then the Nerd Fonts prompt themes (oh-my-posh, starship,
  * powerlevel10k) draw their segment glyphs with. Those glyphs live in the
  * Private Use Area, which no text font covers; xterm.js draws the powerline
- * shapes itself, but ghostty-web takes every glyph from the font stack, so
- * without a Nerd Font on this list a themed prompt renders as boxes. Only
+ * shapes itself, but the other icons need a Nerd Font on this list. Only
  * installed fonts are used, so listing absent ones costs nothing.
  */
 const MONO = [
@@ -99,7 +94,7 @@ interface Disposable {
   dispose(): void;
 }
 
-/** The part of the xterm.js API both renderers implement. */
+/** The part of the xterm.js API this pane uses. */
 interface TermSurface {
   cols: number;
   rows: number;
@@ -118,7 +113,7 @@ interface TermSurface {
   clear(): void;
   /** Sends text as typed input, bracketed when the program asked for it. */
   paste(data: string): void;
-  /** xterm: return false to swallow the key. ghostty-web: return true. */
+  /** Return false to swallow the key. */
   attachCustomKeyEventHandler(handler: (e: KeyboardEvent) => boolean): void;
   dispose(): void;
 }
@@ -130,7 +125,7 @@ async function copySelection(term: TermSurface): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
   } catch {
-    useStore.getState().pushToast('error', "Couldn't reach the clipboard.");
+    useStore.getState().pushToast('error', tx("Couldn't reach the clipboard."));
     return false;
   }
   term.clearSelection();
@@ -142,7 +137,7 @@ async function pasteClipboard(term: TermSurface): Promise<void> {
   try {
     text = await navigator.clipboard.readText();
   } catch {
-    useStore.getState().pushToast('error', "Couldn't read the clipboard.");
+    useStore.getState().pushToast('error', tx("Couldn't read the clipboard."));
     return;
   }
   if (text) term.paste(text);
@@ -155,20 +150,9 @@ const embeddedFocused = new Set<string>();
 interface Mounted {
   term: TermSurface;
   fit: { fit(): void };
-  kind: TerminalRenderer;
 }
 
-/** ghostty-web's WebAssembly module, loaded once per page. */
-let ghosttyReady: Promise<typeof import('ghostty-web')> | null = null;
-function loadGhostty() {
-  ghosttyReady ??= import('ghostty-web').then(async (g) => {
-    await g.init();
-    return g;
-  });
-  return ghosttyReady;
-}
-
-async function mountTerminal(el: HTMLElement, prefer: TerminalRenderer, readOnly: boolean): Promise<Mounted> {
+async function mountTerminal(el: HTMLElement, readOnly: boolean): Promise<Mounted> {
   const options = {
     fontFamily: MONO,
     fontSize: 13,
@@ -177,19 +161,6 @@ async function mountTerminal(el: HTMLElement, prefer: TerminalRenderer, readOnly
     scrollback: 5000,
     theme: readTheme(),
   };
-  if (prefer === 'ghostty') {
-    try {
-      const g = await loadGhostty();
-      const term = new g.Terminal(options) as unknown as TermSurface;
-      const fit = new g.FitAddon();
-      term.loadAddon(fit);
-      term.open(el);
-      return { term, fit, kind: 'ghostty' };
-    } catch (err) {
-      ghosttyReady = null;
-      console.warn('ghostty-web could not start; using xterm.js', err);
-    }
-  }
   const [{ Terminal }, { FitAddon }, { WebLinksAddon }] = await Promise.all([
     import('@xterm/xterm'),
     import('@xterm/addon-fit'),
@@ -210,7 +181,7 @@ async function mountTerminal(el: HTMLElement, prefer: TerminalRenderer, readOnly
   } catch {
     /* no WebGL here: the DOM renderer still works */
   }
-  return { term, fit, kind: 'xterm' };
+  return { term, fit };
 }
 
 function MenuRow({ label, hint }: { label: string; hint?: string }) {
@@ -228,10 +199,10 @@ function MenuRow({ label, hint }: { label: string; hint?: string }) {
  * first mount after a Run, never when a scrolled transcript remounts it.
  */
 export function TerminalPane({ terminalId, embedded = false }: { terminalId: string; embedded?: boolean }) {
+  useTexts();
   const hostRef = useRef<HTMLDivElement>(null);
   const [info, setInfo] = useState<TerminalInfo | null>(null);
   const liveInfo = useStore((s) => s.terminals.find((t) => t.id === terminalId));
-  const prefer = useStore((s) => s.settings?.terminal?.renderer) ?? 'xterm';
   const termRef = useRef<TermSurface | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; selection: boolean; canPaste: boolean } | null>(null);
 
@@ -243,7 +214,7 @@ export function TerminalPane({ terminalId, embedded = false }: { terminalId: str
     const cleanups: (() => void)[] = [];
 
     void (async () => {
-      const { term, fit, kind } = await mountTerminal(el, prefer, readOnly);
+      const { term, fit } = await mountTerminal(el, readOnly);
       if (disposed) {
         term.dispose();
         return;
@@ -260,10 +231,10 @@ export function TerminalPane({ terminalId, embedded = false }: { terminalId: str
       // is cancelled too, or the browser's own paste event would paste twice.
       term.attachCustomKeyEventHandler((e) => {
         const action = terminalKeyAction(e, term.hasSelection(), !term.options.disableStdin);
-        if (!action) return kind !== 'ghostty';
+        if (!action) return true;
         e.preventDefault();
         if (e.type === 'keydown') void (action === 'copy' ? copySelection(term) : pasteClipboard(term));
-        return kind === 'ghostty';
+        return false;
       });
 
       const exited = (code: number | null | undefined) => {
@@ -272,19 +243,10 @@ export function TerminalPane({ terminalId, embedded = false }: { terminalId: str
         term.write(`\r\n\x1b[2m[process exited${suffix}]\x1b[0m\r\n`);
       };
 
-      // Parsed output is acknowledged so the daemon can send more. ghostty-web
-      // parses synchronously (its callback waits for a paint, which a hidden
-      // pane never gets), so it acks at once; xterm parses in slices and acks
-      // from its callback.
+      // Parsed output is acknowledged so the daemon can send more: xterm
+      // parses in slices and acks from its callback.
       let stream: TerminalStream | null = null;
-      const write = (bytes: Uint8Array) => {
-        if (kind === 'ghostty') {
-          term.write(bytes);
-          stream?.ack(bytes.length);
-        } else {
-          term.write(bytes, () => stream?.ack(bytes.length));
-        }
-      };
+      const write = (bytes: Uint8Array) => term.write(bytes, () => stream?.ack(bytes.length));
       let reconnect: ReturnType<typeof setTimeout> | undefined;
       const attach = async (again: boolean): Promise<boolean> => {
         const s =
@@ -329,7 +291,7 @@ export function TerminalPane({ terminalId, embedded = false }: { terminalId: str
         window.nekko.terminalSnapshot(terminalId).then((snap) => {
           if (disposed) return;
           if (!snap) {
-            if (readOnly) notice('No command output available. Only shell commands appear here; new command logs are saved alongside this session.');
+            if (readOnly) notice(tx('No command output available. Only shell commands appear here; new command logs are saved alongside this session.'));
             return;
           }
           setInfo(snap.info);
@@ -338,9 +300,9 @@ export function TerminalPane({ terminalId, embedded = false }: { terminalId: str
             term.options.cursorBlink = false;
           }
           if (snap.buffer) term.write(snap.buffer);
-          else if (readOnly) notice('No shell command output yet.');
+          else if (readOnly) notice(tx('No shell command output yet.'));
           window.nekko.resizeTerminal(terminalId, term.cols, term.rows);
-        }).catch(() => notice('Terminal output unavailable. Close and reopen this pane to retry.'));
+        }).catch(() => notice(tx('Terminal output unavailable. Close and reopen this pane to retry.')));
         const offEvent = window.nekko.onTerminalEvent((e: TerminalEvent) => {
           if (!('terminalId' in e) || e.terminalId !== terminalId) return;
           if (e.type === 'data') {
@@ -377,7 +339,7 @@ export function TerminalPane({ terminalId, embedded = false }: { terminalId: str
       // Last in, first out: listeners and sockets before the terminal itself.
       cleanups.reverse().forEach((fn) => fn());
     };
-  }, [terminalId, prefer, embedded]);
+  }, [terminalId, embedded]);
 
   // Inside a workspace the frame already draws the window's title strip, so the
   // cwd line rides in that one bar instead of stacking a second bar (and a
@@ -402,7 +364,7 @@ export function TerminalPane({ terminalId, embedded = false }: { terminalId: str
       <TerminalViewersBadge terminalId={terminalId} initial={info?.viewers} />
       <span className="max-w-[26ch] truncate font-mono">{info?.cwd ?? ''}</span>
       {info && !info.running && (
-        <span className="shrink-0 text-danger-text">shell exited{info.exitCode != null ? ` (${info.exitCode})` : ''}</span>
+        <span className="shrink-0 text-danger-text">{info.exitCode != null ? tx('shell exited ({code})', { code: info.exitCode }) : tx('shell exited')}</span>
       )}
     </span>
   );
@@ -428,17 +390,17 @@ export function TerminalPane({ terminalId, embedded = false }: { terminalId: str
       {menu && (
         <ContextMenu x={menu.x} y={menu.y} onClose={closeMenu}>
           <ContextAction disabled={!menu.selection} onClick={() => run((t) => void copySelection(t))}>
-            <MenuRow label="Copy" hint={keys.copy} />
+            <MenuRow label={tx('Copy')} hint={keys.copy} />
           </ContextAction>
           <ContextAction disabled={!menu.canPaste} onClick={() => run((t) => void pasteClipboard(t))}>
-            <MenuRow label="Paste" hint={keys.paste} />
+            <MenuRow label={tx('Paste')} hint={keys.paste} />
           </ContextAction>
           <div className="my-1 h-px bg-line" role="separator" />
           <ContextAction onClick={() => run((t) => t.selectAll())}>
-            <MenuRow label="Select all" />
+            <MenuRow label={tx('Select all')} />
           </ContextAction>
           <ContextAction onClick={() => run((t) => t.clear())}>
-            <MenuRow label="Clear terminal" />
+            <MenuRow label={tx('Clear terminal')} />
           </ContextAction>
         </ContextMenu>
       )}

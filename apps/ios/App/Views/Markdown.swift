@@ -18,25 +18,41 @@ struct MarkdownText: View {
     var topics = false
     /// Give a closing question a header when the message did not. For settled text: a stream ends on one in passing.
     var askTail = false
+    var richPreviews = false
+    var muted = false
+    var streaming = false
+    /// A finished agent reply's file cards, drawn under the block that first names each file (#5181).
+    var cards: ReplyCards?
+    @State private var previous: String?
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let style = bubble ? MarkdownStyle.bubble(palette) : MarkdownStyle.standard(palette)
+        let base = bubble ? MarkdownStyle.bubble(palette) : MarkdownStyle.standard(palette)
+        let style = muted ? base.withProseInk(palette.inkSoft) : base
         let sections = topics ? ReplyTopics.sections(text, askTail: askTail) : []
+        let sectioned = sections.count > 1 || sections.first?.header != nil
+        // Each section's blocks: all of a reply's blocks share one set of cards, a file once.
+        let blockSets: [[MarkdownBlock]] = sectioned
+            ? sections.map { $0.body.contains(where: { !$0.isWhitespace }) ? MarkdownParser.blocks($0.body) : [] }
+            : [MarkdownParser.blocks(text)]
+        let plan = cards.map { ReplyCardPlan.of(key: "\($0.base ?? "")\n\(topics)\(askTail)\n\(text)", sections: blockSets, base: $0.base) }
         Group {
-            if sections.count > 1 || sections.first?.header != nil {
+            if sectioned {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(sections.enumerated()), id: \.offset) { i, section in
                         if let header = section.header { TopicHeader(line: header, first: i == 0) }
-                        if section.body.contains(where: { !$0.isWhitespace }) {
-                            MarkdownBlocks(blocks: MarkdownParser.blocks(section.body), style: style)
+                        if !blockSets[i].isEmpty {
+                            MarkdownBlocks(blocks: blockSets[i], style: style, richPreviews: richPreviews,
+                                           cards: plan?[i] ?? [], drawCards: cards?.draw)
                         }
                     }
                 }
             } else {
-                MarkdownBlocks(blocks: MarkdownParser.blocks(text), style: style)
+                MarkdownBlocks(blocks: blockSets[0], style: style, richPreviews: richPreviews, cards: plan?[0] ?? [], drawCards: cards?.draw)
             }
         }
+        .environment(\.liveAppend, streaming ? previous.map { $0 != text && text.hasPrefix($0) } ?? false : nil)
+        .onChange(of: text, initial: true) { _, new in if streaming { previous = new } }
         .modifier(Selectable(on: selectable))
     }
 }
@@ -58,7 +74,7 @@ private struct TopicHeader: View {
         case .summary: ("list.bullet", palette.inkFaint)
         }
         Label {
-            Text(line.label).fontWeight(.semibold)
+            ReplyInk(value: AttributedString(line.label)).fontWeight(.semibold)
         } icon: {
             Image(systemName: symbol).foregroundStyle(tint)
         }
@@ -76,6 +92,13 @@ struct MarkdownStyle {
     var codeInk: Color
     var headerFill: Color
     var done: Color
+    var proseInk: Color? = nil
+
+    func withProseInk(_ ink: Color) -> Self {
+        var copy = self
+        copy.proseInk = ink
+        return copy
+    }
 
     static func standard(_ p: Palette) -> MarkdownStyle {
         MarkdownStyle(soft: p.inkSoft, faint: p.inkFaint, line: p.line, codeFill: p.code, codeInk: p.ink,
@@ -100,11 +123,22 @@ private struct Selectable: ViewModifier {
 struct MarkdownBlocks: View {
     let blocks: [MarkdownBlock]
     let style: MarkdownStyle
+    var richPreviews = false
+    /// The cards that follow each block (by index), and how to draw them.
+    var cards: [[ChatPreviewLink]] = []
+    var drawCards: (([ChatPreviewLink]) -> AnyView)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                MarkdownBlockView(block: block, style: style)
+            ForEach(Array(blocks.enumerated()), id: \.offset) { i, block in
+                if let drawCards, cards.indices.contains(i), !cards[i].isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        MarkdownBlockView(block: block, style: style, richPreviews: richPreviews)
+                        drawCards(cards[i])
+                    }
+                } else {
+                    MarkdownBlockView(block: block, style: style, richPreviews: richPreviews)
+                }
             }
         }
     }
@@ -113,32 +147,44 @@ struct MarkdownBlocks: View {
 struct MarkdownBlockView: View {
     let block: MarkdownBlock
     let style: MarkdownStyle
+    var richPreviews = false
+    @Environment(\.replyChoices) private var replyChoices
+    @Environment(\.secureRunReplies) private var secureRunReplies
 
     var body: some View {
         switch block {
         case .code(let lang, let code, let closed):
             if MermaidRules.isMermaid(language: lang) {
                 MermaidBlock(source: code, closed: closed, style: style)
+            } else if closed, let replyChoices, ReplyChoices.isFence(lang), let choices = ReplyChoices.parse(code) {
+                ReplyChoicesCard(choices: choices, context: replyChoices)
+            } else if closed, let secureRunReplies, SecureRun.isFence(lang), let run = SecureRun.parse(code) {
+                SecureRunCard(run: run, said: secureRunReplies)
             } else {
                 CodeBlock(language: lang, code: code, style: style)
             }
         case .heading(let level, let s):
-            InlineText(s).font(level <= 1 ? .title3.weight(.semibold) : level == 2 ? .headline : .subheadline.weight(.semibold))
+            prose(s, heading: level).font(level <= 1 ? .title3.weight(.semibold) : level == 2 ? .headline : .subheadline.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
         case .list(let list):
-            MarkdownListView(list: list, depth: 0, style: style)
+            MarkdownListView(list: list, depth: 0, style: style, richPreviews: richPreviews)
         case .table(let table):
             MarkdownTableView(table: table, style: style)
         case .quote(let inner):
-            MarkdownBlocks(blocks: inner, style: style)
+            MarkdownBlocks(blocks: inner, style: style.withProseInk(style.soft), richPreviews: richPreviews)
                 .foregroundStyle(style.soft)
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) { Rectangle().fill(style.line).frame(width: 3) }
         case .rule:
             Rectangle().fill(style.line).frame(height: 1).padding(.vertical, 2).accessibilityHidden(true)
         case .paragraph(let s):
-            InlineText(s)
+            prose(s)
         }
+    }
+
+    @ViewBuilder private func prose(_ source: String, heading: Int? = nil) -> some View {
+        if richPreviews { MarkdownProse(source: source, style: style, heading: heading) }
+        else { InlineText(source) }
     }
 }
 
@@ -148,7 +194,7 @@ struct InlineText: View {
     init(_ source: String) { self.source = source }
 
     var body: some View {
-        if let a = InlineMarkdown.attributed(source) { Text(a) } else { Text(source) }
+        ReplyInk(value: InlineMarkdown.attributed(source) ?? AttributedString(source))
     }
 }
 
@@ -160,6 +206,7 @@ struct MarkdownListView: View {
     let list: MarkdownList
     let depth: Int
     let style: MarkdownStyle
+    var richPreviews = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -168,12 +215,15 @@ struct MarkdownListView: View {
                     marker(item, number: list.start + i)
                     VStack(alignment: .leading, spacing: 4) {
                         if !item.text.isEmpty || item.children.isEmpty {
-                            InlineText(item.text)
+                            Group {
+                                if richPreviews { MarkdownProse(source: item.text, style: style) }
+                                else { InlineText(item.text) }
+                            }
                                 .opacity(item.task == .done ? 0.7 : 1)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         ForEach(Array(item.children.enumerated()), id: \.offset) { _, child in
-                            MarkdownListView(list: child, depth: depth + 1, style: style)
+                            MarkdownListView(list: child, depth: depth + 1, style: style, richPreviews: richPreviews)
                         }
                     }
                 }
@@ -420,7 +470,7 @@ struct CodeBlock: View {
             }
             .padding(.horizontal, 10).padding(.top, 6)
             ScrollView(.horizontal, showsIndicators: false) {
-                Text(code).font(.system(.footnote, design: .monospaced)).foregroundStyle(s.codeInk)
+                ReplyInk(value: AttributedString(code)).font(.system(.footnote, design: .monospaced)).foregroundStyle(s.codeInk)
                     .padding(10).fixedSize(horizontal: true, vertical: false)
             }
         }

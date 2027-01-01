@@ -1,4 +1,4 @@
-import { lazy } from 'react';
+import { createElement, lazy, useState, type ComponentType } from 'react';
 
 /**
  * The views the command view does not need to paint, split out of the entry
@@ -8,27 +8,45 @@ import { lazy } from 'react';
  */
 const loaders = {
   artifacts: () => import('./views/ArtifactsView.js').then((m) => ({ default: m.ArtifactsView })),
-  skills: () => import('./views/SkillsView.js').then((m) => ({ default: m.SkillsView })),
   training: () => import('./views/TrainingView.js').then((m) => ({ default: m.TrainingView })),
   workflows: () => import('./views/WorkflowsView.js').then((m) => ({ default: m.WorkflowsView })),
   design: () => import('./views/DesignBoardView.js').then((m) => ({ default: m.DesignBoardView })),
   models: () => import('./views/ModelsWorkspace.js').then((m) => ({ default: m.ModelsWorkspace })),
-  connectors: () => import('./views/ConnectorsView.js').then((m) => ({ default: m.ConnectorsView })),
+  git: () => import('./views/GitView.js').then((m) => ({ default: m.GitView })),
+  plugins: () => import('./views/PluginsView.js').then((m) => ({ default: m.PluginsView })),
   memory: () => import('./views/MemoryView.js').then((m) => ({ default: m.MemoryView })),
+  fleet: () => import('./views/FleetView.js').then((m) => ({ default: m.FleetView })),
   settings: () => import('./views/SettingsView.js').then((m) => ({ default: m.SettingsView })),
   onboarding: () => import('./views/OnboardingView.js').then((m) => ({ default: m.OnboardingView })),
 };
 
-export const ArtifactsView = lazy(loaders.artifacts);
-export const SkillsView = lazy(loaders.skills);
-export const TrainingView = lazy(loaders.training);
-export const WorkflowsView = lazy(loaders.workflows);
-export const DesignBoardView = lazy(loaders.design);
-export const ModelsWorkspace = lazy(loaders.models);
-export const ConnectorsView = lazy(loaders.connectors);
-export const MemoryView = lazy(loaders.memory);
-export const SettingsView = lazy(loaders.settings);
-export const OnboardingView = lazy(loaders.onboarding);
+// A cached import still resolves on a microtask. Throwing that promise on the
+// first visit can keep Suspense on its fallback for another ~300 ms.
+export function splitView<P extends object = object>(load: () => Promise<{ default: ComponentType<P> }>) {
+  let ready: ComponentType<P> | undefined;
+  const Lazy = lazy(load);
+  // Chosen once per mount: switching from Lazy to the preloaded component on a later render
+  // would be a new element type, so React would remount the open view and drop its state
+  // (setup lost the page it was moving to when the idle preload landed mid-wizard).
+  const View = (props: P) => {
+    const [Component] = useState<ComponentType<P>>(() => ready ?? (Lazy as unknown as ComponentType<P>));
+    return createElement(Component, props);
+  };
+  View.preload = async () => { ready = (await load()).default; };
+  return View;
+}
+
+export const ArtifactsView = splitView(loaders.artifacts);
+export const TrainingView = splitView(loaders.training);
+export const WorkflowsView = splitView(loaders.workflows);
+export const DesignBoardView = splitView(loaders.design);
+export const ModelsWorkspace = splitView(loaders.models);
+export const GitView = splitView(loaders.git);
+export const PluginsView = splitView(loaders.plugins);
+export const MemoryView = splitView(loaders.memory);
+export const FleetView = splitView(loaders.fleet);
+export const SettingsView = splitView(loaders.settings);
+export const OnboardingView = splitView(loaders.onboarding);
 
 type Idle = (cb: () => void) => void;
 const whenIdle: Idle = (cb) => {
@@ -48,11 +66,14 @@ const PREFETCH_DELAY_MS = 1500;
 export function prefetchViews(): void {
   if (started) return;
   started = true;
-  const queue = Object.values(loaders);
+  const queue = [
+    ArtifactsView, TrainingView, WorkflowsView, DesignBoardView, ModelsWorkspace,
+    GitView, PluginsView, MemoryView, FleetView, SettingsView, OnboardingView,
+  ];
   const next = () => {
-    const load = queue.shift();
-    if (!load) return;
-    load().catch(() => {}).finally(() => whenIdle(next));
+    const view = queue.shift();
+    if (!view) return;
+    view.preload().catch(() => {}).finally(() => whenIdle(next));
   };
   // Past first paint and the first interactive frames (about 300 ms cold), so the fetches never
   // compete with them. Opening a tab inside this window waits on one local file read at most.

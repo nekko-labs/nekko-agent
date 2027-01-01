@@ -22,6 +22,17 @@ function page() {
 }
 
 describe('Local Web UI html preview', () => {
+  it('holds a remote copy inside the offline wrapper with no local folder', async () => {
+    const preview = localHtmlPreview({ host: '127.0.0.1' });
+    previews.push(preview);
+    const served = await preview.call(HTML_PREVIEW_CHANNELS.serve, ['', { source: '<p>Report</p>', internet: true }], '127.0.0.1');
+    const holder = await (await fetch(served!.url)).text();
+    const entry = holder.match(/<iframe [^>]*src="([^"]+)"/)![1];
+    const page = await fetch(new URL(entry, served!.url));
+    expect(page.headers.get('content-security-policy')).toContain("connect-src 'none'");
+    expect(await page.text()).toContain('<p>Report</p>');
+  });
+
   it('answers at the host name the browser used, on its own port', async () => {
     const preview = localHtmlPreview({ host: '127.0.0.1', home: join(tmpdir(), 'nekko-not-home') });
     previews.push(preview);
@@ -32,6 +43,15 @@ describe('Local Web UI html preview', () => {
     expect(res.status).toBe(200);
     await preview.call(HTML_PREVIEW_CHANNELS.release, [served!.id], 'localhost:1440');
     expect((await fetch(served!.url.replace('localhost', '127.0.0.1'))).status).toBe(404);
+  });
+
+  it('holds an offline page in a frame that can not leave the preview server', async () => {
+    const preview = localHtmlPreview({ host: '127.0.0.1', home: join(tmpdir(), 'nekko-not-home') });
+    previews.push(preview);
+    const served = await preview.call(HTML_PREVIEW_CHANNELS.serve, [page(), {}], 'localhost:1440');
+    const policy = (await fetch(served!.url.replace('localhost', '127.0.0.1'))).headers.get('content-security-policy');
+    expect(policy).toContain("frame-src 'self';");
+    expect(policy).toContain("default-src 'none'");
   });
 
   it('keeps an IPv6 host in brackets and refuses without one', async () => {
@@ -49,5 +69,17 @@ describe('Local Web UI html preview', () => {
     const served = await preview.call(HTML_PREVIEW_CHANNELS.serve, [page(), { internet: 'yes' }], 'localhost:1440');
     const policy = (await fetch(served!.url.replace('localhost', '127.0.0.1'))).headers.get('content-security-policy');
     expect(policy).not.toContain('https:');
+  });
+});
+
+describe('Local Web UI html preview liveness (#4740)', () => {
+  it('says whether a served page is still served, and probes only loopback', async () => {
+    const preview = localHtmlPreview({ host: '127.0.0.1', home: join(tmpdir(), 'nekko-not-home') });
+    previews.push(preview);
+    const served = await preview.call(HTML_PREVIEW_CHANNELS.serve, [page(), {}], 'localhost:1440');
+    expect(await preview.check(HTML_PREVIEW_CHANNELS.alive, [served!.id])).toBe(true);
+    await preview.call(HTML_PREVIEW_CHANNELS.release, [served!.id], 'localhost:1440');
+    expect(await preview.check(HTML_PREVIEW_CHANNELS.alive, [served!.id])).toBe(false);
+    expect(await preview.check(HTML_PREVIEW_CHANNELS.probe, ['http://example.com/'])).toBe(false);
   });
 });

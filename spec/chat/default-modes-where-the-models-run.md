@@ -6,14 +6,16 @@ split-from: SPEC.md (2026-10-22)
 
 # Default modes: where the models run (2026-10-22)
 
-`[implemented 2026-10-22; shared, Mode panel and store golden tests pass; the daemon's Cloud-only refusal test and visual evidence are on the PR; not yet run in the full desktop app]` **User intent:** the four starter modes should be the four ways Philip actually wants to run a chat: cloud models only, local and cloud fused, local only, and *risky business* (an isolated sandbox with no internet). **What ships:** `STARTER_MODES` (packages/shared/src/saved-modes.ts, mirrored in nekko-store's `STARTER_MODES` and checked by the create golden set) is now:
+`[implemented 2026-10-22; shared, Mode panel and store golden tests pass; the daemon's Cloud-only refusal test and visual evidence are on the PR; not yet run in the full desktop app]` **User intent:** the four starter modes should be the four ways Philip actually wants to run a chat: cloud models only, local and cloud fused, local only, and *risky business* (an isolated sandbox with no internet). **What ships:** `STARTER_MODES` (packages/shared/src/saved-modes.ts, mirrored in nekko-store and the phone access policy; checked by the store and phone golden tests) is now:
 
 | Mode | Runs on | Approvals | Models | What it sets |
 | --- | --- | --- | --- | --- |
 | **Cloud only** | worktree | Guardrails | cloud | `cloudOnly: true`, internet on |
 | **Fusion** | worktree | Guardrails | local + cloud | `autoModel: true`, `autoProviderSwitch: true`, `cloudOnly: false`, internet on |
-| **Local only** | worktree | Guardrails | local | `offline: true`, `cloudOnly: false`, `toolApproach: 'code'` (code mode, added 2026-10-22; see *Code mode: a chat's tools as code*) |
+| **Local only** | worktree | Guardrails | local | `offline: true`, `cloudOnly: false` |
 | **Risky business** | Sandbox | Ask | any (local recommended) | `executionMode: 'sandbox'`, `offline: true` where the model allows it |
+
+**Local only tool approach (#5901):** the starter no longer pins `toolApproach`. Applying it leaves the chat’s choice alone. When it supplies the baseline for a new chat, the tool approach stays unset unless an explicit new-chat default applies. An offline chat can match the starter with either approach or neither specified. Previously saved presets, including a saved copy of Local only, keep their settings; existing chats are not migrated. Implemented in shared, store and phone policy; live app verification is separate. See [Code mode](../context/code-mode-tools-as-code.md).
 
 A saved mode gained an optional `models` field (`ModelScope`: `cloud`, `fusion` or `local`). Like effort, a mode saved without it matches any chat and changes nothing; unlike effort, a chat reads as having no scope when none of its settings pins one, so a plain chat matches none of the three model starters. `chatModelScope(session)` reads it back: `offline` is local, else `cloudOnly` is cloud, else Auto with provider switching is fusion. The Mode panel no longer repeats model-routing or effort controls (#1960); use the dedicated model and effort controls in the composer. Saved modes and their stored model/effort options remain compatible. Renderer regressions and hidden macOS Electron evidence cover the simplified panel; native phone UI is unchanged. The old starters (Everyday, Deep work, Private, Untrusted repo) are gone for users who never saved a mode; users who saved one already have the old starters copied into `savedModes` and keep them. A star on a removed starter no longer resolves, so new chats fall back to the last-used defaults, as for any deleted mode.
 

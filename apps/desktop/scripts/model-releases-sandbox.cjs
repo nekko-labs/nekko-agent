@@ -3,14 +3,12 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Run through layout-evidence-integration.cjs');
-app.setPath('userData', path.join(out, 'profile'));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Run through layout-evidence-integration.cjs');
+useProfile(app, out);
 const report = { checks: [], captures: [], errors: [] };
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session, { devtools: true });
   const win = new BrowserWindow({ width: 1100, height: 1300, useContentSize: true, show: false, focusable: false, skipTaskbar: true, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.on('focus', () => report.errors.push('Window took focus'));
   win.webContents.on('console-message', (_e, level, message) => { if (level >= 3) report.errors.push(message); });

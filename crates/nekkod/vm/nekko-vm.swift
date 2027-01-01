@@ -22,7 +22,8 @@
 //   egress                                     {"physical":{"name","index"}|null,"vpnCarriesDefault",
 //                                               "expensive","constrained"} now and on every change
 //   host                                       {"thermal":"nominal|fair|serious|critical","lowPowerMode",
-//                                               "memoryPressure":"normal|warning|critical"} now and on every change
+//                                               "memoryPressure":"normal|warning|critical","screenLocked"}
+//                                              now and on every change
 //
 // A macOS bundle is a directory with config.json (keys hardwareModel and ecid as
 // base64 of the framework's data representations, plus macAddress), disk.img and
@@ -31,6 +32,7 @@
 // and macAddress), disk.img, vmlinux (an uncompressed arm64 Image) and initrd.
 import Darwin
 import Foundation
+import IOKit
 import Network
 import Virtualization
 
@@ -93,7 +95,11 @@ func clone() -> Never {
         guard var config = try JSONSerialization.jsonObject(with: raw) as? [String: Any] else {
             throw Failure(description: "config.json is not a JSON object")
         }
-        config["macAddress"] = VZMACAddress.randomLocallyAdministered().string
+        // A saved VM only restores with the address it was saved with. Each VM has a NAT of its own,
+        // so two with one address never meet.
+        if !CommandLine.arguments.contains("--keep-mac") {
+            config["macAddress"] = VZMACAddress.randomLocallyAdministered().string
+        }
         let out = try JSONSerialization.data(withJSONObject: config, options: [.sortedKeys, .withoutEscapingSlashes])
         try out.write(to: URL(fileURLWithPath: "\(to)/config.json"), options: .atomic)
     } catch {
@@ -168,10 +174,11 @@ func egress() -> Never {
 
 // MARK: host
 
-/// Streams the Mac's thermal state, Low Power Mode and memory pressure for the
-/// runner gates: ProcessInfo and its change notifications, a memory pressure
+/// Streams the Mac's thermal state, Low Power Mode, memory pressure and whether its
+/// screen is locked for the runner: ProcessInfo and its change notifications, a memory pressure
 /// dispatch source for changes, and kern.memorystatus_vm_pressure_level
-/// (1 normal, 2 warning, 4 critical) for the current level. Each is also
+/// (1 normal, 2 warning, 4 critical) for the current level, and the I/O Registry's
+/// IOConsoleLocked. Each is also
 /// re-read every second, so a missed notification costs at most a second.
 /// Runs until nekkod goes away.
 func host() -> Never {
@@ -189,6 +196,13 @@ func host() -> Never {
         default: exit(1)
         }
     }
+    /// macOS keeps the key of a saved VM out of reach while the screen is locked.
+    func locked() -> Bool {
+        let root = IORegistryGetRootEntry(kIOMainPortDefault)
+        defer { IOObjectRelease(root) }
+        // Absent until someone has logged in, when the key is out of reach too.
+        return IORegistryEntryCreateCFProperty(root, "IOConsoleLocked" as CFString, nil, 0)?.takeRetainedValue() as? Bool ?? true
+    }
     func report() {
         let thermal: String
         switch ProcessInfo.processInfo.thermalState {
@@ -203,6 +217,7 @@ func host() -> Never {
             "thermal": thermal,
             "lowPowerMode": ProcessInfo.processInfo.isLowPowerModeEnabled,
             "memoryPressure": pressure(),
+            "screenLocked": locked(),
         ]
         let line = pairs.map { "\($0.key)=\($0.value)" }.joined()
         if line != last { last = line; emit(pairs) }
@@ -539,7 +554,22 @@ func run() -> Never {
     watch.setEventHandler { if !peerConnected(netFd) { stopForLostNetwork(vm) } }
     watch.resume()
 
-    if let firstBoot {
+    // With --save-to: SIGUSR2 pauses the VM while the Mac is busy, SIGCONT lets it go on, and SIGUSR1
+    // writes its memory there and exits. The disk stays as the guest left it, so the two together are
+    // the saved VM.
+    let saver = flag("--save-to").map { Saver(vm: vm, url: URL(fileURLWithPath: $0)) }
+    let asks: [(Int32, Saver.Goal)] = [(SIGUSR1, .save), (SIGUSR2, .pause), (SIGCONT, .run)]
+    let signals = asks.map { number, goal in
+        signal(number, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+        source.setEventHandler { saver?.go(goal) }
+        source.resume()
+        return source
+    }
+
+    if let from = flag("--restore") {
+        restore(vm, from: URL(fileURLWithPath: from))
+    } else if let firstBoot {
         startWithFirstBoot(vm, user: firstBoot.user, password: firstBoot.password)
     } else {
         vm.start { result in
@@ -549,7 +579,60 @@ func run() -> Never {
             }
         }
     }
-    withExtendedLifetime((vm, delegate, term, watch)) { dispatchMain() }
+    withExtendedLifetime((vm, delegate, term, watch, signals)) { dispatchMain() }
+}
+
+/// Moves a VM being made into a saved one towards the last goal it was given. A pause or a resume
+/// takes a moment, so each one looks at the goal again when it ends.
+final class Saver {
+    enum Goal { case run, pause, save }
+    private let vm: VZVirtualMachine
+    private let url: URL
+    private var goal = Goal.run
+
+    init(vm: VZVirtualMachine, url: URL) {
+        (self.vm, self.url) = (vm, url)
+    }
+
+    func go(_ goal: Goal) {
+        self.goal = goal
+        settle()
+    }
+
+    private func settle() {
+        switch (goal, vm.state) {
+        case (.pause, .running), (.save, .running):
+            vm.pause { paused in
+                if case .failure(let error) = paused { finish("error", "cannot pause the VM: \(error)", code: 1) }
+                self.settle()
+            }
+        case (.run, .paused):
+            vm.resume { resumed in
+                if case .failure(let error) = resumed { finish("error", "cannot resume the VM: \(error)", code: 1) }
+                self.settle()
+            }
+        case (.save, .paused):
+            vm.saveMachineStateTo(url: url) { error in
+                if let error { finish("error", "cannot save the VM: \(error)", code: 1) }
+                finish("saved", "", code: 0)
+            }
+        default: break
+        }
+    }
+}
+
+/// Starts from a state `--save-to` wrote. Any failure ends the helper: nekkod then boots a VM
+/// the normal way.
+func restore(_ vm: VZVirtualMachine, from url: URL) {
+    vm.restoreMachineStateFrom(url: url) { error in
+        if let error { finish("error", "cannot restore the saved VM: \(error)", code: 1) }
+        vm.resume { resumed in
+            switch resumed {
+            case .success: emit(["event": "started"])
+            case .failure(let error): finish("error", "cannot resume the saved VM: \(error)", code: 1)
+            }
+        }
+    }
 }
 
 /// An image build's first boot, with no window and no Setup Assistant: creates

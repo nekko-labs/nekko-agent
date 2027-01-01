@@ -130,3 +130,18 @@ fn an_mlx_model_is_planned_with_the_f16_cache_it_gets() {
     assert!(offered(&gguf), "the GGUF model is offered a q8_0 cache");
     assert!(!offered(&facts), "the MLX model is not");
 }
+
+#[test]
+fn unified_free_is_capped_by_what_apps_leave() {
+    const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+    let hw = |unified| Hardware {
+        devices: vec![nekko_engine::capacity::Device { name: "M1 Max".into(), total: 64.0 * GB, free: 56.4 * GB }],
+        unified,
+        ram_total: 64.0 * GB,
+        ram_free: 20.0 * GB,
+    };
+    // The GPU probe said 56.4 GB, but apps hold all but 20 GB; 2 GB stays with the OS.
+    assert_eq!(hw(true).with_live_unified_pool().devices[0].free, 18.0 * GB);
+    // A discrete card's memory is its own.
+    assert_eq!(hw(false).with_live_unified_pool().devices[0].free, 56.4 * GB);
+}

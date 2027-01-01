@@ -180,18 +180,18 @@ test('all public pages use one consent controller and no Vercel Analytics loader
   for (const page of staticPages) {
     const html = read(`apps/website/${page}`);
     assert.match(html, /analytics-config\.js\?v=1/, page);
-    assert.match(html, /analytics\.js\?v=6/, page);
+    assert.match(html, /analytics\.js\?v=8/, page);
     assert.doesNotMatch(html, /_vercel\/insights|window\.vaq?\s*=/, page);
   }
   const generated = build();
   for (const [path, body] of generated) {
     if (!path.endsWith('.html')) continue;
     assert.match(String(body), /analytics-config\.js\?v=1/, path);
-    assert.match(String(body), /analytics\.js\?v=6/, path);
+    assert.match(String(body), /analytics\.js\?v=8/, path);
     assert.doesNotMatch(String(body), /_vercel\/insights|window\.vaq?\s*=/, path);
   }
   const design = read('scripts/design-system/page.html');
-  assert.match(design, /analytics\.js\?v=6/);
+  assert.match(design, /analytics\.js\?v=8/);
   assert.doesNotMatch(design, /_vercel\/insights|window\.vaq?\s*=/);
 });
 
@@ -227,6 +227,7 @@ test('acceptance initializes minimized sessions and vitals, marks consent, and d
   assert.equal(token, 'phc_test_only');
   assert.equal(config.opt_out_capturing_by_default, true);
   assert.equal(config.person_profiles, 'never');
+  assert.equal(config.capture_pageleave, true);
   assert.equal(config.autocapture, false);
   assert.equal(config.advanced_disable_flags, true);
   assert.equal(config.capture_performance.web_vitals, true);
@@ -248,17 +249,21 @@ test('acceptance initializes minimized sessions and vitals, marks consent, and d
     properties: {
       $current_url: 'https://nekkoagent.com/docs?email=x#token',
       $referrer: 'https://example.com/a?b=c',
-      $web_vitals_LCP_event: { url: 'https://nekkoagent.com/docs?email=vital#target', value: 12 },
+      $web_vitals_LCP_event: { url: 'https://nekkoagent.com/docs?email=vital#target', navigationURL: 'https://nekkoagent.com/docs?email=vital', value: 12 },
     },
   });
   assert.equal(minimized.properties.$current_url, 'https://nekkoagent.com/docs');
   assert.equal(minimized.properties.$referrer, 'https://example.com/a');
   assert.equal(minimized.properties.$web_vitals_LCP_event.url, 'https://nekkoagent.com/docs');
+  assert.equal(minimized.properties.$web_vitals_LCP_event.navigationURL, 'https://nekkoagent.com/docs');
   assert.equal(minimized.properties.$geoip_disable, true);
   const go = config.before_send({ event: '$pageview', properties: { $current_url: 'https://nekkoagent.com/go/r-abcd1234', $pathname: '/go/r-abcd1234', $referrer: 'https://nekkoagent.com/go/card' } });
   assert.equal(go.properties.$current_url, 'https://nekkoagent.com/go');
   assert.equal(go.properties.$pathname, '/go');
   assert.equal(go.properties.$referrer, 'https://nekkoagent.com/go', 'a discount or referral code never reaches analytics');
+  const left = config.before_send({ event: '$pageleave', properties: { $current_url: 'https://nekkoagent.com/go/r-abcd1234', $pathname: '/go/r-abcd1234', $prev_pageview_pathname: '/go/r-abcd1234', $session_entry_pathname: '/go/r-abcd1234', $prev_pageview_duration: 4 } });
+  assert.doesNotMatch(JSON.stringify(left), /r-abcd1234/, 'leaving a /go page never sends its code');
+  assert.equal(left.properties.$prev_pageview_duration, 4);
   assert.equal(minimized.properties.analytics_consent, 'accepted');
   assert.equal(minimized.properties.analytics_schema_version, 2);
   page.window.NekkoAnalytics.reject();
@@ -329,19 +334,34 @@ test('cross-tab storage withdrawal stops a loaded SDK and rejects later capture'
   assert.equal(page.window.NekkoAnalytics.capture('after_cross_tab_withdrawal'), false);
 });
 
-test('GPC and DNT override stored acceptance without loading the SDK', () => {
+test('GPC and DNT cancel an earlier acceptance and ask again, without loading the SDK', () => {
   for (const signal of [{ gpc: true }, { dnt: '1' }]) {
     const page = runAnalytics({ choice: 'accepted', extraStorage: { ph_old_identity: 'old' }, ...signal });
-    assert.equal(page.window.NekkoAnalytics.choice(), 'signal');
+    assert.equal(page.window.NekkoAnalytics.choice(), 'undecided');
     assert.equal(page.document.insertedScripts.length, 1);
     assert.equal(page.localStorage.getItem('ph_old_identity'), null);
-    assert.equal(page.root.querySelector('[data-privacy-title]').textContent, 'Your privacy setting is respected');
-    assert.match(page.root.querySelector('[data-privacy-copy]').textContent, /kept them off/);
-    assert.deepEqual(page.root.querySelector('[data-privacy-actions]').children.map((button) => button.textContent), ['Got it']);
-    const undecided = runAnalytics(signal);
-    undecided.window.NekkoAnalytics.accept();
-    assert.equal(undecided.localStorage.getItem('nekko-website-analytics-consent-v1'), null);
-    assert.equal(undecided.document.insertedScripts.length, 1);
+    assert.match(page.root.querySelector('[data-privacy-title]').textContent, /Help the Nekko team\?/);
+    assert.deepEqual(page.root.querySelector('[data-privacy-actions]').children.map((button) => button.textContent), ['Keep off', 'Yes, enable analytics']);
+    assert.equal(page.root.querySelector('.privacy-panel').hidden, false);
+  }
+});
+
+test('with GPC or DNT on, the visitor is still asked and an explicit yes turns analytics on', () => {
+  for (const signal of [{ gpc: true }, { dnt: '1' }]) {
+    const page = runAnalytics(signal);
+    assert.equal(page.window.NekkoAnalytics.choice(), 'undecided');
+    assert.match(page.root.querySelector('[data-privacy-title]').textContent, /Help the Nekko team\?/);
+    assert.equal(page.document.insertedScripts.length, 1, 'nothing loads before the yes');
+    page.window.NekkoAnalytics.accept();
+    assert.equal(page.window.NekkoAnalytics.choice(), 'accepted');
+    assert.equal(page.localStorage.getItem('nekko-website-analytics-consent-v1'), 'accepted');
+    assert.equal(page.localStorage.getItem('nekko-website-analytics-consent-over-signal-v1'), '1');
+    page.window.NekkoAnalytics.reject();
+    assert.equal(page.window.NekkoAnalytics.choice(), 'rejected');
+    assert.equal(page.localStorage.getItem('nekko-website-analytics-consent-over-signal-v1'), null);
+    const rejected = runAnalytics({ choice: 'rejected', ...signal });
+    assert.equal(rejected.window.NekkoAnalytics.choice(), 'rejected');
+    assert.equal(rejected.root.querySelector('.privacy-panel').hidden, true);
   }
 });
 
@@ -352,15 +372,27 @@ test('privacy disclosures match consent, session identity, disabled recording, r
     /Global Privacy Control/,
     /Do Not Track/,
     /four Core Web Vitals \(FCP, LCP, INP and CLS\)/,
+    /how long you stay on each page and how far you scroll/,
     /random identity and session details/,
     /Session recording is disabled/,
     /84 months/,
     /never sell personal information or share it for cross-context behavioural advertising/,
   ]) assert.match(policy, claim);
-  // The beta form records the version the page shows, so the two never drift.
+  // Every form that records the policy version records the one the page shows, so they never drift.
   const shown = /Version (\d{4}-\d{2}-\d{2}) ·/.exec(policy)?.[1];
   assert.ok(shown, 'privacy.html shows its version');
-  assert.match(read('apps/website/site.js'), new RegExp(`policyVersion: '${shown}'`));
+  for (const form of ['apps/website/site.js', 'apps/website/account/app.js']) {
+    assert.match(read(form), new RegExp(`policyVersion: '${shown}'`), form);
+  }
+  // Desktop and Local Web UI use the same daemon request since #4988.
+  assert.match(read('apps/desktop/src/renderer/components/cloud/CloudSignIn.tsx'), /window\.nekko\.waitlistJoin\(/);
+  const daemon = read('crates/nekkod/src/feedback.rs');
+  assert.match(daemon, /"policyVersion": WAITLIST_POLICY_VERSION,/);
+  assert.ok(daemon.includes('const WAITLIST_POLICY_VERSION: &str = "' + shown + '";'));
+  // Setup agrees to both documents at once, so it records the newer of the two versions.
+  const terms = /Version (\d{4}-\d{2}-\d{2}) ·/.exec(read('apps/website/terms.html'))?.[1];
+  assert.ok(terms, 'terms.html shows its version');
+  assert.match(read('packages/shared/src/settings.ts'), new RegExp(`ONBOARDING_TERMS_VERSION = '${terms > shown ? terms : shown}'`));
   const css = read('apps/website/privacy-controls.css');
   assert.doesNotMatch(css, /privacy-choice:(?:first|last)-child/);
   assert.match(css, /min-height: 44px/);
@@ -372,12 +404,44 @@ test('website hosting has no CSP that blocks the PostHog SDK or ingest host', ()
     rule.headers.filter((header) => header.key.toLowerCase() === 'content-security-policy')
       .map((header) => ({ source: rule.source, value: header.value })),
   );
-  const publicPolicies = policies.filter((policy) => policy.source !== '/console');
+  // Signed-in pages (/console, /account, /admin) hold session tokens and must not load analytics.
+  // They are exempt from the PostHog host requirement; instead they must deny framing.
+  const privateSharePolicies = new Map([
+    ['/s/(.*)', /frame-ancestors 'none'/],
+    ['/share', /frame-ancestors 'none'/],
+    ['/share-frame', /frame-ancestors 'self'/],
+  ]);
+  const noAnalytics = new Set(['/console', '/account', '/admin', ...privateSharePolicies.keys()]);
+  const publicPolicies = policies.filter((policy) => !noAnalytics.has(policy.source));
+  for (const [source, framing] of privateSharePolicies) {
+    const matching = policies.filter((policy) => policy.source === source);
+    assert.equal(matching.length, 1, `${source} must have one Content-Security-Policy`);
+    assert.match(matching[0].value, /default-src 'none'/, source);
+    assert.match(matching[0].value, framing, source);
+    assert.doesNotMatch(matching[0].value, /posthog\.com/i, source);
+  }
   for (const policy of publicPolicies) {
     assert.match(policy.value, /script-src[^;]*https:\/\/us-assets\.i\.posthog\.com/);
     assert.match(policy.value, /connect-src[^;]*https:\/\/us\.i\.posthog\.com/);
   }
+  // /console has only the frame-ancestors sentinel (no analytics, no other directives).
   assert.deepEqual(policies.filter((policy) => policy.source === '/console').map((policy) => policy.value), ["frame-ancestors 'none'"]);
+  // /account must have a strict CSP with frame-ancestors and no analytics host.
+  const accountPolicies = policies.filter((policy) => policy.source === '/account');
+  assert.ok(accountPolicies.length >= 1, '/account must have a Content-Security-Policy header');
+  for (const policy of accountPolicies) {
+    assert.match(policy.value, /frame-ancestors 'none'/);
+    assert.doesNotMatch(policy.value, /us-assets\.i\.posthog\.com/, '/account CSP must not allow analytics SDK');
+    assert.doesNotMatch(policy.value, /us\.i\.posthog\.com/, '/account CSP must not allow analytics ingest');
+  }
+  // /admin must have a strict CSP with frame-ancestors and no analytics host.
+  const adminPolicies = policies.filter((policy) => policy.source === '/admin');
+  assert.ok(adminPolicies.length >= 1, '/admin must have a Content-Security-Policy header');
+  for (const policy of adminPolicies) {
+    assert.match(policy.value, /frame-ancestors 'none'/, '/admin CSP must deny framing');
+    assert.doesNotMatch(policy.value, /us-assets\.i\.posthog\.com/, '/admin CSP must not allow analytics SDK');
+    assert.doesNotMatch(policy.value, /us\.i\.posthog\.com/, '/admin CSP must not allow analytics ingest');
+  }
 });
 
 function decodePostHogPayload(buffer) {
@@ -420,7 +484,7 @@ test('real PostHog SDK emits marked sanitized vitals and handles reacceptance pl
   );
   const testPage = '<!doctype html><html><head><meta charset="utf-8"><title>Analytics test</title></head><body>' +
     '<main><a href="/privacy" data-cta="privacy">Privacy</a></main>' +
-    '<script src="/analytics-config.js?v=1" defer></script><script src="/analytics.js?v=6" defer></script>' +
+    '<script src="/analytics-config.js?v=1" defer></script><script src="/analytics.js?v=8" defer></script>' +
     '</body></html>';
 
   async function routedContext({ gpc = false, accepted = false } = {}) {
@@ -520,6 +584,7 @@ test('real PostHog SDK emits marked sanitized vitals and handles reacceptance pl
   assert.ok(vitalMetrics.length > 0, 'the real vital payload includes nested metric details');
   for (const [key, value] of vitalMetrics) {
     if (typeof value.url === 'string') assert.doesNotMatch(value.url, /[?#]/, `${key}.url is path-only`);
+    if (typeof value.navigationURL === 'string') assert.doesNotMatch(value.navigationURL, /[?#]/, `${key}.navigationURL is path-only`);
   }
   assert.equal(navigatedEvents.some((event) => event.event === '$snapshot'), false, 'no recording event is sent');
 
@@ -573,9 +638,32 @@ test('real PostHog SDK emits marked sanitized vitals and handles reacceptance pl
   const blockedPage = await blocked.context.newPage();
   await blockedPage.goto('https://nekkoagent.com/');
   await blockedPage.waitForTimeout(500);
-  assert.equal(await blockedPage.evaluate(() => window.NekkoAnalytics.choice()), 'signal');
-  assert.equal(blocked.traffic.assets.length, 0, 'GPC prevents the SDK request despite stored acceptance');
-  assert.equal(blocked.traffic.ingest.length, 0, 'GPC prevents ingestion despite stored acceptance');
+  assert.equal(await blockedPage.evaluate(() => window.NekkoAnalytics.choice()), 'undecided');
+  assert.equal(blocked.traffic.assets.length, 0, 'GPC prevents the SDK request despite an earlier acceptance');
+  assert.equal(blocked.traffic.ingest.length, 0, 'GPC prevents ingestion despite an earlier acceptance');
+  // Asked again, an explicit yes over the signal turns analytics on.
+  await blockedPage.evaluate(() => window.NekkoAnalytics.accept());
+  await waitFor(() => eventsFrom(blocked.traffic).some((event) => event.event === '$pageview'), 'pageview after a yes over GPC');
+
+  // Playwright cannot intercept an unload beacon, so send it as a fetch and fire the unload event by hand.
+  const leaving = await routedContext({ accepted: true });
+  t.after(() => leaving.context.close());
+  await leaving.context.addInitScript(() => {
+    navigator.sendBeacon = (url, body) => { void fetch(url, { method: 'POST', body }); return true; };
+  });
+  const leavingPage = await leaving.context.newPage();
+  await leavingPage.goto('https://nekkoagent.com/go/r-abcd1234');
+  await waitFor(() => eventsFrom(leaving.traffic).some((event) => event.event === '$pageview'), 'pageview before leaving');
+  await leavingPage.evaluate(() => window.dispatchEvent(new Event('onpagehide' in window ? 'pagehide' : 'unload')));
+  await waitFor(() => eventsFrom(leaving.traffic).some((event) => event.event === '$pageleave'), 'pageleave on leaving');
+  const leavingEvents = eventsFrom(leaving.traffic);
+  const leaves = leavingEvents.filter((event) => event.event === '$pageleave');
+  assert.equal(leaves.length, 1, 'leaving emits one pageleave');
+  assert.equal(leaves[0].properties.$session_id, leavingEvents.find((event) => event.event === '$pageview').properties.$session_id);
+  assert.equal(leaves[0].properties.$prev_pageview_pathname, '/go');
+  assert.ok(leaves[0].properties.$prev_pageview_duration > 0, 'pageleave carries time on page');
+  assert.equal(leaves[0].properties.analytics_consent, 'accepted');
+  assert.doesNotMatch(JSON.stringify(leavingEvents), /r-abcd1234/, 'a /go code never leaves the browser');
 
   const evidenceDir = new URL('../.shots/consented-analytics/after/', import.meta.url);
   mkdirSync(evidenceDir, { recursive: true });

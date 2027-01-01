@@ -3,6 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { issueToken } from "./auth.js";
 import { Stripe, planFromSubscriptions, verifySignature } from "./billing.js";
+import { refuseSimulatedWithLiveStripe } from "./billing-provider.js";
 import type { Db } from "./db.js";
 import { migrate } from "./migrate.js";
 import { buildServer } from "./server.js";
@@ -100,7 +101,7 @@ describe("feature switches", () => {
     expect((await call(matt.token, "PUT", "/v1/staff/features/nope", { state: "on" })).statusCode).toBe(404);
     const r = await setBilling(matt.token, "team");
     expect(r.statusCode).toBe(200);
-    expect(r.json()).toEqual({ features: { billing: "team", "library-cloud": "off", "library-multiplayer": "off", "cloud-relay": "off", "ci-fleet": "off", "cloud-machines": "off", "nekko-app": "off" }, available: ["billing", "library-cloud", "ci-fleet"] });
+    expect(r.json()).toEqual({ features: { billing: "team", "library-cloud": "off", "library-multiplayer": "off", "cloud-relay": "off", "ci-fleet": "off", "cloud-machines": "off", "nekko-app": "off" }, available: ["billing", "library-cloud", "library-multiplayer", "ci-fleet"] });
     expect((await me(matt.token)).features.billing).toBe(true);
     expect((await me(someone.token)).features.billing).toBe(false);
     expect((await call(null, "GET", "/v1/billing/plans")).statusCode).toBe(404);
@@ -189,6 +190,17 @@ describe("checkout and portal", () => {
     expect(session!.get("subscription_data[trial_period_days]")).toBe("9");
     expect(session!.get("allow_promotion_codes")).toBe("true");
     expect(session!.has("discounts[0][promotion_code]")).toBe(false);
+  });
+
+  it("gives a trial once: subscribing again after canceling starts without one", async () => {
+    const item = { data: [{ price: { id: "price_pro" } }] };
+    subs = [{ status: "incomplete_expired", items: item }];
+    expect((await checkoutWith({ plan: "pro" })).r.json()).toMatchObject({ trialDays: 3 });
+    calls = [];
+    subs = [{ status: "canceled", items: item }];
+    const { r, session } = await checkoutWith({ plan: "pro", code: "test-trial" });
+    expect(r.json()).toMatchObject({ trialDays: 0 });
+    expect(session.get("subscription_data[trial_period_days]")).toBeNull();
   });
 
   it("falls back to the standard checkout for unknown, inactive, expired, used-up and malformed codes", async () => {
@@ -295,6 +307,17 @@ describe("account deletion", () => {
     await setBilling(philip.token, "team");
     expect((await call(philip.token, "DELETE", "/v1/account")).statusCode).toBe(204);
     expect((await db.query("select state, updated_by from feature_flags")).rows).toEqual([{ state: "team", updated_by: null }]);
+  });
+});
+
+describe("the simulated provider beside Stripe", () => {
+  it("is refused with a live key, and fine with a test key or none", () => {
+    for (const key of ["sk_live_x", "rk_live_x"]) {
+      expect(() => refuseSimulatedWithLiveStripe({ NEKKO_BILLING_PROVIDER: "simulated", STRIPE_SECRET_KEY: key })).toThrow("live Stripe key");
+      expect(() => refuseSimulatedWithLiveStripe({ STRIPE_SECRET_KEY: key })).not.toThrow();
+    }
+    expect(() => refuseSimulatedWithLiveStripe({ NEKKO_BILLING_PROVIDER: "simulated", STRIPE_SECRET_KEY: "sk_test_x" })).not.toThrow();
+    expect(() => refuseSimulatedWithLiveStripe({ NEKKO_BILLING_PROVIDER: "simulated" })).not.toThrow();
   });
 });
 

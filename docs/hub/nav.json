@@ -11,6 +11,12 @@
           "description": "What Nekko Agent is, who makes it, and how to install it or run it from source."
         },
         {
+          "slug": "npm",
+          "title": "Install from npm",
+          "source": "docs/hub/npm.md",
+          "description": "Install the nekko-agent npm package: the Nekko Agent CLI and MCP server for Claude Code, Codex and Cursor, plus the browser app package."
+        },
+        {
           "slug": "features",
           "title": "Features by task",
           "source": "docs/hub/features.md",
@@ -58,6 +64,12 @@
           "description": "Bring your chat history and Claude's saved memory in from a Grok, ChatGPT or Claude data export, as read-only chats kept on this computer, with undo."
         },
         {
+          "slug": "replies",
+          "title": "Replies",
+          "source": "docs/replies.md",
+          "description": "How a reply looks while Nekko writes it, and the sources it read."
+        },
+        {
           "slug": "chat-progress",
           "title": "Verification and PR progress",
           "source": "docs/chat-progress.md",
@@ -67,13 +79,25 @@
           "slug": "simple-and-expert",
           "title": "What shows",
           "source": "docs/simple-and-expert.md",
-          "description": "Turn each piece of a chat on or off beside a sample chat, and what the phones keep of Simple and Detailed."
+          "description": "Turn each piece of a chat on or off beside a sample chat, and what the phones keep of Simple and Advanced."
+        },
+        {
+          "slug": "plugins",
+          "title": "Plugins",
+          "source": "docs/plugins.md",
+          "description": "Add themes, panels, skills, connectors and layouts to the desktop app: what the Style, Mod and Full access levels mean, and how to install, move and remove a plugin."
         },
         {
           "slug": "fonts-and-text",
           "title": "Fonts and text",
           "source": "docs/fonts-and-text.md",
           "description": "Text size, the interface and code fonts, and adding your own fonts."
+        },
+        {
+          "slug": "accessibility",
+          "title": "Accessibility",
+          "source": "docs/accessibility.md",
+          "description": "Reduce motion in Nekko on its own, on the desktop and the iPhone."
         },
         {
           "slug": "browser-automation",
@@ -92,6 +116,18 @@
           "title": "Connections",
           "source": "docs/connections.md",
           "description": "Switch off every network connection at once or one by one, and see how often each one is used."
+        },
+        {
+          "slug": "projects-and-dependencies",
+          "title": "Projects and dependencies",
+          "source": "docs/hub/projects-and-dependencies.md",
+          "description": "Group repositories, understand what stays private, and see how managed worktrees prepare, reuse and clean up dependencies."
+        },
+        {
+          "slug": "git-panel",
+          "title": "Git panel",
+          "source": "docs/git-panel.md",
+          "description": "See every open pull request and merge request you made across GitHub and GitLab, with checks and comments. Merge, reply, and clean up merged branches and idle worktrees."
         },
         {
           "slug": "usage-reports",
@@ -148,12 +184,6 @@
           "description": "Run OpenClaw on the models in Nekko's Model Server, or add your OpenClaw gateway to Nekko as a provider. Shows the config change first, backs it up and can undo it."
         },
         {
-          "slug": "agent-apps",
-          "title": "Agent apps",
-          "source": "docs/agent-apps.md",
-          "description": "Find, install and open Claude Code, Codex, OpenClaw, OpenCode, Hermes and other coding agents from Nekko Agent, and point them at Nekko's local models."
-        },
-        {
           "slug": "fusion-routing",
           "title": "Fusion routing and model tiers",
           "source": "docs/fusion-routing.md",
@@ -176,6 +206,12 @@
           "title": "Accounts and switching",
           "source": "docs/accounts.md",
           "description": "Several accounts for any provider in one window, switching a chat between them, and what Anthropic allows with several Claude accounts."
+        },
+        {
+          "slug": "account",
+          "title": "Your Nekko account",
+          "source": "docs/hub/account.md",
+          "description": "Free trial, Pro plans, invoices, annual renewal reminders, data export, closing your account, and what syncs across your devices."
         },
         {
           "slug": "usage-limits",
@@ -224,6 +260,12 @@
           "title": "CLI and MCP",
           "source": "docs/CLI.md",
           "description": "Use Nekko Agent from the terminal, or as an MCP server inside Claude Code, Codex and Cursor."
+        },
+        {
+          "slug": "build-a-plugin",
+          "title": "Build a plugin",
+          "source": "docs/build-a-plugin.md",
+          "description": "Make a Nekko Agent plugin from a working template: the nekko.json manifest, the sandboxed pages and their bridge, permissions, checking and sharing."
         },
         {
           "slug": "automations",
@@ -347,6 +389,62 @@
           "title": "Nekko Agent vs LM Studio",
           "source": "docs/hub/compare-nekko-agent-vs-lm-studio.md",
           "description": "Compare project workflows, keep your LM Studio models, and test both local engines with Nekko Bench."
+        },
+        {
+          "slug": "claude-code-alternative",
+          "title": "Local Claude Code alternative",
+          "source": "docs/hub/comparisons/claude-code-alternative.md",
+          "description": "Compare hosted Claude Code, Claude Code with Ollama, and Nekko Agent with a local model on one small coding task.",
+          "layout": "comparison"
+        },
+        {
+          "slug": "claude-alternative",
+          "title": "Claude alternative with chat import",
+          "source": "docs/hub/comparisons/claude-alternative.md",
+          "description": "Preview a Claude export, import one conversation, and decide what to carry into a new local chat.",
+          "layout": "comparison"
+        },
+        {
+          "slug": "private-chatgpt-alternative",
+          "title": "Private, offline ChatGPT alternative",
+          "source": "docs/hub/comparisons/private-chatgpt-alternative.md",
+          "description": "Try a text task without a hosted model after setup, and check storage and tool boundaries separately.",
+          "layout": "comparison"
+        },
+        {
+          "slug": "private-ai-for-business",
+          "title": "Private AI for business",
+          "source": "docs/hub/comparisons/private-ai-for-business.md",
+          "description": "Use a synthetic memo to check an offline workflow before introducing real business documents.",
+          "layout": "comparison"
+        },
+        {
+          "slug": "grok-alternative",
+          "title": "Grok chat alternative",
+          "source": "docs/hub/comparisons/grok-alternative.md",
+          "description": "Decide whether to keep Grok for current information or use a local model with a document you select.",
+          "layout": "comparison"
+        },
+        {
+          "slug": "grok-imagine-alternative",
+          "title": "Grok Imagine alternative",
+          "source": "docs/hub/comparisons/grok-imagine-alternative.md",
+          "description": "Try local still-image generation and understand how it differs from hosted image and video services.",
+          "layout": "comparison"
+        },
+        {
+          "slug": "cursor-alternative",
+          "title": "Cursor alternative for file edits",
+          "source": "docs/hub/comparisons/cursor-alternative.md",
+          "description": "Compare editor-first coding with a local project agent that can review an edit in a diff.",
+          "layout": "comparison"
+        },
+        {
+          "slug": "github-copilot-alternative",
+          "title": "GitHub Copilot alternative for local coding",
+          "source": "docs/hub/comparisons/github-copilot-alternative.md",
+          "description": "Compare editor suggestions with a local coding chat that explains a test you select.",
+          "layout": "comparison"
         }
       ]
     }

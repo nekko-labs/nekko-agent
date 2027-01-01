@@ -499,6 +499,29 @@ pub fn refresh_request(token: &Value) -> Result<TokenRequest, String> {
     })
 }
 
+pub const SUBSCRIPTION_SIGN_IN_REQUIRED: &str = "Subscription session expired. Sign in again.";
+
+fn chatgpt_refresh_rejected(status: u16, text: &str) -> bool {
+    status == 401
+        || (matches!(status, 400 | 403)
+            && safe_json(text).is_some_and(|body| {
+                matches!(
+                    body.pointer("/error/code")
+                        .or_else(|| body.get("error"))
+                        .or_else(|| body.get("code"))
+                        .and_then(Value::as_str),
+                    Some(
+                        "invalid_grant"
+                            | "invalid_token"
+                            | "refresh_token_expired"
+                            | "refresh_token_reused"
+                            | "refresh_token_invalidated"
+                            | "refresh_token_revoked"
+                    )
+                )
+            }))
+}
+
 /// `refreshResult`: a renewal's response as the next token set, or the error.
 pub fn refresh_result(
     token: &Value,
@@ -511,8 +534,13 @@ pub fn refresh_result(
     if !ok {
         let err = error_text(text);
         let lower = err.to_lowercase();
-        if status == 401 || ["invalid_grant", "expired", "revoked"].iter().any(|w| lower.contains(w)) {
-            return Err("Subscription session expired. Sign in again.".into());
+        let rejected = if token.get("provider").and_then(Value::as_str) == Some("chatgpt") {
+            chatgpt_refresh_rejected(status, text)
+        } else {
+            status == 401 || ["invalid_grant", "expired", "revoked"].iter().any(|w| lower.contains(w))
+        };
+        if rejected {
+            return Err(SUBSCRIPTION_SIGN_IN_REQUIRED.into());
         }
         return Err(format!("Token refresh failed: {err}"));
     }
@@ -704,6 +732,10 @@ pub struct TokenStore {
 /// The keystore item the sign-ins are saved under.
 const VAULT_NAME: &str = "tokens";
 
+/// Every save reads the whole store and writes it back, so two writers (a
+/// model sign-in and a connector account renewing at once) must not overlap.
+static WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 impl TokenStore {
     /// A store kept in tokens.json.
     pub fn new(dir: impl Into<PathBuf>) -> Self {
@@ -779,6 +811,7 @@ impl TokenStore {
 
     /// `setToken(key, token)`.
     pub fn set(&self, key: &str, token: Value) -> Result<(), String> {
+        let _held = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         self.write(self.load(), |m| {
             m.insert(key.to_string(), token);
         })
@@ -786,6 +819,7 @@ impl TokenStore {
 
     /// `deleteToken(key)`.
     pub fn delete(&self, key: &str) -> Result<(), String> {
+        let _held = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         self.write(self.load(), |m| {
             m.shift_remove(key);
         })
@@ -862,5 +896,26 @@ mod token_store_tests {
             (json!("t"), json!("u"))
         );
         let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+#[cfg(test)]
+mod chatgpt_refresh_tests {
+    use super::*;
+
+    #[test]
+    fn only_explicit_chatgpt_refresh_rejections_require_sign_in() {
+        let token = serde_json::json!({"provider": "chatgpt"});
+        for (status, body, rejected) in [
+            (401, "", true),
+            (400, r#"{"error":"invalid_grant"}"#, true),
+            (403, r#"{"error":{"code":"refresh_token_reused"}}"#, true),
+            (403, r#"{"error":"access_denied"}"#, false),
+            (429, r#"{"error":"invalid_grant"}"#, false),
+            (503, "upstream session expired", false),
+        ] {
+            let err = refresh_result(&token, false, status, body, 0.0, 0.0).err().unwrap();
+            assert_eq!(err == SUBSCRIPTION_SIGN_IN_REQUIRED, rejected, "{status}: {body}");
+        }
     }
 }

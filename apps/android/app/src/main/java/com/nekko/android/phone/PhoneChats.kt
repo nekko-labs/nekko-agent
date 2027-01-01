@@ -13,7 +13,9 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 /** All data is device-only. Keys occupy separate Keystore-sealed slots, never provider JSON. */
-class PhoneChats(private val secrets: SecureStore, private val http: PhoneHTTP, private val scope: CoroutineScope) {
+class PhoneChats(private val secrets: SecureStore, private val http: PhoneHTTP, private val scope: CoroutineScope,
+    private val onCompletion: (String, String) -> Unit = { _, _ -> },
+) {
     data class State(
         val ready: Boolean = false,
         val providers: List<PhoneProvider> = emptyList(),
@@ -391,7 +393,7 @@ class PhoneChats(private val secrets: SecureStore, private val http: PhoneHTTP, 
         mutable.value.models[providerId]?.firstOrNull { it.id == modelId }?.acceptsImages ?: true
 
     /** Send text, photos (image data URLs) or both; [retry] asks again for the last reply. */
-    fun send(chatId: String, text: String, retry: Boolean = false, images: List<String> = emptyList()) = synchronized(gate) {
+    fun send(chatId: String, text: String, retry: Boolean = false, images: List<String> = emptyList(), onAccepted: () -> Unit = {}) = synchronized(gate) {
         val photos = images.filter { PhoneProviders.imagePart(it) != null }.take(PhoneProviders.MAX_IMAGES)
         if (!mutable.value.ready || !mutable.value.available || tasks.containsKey(chatId) || (!retry && text.isBlank() && photos.isEmpty())) return@synchronized
         val attempt = id()
@@ -424,6 +426,7 @@ class PhoneChats(private val secrets: SecureStore, private val http: PhoneHTTP, 
                     }?.also { saveChats() }
                 } ?: return@launch
                 currentCoroutineContext().ensureActive()
+                if (!retry) onAccepted()
                 val parser = PhoneStreamParser(); var complete = false
                 val providerId = ranOn?.first
                 http.send(request, line = { line ->
@@ -445,6 +448,7 @@ class PhoneChats(private val secrets: SecureStore, private val http: PhoneHTTP, 
                     task.ensureActive()
                     check(complete) { "The reply ended early. Retry to try again." }
                     updateLast(chatId, attempt) { it.copy(error = null) }
+                    onCompletion(chatId, attempt)
                 }
             } catch (e: CancellationException) {
                 synchronized(gate) { if (started) updateLast(chatId, attempt) { it.copy(error = "Stopped.") } }

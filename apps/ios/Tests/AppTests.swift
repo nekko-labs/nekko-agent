@@ -5,7 +5,93 @@ import AVFoundation
 import Speech
 import Security
 import SwiftUI
+import Metal
 @testable import NekkoNative
+
+@MainActor
+final class CompactChatPathTests: XCTestCase {
+    func testNewDraftRowTracksOnlyTheUnsentNewComposer() {
+        let drafts = DraftStore(files: nil)
+        let session = Draft(text: "Same words")
+        drafts.set("session-a", session)
+        drafts.set(DraftStore.newChat, Draft(modelId: "default"))
+        XCTAssertNil(ChatsView.newDraft(in: drafts, query: ""))
+
+        let new = Draft(text: "Same words", providerId: "local", modelId: "picked")
+        drafts.set(DraftStore.newChat, new)
+        XCTAssertEqual(ChatsView.newDraft(in: drafts, query: " WORDS "), new)
+        XCTAssertNil(ChatsView.newDraft(in: drafts, query: "unrelated"))
+        drafts.set(DraftStore.newChat, Draft(images: ["photo"]))
+        XCTAssertEqual(ChatsView.newDraft(in: drafts, query: "")?.images, ["photo"])
+        drafts.clear(DraftStore.newChat)
+        XCTAssertNil(ChatsView.newDraft(in: drafts, query: ""))
+        XCTAssertEqual(drafts.draft("session-a"), session)
+    }
+
+    func testSelectedDraftRowKeepsItsSessionAndPushedScreens() {
+        let host = PaneHost()
+        host.open(.chat("draft-session"))
+        host.push(.settings)
+        XCTAssertEqual(host.compactPath, [.chat("draft-session"), .settings])
+    }
+
+    func testPanesKnowNewChatIsOpenAsContentOrPushed() {
+        let host = PaneHost()
+        XCTAssertFalse(host.composing)
+        host.push(.newChat)
+        XCTAssertTrue(host.composing)
+        let other = PaneHost()
+        other.open(.newChat)
+        XCTAssertTrue(other.composing)
+    }
+
+    func testNewStaysNewWithOrWithoutAnotherSession() {
+        let host = PaneHost()
+        host.open(.newChat)
+        XCTAssertEqual(host.compactPath, [.newChat])
+        let other = host.layout.other(host.layout.focusedId).id
+        host.update { $0.replace(other, with: .chat("other")) }
+        host.focus(host.layout.other(other).id)
+        host.push(.settings)
+        XCTAssertEqual(host.compactPath, [.newChat, .settings])
+    }
+}
+
+@MainActor
+final class AskComputerIntentTests: XCTestCase {
+    func testSiriStartsWorkBehindAnUnlockedPhoneWithoutOpeningTheApp() async throws {
+        XCTAssertFalse(AskComputerIntent.openAppWhenRun)
+        XCTAssertEqual(AskComputerIntent.authenticationPolicy, .requiresAuthentication)
+        let app = AppModel.shared
+        try XCTSkipUnless(app.store.computers.isEmpty, "Never start a chat on a paired computer")
+        app.openChat = nil
+        var ask = AskComputerIntent()
+        ask.message = "Check why the build failed"
+        // Answers with nothing paired, instead of throwing or waiting for the app lock.
+        _ = try await ask.perform()
+        XCTAssertNil(app.openChat)
+    }
+
+    func testSiriKnowsTheAppAsNekko() throws {
+        let names = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "INAlternativeAppNames") as? [[String: String]])
+        XCTAssertTrue(names.contains { $0["INAlternativeAppName"] == "Nekko" })
+        XCTAssertLessThanOrEqual(names.count, 3, "Apple reads at most three")
+    }
+
+    func testTheSideButtonRequestsFallbackWhenThereIsNoComputerToTalkTo() async throws {
+        let app = AppModel.shared
+        try XCTSkipUnless(app.store.computers.isEmpty, "Never start a chat on a paired computer")
+        let appLock = app.prefs.appLock
+        defer { app.prefs.appLock = appLock; app.sideButtonFallbackRequested = false }
+        app.prefs.appLock = false
+        app.sideButtonFallbackRequested = false
+        app.talkIn = nil
+        await app.talkInNewChat()
+        XCTAssertTrue(app.sideButtonFallbackRequested)
+        XCTAssertNil(app.talkIn)
+        XCTAssertNil(app.openChat)
+    }
+}
 
 final class KeychainStoreTests: XCTestCase {
     /// Report the Security framework's actual status, not only a nil read from
@@ -110,8 +196,13 @@ final class PaletteTests: XCTestCase {
             }
             return ch(16) | ch(8) | ch(0)
         }
-        let light = [0xFBFBFD, 0xFFFFFF, 0xF2F2F7, wash(0xFBFBFD, 0x5A2352, AppBackdrop.lightWash)]
-        let dark = [0x0B0C14, 0x14151F, 0x1D1F2C, wash(0x0B0C14, 0xC084B5, AppBackdrop.darkWash)]
+        let light = [0xFBFBFD, 0xFFFFFF, 0xF2F2F7, wash(0xFBFBFD, 0x5A2352, AppBackdrop.lightWash),
+                     // Nekko's turn at the top of a chat (ChatGlow), and the green that shows in it.
+                     wash(0xFBFBFD, 0x1F6680, ChatGlow.strongestShare(dark: false)),
+                     wash(0xFBFBFD, 0x226F49, ChatGlow.strongestShare(dark: false))]
+        let dark = [0x0B0C14, 0x14151F, 0x1D1F2C, wash(0x0B0C14, 0xC084B5, AppBackdrop.darkWash),
+                    wash(0x0B0C14, 0x6BB8D4, ChatGlow.strongestShare(dark: true)),
+                    wash(0x0B0C14, 0x4EC98A, ChatGlow.strongestShare(dark: true))]
         for bg in light {
             for ink in [0x17171D, 0x52525E, 0x5E5E6A, 0x5A2352, 0xAF392C, 0x87580C, 0xA0490A, 0x1F6680, 0x226F49] {
                 XCTAssertGreaterThanOrEqual(Palette.contrast(ink, bg), 4.5, String(format: "%06X on %06X", ink, bg))
@@ -125,6 +216,89 @@ final class PaletteTests: XCTestCase {
         // Button labels on the default accents.
         XCTAssertGreaterThanOrEqual(Palette.contrast(0xFFFFFF, 0x5A2352), 4.5)
         XCTAssertGreaterThanOrEqual(Palette.contrast(0x0C0C11, 0xC084B5), 4.5)
+    }
+
+    /// The backdrop's still smoke never makes the ground more accent than the wash's top, which
+    /// `testTextColoursMeetAA` checks text on: the smoke costs no contrast anywhere.
+    func testSmokeStaysWithinTheWashsContrast() {
+        XCTAssertLessThanOrEqual(AppBackdrop.strongestShare(dark: true), AppBackdrop.darkWash + 0.0001)
+        XCTAssertLessThanOrEqual(AppBackdrop.strongestShare(dark: false), AppBackdrop.lightWash + 0.0001)
+        // And it is there: somewhere low on the screen the clouds add to the wash.
+        XCTAssertGreaterThan(AppBackdrop.clouds.map(\.share).max() ?? 0, 0.05)
+    }
+
+    func testChatGlowStaysWithinTheWashsContrast() {
+        // The chat's glow at its brightest never passes the wash it replaces, so text keeps its contrast.
+        XCTAssertLessThanOrEqual(ChatGlow.strongestShare(dark: true), AppBackdrop.darkWash + 0.0001)
+        XCTAssertLessThanOrEqual(ChatGlow.strongestShare(dark: false), AppBackdrop.lightWash + 0.0001)
+        XCTAssertGreaterThan(ChatGlow.strongestShare(dark: false), 0.1, "and it shows")
+    }
+
+    /// The glow once read as a vertical line crossing the screen. Smoke is uneven down the screen as well as across it,
+    /// never stands as a column, is never empty, and is cheap to draw.
+    func testTheSmokeNeverStandsAsAColumn() async throws {
+        let ink = SmokeInk.shared
+        let device = try XCTUnwrap(ink.device)
+        await ink.prepare()
+        XCTAssertNotNil(ink.pipeline, "the shader compiles")
+        let w = 134, h = 190
+        let plan = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+        plan.usage = .renderTarget
+        plan.storageMode = .shared
+        let texture = try XCTUnwrap(device.makeTexture(descriptor: plan))
+        var gpu: [Double] = []
+        for seed in [1, 7, 42, 311, 900] {
+            for t in stride(from: Float(0), to: 60, by: 6) {
+                var look = Smoke.Look()
+                (look.lead, look.second, look.size, look.time) = (SIMD4(1, 1, 1, 1), SIMD4(1, 1, 1, 1), SIMD2(402, 570), t)
+                look.seed(seed)
+                let buffer = try XCTUnwrap(ink.draw(look, into: texture))
+                gpu.append(finish(buffer))
+                var bytes = [UInt8](repeating: 0, count: w * h * 4)
+                texture.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+                // The lower half, where the glow is at its full height.
+                let rows = h / 2..<h
+                let share = rows.map { y in (0..<w).map { Double(bytes[(y * w + $0) * 4 + 3]) / 255 } }
+                let all = share.flatMap { $0 }, mean = all.reduce(0, +) / Double(all.count)
+                let columns = (0..<w).map { x in share.reduce(0) { $0 + $1[x] } / Double(share.count) }
+                func spread(_ v: [Double]) -> Double { v.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(v.count) }
+                XCTAssertGreaterThan(all.min() ?? 0, 0.05, "seed \(seed) at \(t) s: never empty")
+                XCTAssertLessThan(spread(columns), spread(all) * 0.8, "seed \(seed) at \(t) s: a column")
+            }
+        }
+        gpu.sort()
+        print("SMOKE gpu ms median \(gpu[gpu.count / 2]) worst \(gpu.last ?? 0)")
+    }
+
+    /// The graphics chip's own time for one picture, in milliseconds.
+    private func finish(_ buffer: MTLCommandBuffer) -> Double {
+        buffer.commit()
+        buffer.waitUntilCompleted()
+        return (buffer.gpuEndTime - buffer.gpuStartTime) * 1000
+    }
+
+    /// The foot's glow follows the message box, so a swipe changes its height on every frame. New pictures each time
+    /// made the main thread wait for the screen.
+    func testTheSmokeKeepsItsPictureWhileItsHeightMoves() {
+        let sizes = stride(from: CGFloat(200), through: 580, by: 1).map { Smoke.picture(for: CGSize(width: 402, height: $0)) }
+        XCTAssertLessThanOrEqual(Set(sizes.map(\.height)).count, 4)
+        XCTAssertEqual(sizes[0], CGSize(width: 134, height: 128), "never smaller than one pixel for every 3 points")
+        XCTAssertEqual(Smoke.picture(for: .zero), CGSize(width: 1, height: 64), "never empty")
+    }
+
+    func testTheSmokeSlowsToAStopAndGoesOnFromThere() {
+        let clock = SmokeClock(), start = Date.now
+        clock.set(moving: true, at: start)
+        XCTAssertEqual(clock.elapsed(at: start + 45), 45, accuracy: 0.001)
+        clock.set(moving: false, at: start + 45)
+        XCTAssertEqual(clock.elapsed(at: start + 45.1), 45.1, accuracy: 0.01, "it slows from its own speed")
+        XCTAssertEqual(clock.elapsed(at: start + 48), 46.5, accuracy: 0.001)
+        XCTAssertEqual(clock.elapsed(at: start + 500), 46.5, accuracy: 0.001, "and stays")
+        XCTAssertFalse(clock.rests(at: start + 47))
+        XCTAssertTrue(clock.rests(at: start + 48.1), "and asks for no more frames")
+        clock.set(moving: true, at: start + 500)
+        XCTAssertEqual(clock.elapsed(at: start + 501), 47.5, accuracy: 0.001, "and goes on without a jump")
+        XCTAssertEqual(SmokeClock(after: clock).elapsed(at: start + 501), 47.5, accuracy: 0.001, "also in a chat that has just loaded")
     }
 
     func testDarkIsDuskWithPetrolInfo() {
@@ -144,6 +318,17 @@ final class PaletteTests: XCTestCase {
 
 @MainActor
 final class ThemePresetTests: XCTestCase {
+    func testAPluginThemeIsNotATheme() throws {
+        // Plugins are desktop only (decision 0185): a plugin theme the computer names draws as the default.
+        XCTAssertNil(ThemePreset.find("nekko.dusk:night"))
+        XCTAssertNil(Appearance.from(.object(["themePreset": .string("nekko.dusk:night")])).preset)
+        let suite = "PluginThemeGone-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("nekko.dusk:night", forKey: "theme")
+        XCTAssertEqual(Prefs(defaults: defaults).theme, Prefs.matchComputer)
+    }
+
     func testAPresetBringsItsSurfacesAndAccent() {
         let nord = ThemePreset.find("nord")!
         let p = Palette.make(dark: true, accent: nil, preset: nord)
@@ -384,13 +569,10 @@ final class SavedListNoteTests: XCTestCase {
         XCTAssertGreaterThan(old.count, today.count, "an older list also names the day")
     }
 
-    func testASavedChatShowsOnlyItsLastUpdate() {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let text = SavedListNote.copy(savedAt: Int64((now.timeIntervalSince1970 - 600) * 1000), computer: "Mac", now: now,
-                                      calendar: Calendar(identifier: .gregorian))
-        XCTAssertTrue(text.hasPrefix("Updated last on "))
-        XCTAssertFalse(text.contains("Mac"))
-        XCTAssertFalse(text.contains("Saved copy"))
+    func testAChatNotYetReadSaysSyncingOrOutOfReach() {
+        XCTAssertTrue(ChatSyncLine.text(.syncing, readAt: 1_800_000_000_000, computer: "Mac").hasPrefix("Syncing · last update "))
+        XCTAssertEqual(ChatSyncLine.text(.syncing, readAt: nil, computer: "Mac"), "Syncing")
+        XCTAssertTrue(ChatSyncLine.text(.unreachable, readAt: 1, computer: "Mac").hasPrefix("Can’t reach Mac · "))
     }
 }
 
@@ -422,13 +604,13 @@ final class VoiceIntroTests: XCTestCase {
         return (Prefs(defaults: defaults), { defaults.removePersistentDomain(forName: suite) })
     }
 
-    func testTheFirstMicTapShowsTheVideoInsteadOfListening() throws {
+    func testTheFirstMicTapShowsTheSheetInsteadOfListening() throws {
         let (prefs, cleanup) = try prefs()
         defer { cleanup() }
         let gate = VoiceIntroGate()
         let dictation = Dictation()
         XCTAssertFalse(prefs.voiceIntroSeen)
-        XCTAssertTrue(gate.intercept(prefs), "the tap went to the video")
+        XCTAssertTrue(gate.intercept(prefs), "the tap went to the sheet")
         XCTAssertTrue(gate.showing)
         XCTAssertFalse(dictation.recording, "nothing listens yet")
         XCTAssertFalse(prefs.voiceIntroSeen, "seen only once it is closed")
@@ -440,7 +622,7 @@ final class VoiceIntroTests: XCTestCase {
         let gate = VoiceIntroGate()
         _ = gate.intercept(prefs)
         var listened = false
-        gate.closed(prefs) { listened = true }
+        gate.closed(prefs) { _ in listened = true }
         XCTAssertTrue(prefs.voiceIntroSeen)
         XCTAssertFalse(listened)
         XCTAssertFalse(gate.intercept(prefs), "later taps listen")
@@ -454,12 +636,26 @@ final class VoiceIntroTests: XCTestCase {
         _ = gate.intercept(prefs)
         gate.turnOn()
         var listened = 0
-        gate.closed(prefs) { listened += 1 }
+        gate.closed(prefs) { _ in listened += 1 }
         XCTAssertEqual(listened, 1)
         XCTAssertTrue(prefs.voiceIntroSeen)
         gate.replay()
-        gate.closed(prefs) { listened += 1 }
+        gate.closed(prefs) { _ in listened += 1 }
         XCTAssertEqual(listened, 1, "a replay from Settings never starts listening")
+    }
+
+    func testStartTalkingGoesOnInTheModeThatWasAskedFor() throws {
+        for mode in [VoiceIntroGate.Mode.dictate, .talk] {
+            let (prefs, cleanup) = try prefs()
+            defer { cleanup() }
+            let gate = VoiceIntroGate()
+            XCTAssertTrue(gate.intercept(prefs, for: mode))
+            gate.turnOn()
+            var started: VoiceIntroGate.Mode?
+            gate.closed(prefs) { started = $0 }
+            XCTAssertEqual(started, mode)
+            XCTAssertFalse(gate.intercept(prefs, for: .talk), "voice then starts straight away")
+        }
     }
 
     func testItStaysSeenAcrossLaunches() throws {
@@ -477,6 +673,44 @@ final class VoiceIntroTests: XCTestCase {
             let size = try XCTUnwrap(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize)
             XCTAssertLessThan(size, 3 * 1024 * 1024)
         }
+    }
+}
+
+@MainActor
+final class TalkTests: XCTestCase {
+    func testTranslationIsAskedForInAConversationWithOrWithoutTheName() {
+        let pair = Interpret("ja", "en")
+        XCTAssertEqual(Talk.translation("Translate Japanese to English."), pair.map(Talk.Translation.on))
+        XCTAssertEqual(Talk.translation("Nekko, translate to Japanese", language: "en"), Interpret("en", "ja").map(Talk.Translation.on))
+        XCTAssertEqual(Talk.translation("Stop translating"), .off)
+        XCTAssertNil(Talk.translation("Can you translate the readme to Japanese?"))
+        XCTAssertNil(Talk.translation("Send it"))
+    }
+
+    func testAReplyIsReadInItsOwnLanguage() throws {
+        let pair = try XCTUnwrap(Interpret("en", "ja"))
+        XCTAssertEqual(pair.language(of: "Please avoid alcohol today."), "en")
+        XCTAssertEqual(pair.language(of: "食べない方がいいものはありますか？"), "ja")
+        XCTAssertEqual(try XCTUnwrap(Interpret("zh", "en")).language(of: "請問洗手間在哪裡？"), "zh")
+    }
+
+    func testALanguageIsHeardInThePhonesRegionOrItsOwn() {
+        let known = ["en-AU", "en-US", "en-GB", "pt-PT", "pt-BR", "fr-CA", "fr-FR", "ja-JP"].map(Locale.init(identifier:))
+        let british = Locale(identifier: "en_GB")
+        XCTAssertEqual(PhoneSpeech.pick(nil, from: known, current: british)?.identifier, "en-GB")
+        XCTAssertEqual(PhoneSpeech.pick("en", from: known, current: Locale(identifier: "ja_JP"))?.identifier, "en-US")
+        XCTAssertEqual(PhoneSpeech.pick("fr", from: known, current: british)?.identifier, "fr-FR")
+        XCTAssertEqual(PhoneSpeech.pick("pt", from: known, current: british)?.identifier, "pt-BR")
+        XCTAssertNil(PhoneSpeech.pick("ko", from: known, current: british))
+    }
+
+    func testATranslatingChatSendsBothLanguagesWithTheRecording() async throws {
+        var sent: [JSONValue] = []
+        _ = try await Dictation.transcribeOnComputer(Data([1]), pair: Interpret("en", "ja")) { _, args, _ in sent = args; return ["text": "はい"] }
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(sent.last, ["a": "en", "b": "ja"])
+        _ = try await Dictation.transcribeOnComputer(Data([1])) { _, args, _ in sent = args; return ["text": "Yes"] }
+        XCTAssertEqual(sent.count, 1)
     }
 }
 
@@ -549,8 +783,8 @@ final class ChatStatusIconTests: XCTestCase {
         // An archived chat is the archive box instead: a different picture, never the check.
         XCTAssertNotEqual(try render(ChatStatusIcon(activity: nil, archived: true)), try render(check))
         // A watch armed keeps its sleep glyph, archived or not.
-        XCTAssertEqual(try render(ChatStatusIcon(activity: nil, archived: true, activeWatchCount: 1)),
-                       try render(ChatStatusIcon(activity: nil, activeWatchCount: 1)))
+        XCTAssertEqual(try render(ChatStatusIcon(activity: nil, archived: true, watching: 1)),
+                       try render(ChatStatusIcon(activity: nil, watching: 1)))
     }
 
     func testStatusLabelsAndPrecedence() {
@@ -559,18 +793,18 @@ final class ChatStatusIconTests: XCTestCase {
         XCTAssertEqual(ChatStatusIcon(activity: nil, archived: true, waiting: true).label, "Waiting to send")
         XCTAssertEqual(ChatStatusIcon(activity: nil, archived: true).label, "Archived")
         XCTAssertEqual(ChatStatusIcon(activity: nil).label, "Done")
-        XCTAssertEqual(ChatStatusIcon(activity: nil, activeWatchCount: 1).label, "Watching")
-        XCTAssertEqual(ChatStatusIcon(activity: nil, archived: true, activeWatchCount: 1).label, "Watching")
-        XCTAssertEqual(ChatStatusIcon(activity: .running, archived: true, activeWatchCount: 1).label, "Working")
-        XCTAssertEqual(ChatStatusIcon(activity: .needsYou, archived: true, activeWatchCount: 1).label, "Needs you")
-        XCTAssertEqual(ChatStatusIcon(activity: nil, archived: true, waiting: true, activeWatchCount: 1).label, "Waiting to send")
+        XCTAssertEqual(ChatStatusIcon(activity: nil, watching: 1).label, "Watching")
+        XCTAssertEqual(ChatStatusIcon(activity: nil, archived: true, watching: 1).label, "Watching")
+        XCTAssertEqual(ChatStatusIcon(activity: .running, archived: true, watching: 1).label, "Working")
+        XCTAssertEqual(ChatStatusIcon(activity: .needsYou, archived: true, watching: 1).label, "Needs you")
+        XCTAssertEqual(ChatStatusIcon(activity: nil, archived: true, waiting: true, watching: 1).label, "Waiting to send")
     }
 }
 
 @MainActor
 final class LiveCardViewTests: XCTestCase {
     static let chats = [
-        LiveChat(id: "a", short: "Billing", state: .needsYou, step: "Needs your approval: Run npm test", reply: "Want me to run the tests?", closeWord: "Nice", finishedAt: nil, callId: "c1", severity: "low", startedAt: .now.addingTimeInterval(-75), title: "Billing page redesign"),
+        LiveChat(id: "a", short: "Billing", state: .needsYou, step: "Run", reply: "Want me to run the tests?", closeWord: "Nice", finishedAt: nil, callId: "c1", severity: "low", startedAt: .now.addingTimeInterval(-75), title: "Billing page redesign"),
         LiveChat(id: "b", short: "Login", state: .working, step: "Fixing merge conflicts", reply: "Got it. Working on it now.", closeWord: "Cool", finishedAt: nil, callId: nil, severity: nil, startedAt: .now.addingTimeInterval(-754), title: "Fix the login redirect loop on Safari"),
         LiveChat(id: "c", short: "iOS LA", state: .watching, step: "Watching PR #1211…", reply: "PR is up. Watching CI.", closeWord: "Perfect", finishedAt: nil, callId: nil, severity: nil, title: "iOS Live Activity rows"),
         LiveChat(id: "d", short: "Docs", state: .done, step: "Done 12 min ago", reply: "Docs page added.", closeWord: "Looks good", finishedAt: .now, callId: nil, severity: nil, title: "Docs for the relay"),
@@ -592,7 +826,25 @@ final class LiveCardViewTests: XCTestCase {
         return card
     }
 
-    /// The default focus is "a", which waits on a tool approval.
+    static let working = crowd.filter { $0.state == .working || $0.state == .done }
+    static let allDone: [LiveChat] = {
+        var list = crowd.filter { $0.state == .done } + [chats[4]]
+        list[list.count - 1].seen = true
+        return list
+    }()
+    static let highRisk: LiveCardState = {
+        var state = card(.standard)
+        state.chats[0].severity = "high"
+        return state
+    }()
+
+    static func reviewed(_ phase: CardReview.Phase, _ text: String = "") -> LiveCardState {
+        var state = card(.standard)
+        state.review = CardReview(callId: "c1", phase: phase, text: text)
+        return state
+    }
+
+    /// "a" waits on a tool approval, so it is the headline unless a case leaves it out.
     static let cases: [(String, LiveLevel, LiveCardState)] = [
         ("minimal", .minimal, card(.minimal)),
         ("standard", .standard, card(.standard)),
@@ -606,6 +858,20 @@ final class LiveCardViewTests: XCTestCase {
         ("crowd", .standard, card(.standard, chats: crowd)),
         ("crowd-detailed", .detailed, card(.detailed, chats: crowd)),
         ("one-chat", .standard, card(.standard, chats: [chats[1]])),
+        ("question", .standard, card(.standard, chats: [crowd.last!, chats[1]])),
+        ("high-risk", .standard, highRisk),
+        ("reviewing", .standard, reviewed(.reading)),
+        ("reviewed", .standard, reviewed(.ready, "npm test")),
+        ("reviewed-longest", .standard, reviewed(.ready, String(repeating: "w", count: 26) + " " + String(repeating: "w", count: 26) + " " + String(repeating: "w", count: 26))),
+        ("review-changed", .standard, reviewed(.changed)),
+        ("review-too-long", .standard, reviewed(.tooLong)),
+        ("failed", .standard, card(.standard, chats: Array(chats[1...]))),
+        ("failed-minimal", .minimal, card(.minimal, chats: Array(chats[1...]))),
+        ("working-crowd", .standard, card(.standard, chats: working)),
+        ("working-crowd-minimal", .minimal, card(.minimal, chats: working)),
+        ("watching", .standard, card(.standard, chats: [chats[2]])),
+        ("all-done", .standard, card(.standard, chats: allDone)),
+        ("all-done-minimal", .minimal, card(.minimal, chats: allDone)),
         ("processing", .detailed, LiveCardState(chats: [], focusId: nil, more: 0, listening: true, heard: "Processing…", counts: [:])),
         ("empty-voice", .minimal, LiveCardState(chats: [], focusId: nil, more: 0, listening: true, heard: "", counts: [:])),
         ("voice-result", .standard, LiveCardState(chats: [], focusId: nil, more: 0, listening: false,
@@ -615,16 +881,16 @@ final class LiveCardViewTests: XCTestCase {
                                                 counts: ["working": 9999, "needsYou": 1234, "done": 5678, "watching": 999, "failed": 42])),
     ]
 
-    func framed(_ state: LiveCardState, _ level: LiveLevel) -> some View {
-        LiveCardView(state: state, level: level, interactive: false)
+    func framed(_ state: LiveCardState, _ level: LiveLevel, stale: Bool = false) -> some View {
+        LiveCardView(state: state, level: level, interactive: false, computerName: "Mac", stale: stale)
             .padding(14)
             .frame(width: 360)
             .background(LiveCardView.wash)
             .background(LiveCardView.background)
     }
 
-    func png(_ state: LiveCardState, _ level: LiveLevel) throws -> Data {
-        try XCTUnwrap(ImageRenderer(content: framed(state, level)).uiImage?.pngData())
+    func png(_ state: LiveCardState, _ level: LiveLevel, stale: Bool = false) throws -> Data {
+        try XCTUnwrap(ImageRenderer(content: framed(state, level, stale: stale)).uiImage?.pngData())
     }
 
     func testFitsTheLockScreenAtEveryLevel() throws {
@@ -641,46 +907,67 @@ final class LiveCardViewTests: XCTestCase {
         }
     }
 
-    /// Compare pixels with deliberately different private text. Every enabled
-    /// level is a count dashboard, even when its payload still carries details.
-    func testEveryLevelShowsNoChatText() throws {
-        var real = Self.card(.detailed)
-        // A ticking elapsed time could differ between the two renders.
-        for i in real.chats.indices { real.chats[i].startedAt = nil }
-        var other = real
-        for i in other.chats.indices {
-            other.chats[i].short = "Zebra"
-            other.chats[i].title = "Zebra crossing at noon"
-            other.chats[i].step = "Something else entirely"
-            other.chats[i].reply = "A different reply"
-        }
-        for level in [LiveLevel.minimal, .standard, .detailed] {
-            XCTAssertEqual(try png(real, level), try png(other, level), "\(level) must hide chat text")
+    func testStaleMicrophoneRendersTheIdleCard() throws {
+        let idle = Self.card(.detailed)
+        var orphan = idle
+        orphan.listening = true
+        orphan.listeningSince = .now.addingTimeInterval(-60)
+        let view = LiveCardView(state: orphan, level: .detailed, interactive: false, stale: true)
+        let expected = LiveCardView(state: idle, level: .detailed, interactive: false, stale: true)
+        // A system-stale card no longer exposes the listening controls.
+        XCTAssertEqual(try XCTUnwrap(ImageRenderer(content: view).uiImage?.pngData()),
+                       try XCTUnwrap(ImageRenderer(content: expected).uiImage?.pngData()))
+    }
+
+    /// Compare pixels with deliberately different private text: Minimal draws none of it.
+    func testMinimalShowsNoChatText() throws {
+        for chats in [Self.chats, Array(Self.chats[1...]), [Self.chats[1]]] {
+            let real = Self.card(.detailed, chats: chats)
+            var other = real
+            for i in other.chats.indices {
+                other.chats[i].short = "Zebra"
+                other.chats[i].title = "Zebra crossing at noon"
+                other.chats[i].step = "Something else entirely"
+                other.chats[i].reply = "A different reply"
+            }
+            XCTAssertNotEqual(try png(real, .standard), try png(other, .standard), "Standard names the chat")
+            func blanked(_ state: LiveCardState) -> LiveCardState { buildCard(chats: state.chats, previous: nil, pinnedFocus: nil, level: .minimal, now: .now)! }
+            XCTAssertEqual(try png(blanked(real), .minimal), try png(blanked(other), .minimal))
         }
     }
 
-    func testDashboardCountsEveryChatIncludingClippedDetails() {
+    /// The command is on the card only after Review, only for that call, and not once the card is stale.
+    func testTheCommandShowsOnlyForTheCallThatWasReviewed() throws {
+        let resting = Self.card(.standard)
+        let reviewed = Self.reviewed(.ready, "npm test")
+        XCTAssertNotEqual(try png(reviewed, .standard), try png(resting, .standard))
+        var other = reviewed
+        other.review?.callId = "another"
+        XCTAssertEqual(try png(other, .standard), try png(resting, .standard), "another call's text is never drawn")
+        XCTAssertEqual(try png(reviewed, .standard, stale: true), try png(resting, .standard, stale: true), "a stale card hides it")
+    }
+
+    func testATapOpensTheChatInTheHeadline() {
+        XCTAssertEqual(LiveCardView.tapURL(Self.card(.standard)).absoluteString, "nekko-agent://chat/a")
+        XCTAssertEqual(LiveCardView.tapURL(Self.card(.minimal, chats: Array(Self.chats[1...]))).absoluteString, "nekko-agent://chat/e", "the error")
+        XCTAssertEqual(LiveCardView.tapURL(Self.card(.standard, chats: Self.allDone)), LiveCardView.chatsURL)
+    }
+
+    func testCountsIncludeEveryChatPastTheCardsEight() {
         for level in [LiveLevel.minimal, .standard, .detailed] {
             let card = Self.card(level, chats: Self.crowd)
             XCTAssertLessThan(card.chats.count, Self.crowd.count)
             for status in [LiveChatState.working, .needsYou, .done, .watching, .failed] {
-                XCTAssertEqual(LiveCardView.count(status, in: card), Self.crowd.filter { $0.state == status }.count)
+                XCTAssertEqual(card.count(status), Self.crowd.filter { $0.state == status }.count)
             }
         }
+        var legacy = LiveCardState(chats: Self.chats, focusId: "a", more: 4, listening: false, heard: "")
+        XCTAssertEqual(legacy.count(.working), 1, "without totals the card's own chats count")
+        legacy.counts = ["working": 12, "failed": -1]
+        XCTAssertEqual([legacy.count(.working), legacy.count(.needsYou), legacy.count(.failed)], [12, 0, 0])
     }
 
-    func testDashboardLegacyCountsIncludeAllCachedChatsAndClampInvalidTotals() {
-        var card = LiveCardState(chats: Self.chats, focusId: "a", more: 4, listening: false, heard: "")
-        for status in [LiveChatState.working, .needsYou, .done, .watching, .failed] {
-            XCTAssertEqual(LiveCardView.count(status, in: card), 1)
-        }
-        card.counts = ["working": 12, "failed": -1]
-        XCTAssertEqual(LiveCardView.count(.working, in: card), 12)
-        XCTAssertEqual(LiveCardView.count(.needsYou, in: card), 0)
-        XCTAssertEqual(LiveCardView.count(.failed, in: card), 0)
-    }
-
-    /// Protocol fallback remains generic even though the dashboard draws counts.
+    /// Protocol fallback remains generic.
     func testMinimalNeedsYouLineIsGeneric() {
         XCTAssertEqual(LiveChatState.needsYou.phaseLine, "Needs you")
     }
@@ -913,14 +1200,92 @@ final class RunActivitiesTests: XCTestCase {
         XCTAssertEqual(started.count, 1, "a dismissed chat stays off until it runs again")
     }
 
-    func testAFinishedChatLeavesAfterTwoHours() throws {
+    func testTheCardLeavesFifteenMinutesAfterTheLastFinish() throws {
         summaries = [chat("a", "Billing fix")]
         let r = make()
         r.onEvent(.done(sessionId: "a", messageId: nil))
         r.refresh()
         let card = try XCTUnwrap(started.first)
-        r.refresh(now: Date().addingTimeInterval(LiveCardRules.finishedTail + 5))
+        r.refresh(now: Date().addingTimeInterval(LiveCardRules.doneTail - 5))
+        XCTAssertFalse(card.ended)
+        r.refresh(now: Date().addingTimeInterval(LiveCardRules.doneTail + 5))
         XCTAssertTrue(card.ended)
+    }
+
+    func testAnErrorLeadsUntilTheAppWasOpened() throws {
+        summaries = [chat("a", "Billing fix"), chat("b", "Login page")]
+        activity = ["a": .running]
+        let r = make()
+        XCTAssertFalse(r.markSeen(), "nothing new to have seen")
+        r.onEvent(.error(sessionId: "b", message: "boom"))
+        r.refresh(now: Date().addingTimeInterval(1), urgent: true)
+        defer { r.endAll() }
+        let card = try XCTUnwrap(started.last)
+        XCTAssertEqual(card.state.headline(at: Date()).chat?.id, "b")
+        XCTAssertTrue(r.markSeen(now: Date().addingTimeInterval(2)))
+        XCTAssertEqual(card.state.headline(at: Date()).chat?.id, "a")
+        XCTAssertEqual(card.state.count(.failed), 1, "still counted")
+        XCTAssertFalse(r.markSeen())
+    }
+
+    private func waiting(_ id: String, _ command: String = "npm test") -> Approval {
+        Approval(call: ToolCall(id: id, name: "bash", input: ["command": .string(command)]), reason: "", severity: .low)
+    }
+
+    /// Review's text stays through rebuilds, for its call and its minute only.
+    func testTheReviewedCallStaysOnlyForItsCallAndItsMinute() throws {
+        summaries = [chat("a", "Billing fix")]
+        activity = ["a": .needsYou]
+        let r = make()
+        defer { r.endAll() }
+        r.onEvent(.approvalRequired(sessionId: "a", approval: waiting("1")))
+        r.refresh()
+        let card = try XCTUnwrap(started.first)
+        let ready = CardReview(callId: "1", phase: .ready, text: "npm test")
+        r.review(ready, in: "a")
+        r.refresh(urgent: true)
+        XCTAssertEqual(card.state.review, ready, "a rebuild keeps it")
+        r.refresh(now: Date().addingTimeInterval(RunActivities.reviewSeconds + 1), urgent: true)
+        XCTAssertNil(card.state.review, "gone after a minute")
+        r.review(ready, in: "a")
+        r.waiting("a", on: waiting("2", "rm -rf /"))
+        r.refresh(urgent: true)
+        XCTAssertNil(card.state.review, "another call waits now")
+        XCTAssertEqual(card.state.chats.first?.callId, "2")
+        r.review(CardReview(callId: "2", phase: .ready, text: "ls"), in: "a")
+        r.answered("a", "2")
+        XCTAssertNil(card.state.review)
+        XCTAssertNil(card.state.chats.first?.callId, "an answered call can't be answered again")
+    }
+
+    /// A Lock Screen tap can start the app long after the approval's event: the pushed call stays answerable.
+    func testACallTheAppNeverHeardOfStaysOnTheCard() throws {
+        summaries = [chat("a", "Billing fix")]
+        activity = ["a": .needsYou]
+        let r = make()
+        defer { r.endAll() }
+        let pushed = LiveChat(id: "a", short: "Billing", state: .needsYou, step: "Run", reply: "", closeWord: "", finishedAt: nil,
+                              callId: "1", severity: "medium")
+        let card = FakeCard(.init(computerId: "pc", computerName: "Mac", level: level),
+                            LiveCardState(chats: [pushed], focusId: "a", more: 0, listening: false, heard: "", counts: ["needsYou": 1]))
+        started = [card]
+        r.adopt(card)
+        r.refresh(urgent: true)
+        XCTAssertEqual(card.state.chats.map(\.callId), ["1"])
+        XCTAssertEqual(card.state.chats.map(\.severity), ["medium"])
+        XCTAssertEqual(card.state.chats.map(\.step), ["Run"])
+    }
+
+    func testAPushKeepsTheReviewOnlyWhileItsCallWaits() {
+        var local = LiveCardState(chats: [LiveCardViewTests.chats[0]], focusId: "a", more: 0, listening: false, heard: "")
+        var pushed = local
+        pushed.more = 2
+        local.review = CardReview(callId: "c1", phase: .ready, text: "npm test")
+        let kept = SystemCard.keepingLocal(pushed: pushed, local: local)
+        XCTAssertEqual(kept?.review, local.review)
+        XCTAssertEqual(kept?.more, 2)
+        pushed.chats[0].callId = "c2"
+        XCTAssertNil(SystemCard.keepingLocal(pushed: pushed, local: local), "another call: the push stands")
     }
 
     /// Reconnecting empties `activity` and the list load restores only needs-you:
@@ -973,6 +1338,17 @@ final class RunActivitiesTests: XCTestCase {
         XCTAssertEqual(card.state.chats.map(\.id), ["a", "b"])
         XCTAssertEqual(card.state.focusId, "b")
         XCTAssertEqual(started.count, 1)
+    }
+
+    func testABackgroundWatcherIsWatchingButNeverSaysPR() throws {
+        summaries = [SessionSummary.from(["id": .string("pr"), "title": .string("Ship it"), "activeWatchCount": .int(1), "backgroundWatchCount": .int(1)])!,
+                     SessionSummary.from(["id": .string("bg"), "title": .string("Deploy"), "backgroundWatchCount": .int(1)])!]
+        let r = make()
+        let chats = Dictionary(uniqueKeysWithValues: r.currentChats().map { ($0.id, $0) })
+        XCTAssertEqual(chats["pr"]?.state, .watching)
+        XCTAssertEqual(chats["pr"]?.step, "Watching PR…")
+        XCTAssertEqual(chats["bg"]?.state, .watching)
+        XCTAssertEqual(chats["bg"]?.step, "Watching…")
     }
 
     func testCountOnlyChangesAreNotThrottled() throws {
@@ -1057,7 +1433,8 @@ final class RunActivitiesTests: XCTestCase {
         let card = try XCTUnwrap(started.first)
         let expired = Date().addingTimeInterval(LiveCardRules.finishedTail + 5)
         let runner = NekkoVoiceRunner()
-        runner.capture = { "status" }
+        // As the app does: Processing follows a microphone that really opened (#4560).
+        runner.capture = { [weak runner] in runner?.captureOpened(); return "status" }
         runner.show = { active, reply in r.talk(listening: active, heard: reply, now: expired) }
         var routed = false
         runner.route = { _ in
@@ -1083,10 +1460,12 @@ final class RunActivitiesTests: XCTestCase {
         var chat = LiveCardViewTests.chats[3]
         chat.finishedAt = Date().addingTimeInterval(-LiveCardRules.finishedTail - 5)
         let cached = LiveCardState(chats: [chat], focusId: chat.id, more: 0,
-                                   listening: true, heard: "Processing…", counts: ["done": 1])
+                                   listening: false, heard: "", counts: ["done": 1])
         let card = FakeCard(.init(computerId: "pc", computerName: "Mac", level: level), cached)
         r.adopt(card)
         defer { r.endAll() }
+        // Talking starts after the card is adopted: adopting one ends any voice it was left with.
+        r.talk(listening: true, heard: "Processing…")
         r.refresh(urgent: true)
         XCTAssertFalse(card.ended)
         XCTAssertTrue(card.state.chats.isEmpty)
@@ -1206,13 +1585,13 @@ final class RunActivitiesTests: XCTestCase {
         var pushed = local
         pushed.listening = false
         pushed.more = 3
-        let kept = SystemCard.keepingVoice(pushed: pushed, local: local)
+        let kept = SystemCard.keepingLocal(pushed: pushed, local: local)
         XCTAssertEqual(kept?.listening, true)
         XCTAssertEqual(kept?.more, 3, "the rest is the push")
-        XCTAssertNil(SystemCard.keepingVoice(pushed: local, local: local), "nothing to put back")
+        XCTAssertNil(SystemCard.keepingLocal(pushed: local, local: local), "nothing to put back")
         local.listening = false
         local.heard = "Sent: Fix it."
-        XCTAssertNil(SystemCard.keepingVoice(pushed: pushed, local: local), "after the send a push may replace it")
+        XCTAssertNil(SystemCard.keepingLocal(pushed: pushed, local: local), "after the send a push may replace it")
     }
 
     func testOrdinaryPushedContentReplacesCachedCardWithoutEcho() {
@@ -1381,6 +1760,89 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(box.toasts, ["Sent"])
     }
 
+    func testANewCommandIsAskedForConfirmedAndSaved() async {
+        let box = Box()
+        let r = runner(box)
+        var lists = VoiceLists()
+        r.host.commands = { lists.commands }
+        r.host.saveCommand = { lists.save(say: $0, text: $1) }
+        r.host.lastSent = { "Summarize what changed." }
+        func say(_ words: String) async { await r.hear([Dictation.Words(text: words)]) }
+        await say("Nekko, add a new command for this.")
+        XCTAssertEqual(r.pending?.message, "What do you want to say for “Summarize what changed”?")
+        await say("Send it.")
+        XCTAssertEqual(r.pending?.message, "“Send it” is taken or too long. What else do you want to say?")
+        XCTAssertEqual(box.sent, [])
+        await say("Stand up.")
+        XCTAssertEqual(r.pending?.message, "“Nekko, stand up” will send “Summarize what changed”. Say “Nekko, yes” or tap Confirm.")
+        XCTAssertTrue(lists.commands.isEmpty)
+        await say("Nekko, yes.")
+        XCTAssertNil(r.pending)
+        XCTAssertEqual(lists.commands.map(\.say), ["stand up"])
+        XCTAssertEqual(box.text, "")
+        await say("Nekko, stand up.")
+        XCTAssertEqual(box.sent, ["Summarize what changed."])
+        // The message box comes before the last message sent, and "no" leaves the list alone.
+        box.text = "Something else"
+        await say("Nekko, add a command called stand up.")
+        XCTAssertEqual(r.pending?.message, "Replace “Nekko, stand up”? It will send “Something else”. Say “Nekko, yes” or tap Confirm.")
+        await say("Nekko, no.")
+        XCTAssertEqual(lists.commands.map(\.text), ["Summarize what changed."])
+    }
+
+    func testTranslationIsTurnedOnAndOffForTheChat() async {
+        let box = Box()
+        let r = runner(box)
+        var pairs: [Interpret?] = []
+        r.host.interpret = { pairs.append($0) }
+        r.host.language = { "en" }
+        func say(_ words: String) async { await r.hear([Dictation.Words(text: words)]) }
+        await say("Nekko, translate to Japanese.")
+        await say("Nekko, translate to English.")
+        await say("Nekko, translate Korean to English.")
+        await say("Nekko, stop translating.")
+        XCTAssertEqual(pairs, [Interpret("en", "ja"), Interpret("ko", "en"), nil])
+        XCTAssertEqual(box.toasts.last, "Stopped translating")
+        XCTAssertEqual(box.text, "")
+    }
+
+    /// "What you can say" never lists a phrase the grammar would type as words.
+    func testEveryListedPhraseWorks() {
+        for phrase in (VoicePhrases.fix.phrases + VoicePhrases.chat.phrases).map(\.say) {
+            let intents = splitVoiceSegments(phrase)
+            XCTAssertEqual(intents.count, 1, phrase)
+            switch intents.first {
+            case nil, .dictation, .unknown: XCTFail("\(phrase) is not a command")
+            default: break
+            }
+        }
+        for phrase in VoicePhrases.punctuation.phrases.map(\.say) {
+            XCTAssertFalse(addSpoken(phrase, to: "Hello").draft.contains(phrase), phrase)
+        }
+        XCTAssertEqual(VoicePhrases.draftOnly.map(\.id), ["punctuation"], "no commands where speech is only words")
+    }
+
+    func testSpokenEditsAndPuttingThemBack() async {
+        let box = Box()
+        let r = runner(box)
+        box.text = "Fix the login bug"
+        func say(_ words: String) async { await r.hear([Dictation.Words(text: words)]) }
+        await say("Nekko, delete the last two words.")
+        XCTAssertEqual(box.text, "Fix the")
+        await say("Nekko, put it back.")
+        XCTAssertEqual(box.text, "Fix the login bug")
+        await say("Nekko, change login to signup.")
+        XCTAssertEqual(box.text, "Fix the signup bug")
+        await say("Nekko, clear it")
+        await say("Nekko, put it back")
+        XCTAssertEqual(box.text, "Fix the signup bug")
+        XCTAssertEqual(box.toasts, ["Deleted", "Put back", "Changed", "Cleared", "Put back"])
+        // Typed since: there is nothing of the voice's to undo.
+        box.text += " today"
+        await say("Nekko, put it back")
+        XCTAssertEqual(box.text, "Fix the signup bug today")
+    }
+
     func testEraseThatTakesBackOnlyTheLastSegment() async {
         let box = Box()
         let r = runner(box)
@@ -1477,7 +1939,7 @@ final class VoiceTests: XCTestCase {
         let box = Box()
         let r = runner(box, prs: #"[{"url":"https://github.com/acme/app/pull/12","number":12,"state":"open"}]"#)
         await r.hear([Dictation.Words(text: "Nekko, ship it.")])
-        XCTAssertEqual(r.pending?.message, "Merge acme/app#12? Say 'Nekko, yes' or tap Confirm.")
+        XCTAssertEqual(r.pending?.message, "Merge acme/app#12? Say “Nekko, yes” or tap Confirm.")
         XCTAssertEqual(box.merged, [])
         await r.hear([Dictation.Words(text: "Nekko, yes.")])
         XCTAssertEqual(box.merged, ["https://github.com/acme/app/pull/12"])
@@ -1549,8 +2011,9 @@ final class VoiceTests: XCTestCase {
         XCTAssertTrue(off.requests.isEmpty, "nothing is sent to a server")
 
         let on = StubRecognizer(onDevice: true)
-        let text = try await Dictation.transcribeOnPhone(wav, with: on)
+        let text = try await Dictation.transcribeOnPhone(wav, with: on, hints: ["Nekko", "trailmix"])
         XCTAssertEqual(text, "hello")
+        XCTAssertEqual(on.requests.map(\.contextualStrings), [["Nekko", "trailmix"]])
         XCTAssertEqual(on.requests.map(\.requiresOnDeviceRecognition), [true])
     }
 

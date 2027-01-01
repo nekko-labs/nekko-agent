@@ -7,12 +7,14 @@ public enum ToolStatus: Sendable, Equatable { case running, waiting, ok, error }
 
 public enum Block: Equatable, Sendable, Identifiable {
     case user(id: String, text: String, at: Int64?, images: Int)
+    case compaction(id: String, text: String, at: Int64?, result: JSONValue)
     case assistant(id: String, text: String, reasoning: String?, streaming: Bool, interrupted: Bool)
     /// `input` is the call's arguments, for rows that read more than the label (watches, subagents).
     case tool(id: String, name: String, label: String, status: ToolStatus, output: String?, input: [String: JSONValue])
 
     public var id: String {
         switch self {
+        case .compaction(let id, _, _, _): return id
         case .user(let id, _, _, _), .assistant(let id, _, _, _, _), .tool(let id, _, _, _, _, _): return id
         }
     }
@@ -20,6 +22,7 @@ public enum Block: Equatable, Sendable, Identifiable {
     /// The same block under another id (the one a view already knows it by).
     public func withId(_ id: String) -> Block {
         switch self {
+        case .compaction: return self
         case .user(_, let text, let at, let images): return .user(id: id, text: text, at: at, images: images)
         case .assistant(_, let text, let r, let s, let i): return .assistant(id: id, text: text, reasoning: r, streaming: s, interrupted: i)
         case .tool(_, let name, let label, let status, let output, let input): return .tool(id: id, name: name, label: label, status: status, output: output, input: input)
@@ -64,13 +67,18 @@ public enum Transcript {
         var out: [Block] = []
         var toolIndex: [String: Int] = [:]
         for m in messages {
+            if let result = m.compaction {
+                let at = result.long("completedAt") ?? (result.str("by") == "claude-code" ? m.createdAt : nil)
+                out.append(.compaction(id: m.id, text: m.content, at: at, result: result))
+                continue
+            }
             switch m.role {
             case "user":
                 let text = m.skill.map { "/\($0.name) \($0.input)".trimmingCharacters(in: .whitespaces) } ?? m.content
                 out.append(.user(id: m.id, text: text, at: m.createdAt, images: m.imageCount))
             case "assistant":
                 let reasoning = m.reasoning.flatMap { $0.isEmpty ? nil : $0 }
-                if m.imageCount > 0 || !m.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !(reasoning?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) || (m.turnStats != nil && m.toolCalls.isEmpty) {
+                if m.imageCount > 0 || m.voice != nil || !m.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !(reasoning?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) || (m.turnStats != nil && m.toolCalls.isEmpty) {
                     out.append(.assistant(id: m.id, text: m.content, reasoning: reasoning, streaming: false, interrupted: m.interrupted))
                 }
                 for call in m.toolCalls {
@@ -201,7 +209,7 @@ public enum Transcript {
         for b in live { if case .tool(let id, _, _, _, _, _) = b { liveTools[id] = b } }
         let extra = live.filter { b in
             switch b {
-            case .user: return false
+            case .user, .compaction: return false
             case .tool(let id, _, _, _, _, _): return !toolIds.contains(id)
             case .assistant(_, let text, _, _, _): return trim(text).isEmpty || !replies.contains(trim(text))
             }
@@ -247,7 +255,7 @@ public enum Transcript {
             switch b {
             case .user(_, let text, _, _): return "u:" + text.trimmingCharacters(in: .whitespacesAndNewlines)
             case .assistant(_, let text, _, _, _): return "a:" + text.trimmingCharacters(in: .whitespacesAndNewlines)
-            case .tool: return nil // tool calls keep the computer's id throughout
+            case .compaction, .tool: return nil // tool calls keep the computer's id throughout
             }
         }
         let newIds = Set(new.map(\.id))
@@ -340,6 +348,18 @@ public enum ActivityTracker {
         }
         var out = activity
         out[e.sessionId] = next
+        return out
+    }
+
+    /// The activity after the computer's chat list was read: a run that ended while the
+    /// phone was not listening sent it no `done`, so a chat that was already running when
+    /// the read began, and that the list says is idle, stops running. Image and Voice
+    /// turns never mark the list (`activeRun`), so theirs is left alone.
+    public static func reconciled(_ activity: [String: Activity], before: [String: Activity], listed: [SessionSummary]) -> [String: Activity] {
+        var out = activity
+        for s in listed where !s.running && s.chatType != "image" && s.chatType != "video" && s.chatType != "voice" {
+            if out[s.id] == .running && before[s.id] == .running { out[s.id] = nil }
+        }
         return out
     }
 }

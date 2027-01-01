@@ -29,6 +29,18 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertEqual(SavedChatList.from(saved.json), saved)
     }
 
+    func testRepositoriesKeepTheirProviderAndName() {
+        let folders = WorkspaceFolder.list([
+            ["id": "app", "name": "nekko-agent", "path": "/code/nekko-agent", "repo": ["provider": "github", "fullName": "nekko-labs/nekko-agent"]],
+            ["id": "docs", "name": "docs"], ["id": "odd", "name": "odd", "repo": ["provider": "bitbucket", "fullName": "a/b"]],
+        ])
+        XCTAssertEqual(folders.map(\.label), ["nekko-labs/nekko-agent", "docs", "odd"])
+        let saved = SavedChatList(savedAt: 42, summaries: [], folders: folders)
+        XCTAssertEqual(SavedChatList.from(saved.json), saved)
+        let connected = ChatEnvironment.connected(folders, primary: "docs", supporting: ["gone", "app", "docs"], unknown: "Saved folder")
+        XCTAssertEqual(connected.map(\.label), ["docs", "Saved folder", "nekko-labs/nekko-agent"])
+    }
+
     func testAbsoluteHostPathsNotPhoneResolution() {
         for path in ["/Users/me/app", "C:\\Users\\me\\app", "D:/projects/app", "\\\\studio\\projects\\app"] {
             XCTAssertTrue(WorkspacePath.isAbsolute(path), path)

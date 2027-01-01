@@ -5,6 +5,10 @@ area: chat
 
 # Internet reachability and restoration recovery
 
+## Automatic recovery (implemented; Windows isolated daemon restart and temporary failure tested with a loopback provider, live providers unverified)
+
+Continue once leaves preferences unchanged. On an interrupted reply, enable automatic recovery for this agent (chat) or the whole app (current profile, including new chats). Enabling also continues this reply. Settings > Agents can turn it off. The wider preference includes internet restoration and a single delayed unattended continuation after a mid-turn restart or temporary provider failure. Provider charges may apply. Do not retry a manual stop, dismissed error, sign-in failure or an unattended retry. The provider's unattended policy still applies. Existing reconnect-only settings remain independent.
+
 Status: implemented in the Rust daemon and shared renderer. Deterministic Rust/rendered tests and hidden isolated desktop/narrow fixtures pass. Physical Wi-Fi loss, native phone, Windows/Linux desktop and actual PNG visual signoff remain unverified.
 Tracking: [NR-1 #1163](https://github.com/nekko-labs/nekko-agent/issues/1163), [NR-2 #1164](https://github.com/nekko-labs/nekko-agent/issues/1164), [NR-3 #1179](https://github.com/nekko-labs/nekko-agent/issues/1179) (Claude Agent and agent app chats, online tools).
 

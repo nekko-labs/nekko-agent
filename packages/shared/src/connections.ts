@@ -32,7 +32,7 @@ export const CONNECTION_GROUPS: { id: ConnectionGroup; label: string; desc: stri
 ];
 
 export const CONNECTIONS: ConnectionInfo[] = [
-  { id: 'updates', label: 'App updates', group: 'background', where: 'github.com', desc: 'Looks for a new version at startup when App updates is on, and downloads it.' },
+  { id: 'updates', label: 'App updates', group: 'background', where: 'github.com', desc: 'Looks for a new version, and what it brings, at startup and every 6 hours when App updates is on.' },
   { id: 'model-lists', label: 'Provider model lists', group: 'background', where: 'Your model providers', desc: "Re-reads each provider's model list every 6 hours." },
   { id: 'skills-catalog', label: 'Skills catalog', group: 'background', where: 'raw.githubusercontent.com', desc: 'Refreshes the skills marketplace every 6 hours when switched on.' },
   { id: 'benchmarks', label: 'Nekko benchmarks', group: 'background', where: 'raw.githubusercontent.com', desc: 'Refreshes the benchmarks feed from nekko-bench every 6 hours when switched on.' },
@@ -49,6 +49,8 @@ export const CONNECTIONS: ConnectionInfo[] = [
   { id: 'sign-in', label: 'Provider sign-in', group: 'onDemand', where: 'auth.openai.com, openrouter.ai, oauth2.googleapis.com', desc: 'Signing in to a provider and refreshing its token.' },
   { id: 'models', label: 'Models and runtimes', group: 'onDemand', where: 'huggingface.co, github.com', desc: 'Browsing and downloading models, and installing llama.cpp, MLX and voice.' },
   { id: 'skill-sources', label: 'Skill sources', group: 'onDemand', where: 'api.github.com', desc: 'Browsing and installing skills from GitHub.' },
+  { id: 'skill-ranking', label: 'Skills ranking', group: 'onDemand', where: 'raw.githubusercontent.com', desc: 'The Marketplace Trending ranking and its default GitHub shelves, downloaded from our daily index when you open the Marketplace (at most every 6 hours). Turning the ranking off in the Marketplace leaves the shelves on.' },
+  { id: 'plugins', label: 'Plugins', group: 'background', where: 'raw.githubusercontent.com, nekko-agent-api.fly.dev', desc: "Reads Nekko's plugin catalog and safety list every 6 hours, how often each plugin was installed, and a plugin's files when you install it. If Help improve Nekko Agent is on, it adds one to the count of a catalog plugin you install: only which plugin, never who." },
   { id: 'web-tools', label: 'Web tools', group: 'onDemand', where: 'Any public website', desc: "An agent's fetch and browser tools, and photos shown in replies." },
   { id: 'mcp', label: 'MCP servers', group: 'onDemand', where: 'The MCP servers you add', desc: 'Remote (HTTP) MCP servers, when a chat uses their tools.' },
   { id: 'browser-pane', label: 'In-app browser', group: 'onDemand', where: 'Any website', desc: 'Pages you open in the browser pane.' },

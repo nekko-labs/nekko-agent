@@ -128,6 +128,17 @@ final class PhoneChatsTests: XCTestCase {
         XCTAssertFalse(PhoneProviders.kind("anthropic")!.listsModels == false)
     }
 
+    func testVertexAndFoundryOfferClaude56ButStartOnOpus55AndMantleDoesNotListIt() throws {
+        let new = ["claude-opus-5-6", "claude-sonnet-5-6"]
+        for kind in ["vertex", "foundry"] {
+            let catalog = try XCTUnwrap(PhoneProviders.kind(kind)).catalog
+            XCTAssertTrue(Set(new).isSubset(of: catalog.map(\.id)), kind)
+            XCTAssertEqual(PhoneProviders.defaultModel(catalog)?.id, "claude-opus-5-5", kind)
+        }
+        let mantle = try XCTUnwrap(PhoneProviders.kind("bedrock")).catalog.map(\.id)
+        for id in new + ["claude-fable-5-2"] { XCTAssertFalse(mantle.contains("anthropic.\(id)"), id) }
+    }
+
     // MARK: Requests
 
     func testClaudeKindsSendTheMessagesApi() async throws {
@@ -233,6 +244,30 @@ final class PhoneChatsTests: XCTestCase {
         await s.settled(id)
         XCTAssertEqual(s.chat(id)?.messages.map(\.text), ["Hi", "Hey"])
         XCTAssertEqual(http.requests.last?.body?["messages"]?.array?.count, 2, "system and the one prompt, not the failed reply")
+    }
+
+    func testATranslatingChatFramesOnlyTheLastMessageAndKeepsTheWordsAsSaid() async throws {
+        let s = make()
+        try s.add(kind: "openai", label: "OpenAI", baseUrl: nil, key: "k")
+        let reply = (200, [#"data: {"choices":[{"delta":{"content":"はい"}}]}"#, "data: [DONE]"])
+        http.answers = [reply]
+        let id = s.create(providerId: "openai", modelId: "gpt-5", first: "")
+        s.setInterpret(id, Interpret("en", "ja"))
+        for said in ["Hello", "Are you open today?"] {
+            http.answers = [reply]
+            s.send(id, said)
+            await s.settled(id)
+        }
+        let sent = http.requests.last?.body?["messages"]?.array?.compactMap { $0.str("content") } ?? []
+        XCTAssertEqual(sent.dropFirst().prefix(2).map { $0 }, ["Hello", "はい"])
+        XCTAssertTrue(sent.last?.contains("<said>\nAre you open today?\n</said>") == true)
+        XCTAssertEqual(s.chat(id)?.messages.map(\.text), ["Hello", "はい", "Are you open today?", "はい"])
+        XCTAssertEqual(make().chat(id)?.interpret, Interpret("en", "ja"), "it stays on until it is stopped")
+        s.setInterpret(id, nil)
+        http.answers = [reply]
+        s.send(id, "Thanks")
+        await s.settled(id)
+        XCTAssertEqual(http.requests.last?.body?["messages"]?.array?.last?.str("content"), "Thanks")
     }
 
     func testStopKeepsWhatArrived() async throws {

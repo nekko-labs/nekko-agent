@@ -27,6 +27,20 @@ describe('voices in the reply being written', () => {
     expect(html).not.toContain('data-turn-activity');
   });
 
+  it('writes short text after a tool at a note\'s size, and a reply at full size', () => {
+    const sized = () => renderToStaticMarkup(<LiveTurn sessionId="s" held={null} />).includes('data-likely-note');
+    live.run = run('Reading the test.', 'Checking the other caller now');
+    expect(sized()).toBe(true);
+    live.run = run('Reading the test.', 'Fixed the caller.\n\nBoth tests pass now');
+    expect(sized()).toBe(false);
+    live.run = run('Reading the test.', 'word '.repeat(100));
+    expect(sized()).toBe(false);
+    live.run = { ...run('Plain answer so far'), tools: [] };
+    expect(sized()).toBe(false);
+    live.run = undefined;
+    expect(renderToStaticMarkup(<LiveTurn sessionId="s" held={run('Reading.', 'Fixed.')} />)).not.toContain('data-likely-note');
+  });
+
   it('keeps lifecycle cards between live text and identical in the held handoff', () => {
     const url = 'https://github.com/o/r/pull/9';
     const create = { id: 'create', name: 'bash', input: { command: 'gh pr create --draft --fill' } };
@@ -42,7 +56,9 @@ describe('voices in the reply being written', () => {
     const markup = renderToStaticMarkup(<LiveTurn sessionId="s" held={null} />);
     expect(markup.indexOf('Draft PR created')).toBeLessThan(markup.indexOf('Checking the change.'));
     expect(markup.indexOf('Checking the change.')).toBeLessThan(markup.indexOf('PR queued'));
-    expect(markup.indexOf('PR queued')).toBeLessThan(markup.indexOf('Waiting for checks.'));
+    // The text still being written streams by whole words (#4676): the unfinished last word waits.
+    expect(markup.indexOf('PR queued')).toBeLessThan(markup.indexOf('Waiting for'));
+    expect(markup).not.toContain('checks.');
     expect(markup).not.toContain('PR merged');
     live.run = undefined;
     expect([...renderToStaticMarkup(<LiveTurn sessionId="s" held={held} />).matchAll(/data-pr-event="([^"]+)"/g)].map((m) => m[1])).toEqual(['created-draft', 'queued']);

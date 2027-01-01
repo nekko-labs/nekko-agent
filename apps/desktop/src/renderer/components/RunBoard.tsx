@@ -6,6 +6,7 @@ import { useStore } from '../store.js';
 import { LogSurface, StatTile } from './primitives/index.js';
 import { STATUS, STATUS_TEXT } from '../tokens.js';
 import { joinPath, runArtifactTarget } from '../runArtifactTarget.js';
+import { tx, useTexts, msg } from '../texts.js';
 
 /**
  * Shared building blocks for the Training dashboard (and the goal runs listed
@@ -25,7 +26,17 @@ const STATUS_COLOR: Record<TrainingRun['status'], string> = {
   failed: STATUS.danger,
 };
 
+const STATUS_LABEL: Record<TrainingRun['status'], string> = {
+  draft: msg('Draft'),
+  running: msg('Running'),
+  paused: msg('Paused'),
+  completed: msg('Completed'),
+  stopped: msg('Stopped'),
+  failed: msg('Failed'),
+};
+
 export function RunStatusChip({ run }: { run: TrainingRun }) {
+  useTexts();
   const color = STATUS_COLOR[run.status];
   return (
     <span
@@ -33,7 +44,7 @@ export function RunStatusChip({ run }: { run: TrainingRun }) {
       style={{ color, borderColor: `color-mix(in srgb, ${color} 45%, transparent)` }}
     >
       <span className={`inline-block h-1.5 w-1.5 rounded-full ${run.status === 'running' ? 'animate-pulse' : ''}`} style={{ background: color }} />
-      {run.status.charAt(0).toUpperCase() + run.status.slice(1)}
+      {tx(STATUS_LABEL[run.status])}
     </span>
   );
 }
@@ -45,16 +56,17 @@ function fmtScore(v?: number): string {
 
 /** The dashboard's stat tiles (best score, experiments, success rate, …). */
 export function RunStatTiles({ run }: { run: TrainingRun }) {
+  useTexts();
   const s = runStats(run);
   const best = run.experiments.find((e) => e.id === run.bestExperimentId);
   const tiles: Array<{ label: string; value: string; color?: string; sub?: string }> = [
-    { label: `Best ${s.bestMetric ?? 'score'}`, value: fmtScore(s.best), color: 'var(--accent-2)', sub: best?.title.slice(0, 26) },
-    { label: 'Experiments', value: String(s.experiments) },
-    { label: 'Success rate', value: s.successRate != null ? `${Math.round(s.successRate * 100)}%` : '—' },
-    { label: 'Emergent niches', value: String(s.niches) },
-    { label: 'Self-repairs', value: String(s.repairs) },
-    { label: 'Runtime', value: formatRuntime(s.runtimeMs) },
-    { label: 'Iterations', value: String(s.turns) },
+    { label: s.bestMetric != null ? tx('Best {metric}', { metric: s.bestMetric }) : tx('Best score'), value: fmtScore(s.best), color: 'var(--accent-2)', sub: best?.title.slice(0, 26) },
+    { label: tx('Experiments'), value: String(s.experiments) },
+    { label: tx('Success rate'), value: s.successRate != null ? `${Math.round(s.successRate * 100)}%` : '—' },
+    { label: tx('Emergent niches'), value: String(s.niches) },
+    { label: tx('Self-repairs'), value: String(s.repairs) },
+    { label: tx('Runtime'), value: formatRuntime(s.runtimeMs) },
+    { label: tx('Iterations'), value: String(s.turns) },
   ];
   return (
     <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-7">
@@ -67,12 +79,13 @@ export function RunStatTiles({ run }: { run: TrainingRun }) {
 
 /** The champion card: the current leader + the agent's note about it. */
 export function ChampionCard({ run }: { run: TrainingRun }) {
+  useTexts();
   const best = run.experiments.find((e) => e.id === run.bestExperimentId);
   if (!best) return null;
   return (
     <div className="card px-4 py-3" style={{ borderColor: 'color-mix(in srgb, var(--success) 35%, var(--line))' }}>
       <div className="text-xs" style={{ color: STATUS.success }}>
-        Current champion{best.approach ? ` · ${best.approach}` : ''}
+        {tx('Current champion')}{best.approach ? ` · ${best.approach}` : ''}
       </div>
       <div className="mt-1 font-mono text-xs font-semibold" style={{ color: STATUS.success }}>{best.title}</div>
       {best.note && <div className="mt-1 text-xs leading-snug text-(--ink-soft)">{best.note}</div>}
@@ -81,14 +94,14 @@ export function ChampionCard({ run }: { run: TrainingRun }) {
 }
 
 const ARTIFACT_META: Record<ArtifactKind, { icon: string; label: string }> = {
-  model: { icon: '🧠', label: 'Model' },
-  'agents-md': { icon: '📄', label: 'Agent file' },
-  skill: { icon: '🧩', label: 'Skill' },
-  spec: { icon: '📐', label: 'Spec' },
-  dataset: { icon: '🗂️', label: 'Dataset' },
-  code: { icon: '💻', label: 'Code' },
-  report: { icon: '📊', label: 'Report' },
-  other: { icon: '📦', label: 'Artifact' },
+  model: { icon: '🧠', label: msg('Model') },
+  'agents-md': { icon: '📄', label: msg('Agent file') },
+  skill: { icon: '🧩', label: msg('Skill') },
+  spec: { icon: '📐', label: msg('Spec') },
+  dataset: { icon: '🗂️', label: msg('Dataset') },
+  code: { icon: '💻', label: msg('Code') },
+  report: { icon: '📊', label: msg('Report') },
+  other: { icon: '📦', label: msg('Artifact') },
 };
 
 /**
@@ -99,6 +112,7 @@ const ARTIFACT_META: Record<ArtifactKind, { icon: string; label: string }> = {
  * run answers "what did I get, and where is it?" at a glance.
  */
 export function ArtifactsCard({ run }: { run: TrainingRun }) {
+  useTexts();
   const { settings } = useStore(useShallow((s) => ({ settings: s.settings })));
   const wsPath = settings?.workspaces?.find((w) => w.id === run.workspaceId)?.path ?? settings?.workspaces?.[0]?.path;
   const outDir = runOutputDir(run);
@@ -108,14 +122,14 @@ export function ArtifactsCard({ run }: { run: TrainingRun }) {
     <div className="card px-4 py-3">
       <div className="flex items-center justify-between gap-2">
         <div className="text-xs text-ink-soft">
-          Artifacts{artifacts.length ? ` · ${artifacts.length}` : ''}
+          {tx('Artifacts')}{artifacts.length ? ` · ${artifacts.length}` : ''}
         </div>
         <button
           className="font-mono text-2xs text-(--accent) hover:underline"
           onClick={() => open(joinPath(wsPath, outDir))}
           title={joinPath(wsPath, outDir)}
         >
-          Open output folder →
+          {tx('Open output folder →')}
         </button>
       </div>
       {artifacts.length === 0 ? (
@@ -130,12 +144,12 @@ export function ArtifactsCard({ run }: { run: TrainingRun }) {
             const target = runArtifactTarget(wsPath, a.path, outDir);
             return (
               <li key={a.id} className="flex items-start gap-2">
-                <span className="mt-px text-sm leading-5" title={m.label}>{m.icon}</span>
+                <span className="mt-px text-sm leading-5" title={tx(m.label)}>{m.icon}</span>
                 <div className="min-w-0 flex-1">
                   <button
                     className="block max-w-full truncate text-left text-xs font-medium hover:text-(--accent)"
                     onClick={() => open(target.path)}
-                    title={target.opensFile ? `Open ${target.path}` : `Show in ${target.path}`}
+                    title={target.opensFile ? tx('Open {path}', { path: target.path }) : tx('Show in {path}', { path: target.path })}
                   >
                     {a.title}
                   </button>
@@ -158,15 +172,16 @@ export function ArtifactsCard({ run }: { run: TrainingRun }) {
  * currently-running experiment and the latest activity line.
  */
 export function RunNowStrip({ run }: { run: TrainingRun }) {
+  useTexts();
   if (run.status !== 'running') return null;
   const lastLog = [...run.log].reverse().find((l) => l.kind !== 'hint');
   const activeExp = run.experiments.find((e) => e.status === 'running');
   const starting = (run.turns ?? 0) === 0 && run.experiments.length === 0;
   const headline = starting
-    ? 'Starting up… the agent is spinning up its first experiment'
+    ? tx('Starting up… the agent is spinning up its first experiment')
     : activeExp
-      ? `Running: ${activeExp.title}`
-      : 'Working…';
+      ? tx('Running: {title}', { title: activeExp.title })
+      : tx('Working…');
   return (
     <div className="card flex items-center gap-3 px-4 py-2" style={{ borderColor: 'color-mix(in srgb, var(--running) 35%, var(--line))' }}>
       <span className="relative flex h-2.5 w-2.5 shrink-0">
@@ -197,6 +212,7 @@ function nodeColor(exp: ExperimentNode, run: TrainingRun, parentScore?: number):
  * current leader is highlighted. Click a node for details.
  */
 export function IdeaMaze({ run }: { run: TrainingRun }) {
+  useTexts();
   const [selected, setSelected] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const nodes = useMemo(() => layoutMaze(run), [run]);
@@ -219,7 +235,7 @@ export function IdeaMaze({ run }: { run: TrainingRun }) {
   if (nodes.length === 0) {
     return (
       <div className="card flex h-40 items-center justify-center text-xs text-(--ink-faint)">
-        No experiments yet — they appear here live as the agent tries ideas.
+        {tx('No experiments yet — they appear here live as the agent tries ideas.')}
       </div>
     );
   }
@@ -228,14 +244,14 @@ export function IdeaMaze({ run }: { run: TrainingRun }) {
     <div className="card overflow-hidden">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-(--line) px-4 py-2">
         <span className="text-xs text-ink-soft">
-          The idea maze — every idea the agent tried, growing over time
+          {tx('The idea maze — every idea the agent tried, growing over time')}
         </span>
         <span className="ml-auto flex items-center gap-3 font-mono text-2xs text-(--ink-faint)">
-          <span><i className="mr-1 inline-block h-2 w-2 rounded-full align-middle" style={{ background: 'color-mix(in srgb, var(--ink-faint) 65%, transparent)' }} />tried</span>
-          <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-success align-middle" />got better</span>
-          <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-warning align-middle" />best so far</span>
-          <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-info align-middle" />running</span>
-          <span><i className="mr-1 inline-block h-0.5 w-4 bg-warning/70 align-middle" />path to the leader</span>
+          <span><i className="mr-1 inline-block h-2 w-2 rounded-full align-middle" style={{ background: 'color-mix(in srgb, var(--ink-faint) 65%, transparent)' }} />{tx('tried')}</span>
+          <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-success align-middle" />{tx('got better')}</span>
+          <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-warning align-middle" />{tx('best so far')}</span>
+          <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-info align-middle" />{tx('running')}</span>
+          <span><i className="mr-1 inline-block h-0.5 w-4 bg-warning/70 align-middle" />{tx('path to the leader')}</span>
         </span>
       </div>
       {lastLog && (
@@ -314,8 +330,8 @@ export function IdeaMaze({ run }: { run: TrainingRun }) {
             <b className="font-mono">{sel.title}</b>
             <span className="font-mono text-2xs uppercase text-(--ink-faint)">{sel.status}</span>
             {sel.score != null && <span className="font-mono text-info-text">{fmtScore(sel.score)}{sel.metric ? ` ${sel.metric}` : ''}</span>}
-            {sel.approach && <span className="text-(--ink-faint)">family: {sel.approach}</span>}
-            {sel.parentId && <span className="text-(--ink-faint)">branched from {sel.parentId}</span>}
+            {sel.approach && <span className="text-(--ink-faint)">{tx('family: {name}', { name: sel.approach })}</span>}
+            {sel.parentId && <span className="text-(--ink-faint)">{tx('branched from {id}', { id: sel.parentId })}</span>}
           </div>
           {sel.note && <div className="mt-1 text-(--ink-soft)">{sel.note}</div>}
         </div>
@@ -332,9 +348,9 @@ export function IdeaMaze({ run }: { run: TrainingRun }) {
 export function HintComposer({
   run,
   placeholder,
-  title = 'Guide the agent',
-  helper = "Folded into the agent's next iteration: new approaches to try, course corrections, or pointers to new data.",
-  buttonLabel = 'Send',
+  title = tx('Guide the agent'),
+  helper = tx("Folded into the agent's next iteration: new approaches to try, course corrections, or pointers to new data."),
+  buttonLabel = tx('Send'),
 }: {
   run: TrainingRun;
   placeholder: string;
@@ -342,6 +358,7 @@ export function HintComposer({
   helper?: string;
   buttonLabel?: string;
 }) {
+  useTexts();
   const [text, setText] = useState('');
   const pending = run.hints.filter((h) => !h.consumedAt);
   const send = async () => {
@@ -374,7 +391,7 @@ export function HintComposer({
       {pending.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-2">
           {pending.map((h) => (
-            <span key={h.id} className="rounded-md bg-warning-soft px-2 py-0.5 text-2xs text-warning-text" title="Will be folded into the agent's next iteration">
+            <span key={h.id} className="rounded-md bg-warning-soft px-2 py-0.5 text-2xs text-warning-text" title={tx("Will be folded into the agent's next iteration")}>
               ⏳ {h.text.slice(0, 60)}
             </span>
           ))}
@@ -400,14 +417,15 @@ const LOG_KIND_COLOR = {
  * the reader is parked there — rather than a growing pile of DOM nodes.
  */
 export function RunLog({ run, max = 5000 }: { run: TrainingRun; max?: number }) {
+  useTexts();
   const entries = run.log.length > max ? run.log.slice(-max) : run.log;
   if (!entries.length) return null;
   return (
     <div className="card px-4 py-2">
-      <div className="text-xs text-ink-soft">Activity</div>
+      <div className="text-xs text-ink-soft">{tx('Activity')}</div>
       <LogSurface
         items={entries}
-        label="Run activity log"
+        label={tx('Run activity log')}
         rowHeight={20}
         className="mt-1 max-h-64"
         keyOf={(l, i) => `${l.at}-${i}`}
@@ -438,6 +456,7 @@ export function RunModelPicker({
   modelId: string;
   onChange: (next: { providerId: string; modelId: string }) => void;
 }) {
+  useTexts();
   const { settings } = useStore(useShallow((s) => ({ settings: s.settings })));
   const providers = (settings?.providers ?? []).filter((p) => p.enabled) as ProviderConfig[];
   const provider = providers.find((p) => p.id === providerId);
@@ -462,18 +481,18 @@ export function RunModelPicker({
         value={providerId}
         onChange={(e) => onChange({ providerId: e.target.value, modelId: '' })}
       >
-        <option value="">App default</option>
+        <option value="">{tx('App default')}</option>
         {providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
       </select>
       {!providerId ? (
-        <input className="input w-full" disabled placeholder="(uses the default model)" />
+        <input className="input w-full" disabled placeholder={tx('(uses the default model)')} />
       ) : models.length > 0 ? (
         <select
           className="input w-full"
           value={modelId}
           onChange={(e) => onChange({ providerId, modelId: e.target.value })}
         >
-          <option value="">Pick a model…</option>
+          <option value="">{tx('Pick a model…')}</option>
           {models.map((m) => {
             const price = provider
               ? formatModelPriceLabel({ modelId: m.id, auth: provider.auth, isLocal: isLocalProvider(provider.kind), pricing: modelPricing(m) })
@@ -488,7 +507,7 @@ export function RunModelPicker({
       ) : (
         <input
           className="input w-full"
-          placeholder={loading ? 'Loading models…' : 'model id, e.g. qwen3:14b'}
+          placeholder={loading ? tx('Loading models…') : tx('model id, e.g. qwen3:14b')}
           value={modelId}
           onChange={(e) => onChange({ providerId, modelId: e.target.value })}
         />

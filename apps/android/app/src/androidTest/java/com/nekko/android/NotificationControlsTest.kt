@@ -47,7 +47,7 @@ class NotificationControlsTest {
     private val device = InstrumentationRegistry.getArguments().getString("nekkoDevice") ?: Build.MODEL.replace(' ', '_')
     private val manager get() = app.getSystemService(NotificationManager::class.java)
     /** The chats' notifications (not the group summary Android adds on its own). */
-    private fun chatTags() = manager.activeNotifications.mapNotNull { it.tag }.filter { it.startsWith("chat:") }.toSet()
+    private fun chatTags() = manager.activeNotifications.mapNotNull { it.tag }.filter { it.startsWith("chat:") || it == Notices.TAG_ENDED }.toSet()
 
     @Before fun allow() {
         if (Build.VERSION.SDK_INT >= 33) {
@@ -81,7 +81,7 @@ class NotificationControlsTest {
         notices.post(EventNotice.of("s1", PhoneEvent.APPROVAL, "Deploy", "Studio Mac", hideContent = false, callId = "call-1"))
         notices.post(EventNotice.of("s2", PhoneEvent.FINISHED, "Notes", "Studio Mac", hideContent = false))
         Thread.sleep(500)
-        assertEquals(setOf(EventNotice.tag("s1"), EventNotice.tag("s2")), chatTags())
+        assertEquals(setOf(EventNotice.tag("s1"), Notices.TAG_ENDED), chatTags())
 
         // A tag nobody has, and the finished chat's: nothing goes.
         notices.dismissNeedsYou(E2E.activityTag("other"))
@@ -92,7 +92,31 @@ class NotificationControlsTest {
         notices.dismissNeedsYou(E2E.activityTag("s1"))
         Thread.sleep(500)
         val left = chatTags()
-        assertTrue("$left", EventNotice.tag("s1") !in left && EventNotice.tag("s2") in left)
+        assertTrue("$left", EventNotice.tag("s1") !in left && Notices.TAG_ENDED in left)
+        manager.cancelAll()
+    }
+
+    @Test fun finishedChatsShareOneNotificationThatCountsThem() {
+        val notices = app.connection.notices
+        notices.clearEnded()
+        fun end(id: String, event: PhoneEvent = PhoneEvent.FINISHED) = notices.post(EventNotice.of(id, event, "Chat $id", "Studio Mac", hideContent = false))
+        fun shown() = manager.activeNotifications.filter { it.tag == Notices.TAG_ENDED }.map { it.notification.extras.getCharSequence("android.title").toString() }
+        end("a")
+        Thread.sleep(500)
+        assertEquals(listOf(app.getString(R.string.chat_notice_reply_ready)), shown())
+        repeat(7) { end("b$it") }
+        end("a")
+        end("c", PhoneEvent.FAILED)
+        Thread.sleep(1_000)
+        assertEquals(listOf(app.getString(R.string.chat_notice_ended_both, 8, 1)), shown())
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("cmd statusbar expand-notifications").close()
+        Thread.sleep(1_500)
+        shot("3-finished-chats")
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("cmd statusbar collapse").close()
+        notices.clearEnded()
+        end("d")
+        Thread.sleep(500)
+        assertEquals("opening the app starts the count again", listOf(app.getString(R.string.chat_notice_reply_ready)), shown())
         manager.cancelAll()
     }
 

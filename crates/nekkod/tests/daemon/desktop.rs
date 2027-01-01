@@ -202,7 +202,8 @@ async fn serves_the_local_api_server_and_its_link_with_no_backend() {
     assert_eq!((s, body["error"].as_str()), (400, Some("body is not JSON")));
     let (s, settings) = call(port, "settings:get", json!([]), API_TOKEN).await;
     assert_eq!(s, 200);
-    assert_eq!(settings["apiServer"]["token"], API_TOKEN);
+    // A token opens one profile, and the server's tokens open profiles: never read back here.
+    assert!(settings.get("apiServer").is_none(), "{settings}");
     // What only the window answers is not reachable from here, worded as the TS dispatcher worded it.
     let (s, body) = call(port, "apiServer:newToken", json!([]), API_TOKEN).await;
     assert_eq!((s, body["error"].as_str()), (500, Some("Unknown channel: apiServer:newToken")));
@@ -252,6 +253,22 @@ async fn serves_the_local_api_server_and_its_link_with_no_backend() {
     }
     assert_eq!(channels.into_iter().collect::<Vec<_>>(), vec!["agent:event".to_string()]);
     assert!(text.contains("hello from the cli"), "{text}");
+
+    // With step-up on, what the app would ask a security key for is refused to
+    // a token: nobody is there to confirm. Everything else still answers.
+    let provider = json!([{ "id": "p1", "kind": "openai-compat", "label": "Renamed", "enabled": true, "baseUrl": format!("http://127.0.0.1:{}/v1", model.port) }]);
+    let (s, body) = call(port, "providers:save", provider.clone(), API_TOKEN).await;
+    assert_eq!(s, 200, "{body}");
+    let security = desk.data.join("security.json");
+    let step_up = json!({ "version": 1, "enabled": true, "credentials": [], "totp": { "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "addedAt": 1 } });
+    std::fs::write(&security, step_up.to_string()).unwrap();
+    for (channel, args) in [("providers:save", provider), ("providers:remove", json!(["p1"]))] {
+        let (s, body) = call(port, channel, args, API_TOKEN).await;
+        let error = body["error"].as_str().unwrap_or_default();
+        assert!(s == 500 && error.contains("can only be done in the app"), "{channel}: {s} {body}");
+    }
+    assert_eq!(call(port, "settings:get", json!([]), API_TOKEN).await.0, 200);
+    std::fs::remove_file(&security).unwrap();
 
     // An MCP entry written with no target points at this server (`integrations:target`).
     let (_, target) = post(d.port, "integrations:target", json!([]), Some(TOKEN)).await;
@@ -435,6 +452,8 @@ async fn the_host_boot_work_runs_here_and_the_relay_and_listing_report_their_sta
     let (_, asked) = post(d.port, "session:get", json!(["s_asked"]), Some(TOKEN)).await;
     assert!(asked.get("activeRun").is_none(), "{asked}");
     assert_eq!(asked["messages"].as_array().unwrap().len(), 1, "a user message last gets no note");
+    let failure = json!({ "message": "This reply was interrupted before it finished.", "afterMessageId": "m1" });
+    assert_eq!(asked["turnFailure"], failure, "what offers Continue when nothing was written");
 
     // The model server's provider entry exists from the first launch.
     until("the engine provider", Duration::from_secs(10), || async {
@@ -550,5 +569,102 @@ async fn a_daemon_on_the_default_data_dir_publishes_the_cli_link_without_nekko_d
         .await
         .unwrap();
     assert_eq!(link["pid"], d.child.id());
+    quit(d);
+}
+
+/// A token opens one profile (spec/platform/profiles.md, "Enforcement" 7): the
+/// server's own token (the CLI link's) the first profile, a token minted for a
+/// profile that one. It cannot name another profile, reach another profile's
+/// chat, or read the tokens that would.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_token_opens_its_own_profile_only() {
+    let desk = Desk::new("api-profiles");
+    for (id, profile) in [("s_mk1_home", "p_home"), ("s_mk1_work", "p_work")] {
+        let chat =
+            json!({ "id": id, "title": id, "profileId": profile, "messages": [], "createdAt": 1, "updatedAt": 1 });
+        std::fs::write(desk.data.join(format!("sessions/{id}.json")), chat.to_string()).unwrap();
+    }
+    let port = free_port();
+    desk.settings(json!({
+        "experimental": { "profiles": true },
+        "profiles": [
+            { "id": "p_home", "name": "Home", "color": 0, "icon": { "kind": "cat", "id": "c1" }, "createdAt": 1 },
+            { "id": "p_work", "name": "Work", "color": 1, "icon": { "kind": "cat", "id": "c2" }, "createdAt": 2 },
+        ],
+        "activeProfileId": "p_work",
+        "apiServer": { "port": port, "token": API_TOKEN },
+    }));
+    let d = desk.start(&[]);
+    until("the API server listening", Duration::from_secs(15), || async {
+        let s = post(d.port, "apiServer:status", json!([]), Some(TOKEN)).await;
+        (s.1["running"] == true).then_some(())
+    })
+    .await;
+    let ids = |list: &Value| -> Vec<String> {
+        list.as_array().into_iter().flatten().filter_map(|c| c["id"].as_str().map(str::to_string)).collect()
+    };
+
+    // The server's own token: the first profile, whichever is active.
+    let (_, home) = call(port, "sessions:summaries", json!([]), API_TOKEN).await;
+    assert_eq!(ids(&home), vec!["s_mk1_home"], "{home}");
+
+    // Same channel and default title, different authenticated origins. Neither
+    // client can choose its own origin, and the unmarked legacy chat stays.
+    let (s, run) = call(port, "session:create", json!([null, {}, false]), API_TOKEN).await;
+    assert_eq!(s, 200, "{run}");
+    let (s, personal) = post(d.port, "session:create", json!([null, {"profileId": "p_home"}, true]), Some(TOKEN)).await;
+    assert_eq!(s, 200, "{personal}");
+    for channel in ["sessions:list", "sessions:summaries"] {
+        let (_, app) = post(d.port, channel, json!([]), Some(TOKEN)).await;
+        let app = ids(&app);
+        assert!(app.iter().any(|id| id == &personal["id"]), "{app:?}");
+        assert!(app.iter().any(|id| id == "s_mk1_home"));
+        assert!(!app.iter().any(|id| id == &run["id"]));
+        let (_, api) = call(port, channel, json!([]), API_TOKEN).await;
+        assert!(ids(&api).iter().any(|id| id == &run["id"]), "{api}");
+    }
+    let (_, saved) = call(port, "session:get", json!([run["id"]]), API_TOKEN).await;
+    assert_eq!(saved["apiCreated"], true);
+
+    // A token minted for Work opens Work.
+    let (_, status) = post(d.port, "apiServer:newToken", json!([{ "profileId": "p_work" }]), Some(TOKEN)).await;
+    let minted = status["settings"]["profileTokens"][0].clone();
+    assert_eq!(minted["id"], "p_work", "{status}");
+    let work = minted["token"].as_str().unwrap().to_string();
+    assert_eq!(work.len(), 32);
+    assert!(!desk.saved().to_string().contains(&work), "the token is in the keystore");
+    let (s, listed) = call(port, "sessions:summaries", json!([]), &work).await;
+    assert_eq!(s, 200, "{listed}");
+    assert_eq!(ids(&listed), vec!["s_mk1_work"]);
+    let (_, theirs) = call(port, "session:get", json!(["s_mk1_home"]), &work).await;
+    assert_eq!(theirs["error"], "Session not found");
+    let (_, settings) = call(port, "settings:get", json!([]), &work).await;
+    assert!(settings.get("apiServer").is_none() && settings.get("apiTokens").is_none(), "{settings}");
+    assert_eq!(settings["profiles"].as_array().unwrap().len(), 1, "{settings}");
+    let (_, refused) = call(port, "remote:pairing", json!([]), &work).await;
+    assert!(refused["error"].as_str().unwrap().contains("only available in the app"), "{refused}");
+
+    // Naming its own profile is fine; another is refused, without saying whose it is.
+    let named = |token: String, profile: &'static str| async move {
+        let res = reqwest::Client::new()
+            .post(format!("http://127.0.0.1:{port}/api/sessions:summaries"))
+            .bearer_auth(token)
+            .header("x-nekko-profile", profile)
+            .json(&json!({ "args": [] }))
+            .send()
+            .await
+            .unwrap();
+        (res.status().as_u16(), res.json::<Value>().await.unwrap_or(Value::Null))
+    };
+    assert_eq!(named(work.clone(), "Work").await.0, 200);
+    let (s, body) = named(work.clone(), "Home").await;
+    assert_eq!((s, body["error"].as_str()), (403, Some("This token cannot open that profile.")));
+
+    // Taken back: the token opens nothing.
+    post(d.port, "apiServer:revokeToken", json!([{ "profileId": "p_work" }]), Some(TOKEN)).await;
+    let (s, _) = call(port, "sessions:summaries", json!([]), &work).await;
+    assert_eq!(s, 401);
+    let (_, refused) = post(d.port, "apiServer:newToken", json!([{ "profileId": "p_gone" }]), Some(TOKEN)).await;
+    assert!(refused["error"].is_string(), "{refused}");
     quit(d);
 }

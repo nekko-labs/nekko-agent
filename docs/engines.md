@@ -1,10 +1,10 @@
 # Engines
 
-An engine (Nekko Agent also calls it a runtime) is the program that actually runs a local model. Nekko Agent manages four engines for text models. You install each from **Models › Local model server › Engines**: an engine you do not have shows a download mark beside its size. Select it and Nekko Agent asks first, showing how much disk space it takes and what it downloads with it (AirLLM brings Python and PyTorch, for example). Nothing is downloaded until you press Install.
+An engine (Nekko Agent also calls it a runtime) is the program that actually runs a local model. Nekko Agent manages several engines for text models. You install each from **Models › Local model server › Engines**: an engine you do not have shows a download mark beside its size. Select it and Nekko Agent asks first, showing how much disk space it takes and what it downloads with it (AirLLM brings Python and PyTorch, for example). Nothing is downloaded until you press Install.
 
 A drafter is a small companion model that works alongside the main one to speed up replies. The model's **Ways to run** section shows which drafters Nekko has tested and measured. See [Drafters](drafters.md) for the full explanation.
 
-**The engine follows the file.** A GGUF file runs in llama.cpp (or in flyx, once you choose it on an NVIDIA card), an MLX folder in MLX-LM, and an original Hugging Face checkpoint (safetensors) in AirLLM. A model's **Load settings** start with an **Engine** row that shows which engine will run it. The other engines are listed there with the kind of file each one needs. The info icon beside each engine opens the comparison below.
+**The engine follows the file.** A GGUF file runs in llama.cpp (or in flyx or Bloomery, once you install one on an NVIDIA card), an MLX folder in MLX-LM, and an original Hugging Face checkpoint (safetensors) in AirLLM. A model's **Load settings** start with an **Engine** row that shows which engine will run it. The other engines are listed there with the kind of file each one needs. The info icon beside each engine opens the comparison below.
 
 Servers you already run (Ollama, LM Studio, vLLM) are not managed engines. Nekko Agent connects to them instead. See [Running models locally](local-models.md#servers-you-already-run).
 
@@ -43,6 +43,16 @@ Servers you already run (Ollama, LM Studio, vLLM) are not managed engines. Nekko
 **Drafting.** With nothing asked for, flyx runs its own default: the GGUF's built-in multi-token-prediction layer plus prompt lookup. Nekko attaches a separate drafter only when the load asks for one, either through a run option or by choosing a draft model, and only when it was made for that model. See [Use DSpine with Qwen3.8-27B](local-models.md#use-dspine-with-qwen38-27b). A drafter made for a different model is refused with the reason, and nothing is loaded.
 
 **Tradeoffs.** It is newer and far less tested than llama.cpp. It runs NVIDIA cards on Windows and Linux only.
+
+## Bloomery
+
+**How it works in Nekko Agent.** Bloomery (MIT, `midagedev/bloomery` v0.4.6) is an inference server for mixture-of-experts models that are bigger than your graphics card. It keeps the model's shared layers and its most-used experts on the card, the rest in RAM (and on a fast NVMe drive when RAM runs out), and moves experts onto the card as it sees which ones a conversation uses. Nekko Agent downloads the release built for your card (RTX 50 series, RTX 30 and 40 series, or the DGX Spark), checks its SHA-256, keeps only the server (about 100 to 130 MB) and starts one Bloomery server per loaded model. It needs an RTX 30 series card or newer and NVIDIA driver 580 or newer, on Windows or Linux.
+
+**What it runs.** GGUF files of the families Bloomery serves, among them Qwen3, Qwen3.6, Qwen3.8 and Qwen4, DeepSeek-V4.1-Flash, GLM-5.3-Flash, MiniMax-M3, Nemotron, Inkling 2, Kimi K3 and Mistral Large 4 (its own [support table](https://github.com/midagedev/bloomery/blob/v0.4.6/docs/support.md) is the full list). Nekko Agent does not keep a list: Bloomery reads the file and refuses one it does not serve in under a second, and Nekko Agent then loads that model on llama.cpp, says so in the log, and sends it straight to llama.cpp next time.
+
+**When a model loads on it.** Install it under **Models › Local model server › Engines**. If you never choose, the fastest installed engine is in use: Bloomery is placed after flyx and ahead of llama.cpp. Press **Use** on any engine to choose it instead, or pick Bloomery in one model's **Engine** row. Nekko Agent always tells it the context to hold (the one you chose, or the model's own up to 65,536 tokens).
+
+**Tradeoffs.** It is new (version 0.4) and far less tested than llama.cpp, and its Windows build is a preview by its authors' own account. LoRA adapters and separate draft models are not passed to it: it drafts with the file's own multi-token-prediction layer or prompt lookup. On a Mac, Bloomery's own Metal server is not started by Nekko Agent yet.
 
 ## AirLLM
 

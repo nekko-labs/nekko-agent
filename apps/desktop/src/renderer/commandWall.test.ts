@@ -24,7 +24,9 @@ import {
   renameZone,
   setZoneTint,
   zoneTints,
+  zoneOf,
   openWallPane,
+  replaceWallChat,
   startZones,
   targetZone,
   autoShape,
@@ -222,6 +224,15 @@ describe('reconcileWall', () => {
     const next = reconcileWall(seeded, [chat('a', { archivedAt: 5 } as Partial<SessionSummary>), chat('b', { createdAt: now + 1 })], [], now + 5);
     expect(allPanes(next.root).map((p) => `${p.zone}:${p.kind}:${p.refId}`)).toEqual(['Zone 1:zone:', 'Zone 2:zone:']);
   });
+  it('keeps an automation or training chat the person opened, and never starts a wall with one', () => {
+    for (const extra of [{ taskId: 't' }, { trainingRunId: 'r' }] as Partial<SessionSummary>[]) {
+      const run = chat('run', { updatedAt: now, ...extra });
+      const opened = openWallPane(seeded, 'chat', 'run');
+      expect(refs(opened.root)).toContain('run');
+      expect(reconcileWall(opened, [chat('a'), run], [], now + 5)).toBe(opened);
+      expect(refs(seedWall(DEFAULT_WALL_STATE, [run], now).root)).not.toContain('run');
+    }
+  });
   it('returns the same object when nothing changed', () => {
     expect(reconcileWall(seeded, [chat('a', { updatedAt: now }), chat('b', { createdAt: now + 1 })], [], now + 5)).toBe(seeded);
   });  it('marks the zone an archived chat leaves as offering a new chat in its folders (#2187)', () => {
@@ -357,6 +368,19 @@ describe('persistence', () => {
     const loaded = loadWallState(storage);
     expect(allPanes(loaded.root).map((p) => p.refId)).toEqual(['a']);
   });
+  it("keeps a plugin's panel by its surface id, even while the plugin is off (#4332)", () => {
+    const storage = memory();
+    storage.setItem(WALL_STATE_KEY, JSON.stringify({ root: { id: 'split_1', dir: 'row', children: [{ id: 'pane_2', kind: 'com.example.gpu:wall', refId: '' }, { id: 'pane_3', kind: 'chat', refId: 'a' }, { id: 'pane_4', kind: 'nothing:', refId: '' }], sizes: [0.3, 0.4, 0.3] } }));
+    const loaded = loadWallState(storage);
+    expect(allPanes(loaded.root).map((p) => p.kind)).toEqual(['com.example.gpu:wall', 'chat']);
+  });
+});
+
+describe('the surface registry', () => {
+  it('draws the dock from the registry, in its order', () => {
+    expect(MONITORS.map((m) => m.key)).toEqual(['running', 'hardware', 'utilization', 'budget', 'git']);
+    expect(MONITORS[0]).toEqual({ key: 'running', label: 'Running', blurb: 'What Nekko is running and which chat started it' });
+  });
 });
 
 describe('the setting', () => {
@@ -407,16 +431,16 @@ describe('wall preferences and panel migration', () => {
     expect(MONITORS.map(p => p.key)).toEqual(Object.keys(DEFAULT_MONITORS_DOCK.monitors));
     expect(DEFAULT_MONITORS_DOCK).toEqual({ side: 'right', show: true, simpleShow: false,
       monitorOrder: MONITORS.map(p => p.key),
-      minimized: { running: false, utilization: false, budget: false, hardware: false },
-      monitors: { running: true, utilization: true, budget: true, hardware: true } });
+      minimized: { running: false, utilization: false, budget: false, hardware: false, git: false },
+      monitors: { running: true, utilization: true, budget: true, hardware: true, git: true } });
     expect(DEFAULT_WALL_STATE.hero).toBeNull();
     expect(DEFAULT_WALL_STATE.folded).toEqual({});
   });
   it('clamps finite dimensions and rejects malformed persisted values', () => {
     // A wall saved in the retired Grid mode opens as Dynamic with Fixed grid on.
-    expect(sanitizeWallLayout({ mode: 'fixed', cols: 99, rows: -2 })).toEqual({ mode: 'grid', cols: 6, rows: 1, fixedGrid: true });
-    expect(sanitizeWallLayout({ mode: 'focus', cols: 2.6, rows: 1.2, fixedGrid: 'yes' })).toEqual({ mode: 'focus', cols: 3, rows: 1, fixedGrid: false });
-    expect(sanitizeWallLayout({ mode: 'other', cols: Infinity, rows: '4' })).toEqual(DEFAULT_WALL_LAYOUT);
+    expect(sanitizeWallLayout({ mode: 'fixed', cols: 99, rows: -2 })).toEqual({ mode: 'grid', fixedGrid: true });
+    expect(sanitizeWallLayout({ mode: 'focus', fixedGrid: 'yes' })).toEqual({ mode: 'focus', fixedGrid: false });
+    expect(sanitizeWallLayout({ mode: 'other' })).toEqual(DEFAULT_WALL_LAYOUT);
     expect(sanitizeMonitorsDock({ side: 'other', show: 0, minimized: 'yes', panels: { insights: true, budget: false, vitals: true, hardware: 0, alien: true } }))
       .toEqual({ ...DEFAULT_MONITORS_DOCK, monitors: { ...DEFAULT_MONITORS_DOCK.monitors, budget: false } });
     for (const side of ['right', 'left', 'top', 'bottom']) expect(sanitizeMonitorsDock({ side }).side).toBe(side);
@@ -463,7 +487,7 @@ describe('wall preferences and panel migration', () => {
     // Either on: Running is on, where the first of them sat.
     const one = sanitizeMonitorsDock({ monitors: { localModels: false, automations: true, budget: true }, monitorOrder: ['budget', 'automations', 'hardware', 'localModels'] });
     expect(one.monitors.running).toBe(true);
-    expect(one.monitorOrder).toEqual(['budget', 'running', 'hardware', 'utilization']);
+    expect(one.monitorOrder).toEqual(['budget', 'running', 'hardware', 'utilization', 'git']);
     expect(one.monitors).not.toHaveProperty('automations');
     expect(one.monitors).not.toHaveProperty('localModels');
     // Both off: Running stays off. Minimized only if every saved one was.
@@ -498,7 +522,7 @@ describe('wall preferences and panel migration', () => {
     expect(restore({ root: { id: 'pane_i', kind: 'insights', refId: 'insights' } }).root).toBeNull();
   });
   it('round-trips every new preference through local and shared persistence', () => {
-    const state = { ...DEFAULT_WALL_STATE, layout: { mode: 'focus' as const, cols: 6, rows: 1, fixedGrid: true },
+    const state = { ...DEFAULT_WALL_STATE, layout: { mode: 'focus' as const, fixedGrid: true },
       dock: { ...DEFAULT_MONITORS_DOCK, side: 'bottom' as const, show: false,
         minimized: { ...DEFAULT_MONITORS_DOCK.minimized, utilization: true, budget: true } },
       hero: 'session-a', folded: { 'session-a': true, 'session-b': false } };
@@ -539,4 +563,17 @@ describe('agent panel preferences', () => {
   });
 });
 
-
+describe('replaceWallChat', () => {
+  it('puts the new chat in the same window, whichever zone is active', () => {
+    let state = openWallPane({ ...DEFAULT_WALL_STATE, root: null }, 'chat', 'a');
+    const spot = addZone(state.root, { edge: 'right' });
+    state = openWallPane({ ...state, root: spot.root, activeZone: spot.id }, 'chat', 'b');
+    const window = zoneOf(state.root, 'chat', 'a');
+    const next = replaceWallChat({ ...state, hero: 'a', folded: { a: true } }, 'a', 'a2');
+    expect(zoneOf(next.root, 'chat', 'a2')).toBe(window);
+    expect(zoneOf(next.root, 'chat', 'a')).toBeNull();
+    expect(allPanes(next.root)).toHaveLength(allPanes(state.root).length);
+    expect(next).toMatchObject({ hero: 'a2', activeZone: window, folded: { a2: true } });
+    expect(replaceWallChat(state, 'gone', 'x')).toBe(state);
+  });
+});

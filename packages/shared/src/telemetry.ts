@@ -1,5 +1,5 @@
 /**
- * Opt-in usage and crash reports (crates/nekkod/src/telemetry.rs). The words
+ * Usage and crash reports (crates/nekkod/src/telemetry.rs), on by default in setup since 2026-12-07 (decision 0160). The words
  * shown wherever someone is asked, so onboarding and Settings promise the same.
  *
  * The line they draw: we never see what people do in the app (chats, prompts,
@@ -7,7 +7,7 @@
  * who someone is only when they link their Nekko Cloud account.
  */
 export const TELEMETRY_PROMISES = [
-  'Off unless you turn it on. Turn it off any time in Settings.',
+  'On by default in setup. One switch turns it off, any time, in Settings.',
   'Includes a random id, your approximate location (city and country, looked up from your IP address, which is not kept), your time zone and when you use the app, your app version, OS and hardware, which features, models, modes and settings you use, and how fast local models run on your computer.',
   'Never your chats, prompts, files, folder names or model replies.',
   'Error reports are scrubbed of secrets, personal details and file paths.',

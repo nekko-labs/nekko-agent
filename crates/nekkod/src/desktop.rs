@@ -18,16 +18,17 @@ use crate::cli_install::{self, AppPaths};
 use crate::config::NativeConfig;
 use crate::local_relay::LocalRelay;
 use crate::mdns::NetworkVisibility;
+use crate::network_ask::{self, NetworkAsk};
 use crate::routes::Ctx;
 use crate::webhook_listener::WebhookListener;
 use serde_json::{Map, Value, json};
-use std::path::Path;
 use std::sync::Arc;
 
 pub const CHANNELS: &[&str] = &[
     "apiServer:status",
     "apiServer:save",
     "apiServer:newToken",
+    "apiServer:revokeToken",
     "cli:installStatus",
     "cli:install",
     // Internal: how an MCP entry written now should reach this app (small_services.rs).
@@ -39,6 +40,8 @@ pub const CHANNELS: &[&str] = &[
     "networkVisibility:status",
     "networkVisibility:start",
     "networkVisibility:stop",
+    "networkAsk:status",
+    "networkAsk:answer",
 ];
 
 pub struct Desktop {
@@ -50,28 +53,61 @@ pub struct Desktop {
     relay: Arc<LocalRelay>,
     visibility: Arc<NetworkVisibility>,
     webhooks: Arc<WebhookListener>,
+    ask: Arc<NetworkAsk>,
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())
 }
 
-/// The saved server settings with the defaults filled in.
+/// The saved server settings with the defaults filled in, and the tokens
+/// minted for one profile each (`apiTokens`) as `profileTokens`.
 async fn api_settings(ctx: &Ctx) -> Value {
-    api_server::with_defaults(crate::settings::current(ctx).await.get("apiServer"))
+    let all = crate::settings::current(ctx).await;
+    let mut s = api_server::with_defaults(all.get("apiServer"));
+    s["profileTokens"] = all.get("apiTokens").filter(|t| t.is_array()).cloned().unwrap_or_else(|| json!([]));
+    s
 }
 
-async fn save_api(ctx: &Ctx, next: Value) -> Result<(), String> {
+async fn save_api(ctx: &Ctx, mut next: Value) -> Result<(), String> {
+    if let Some(obj) = next.as_object_mut() {
+        obj.remove("profileTokens");
+    }
     crate::settings::update(ctx, json!({ "apiServer": next })).await.map(|_| ())
 }
 
+/// `apiServer:newToken({ profileId })` and `apiServer:revokeToken({ profileId })`:
+/// mint (or replace) the token that opens one profile, or take it back.
+async fn save_profile_token(ctx: &Ctx, profile: &str, mint: bool) -> Result<(), String> {
+    if !ctx.profiles.ids().iter().any(|p| p == profile) {
+        return Err("No such profile.".into());
+    }
+    let all = crate::settings::current(ctx).await;
+    let mut list: Vec<Value> = all.get("apiTokens").and_then(Value::as_array).cloned().unwrap_or_default();
+    list.retain(|t| t.get("id").and_then(Value::as_str) != Some(profile));
+    if mint {
+        list.push(json!({ "id": profile, "token": api_server::new_token(), "createdAt": nekko_js::now_ms() }));
+    }
+    crate::settings::update(ctx, json!({ "apiTokens": list })).await.map(|_| ())
+}
+
+/// The `profileId` a token channel names, if any.
+fn named_profile(args: &[Value]) -> Option<&str> {
+    args.first().and_then(|o| o.get("profileId")).and_then(Value::as_str).filter(|p| !p.is_empty())
+}
+
 impl Desktop {
+    pub(crate) fn local_relay(&self) -> &LocalRelay {
+        &self.relay
+    }
+
     /// The network advert, which also names an open pairing lobby.
     pub fn visibility(&self) -> &Arc<NetworkVisibility> {
         &self.visibility
     }
 
-    pub fn new(native: &NativeConfig, data_dir: &Path) -> Arc<Self> {
+    pub fn new(native: &NativeConfig, machine: &crate::profiles::MachineDir) -> Arc<Self> {
+        let data_dir = machine.dir();
         let app = AppPaths {
             is_packaged: native.is_packaged,
             exe: native.exe_path.clone(),
@@ -80,12 +116,12 @@ impl Desktop {
             user_data: native.user_data.clone().unwrap_or_else(|| data_dir.to_string_lossy().into_owned()),
         };
         let relay_command = native.relay_entry.clone().filter(|_| !app.exe.is_empty()).map(|e| (app.exe.clone(), e));
-        let relay = LocalRelay::new(data_dir.join("local-relay.json"), relay_command);
+        let relay = LocalRelay::new(machine.join("local-relay.json"), relay_command);
         // Mentions the local relay while it runs.
         let visibility = {
             let relay = Arc::downgrade(&relay);
             NetworkVisibility::new(
-                data_dir.join("network-visibility.json"),
+                machine.join("network-visibility.json"),
                 Arc::new(move || relay.upgrade().and_then(|r| r.running_at())),
             )
         };
@@ -96,7 +132,8 @@ impl Desktop {
                 data_dir.display()
             ));
         }
-        Arc::new(Self { app, link_dir, api: ApiServer::default(), relay, visibility, webhooks: Arc::default() })
+        let ask = NetworkAsk::for_this_computer(machine.join(network_ask::FILE), app.exe.clone());
+        Arc::new(Self { app, link_dir, api: ApiServer::default(), relay, visibility, webhooks: Arc::default(), ask })
     }
 
     /// Startup, in the old desktop backend's order: the webhook listener; the local API
@@ -106,6 +143,10 @@ impl Desktop {
     /// network listing, back on if they were switched on.
     pub async fn start(self: &Arc<Self>, ctx: &Ctx) {
         self.webhooks.manage(ctx.clone());
+        let (ask, hub) = (self.ask.clone(), ctx.hub.clone());
+        nekko_net::ask::on_change(move || {
+            hub.publish(network_ask::EVENT, ask.status(), false);
+        });
         // "Start Server on Nekko Launch" off: the server stays down for this
         // launch, written as `enabled: false` so every reader agrees.
         let s = api_settings(ctx).await;
@@ -219,9 +260,18 @@ impl Desktop {
                 self.after_change(ctx).await
             }
             "apiServer:newToken" => {
+                if let Some(profile) = named_profile(args) {
+                    save_profile_token(ctx, profile, true).await?;
+                    return self.after_change(ctx).await;
+                }
                 let mut next = api_settings(ctx).await;
                 next["token"] = json!(api_server::new_token());
                 save_api(ctx, next).await?;
+                self.after_change(ctx).await
+            }
+            "apiServer:revokeToken" => {
+                let profile = named_profile(args).ok_or("apiServer:revokeToken: a profileId")?;
+                save_profile_token(ctx, profile, false).await?;
                 self.after_change(ctx).await
             }
             "cli:installStatus" => {
@@ -244,6 +294,20 @@ impl Desktop {
             "networkVisibility:status" => Ok(self.visibility.status()),
             "networkVisibility:start" => Ok(self.visibility.start().await),
             "networkVisibility:stop" => Ok(self.visibility.stop().await),
+            "networkAsk:status" => Ok(self.ask.status()),
+            "networkAsk:answer" => {
+                if args.first() == Some(&Value::Bool(true)) {
+                    let opened = self.ask.go_on();
+                    self.connections_changed(ctx).await;
+                    if opened.iter().any(|id| id == "model-server-lan") && ctx.server.model.is_running() {
+                        ctx.server.model.reconfigure().await;
+                    }
+                } else {
+                    self.ask.later();
+                }
+                ctx.hub.publish(network_ask::EVENT, self.ask.status(), false);
+                Ok(self.ask.status())
+            }
             other => Err(format!("{other} is not a desktop channel")),
         }
     }

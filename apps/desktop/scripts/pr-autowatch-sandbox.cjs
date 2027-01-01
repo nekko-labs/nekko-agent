@@ -4,18 +4,15 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through chat-search-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Launch through chat-search-integration.cjs');
 const dir = path.join(out, process.env.NEKKO_TEST_REVISION ? 'before' : 'after');
 fs.rmSync(dir, { recursive: true, force: true });
 fs.mkdirSync(dir, { recursive: true });
-app.setPath('userData', path.join(dir, 'profile'));
-app.setPath('sessionData', path.join(dir, 'profile'));
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+useProfile(app, dir, { sessionData: true });
 
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((request, done) => done({ cancel: !/^(file:|data:|blob:)/.test(request.url) }));
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, done) => done(false));
+  isolate(session);
   const left = Math.min(...screen.getAllDisplays().map(d => d.bounds.x));
   const win = new BrowserWindow({
     width: 700, height: 560, useContentSize: true, show: false, focusable: false, skipTaskbar: true,
@@ -37,7 +34,7 @@ app.whenReady().then(async () => {
     const chip = await run('document.querySelector("[data-active-watch-chips]")?.textContent || ""');
     const settings = await run('document.querySelector("[data-pr-settings]")?.textContent || ""');
     check('chip says it watches until merge-ready', /Watching until merge-ready/.test(chip));
-    check('chip explains why and how to stop it', /Nekko started this watcher/.test(chip) && /Settings › Tools, click Show advanced settings/.test(chip));
+    check('chip explains why and how to stop it', /Nekko started this watcher/.test(chip) && /Settings › Git › Issues and pull requests/.test(chip));
     check('Settings has the toggle, on by default', /Watch each PR until it is merge-ready/.test(settings)
       && await run('document.querySelector("input[aria-label=\\"Watch each PR until it is merge-ready\\"]")?.checked === true'));
     fs.writeFileSync(path.join(dir, 'pr-autowatch.png'), (await win.capturePage(undefined, { stayHidden: true, stayAwake: false })).toPNG());

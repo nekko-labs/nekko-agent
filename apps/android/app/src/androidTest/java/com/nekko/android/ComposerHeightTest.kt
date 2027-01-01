@@ -66,14 +66,14 @@ class ComposerHeightTest {
     }
 
     /**
-     * Saves the whole composer and returns the message box's own height. Typing focuses the
-     * box, which brings up the formatting toolbar under it (#2450): that is not the box.
+     * Saves the whole composer and returns the message field's own height. Typing focuses the
+     * box, which swaps the formatting keys in for the mode line: that is not the message.
      */
     private fun shot(name: String): Int {
         compose.waitForIdle()
         val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
         val dir = File(ApplicationProvider.getApplicationContext<NekkoApp>().getExternalFilesDir(null), "evidence").apply { mkdirs() }
         File(dir, "$theme-$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        return compose.onNodeWithTag("composer.card").fetchSemanticsNode().size.height
+        return compose.onNode(hasContentDescription("Message")).fetchSemanticsNode().size.height
     }
 }

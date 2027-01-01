@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fleet_setup_title">Fleet</string>
+    <string name="fleet_setup_heading">すべてのコンピューターを活用</string>
+    <string name="fleet_setup_intro">Fleetは空いているコンピューターにチャットを送ります。</string>
+    <string name="fleet_setup_now">コンピューターで今すぐ設定</string>
+    <string name="fleet_setup_pick_title">どのコンピューターで設定しますか？</string>
+    <string name="fleet_setup_pick_text">Fleetの設定がその画面で開きます。</string>
+    <string name="fleet_setup_row_free">誰も使っていません</string>
+    <string name="fleet_setup_row_in_use">使用中。通知が届きます</string>
+    <string name="fleet_setup_row_away">未接続。使うにはスリープを解除してください</string>
+    <string name="fleet_setup_row_old">先にそのNekko Agentを更新してください</string>
+    <string name="fleet_setup_other">ここにないコンピューターを使う</string>
+    <string name="fleet_setup_open_title">%1$sで開きました</string>
+    <string name="fleet_setup_open_text">そのコンピューターで続けてください。</string>
+    <string name="fleet_setup_notice_title">%1$sに通知を送りました</string>
+    <string name="fleet_setup_notice_text">誰かが使っているかもしれないため、先に確認します。そのコンピューターで通知をクリックすると設定が開きます。</string>
+    <string name="fleet_setup_done">完了</string>
+    <string name="fleet_setup_again">もう一度開く</string>
+    <string name="fleet_setup_another">別のコンピューターを選ぶ</string>
+    <string name="fleet_setup_none_title">まずはコンピューターから</string>
+    <string name="fleet_setup_none_text">Fleetはコンピューター上で動きます。スマートフォンからは作業を送ります。</string>
+    <string name="fleet_setup_step_1">Mac、Windows PC、Linux PCのいずれかにNekko Agentをインストールします。</string>
+    <string name="fleet_setup_step_2">そこで同じアカウントにサインインするか、このスマートフォンとペアリングします。</string>
+    <string name="fleet_setup_step_3">そこでFleetを開き、「設定する」を選びます。</string>
+    <string name="fleet_setup_looking">コンピューターを探しています</string>
+    <string name="fleet_setup_share">ダウンロードリンクを共有</string>
+</resources>

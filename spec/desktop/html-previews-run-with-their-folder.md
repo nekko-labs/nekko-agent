@@ -7,7 +7,15 @@ area: desktop
 
 ## Intent
 
-Requested 2026-11-11: "when opening a design in the library, it doesn't load since it's html. We need to support a webserver for these." A design an agent writes is a page plus its own stylesheet, scripts, images and fonts. The preview drew only the page's text, with scripts off and nothing else allowed to load, so most designs opened as unstyled text. A preview should show the design as it would look in a browser, without giving the page the app, the user's sign-ins or the network. Decision: [0085](../../docs/decisions/0085-html-previews-are-served-with-their-folder.md).
+Requested 2026-11-11: "when opening a design in the library, it doesn't load since it's html. We need to support a webserver for these." A design an agent writes is a page plus its own stylesheet, scripts, images and fonts. The preview drew only the page's text, with scripts off and nothing else allowed to load, so most designs opened as unstyled text. A preview should show the design as it would look in a browser, without giving the page the app, the user's sign-ins or the network. Decision: [0085](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0085-html-previews-are-served-with-their-folder.md).
+
+## Interactive on open (implemented in the shared desktop and Local Web UI renderer, not released)
+
+A generated HTML page should work when opened, including when its chat runs on another computer. A glance at a card must not run that page.
+
+- A complete connected-computer output or generated board concept runs from its authorized HTML text alone. The host holds at most 5 MB per copy in the existing bounded preview registry. No path is resolved, no sibling is served, and no internet or editing switch is offered. The frame and response restrict scripts to inline code without an app origin. Closing, stopping and reloading release the old address, even when the host answers late.
+- Reload starts over offline. Preview options → Static preview removes the running frame, unlike pausing its animation. Open interactive preview starts it again. A missing, refusing or timed-out host explains why the preview is static. Never enable scripts directly on the static document.
+- Shared files and recognized attachments start static and require an explicit choice to run the copy. Incomplete remote copies are not run. Inline examples, cards, Library tile frames and hidden HTML thumbnail captures do not run page scripts. This does not change external website links, native phone viewers or the existing WebRTC limitation below.
 
 ## Behavior
 
@@ -27,11 +35,13 @@ Requested 2026-11-11: "when opening a design in the library, it doesn't load sin
 
 ## Privacy and boundaries
 
+An offline preview can't leave its own folder's pages, whether a script or a clicked link asks, since an address can carry data. On desktop the main process stops the navigation (`guardPreviewFrames`); in the Local Web UI the server frames the page inside one whose policy allows only the preview server's own address. A page allowed the internet may leave. `scripts/window-guards-evidence.cjs` checks this in Electron.
+
 The page reads nothing outside its folder and reaches no network until the user allows it for that preview. Its origin is opaque, so even on the Local Web UI's host it can't read the UI's cookies or session token. A Content-Security-Policy does not govern WebRTC, so a script could still open a peer connection while offline; what it could send is limited to its own folder. On a Local Web UI bound beyond loopback, the preview port is reachable on that network too, protected by the unguessable path.
 
 ## The design canvas's control script (2026-11-13)
 
-`[implemented, not yet released]` A page served for Library's design canvas (`serveHtmlPreview(path, { controls: true })`) gets one more inline script after the storage stand-in. It answers the frame directly above it, and nothing else, over `postMessage`: asked `probe`, `pause` or `play`, it replies with seven values (running or paused animations, media elements, `requestAnimationFrame` calls so far, whether it is paused, and the page's scroll width and height). Pausing pauses the document's animations and playing media and holds `requestAnimationFrame` callbacks; playing releases them. It reads no cookie, storage, location or content. A page served without `controls` (the file pane, chat cards) is unchanged. Details and the trust reasoning: [Library](library-and-first-visit-guide.md#designs-open-on-a-canvas-with-their-versions), [decision 0091](../../docs/decisions/0091-the-design-canvas-controls-a-served-design-over-postmessage.md).
+`[implemented, not yet released]` A page served for Library's design canvas (`serveHtmlPreview(path, { controls: true })`) gets one more inline script after the storage stand-in. It answers the frame directly above it, and nothing else, over `postMessage`: asked `probe`, `pause` or `play`, it replies with seven values (running or paused animations, media elements, `requestAnimationFrame` calls so far, whether it is paused, and the page's scroll width and height). Pausing pauses the document's animations and playing media and holds `requestAnimationFrame` callbacks; playing releases them. It reads no cookie, storage, location or content. A page served without `controls` (the file pane, chat cards) is unchanged. Details and the trust reasoning: [Library](library-and-first-visit-guide.md#designs-open-on-a-canvas-with-their-versions), [decision 0091](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0091-the-design-canvas-controls-a-served-design-over-postmessage.md).
 
 ## Edit text in a running page (2026-11-14, #2755)
 
@@ -44,7 +54,7 @@ Implemented, not yet released:
 - The change goes into the file's source as plain text in that element only (escaped, so typed `<` stays text), saved at once and kept as one undo step in **Source**. Formatting, attributes, scripts and the rest of the file are unchanged byte for byte. The page reloads once the save is on disk and stays in Edit text.
 - Text the file does not hold as plain text (written by the page's script, inside an element with other tags, or in an element written without its closing tag) is not changed: a note says to change it in Source.
 - The served page in the file pane now reloads when a save reaches the disk, not when the editor's text changes, so it never reloads an unsaved or half-written file.
-- How and why, and what it does not do: [decision 0099](../../docs/decisions/0101-library-edits-a-page-by-its-text-and-keeps-designs-view-only.md).
+- How and why, and what it does not do: [decision 0099](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0101-library-edits-a-page-by-its-text-and-keeps-designs-view-only.md).
 
 Boundaries: the editor script is a separate `edit` serve option (the canvas's control script is unchanged and never edits). It reads and writes text only and posts only to its own viewer; the app takes a change only from that frame and only while Edit text is on, as four bounded fields (tag, old text, which one, new text; up to 20,000 characters each). The hover and editing outlines are drawn inside the page with a fixed colour, since the page cannot see the app's theme.
 
@@ -70,3 +80,9 @@ Implemented 2026-11-11, not yet released.
 - Renderer: `ArtifactPreview.test.tsx` (served frame and toggle when the host can serve, scriptless otherwise; sandbox never has same-origin, popups or top navigation).
 - Full-App hidden, isolated Electron journey `apps/desktop/scripts/library-html-preview-sandbox.cjs` (19 checks): a design opened from Library loads its linked stylesheet, external and module scripts, folder image and storage; a remote image is blocked and no request leaves the machine; the origin is opaque and the app document unreachable; `.env` and another local port are refused; **Load from internet** re-serves, releases the old page and lets the `https` image request out; narrow window. The baseline run on the previous code reproduced the bug (stylesheet and image refused, scripts blocked).
 - Not verified: the packaged desktop app on macOS/Linux, a real Local Web UI session in a browser, light theme.
+
+## Always served (2026-12-07, Floop #4740)
+
+- The preview server marks a page as newest each time one of its files is fetched, so only pages nobody asks for fall off the 128-page end of the set.
+- Two host channels, answered by the desktop main process and the Local Web UI server and never by the engine: `htmlPreview:alive` (is this served page still served) and `htmlPreview:probe` (does a loopback address accept connections; loopback http(s) only, no credentials in the address, nothing sent). The renderer re-serves a page that is gone (chat card, design canvas, file pane preview) and shows a stopped dev server's state; see [live link previews](../chat/live-link-previews.md).
+- Tests: `packages/profile/src/html-preview.test.ts` (newest-first, probe refuses non-loopback), `apps/desktop/src/main/htmlPreview.test.ts` and `apps/local-web-ui/src/html-preview.test.ts` (the two channels), `ChatArtifacts.test.tsx` and `previewLiveness.test.ts` (fallback, phases, progress, the restart request).

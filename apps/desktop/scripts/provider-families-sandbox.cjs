@@ -2,18 +2,16 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Run through layout-evidence-integration.cjs');
+const { outputDir, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Run through layout-evidence-integration.cjs');
 const before = process.env.NEKKO_TEST_LABEL === 'before';
 const profile = path.join(out, 'profile');
 app.disableHardwareAcceleration(); // capturePage throws UnknownVizError on GPU-less hosts otherwise
 app.setPath('userData', profile);
 app.setPath('sessionData', profile);
 const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((r, done) => done({ cancel: !/^(file:|data:|blob:)/.test(r.url) }));
-  session.defaultSession.setPermissionRequestHandler((_c, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 860, height: 1100, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -12000, y: -12000, webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false } });
   const report = { checks: [], errors: [] };
   win.on('focus', () => report.errors.push('Unexpected window focus'));
@@ -55,10 +53,7 @@ app.whenReady().then(async () => {
       await sleep(800);
       await shot('models-acme-open-dark');
       await run('document.querySelector("[data-account-row=\\"acme\\"] button[aria-expanded]").click()');
-      await run('document.querySelector("[data-add-login-account]").click()');
-      await sleep(1500);
-      check('another account on the login signs in and is checked', await run('document.querySelector("[data-add-login-verdict=\\"ok\\"]")?.innerText.includes("Globex · Enterprise")'));
-      await shot('models-add-account-dark');
+      check('one way to add a Claude account', await run('[...document.querySelectorAll("[data-provider-family=\\"claude\\"] button")].filter((b) => b.textContent.trim().startsWith("+")).length === 1'));
     }
   } catch (e) {
     report.errors.push(String((e && e.stack) || e));

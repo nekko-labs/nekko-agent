@@ -6,7 +6,11 @@
 //   status [lang]            {"supported", "installed", "locale", "reason"?}
 //   install [lang]           downloads the locale's assets  -> {"installed": true, "locale"}
 //   uninstall [lang]         releases the locale            -> {"installed": false, "locale"}
-//   transcribe <wav> [lang]  {"text"}
+//   transcribe <wav> [lang] [words]  {"text"}; `words` is a file of names to expect, one per
+//                            line. "hinter": false when the recognizer that can expect names
+//                            is not downloaded yet (`install` fetches it)
+//                            `lang` can be two, "en,ja": both listen and the surer one is
+//                            taken, for live translation. A missing language is downloaded.
 // `lang` is the settings' recognition language: "en", "en-US" or "auto".
 import AVFoundation
 import Foundation
@@ -45,10 +49,71 @@ func resolve(_ code: String) async -> (Locale, installed: Bool)? {
     return (installed.first(where: same) ?? supported.first(where: home) ?? supported.first(where: same)).map(pick)
 }
 
+/// SpeechTranscriber writes the better text but ignores the names it is told to
+/// expect; DictationTranscriber listens for them. Nil when it has no such language.
+@available(macOS 26, *)
+func nameListener(_ locale: Locale) async -> DictationTranscriber? {
+    guard let known = await DictationTranscriber.supportedLocale(equivalentTo: locale) else { return nil }
+    return DictationTranscriber(locale: known, preset: .longDictation)
+}
+
+/// How many of `names` stand in `text` as whole words.
+func count(_ names: [String], in text: String) -> Int {
+    names.filter { name in
+        let word = NSRegularExpression.escapedPattern(for: name)
+        return text.range(of: "(?<![\\p{L}\\p{N}])\(word)(?![\\p{L}\\p{N}])", options: [.regularExpression, .caseInsensitive]) != nil
+    }.count
+}
+
+/// One recording heard in each of `codes`; the text of the one that is surest of its words.
+/// Two languages that both understood it ("OK") tie, and either is right.
+@available(macOS 26, *)
+func transcribeEither(_ codes: [String], _ file: AVAudioFile) async throws -> [String: Any] {
+    var modules: [(locale: Locale, module: SpeechTranscriber)] = []
+    for code in codes {
+        guard let (locale, _) = await resolve(code) else { fail("Apple speech has no on-device model for \(code).") }
+        modules.append((locale, SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.transcriptionConfidence])))
+    }
+    if let request = try await AssetInventory.assetInstallationRequest(supporting: modules.map(\.module)) {
+        try await request.downloadAndInstall()
+    }
+    let analyzer = SpeechAnalyzer(modules: modules.map(\.module))
+    let heard = modules.map { entry in
+        Task { () -> (text: String, sure: Double) in
+            var text = "", sum = 0.0, weight = 0.0
+            for try await result in entry.module.results where result.isFinal {
+                text += String(result.text.characters)
+                for run in result.text.runs {
+                    guard let sure = run.transcriptionConfidence else { continue }
+                    let n = Double(result.text[run.range].characters.count)
+                    sum += sure * n
+                    weight += n
+                }
+            }
+            return (text.trimmingCharacters(in: .whitespacesAndNewlines), weight == 0 ? 0 : sum / weight)
+        }
+    }
+    if let last = try await analyzer.analyzeSequence(from: file) {
+        try await analyzer.finalizeAndFinish(through: last)
+    } else {
+        await analyzer.cancelAndFinishNow()
+    }
+    var best: (text: String, sure: Double, locale: Locale)?
+    for (entry, task) in zip(modules, heard) {
+        let (text, sure) = try await task.value
+        if !text.isEmpty, sure > best?.sure ?? -1 { best = (text, sure, entry.locale) }
+    }
+    return ["text": best?.text ?? "", "locale": best.map { tag($0.locale) } ?? ""]
+}
+
 @available(macOS 26, *)
 func run(_ args: [String]) async throws {
     let command = args.first ?? "status"
     let code = command == "transcribe" ? (args.count > 2 ? args[2] : "") : (args.count > 1 ? args[1] : "")
+    if command == "transcribe", args.count > 2, code.contains(",") {
+        let file = try AVAudioFile(forReading: URL(fileURLWithPath: args[1]))
+        return emit(try await transcribeEither(code.split(separator: ",").map(String.init), file))
+    }
     guard let (locale, installed) = await resolve(code) else {
         if command == "status" { return emit(["supported": false, "installed": false, "reason": "Apple speech has no on-device model for \(code.isEmpty ? "this language" : code)."]) }
         fail("Apple speech has no on-device model for \(code).")
@@ -58,7 +123,9 @@ func run(_ args: [String]) async throws {
     case "status":
         emit(["supported": true, "installed": installed, "locale": tag(locale)])
     case "install":
-        if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+        var modules: [any SpeechModule] = [transcriber]
+        if let names = await nameListener(locale) { modules.append(names) }
+        if let request = try await AssetInventory.assetInstallationRequest(supporting: modules) {
             try await request.downloadAndInstall()
         }
         emit(["installed": true, "locale": tag(locale)])
@@ -68,10 +135,25 @@ func run(_ args: [String]) async throws {
     case "transcribe":
         guard args.count > 1 else { fail("transcribe needs a WAV path.") }
         let file = try AVAudioFile(forReading: URL(fileURLWithPath: args[1]))
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
-        async let text: String = {
+        let names = args.count > 3 ? ((try? String(contentsOfFile: args[3], encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) : []
+        let wanted = names.isEmpty ? nil : await nameListener(locale)
+        let known = await DictationTranscriber.installedLocales.contains { tag($0) == tag(locale) }
+        let listener = known ? wanted : nil
+        let analyzer = SpeechAnalyzer(modules: [transcriber as any SpeechModule] + (listener.map { [$0] } ?? []))
+        if listener != nil {
+            let context = AnalysisContext()
+            context.contextualStrings[.general] = names
+            try await analyzer.setContext(context)
+        }
+        async let plain: String = {
             var out = ""
             for try await result in transcriber.results where result.isFinal { out += String(result.text.characters) }
+            return out
+        }()
+        async let named: String = {
+            var out = ""
+            guard let listener else { return out }
+            for try await result in listener.results where result.isFinal { out += String(result.text.characters) }
             return out
         }()
         if let last = try await analyzer.analyzeSequence(from: file) {
@@ -79,7 +161,12 @@ func run(_ args: [String]) async throws {
         } else {
             await analyzer.cancelAndFinishNow()
         }
-        emit(["text": try await text.trimmingCharacters(in: .whitespacesAndNewlines)])
+        // The names decide: only a name the better text missed is worth the other one.
+        let (text, other) = (try await plain, try await named)
+        let best = count(names, in: other) > count(names, in: text) ? other : text
+        var reply: [String: Any] = ["text": best.trimmingCharacters(in: .whitespacesAndNewlines)]
+        if wanted != nil, listener == nil { reply["hinter"] = false }
+        emit(reply)
     default:
         fail("Unknown command \(command).")
     }

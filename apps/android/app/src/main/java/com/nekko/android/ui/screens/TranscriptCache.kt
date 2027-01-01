@@ -29,6 +29,7 @@ internal class TranscriptCache {
             val seen = HashMap<String, Int>()
             blocks.map { b ->
                 val kind = when (b) {
+                    is Block.Compaction -> "compaction"
                     is Block.User -> "user"
                     is Block.Assistant -> "assistant"
                     is Block.Tool -> "tool"

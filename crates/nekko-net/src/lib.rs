@@ -19,6 +19,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+pub mod ask;
+
 /// Every connection id. The Settings list (`packages/shared/src/connections.ts`)
 /// names each one; a test checks the two lists match.
 pub const IDS: &[&str] = &[
@@ -27,6 +29,8 @@ pub const IDS: &[&str] = &[
     "skills-catalog",
     "benchmarks",
     "skill-sources",
+    "skill-ranking",
+    "plugins",
     "cloud-sync",
     "feedback",
     "updates-email",
@@ -117,9 +121,9 @@ pub fn allowed(id: &str) -> bool {
 /// The error a blocked connection reports.
 pub fn blocked_message(id: &str) -> String {
     if state().blocked.contains(id) {
-        format!("{id} is switched off in Settings > Connections")
+        format!("{id} is switched off in Settings > Safety > Connections")
     } else {
-        "All connections are off in Settings > Connections".into()
+        "All connections are off in Settings > Safety > Connections".into()
     }
 }
 

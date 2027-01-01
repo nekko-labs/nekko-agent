@@ -6,7 +6,8 @@
 //! with an account (`work`) runs Claude Code with `CLAUDE_CONFIG_DIR` set to
 //! `~/.claude-work`, the same folder the user gets by typing
 //! `CLAUDE_CONFIG_DIR=~/.claude-work claude` themselves. The user signs in
-//! there through Claude Code's own `/login`; Nekko never opens the folder.
+//! there through Claude Code's own `/login`; Nekko reads only which folders are
+//! trusted there (`folder_settings`), never the sign-in.
 //!
 //! The folder comes only from a short name checked here, never from a path
 //! in settings, so a hand-edited settings file cannot point Claude Code at an

@@ -17,24 +17,28 @@ struct RootMascot: ToolbarContent {
 }
 
 /// Desktop's pixel cat, with a local greeting. Never sends a chat or changes settings.
-/// Given a pull, it looks shocked at the refresh spinner, pulls it home and smiles.
+/// Given a list's pull, it looks shocked at the refresh spinner, pulls it home and smiles. Given a
+/// chat's `page`, it leaves to do that under the page, and smiles once it is back.
 struct ChatMascot: View {
     var working = false
     private var pull: PawPull
     private let grabs: Bool
-    private let refresh: (() -> Void)?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let page: PagePull?
+    @Environment(\.reduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.seasonalDecoration) private var decoration
     @State private var greeting = false
     @State private var greetingID = 0
 
-    init(working: Bool = false, pull: PawPull? = nil, refresh: (() -> Void)? = nil) {
+    init(working: Bool = false, pull: PawPull? = nil, page: PagePull? = nil) {
         self.working = working
         self.pull = pull ?? PawPull()
-        self.refresh = refresh
+        self.page = page
         grabs = pull != nil
     }
+
+    private var refreshing: Bool { pull.animating || page?.busy == true }
+    private var away: Bool { page?.away == true }
 
     var body: some View {
         Button {
@@ -43,22 +47,27 @@ struct ChatMascot: View {
         } label: {
             TimelineView(.animation(minimumInterval: 0.2, paused: reduceMotion || scenePhase != .active)) { timeline in
                 let frame = Int(timeline.date.timeIntervalSinceReferenceDate * 5) % 40
-                PixelCat(happy: greeting || pull.smiling, shocked: pull.shocked, blink: !working && frame == 14)
+                PixelCat(happy: greeting || pull.smiling || page?.smiling == true, shocked: pull.shocked, blink: !working && frame == 14)
                     .overlay { MascotHat(decoration: decoration) }
                     .frame(width: 40, height: 40)
                     .offset(y: reduceMotion || scenePhase != .active || pull.animating ? 0 : working && frame % 4 < 2 ? -2 : 0)
             }
+            // Down out of the title and back up into it; the hat may stand over the top.
+            .offset(y: away && !reduceMotion ? 42 : 0)
+            .opacity(away && reduceMotion ? 0 : 1)
+            .mask { Rectangle().padding(.top, -20).padding(.horizontal, -10) }
+            .animation(.easeOut(duration: 0.16), value: away)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Say hello to Nekko")
-        .accessibilityValue(pull.animating ? String(localized: "Refreshing") : greeting ? String(localized: "Hello!") : working ? String(localized: "Working") : String(localized: "Idle"))
+        .accessibilityValue(refreshing ? String(localized: "Refreshing") : greeting ? String(localized: "Hello!") : working ? String(localized: "Working") : String(localized: "Idle"))
         .accessibilityIdentifier("chats.mascot")
         // Keep Refresh on the button, before the decorative paw layer widens the view.
         // On the transcript it would be inherited by static captions as hit targets.
         .accessibilityActions {
-            if let refresh { Button("Refresh", action: refresh) }
+            if let page { Button("Refresh") { page.refresh() } }
         }
         .task(id: greetingID) {
             guard greeting else { return }
@@ -78,9 +87,10 @@ struct ChatMascot: View {
 }
 
 /// The desktop's greeting cat (GreetingNekko.tsx): a face peeking over the new chat's
-/// composer, its paws on the box's top edge. Tapping laughs locally.
-struct GreetingCat: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+/// composer, its paws on the box's top edge. Tapping laughs locally. `face` draws it, laughing or not.
+struct GreetingCat<Face: View>: View {
+    @ViewBuilder var face: (Bool) -> Face
+    @Environment(\.reduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var laughing = false
     @State private var laughID = 0
@@ -99,7 +109,7 @@ struct GreetingCat: View {
         } label: {
             TimelineView(.animation(minimumInterval: 0.12, paused: !laughing || motionDisabled || scenePhase != .active)) { timeline in
                 let lifted = Int(timeline.date.timeIntervalSinceReferenceDate * 8) % 2 == 0
-                GreetingCatFace(happy: laughing)
+                face(laughing)
                     .offset(y: laughing && !motionDisabled && scenePhase == .active && lifted ? -3 : 0)
             }
             .contentShape(Rectangle())
@@ -116,7 +126,10 @@ struct GreetingCat: View {
             } catch { /* A new tap restarts the laugh; leaving cancels it. */ }
         }
     }
+}
 
+extension GreetingCat where Face == GreetingCatFace {
+    init() { self.init { GreetingCatFace(happy: $0) } }
 }
 
 /// Shared over-the-edge head and paws. `eyeOffset` moves the gaze without moving the paws.

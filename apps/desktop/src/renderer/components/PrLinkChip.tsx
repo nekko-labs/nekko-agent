@@ -25,15 +25,52 @@ const listeners = new Map<string, Set<(info: Info | null) => void>>();
 const readers = new Map<string, Read>();
 let stopTicker: (() => void) | null = null;
 
+/*
+ * The last state each chip showed, kept on this computer so a reloaded chat
+ * draws its chips in their last colour at once instead of grey, then reads
+ * them again. Newest last; the oldest drop off past SAVED_MAX.
+ */
+const SAVED_KEY = 'nekko.linkChipStates';
+const SAVED_MAX = 300;
+let saved: Map<string, Info> | null = null;
+
+function savedStates(): Map<string, Info> {
+  if (saved) return saved;
+  saved = new Map();
+  try {
+    const rows: unknown = JSON.parse(window.localStorage.getItem(SAVED_KEY) ?? '[]');
+    if (Array.isArray(rows)) for (const row of rows) {
+      if (Array.isArray(row) && typeof row[0] === 'string' && row[1] && typeof row[1] === 'object') saved.set(row[0], row[1] as Info);
+    }
+  } catch { /* no storage, or a damaged copy: start empty */ }
+  return saved;
+}
+
+function remember(url: string, info: Info): void {
+  const map = savedStates();
+  map.delete(url);
+  map.set(url, info);
+  while (map.size > SAVED_MAX) map.delete(map.keys().next().value!);
+  try { window.localStorage.setItem(SAVED_KEY, JSON.stringify([...map])); } catch { /* best effort */ }
+}
+
+/** What a chip shows before (or without) a fresh read: this run's, else the saved one. */
+export function lastKnown(url: string): Info | null {
+  return known.get(url)?.info ?? savedStates().get(url) ?? null;
+}
+
 /** One shared lookup per PR or issue, however many chips name it. */
 function lookup(url: string, read: Read | undefined, maxAge = FRESH_MS): void {
   const hit = known.get(url);
   if ((hit && Date.now() - hit.at < maxAge) || inflight.has(url) || !read) return;
-  const pending = read(url).catch(() => hit?.info ?? null);
+  const pending = read(url).catch(() => null);
   inflight.set(url, pending);
-  void pending.then((info) => {
+  void pending.then((fresh) => {
     inflight.delete(url);
+    // A failed or empty read keeps the state the chip already shows.
+    const info = fresh ?? lastKnown(url);
     known.set(url, { info, at: Date.now() });
+    if (fresh) remember(url, fresh);
     listeners.get(url)?.forEach((notify) => notify(info));
     syncTicker();
   });
@@ -74,7 +111,7 @@ export function watchInfo(url: string, read: Read | undefined, notify: (info: In
 }
 
 function useInfo(url: string, read: () => Read | undefined): Info | null {
-  const [info, setInfo] = useState<Info | null>(() => known.get(url)?.info ?? null);
+  const [info, setInfo] = useState<Info | null>(() => lastKnown(url));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => watchInfo(url, read(), setInfo), [url]);
   return info;
@@ -93,6 +130,7 @@ export function useIssueInfo(url: string): IssueInfo | null {
 /** Test seam: forget every looked-up state. */
 export function resetPrInfoCache(): void {
   known.clear();
+  saved = null;
   inflight.clear();
   readers.clear();
   listeners.clear();

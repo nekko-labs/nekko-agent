@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import { Modal } from './primitives/index.js';
+import { tx, useTexts } from '../texts.js';
 
 /**
  * Camera QR scanner using getUserMedia + jsQR (pure JS, no native plugin, works
@@ -8,6 +9,7 @@ import { Modal } from './primitives/index.js';
  * text. The native app needs a camera usage description (see apps/ios/Info.plist).
  */
 export function QrScanner({ onResult, onClose }: { onResult: (text: string) => void; onClose: () => void }) {
+  useTexts();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState('');
 
@@ -42,7 +44,7 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
         };
         raf = requestAnimationFrame(tick);
       } catch (e) {
-        setError(`Camera unavailable: ${(e as Error).message}`);
+        setError(tx('Camera unavailable: {error}', { error: (e as Error).message }));
       }
     })();
 
@@ -55,7 +57,7 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
 
   return (
     <Modal
-      title="Scan a pairing QR code"
+      title={tx('Scan a pairing QR code')}
       onClose={onClose}
       closeOnScrimClick={false}
       scrim="#000"
@@ -66,10 +68,10 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
       <video ref={videoRef} className="max-h-[70vh] w-full max-w-md rounded-2xl object-cover" muted playsInline />
       <div className="pointer-events-none absolute inset-0 m-auto h-56 w-56 rounded-2xl border-2 border-white/70" style={{ maxHeight: '40vh', maxWidth: '70vw' }} />
       <p className="mt-4 text-center text-sm text-white/80">
-        {error || 'Point at the QR code in Settings → Remote access on your computer.'}
+        {error || tx('Point at the QR code in Settings → Remote access on your computer.')}
       </p>
       <button className="btn btn-outline mt-4 text-white!" style={{ borderColor: 'rgba(255,255,255,0.4)' }} onClick={onClose}>
-        Cancel
+        {tx('Cancel')}
       </button>
     </Modal>
   );

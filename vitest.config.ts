@@ -1,3 +1,4 @@
+import { localWorkers } from './scripts/vitest-local.mjs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
@@ -8,16 +9,16 @@ import { defineConfig } from 'vitest/config';
 // as under `npm test -w <pkg>`, which still works on its own.
 // apps/nekko-agent-api keeps its own runner and is not part of root
 // `npm test`.
-const packages = ['packages/shared', 'packages/profile', 'apps/desktop', 'apps/local-web-ui', 'apps/relay-server', 'apps/artifact-server', 'apps/cli'];
-const withConfig = new Set(['packages/shared', 'apps/cli', 'apps/local-web-ui']);
+const packages = ['packages/shared', 'packages/profile', 'apps/desktop', 'apps/local-web-ui', 'apps/relay-server', 'apps/artifact-server', 'apps/cli', 'apps/website'];
 const cwdSetup = fileURLToPath(new URL('./scripts/vitest-project-cwd.ts', import.meta.url));
 
 export default defineConfig({
   test: {
+    ...localWorkers,
     projects: packages.map(dir => ({
-      // Inline projects otherwise extend this file; point them at the
-      // package's own config where it has one, and nothing else where not.
-      extends: withConfig.has(dir) ? `./${dir}/vitest.config.ts` : false,
+      // Vitest schedules by project: each project needs the same budget as a
+      // standalone run (the root setting alone does not cap inline projects).
+      extends: `./${dir}/vitest.config.ts`,
       root: dir,
       test: {
         name: dir,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage, ToolCall } from './chat.js';
-import { accumulateDecodeMs, decodeRate, formatRate, hasResumableProgress } from './chat.js';
+import { accumulateDecodeMs, decodeRate, formatRate, hasResumableProgress, subtitleModeOf } from './chat.js';
 
 describe('decodeRate', () => {
   it('does not report buffered output as thousands of tokens per second', () => {
@@ -84,5 +84,12 @@ describe('hasResumableProgress', () => {
 
   it('is false for an empty transcript', () => {
     expect(hasResumableProgress([])).toBe(false);
+  });
+});
+
+describe('subtitleModeOf', () => {
+  it('reads the four choices and the on/off switch older chats saved', () => {
+    expect(['off', 'file', 'soft', 'burned'].map(subtitleModeOf)).toEqual(['off', 'file', 'soft', 'burned']);
+    expect([false, true, undefined, 'nonsense'].map(subtitleModeOf)).toEqual(['off', 'soft', 'soft', 'soft']);
   });
 });

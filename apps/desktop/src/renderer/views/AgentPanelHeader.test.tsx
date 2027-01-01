@@ -11,7 +11,7 @@ vi.mock('../liveRuns.js', async (original) => ({ ...(await original<object>()), 
 vi.mock('react-dom', async (original) => ({ ...(await original<typeof import('react-dom')>()), createPortal: (node: unknown) => node }));
 
 const css = stylesheet('styles.css');
-const header = (html: string) => html.slice(html.indexOf('data-agent-panel-header'), html.indexOf('data-agent-panel-shows'));
+const header = (html: string) => html.slice(html.indexOf('data-agent-panel-header'), html.indexOf('data-agent-panel-list'));
 const tag = (html: string, label: string) => html.match(new RegExp(`<button[^>]*aria-label="${label}"[^>]*>`))?.[0] ?? '';
 
 beforeEach(() => localStorage.removeItem(AGENT_PANEL_VIEW_KEY));

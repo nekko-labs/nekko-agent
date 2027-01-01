@@ -206,6 +206,7 @@ async fn answer(res: reqwest::Response) -> Result<Value, HttpError> {
         .unwrap_or_else(|| match (status, code.as_str()) {
             (_, "account-not-available") => invite_only.into(),
             (402, _) => "Sync needs a Pro or Enterprise plan.".into(),
+            (401, "sign-in") if body.get("guest").and_then(Value::as_bool) == Some(true) => "guest-verification-required".into(),
             (401, _) => "You're signed out of Nekko Cloud. Sign in again.".into(),
             (429, _) => "Too many requests. Try again in a minute.".into(),
             (500.., "unavailable" | "database-unavailable" | "busy") | (502..=504, _) => UNAVAILABLE.into(),
@@ -332,6 +333,16 @@ impl Api {
         call_api("/v1/auth/config", self.http.get(self.url("/v1/auth/config"))).await
     }
 
+    /// Whether Nekko Cloud sign-up is open or waitlist-only (Floop #4628). A
+    /// network failure or an older API that doesn't have the route yet answers
+    /// "open" so the caller gets the most permissive default on failure.
+    pub async fn availability(&self) -> Value {
+        match call_api("/v1/cloud/availability", self.http.get(self.url("/v1/cloud/availability"))).await {
+            Ok(v) => v,
+            Err(_) => json!({ "signups": "open" }),
+        }
+    }
+
     pub async fn session(&self, access_token: &str, label: &str) -> Result<Value, HttpError> {
         let body = json!({ "accessToken": access_token, "label": label });
         call_api("/v1/auth/session", self.http.post(self.url("/v1/auth/session")).json(&body)).await
@@ -348,7 +359,21 @@ impl Api {
         path: &str,
         body: Option<Value>,
     ) -> Result<Value, HttpError> {
-        let mut req = self.http.request(method, self.url(path)).bearer_auth(token);
+        self.send_as(Some(token), method, path, body).await
+    }
+
+    /// `send`, signed in with `token`, or without any Authorization header when it is `None`.
+    pub async fn send_as(
+        &self,
+        token: Option<&str>,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, HttpError> {
+        let mut req = self.http.request(method, self.url(path));
+        if let Some(token) = token {
+            req = req.bearer_auth(token);
+        }
         if let Some(b) = body {
             req = req.json(&b);
         }

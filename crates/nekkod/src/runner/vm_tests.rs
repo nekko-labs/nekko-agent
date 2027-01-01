@@ -24,7 +24,14 @@ fn vm(helper: PathBuf, physical: bool) -> HelperVm {
 }
 
 fn spec(dir: &Path) -> RunSpec {
-    RunSpec { bundle: dir.join("vm.bundle"), cpus: 4, memory_mb: 8192, seed: dir.join("seed.iso"), stats: None }
+    RunSpec {
+        bundle: dir.join("vm.bundle"),
+        cpus: 4,
+        memory_mb: 8192,
+        seed: dir.join("seed.iso"),
+        stats: None,
+        memory: Memory::Boot,
+    }
 }
 
 /// The pid the fake helper wrote to `dir/pid`.
@@ -69,6 +76,86 @@ async fn helper_vm_runs_the_documented_command_line() {
     handle.kill();
     let done = tokio::time::timeout(Duration::from_secs(2), handle.done).await.unwrap().unwrap();
     assert!(matches!(done, Stopped::Error(_)), "{done:?}");
+}
+
+#[tokio::test]
+async fn a_vm_is_saved_on_request_and_restored_from_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path().display();
+    let h = helper(
+        dir.path(),
+        &format!(
+            "printf '%s\\n' \"$@\" > '{d}/args'\ntrap 'echo \"{{\\\"event\\\":\\\"stopped\\\",\\\"reason\\\":\\\"saved\\\"}}\"; exit 0' USR1\necho '{{\"event\":\"started\"}}'\nwhile :; do sleep 0.05; done"
+        ),
+    );
+    let v = vm(h, true);
+    let memory = dir.path().join("memory");
+    let args = || std::fs::read_to_string(dir.path().join("args")).unwrap();
+    let handle = v.start(RunSpec { memory: Memory::SaveTo(memory.clone()), ..spec(dir.path()) }).await.unwrap();
+    assert!(args().ends_with(&format!("\n--save-to\n{}\n", memory.display())));
+    handle.save();
+    let done = tokio::time::timeout(Duration::from_secs(5), handle.done).await.unwrap().unwrap();
+    assert_eq!(done, Stopped::Saved);
+    let _handle = v.start(RunSpec { memory: Memory::Restore(memory.clone()), ..spec(dir.path()) }).await.unwrap();
+    assert!(args().ends_with(&format!("\n--restore\n{}\n", memory.display())));
+}
+
+#[tokio::test]
+async fn a_vm_being_saved_is_paused_and_resumed_by_signal() {
+    let dir = tempfile::tempdir().unwrap();
+    let said = dir.path().join("said");
+    let d = said.display();
+    let h = helper(
+        dir.path(),
+        &format!(
+            "trap 'echo pause >> {d}' USR2\ntrap 'echo resume >> {d}' CONT\necho '{{\"event\":\"started\"}}'\nwhile :; do sleep 0.05; done"
+        ),
+    );
+    let handle = vm(h, true).start(spec(dir.path())).await.unwrap();
+    for (on, all) in [(true, "pause\n"), (false, "pause\nresume\n")] {
+        handle.pause(on);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while std::fs::read_to_string(&said).unwrap_or_default() != all {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_saved_vms_copy_keeps_its_network_address() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path().display();
+    let v = vm(helper(dir.path(), &format!("printf '%s ' \"$@\" > '{d}/args'\necho '{{\"ok\":true}}'")), true);
+    let args = || std::fs::read_to_string(dir.path().join("args")).unwrap();
+    v.copy_saved(Path::new("/a"), &dir.path().join("b")).await.unwrap();
+    assert_eq!(args(), format!("clone --from /a --to {d}/b --keep-mac "));
+    v.clone_bundle(Path::new("/a"), &dir.path().join("b")).await.unwrap();
+    assert_eq!(args(), format!("clone --from /a --to {d}/b "));
+}
+
+#[test]
+fn a_restored_vms_seed_takes_the_wait_disks_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let read = |n: &str| std::fs::read(dir.path().join(n)).unwrap();
+    write_wait_disk(&dir.path().join("wait")).unwrap();
+    for n in ["a", "b"] {
+        write_raw_seed(&dir.path().join(n), GITHUB_SEED, "the config", 1_798_113_494).unwrap();
+    }
+    let (wait, a, b) = (read("wait"), read("a"), read("b"));
+    assert!(wait.starts_with(b"NEKKOWAIT1\n"));
+    assert!(a.starts_with(b"NEKKOSEED1 jit-config 10 1798113494\n"));
+    assert_eq!((wait.len(), &a[8192..8203]), (a.len(), &b"the config\0"[..]));
+    assert_ne!(a[4096..4352], b[4096..4352], "every VM gets its own random bytes");
+    assert_eq!(std::fs::metadata(dir.path().join("a")).unwrap().permissions().mode() & 0o777, 0o600);
+    let max = "x".repeat(65_536);
+    write_raw_seed(&dir.path().join("max"), GITLAB_SEED, &max, 0).unwrap();
+    assert_eq!(read("max").len(), wait.len());
+    for (name, contents) in [("../x", "c"), (GITHUB_SEED, ""), (GITHUB_SEED, &format!("{max}x"))] {
+        assert!(write_raw_seed(&dir.path().join("bad"), name, contents, 0).is_err());
+    }
 }
 
 #[tokio::test]

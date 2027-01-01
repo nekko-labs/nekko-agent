@@ -10,7 +10,7 @@ fn pick(kind: ProviderKind, id: &str) -> Selection {
 #[tokio::test]
 async fn every_shipped_messages_catalog_entry_gets_exact_guidance() {
     use ProviderKind::*;
-    for (kind, count) in [(Anthropic, 10), (Bedrock, 10), (Vertex, 9), (Foundry, 8)] {
+    for (kind, count) in [(Anthropic, 12), (Bedrock, 10), (Vertex, 11), (Foundry, 10)] {
         // No API key: these are the adapter's actual built-in rows, no I/O.
         let models = create_provider(
             serde_json::from_value(json!({

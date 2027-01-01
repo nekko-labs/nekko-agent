@@ -55,6 +55,8 @@ The same text on every app (`packages/shared/src/feedback.ts` is the reference; 
 - `message`: trimmed, 1-4,000 characters (code points).
 - `app`: present only when the switch is on. `app` is one of `desktop`, `web`, `ios`, `android`; `version` and `os` are required, `osVersion` and `arch` optional; every value is 1-32 characters (`arch` 16) of letters, digits, space and `._+-`. Any other key is dropped; a value outside these rules fails the whole note.
 - `[added 2026-12-04; unit-tested, not yet seen against the deployed endpoint]` `app.supportCode`: the install's support code (`7F3A9-0C21B`, five hex digits, a dash, five more), present only while that install's usage and crash reports are on ([opt-in-usage-and-crash-reports.md](opt-in-usage-and-crash-reports.md)). It is the same random id those reports carry as `anonymous_id`, so the team can find the errors behind a note. `nekkod` adds it to `feedback:info` itself; the sheet shows it under the app info line when the switch is on, and says the code is included. A malformed code is dropped, not refused. Never in the copied agent prompt or `appInfoLine`, which can end up in a public GitHub issue. A Nekko Cloud from before this drops it like any unknown key.
+- `[added 2026-12-20; API-tested against PGlite, not yet seen against the deployed endpoint]` `source` and `feature`: where the note came from, each a fixed word from the app's source (`^[a-z][a-z0-9_]{0,39}$`): `source` is the place in the app (`feedback_sheet`, `next_up`, `automations`, `connectors`), `feature` the feature it is about (`todos`, `connector_request`; absent from the general sheet). Desktop passes them as `feedback:send`'s fourth argument (`FeedbackOrigin`); `nekkod` forwards only well-formed words and Nekko Cloud checks again, dropping (not refusing) anything else. Stored in `feedback.source` and `feedback.feature` (migration `0039`), shown on the team dashboard's feedback list and detail.
+- `[added 2026-12-20; API-tested against PGlite]` `details`: `{ kind?, rating?, reasons? }`, part of the same `FeedbackOrigin` argument. `kind` is `good` or `improve`, `rating` `up` or `down`, `reasons` up to 10 words of the same shape as `source`. `nekkod` and Nekko Cloud keep only those keys and well-formed values, dropping the rest; nothing left stores null. Stored as `feedback.details` (jsonb, migration `0039`) and returned by the team dashboard's feedback list and detail. A Nekko Cloud from before this ignores them like any unknown key.
 - Answers: `202 {"ok":true}`; `400 {"error":"bad-feedback"}` (also when the body has a `screenshots` key, so images are never dropped silently); `429 {"error":"rate-limited"}` after 10 notes per IP per hour.
 
 ### With screenshots
@@ -106,6 +108,29 @@ Unused while the desktop form hides screenshots (see above); the route and `nekk
 
 - Not built: reading the notes anywhere but the database, an integrated reply inbox (optional typed email now permits manual follow-up), log attachments, screenshots on the phone apps.
 
+## "Like this feature?" (2026-12-19)
+
+`[implemented 2026-12-19: Next up's tabs and System automations; renderer-tested and checked in a hidden renderer]`
+
+**User intent (Philip):** "our first feedback option on the bottom right of each for 'like this feature?' with a thumbs up or down. when pressed a nice animation, and then a follow up of easy checkboxes for why they might like it (easy to use, looks nice, optional text box feedback). they can close it or send. give a thanks for your feedback! response."
+
+- `FeatureFeedback` (`components/FeatureFeedback.tsx`): a quiet line in a feature's bottom-right corner, "Like this feature?" with a thumb up and a thumb down (pressed state in `--accent`). Shown under each Next up tab (brief, list, What I did, to-dos, notes) and at the foot of Automations > System automations.
+- **Pressed:** the thumb pops (scale and a small tilt, 420 ms spring); a thumb up also throws six `--accent` dots out. Then a card rises in below the line (220 ms, `--ease-out`): a thumb up asks "Glad you like it. What works for you?" with Easy to use, Looks nice, Saves me time; a thumb down asks "Sorry about that. What isn't working?" with Hard to use, Doesn't look right, Not useful to me. Then "Anything else? (optional)", **Close** and **Send**. Reduced motion keeps only fades.
+- **Close** keeps the thumb; **Send** also sends a quick note through `feedback:send` (kind Good or Needs improvement, summary "<feature>: <ticked reasons>", the note as the description, no app info). Either way the line says "Thanks for your feedback!" with a tick drawn in, for 2.6 s, then goes back to the question with the thumb still pressed, so it can be changed.
+- The thumb is kept per feature on this computer (`nekko.featureFeedback.v1`). Usage reports get `feature_rated` (spec/platform/opt-in-usage-and-crash-reports.md): the feature, where it was rated (`source`), the thumb, the ticked reasons' ids and whether a note was written, never the note.
+
+### Gone once sent, and Send needs usage reports (2026-12-20)
+
+`[implemented 2026-12-20; renderer-tested]`
+
+**User intent (Philip):** "when feedback around a specific feature is sent, let's hide this. when a user gives feedback, but doesn't have analytics turned on, we should ask them if we enable it to send in their feedback (or ... note that sending needs to enable analytics as tiny subtext before the send button). also make sure that our analytics and feedback table data can specify which feature and source the feedback is from."
+
+- **Hidden after Send:** once a note is sent, "Thanks for your feedback!" shows for 2.6 s, then the line fades out (240 ms) and is not shown again for that feature on this computer (`nekko.featureFeedback.sent.v1`). Close sends no note, so after Close the line comes back as before and the thumb can still be changed.
+- **Send turns on usage reports:** while usage reports are off, the card shows one small line above Close and Send: "Sending turns on usage reports. What's in them", the link opening Settings > Help improve Nekko Agent. Send then turns reports on (`telemetryChoice(true)`: a new install id and the current terms, as the Settings switch does) before sending the note, so the thumb and reasons are counted. With reports on, the line is not shown. Close never turns them on, and with reports off it records nothing.
+- **Which feature and where:** every quick note says where it came from (see `source` and `feature` in the wire contract below): `next_up` or `automations` with the feature id (`todos`, `what_i_did`, `system_automations`...) from this widget, `connectors` / `connector_request` from Connectors > Don't see yours?, and `feedback_sheet` from the Send feedback sheet. `feature_rated` carries the same `source`.
+- **The answers in their own column (Philip, 2026-12-20: "give the feedback details into a separate column"):** each note also carries `details`, the structured answers that were otherwise only inside the message text: the sheet's choice (`kind`: `good`, `improve`), the widget's thumb (`rating`: `up`, `down`) and the ids of the boxes ticked (`reasons`: `easy`, `looks`, `not_useful`; a connector request's needs, `tasks`, `write`). The message itself is unchanged.
+- **Phones:** iOS and Android have no "Like this feature?" yet and send no `source` or `feature`; their notes are stored with both empty.
+
 ## Optional contact and GitHub support (#2342)
 
 Implemented for desktop/shared Local Web UI renderer; native iOS/Android unchanged. Name (up to 200 characters) and email (up to 320) are independent and optional, and stay in the draft on failure. (They started blank and were never prefilled until #3322, below.) Entered email must be valid or cleared. The disclosure says “We don’t spam” and no mailing-list signup. Contact-only edits participate in discard confirmation. Contact labels and text append to the existing message and count toward the same 4,000 code-point limit; blank fields add nothing. The wire/schema/cloud deployment is unchanged.
@@ -132,3 +157,27 @@ Philip asked (2026-11-25) that someone who already gave their name and email not
 - **Phones:** the iPhone, iPad and Android sheets still have no contact fields; [#3323](https://github.com/nekko-labs/nekko-agent/issues/3323).
 - **Unverified:** a packaged app; the wire and Nekko Cloud are unchanged.
 
+## A crash report written up and ready to send (#4354)
+
+`[implemented 2026-12-07 for desktop; unit-tested and captured in a hidden renderer with a synthetic bridge; not yet seen after a real engine crash in a packaged app]`
+
+Philip asked (2026-12-07) that the engine-crash offer ([opt-in-usage-and-crash-reports.md](opt-in-usage-and-crash-reports.md)) fill in the description with what went wrong and any steps to reproduce, and that a small animated hint say it is good to go, with an arrow that points up at Send three times and stops.
+
+- **What main knows:** the desktop keeps the daemon's last 80 stderr lines (each still passed on to the app's own stderr). When the engine is back, `engine:recovered` carries an `EngineCrash`: the exit (`exitName`), how long that daemon ran, and its last error. The last error is a Rust panic's place and message, an abort (`fatal runtime error`, a stack overflow, a failed allocation), or else its last `ERROR` log line; colour codes are dropped, the home folder reads as `~`, and it is cut at 600 characters.
+- **The description:** "What went wrong" (it stopped on its own after running for N minutes and restarted; how it stopped, with what the common exits mean in words: `0xC0000409`, `0xC0000005`, `0xC00000FD`, `101`, `SIGSEGV`, `SIGABRT`, `SIGKILL`, `SIGBUS`, `SIGILL`; its last error), then "Steps to reproduce": the screen the window showed, with the model in use on the Agents screen, and a last line, "Right before it stopped, I: ", for the person. Anything the app doesn't know is left out. The box opens taller (13rem) so the whole write-up can be read before sending.
+- **The ready hint:** under Send, a small popover: "**Good to go!** Click here to send, or make any edits first." The link sends, the same as Send. An up arrow over it nudges 6px up at Send three times (420ms each, after the 200ms popover entrance), then rests. It stays while the person edits and gives way to "Discard this feedback?". Reduced motion keeps only the fade in. Only a sheet opened with a written description shows it; the other ways in are unchanged. The design system says arrows never repeat; this one is the asked-for exception, three times and never a loop.
+- **Not a draft:** the written-up summary and description don't make closing ask "Discard this feedback?"; an edit to them does.
+- **Privacy:** the last error only ever reaches the note the person reads before sending. The opt-in crash report main files (`engine-exit`) still carries the exit code alone.
+- **Phones:** no engine daemon there; the app's own crash has its offer below.
+
+## After an iPhone or Android app crash (#6254)
+
+`[implemented 2026-12-31; unit-tested on both; on an Android emulator seen after a real crash; on the iPhone simulator seen with a written crash, because MetricKit delivers none there; not yet seen after a real crash on an iPhone]`
+
+On the next open after a crash, once the app is unlocked and the opening animation is over, an alert says **Nekko Agent stopped unexpectedly**, with **Send report** and **Not now**. Send report opens Send feedback with only the quick note, filled in, and Include app info on. The person can read, change or drop it; nothing leaves the phone before Send.
+
+- **Asked once per crash.** Either button answers it. Closing the app without answering keeps the question for the next open, and a newer crash replaces an older one.
+- **What the note says:** a first line for the person ("Right before it stopped, I: "), the kind of crash, and where in the code. Never the error's message, which can quote a chat. It leaves at least 1,000 characters of the note free.
+- **iPhone and iPad:** iOS hands the crash over at the next launch (MetricKit), native crashes included. Frames are a binary's name and offset, read with that build's dSYM; the note carries the build number and the app's own binary ids for that.
+- **Android:** the app's uncaught-exception handler writes the exception types and code frames to a file no backup copies, then lets the system's own handler carry on. Native crashes and freezes (ANRs) are not covered.
+- **Not a usage report:** it works the same with no setting and no consent switch, because the person sends it themselves.

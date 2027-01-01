@@ -9,7 +9,7 @@ vi.mock('./store.js', () => ({
 }));
 
 import { SHORTCUTS } from './shortcuts.js';
-import { resetAppTextScale, stepAppTextScale, WHEEL_STEP, wheelStepper } from './textZoom.js';
+import { resetAppTextScale, stepAppTextScale, startTextZoom, WHEEL_STEP, wheelStepper } from './textZoom.js';
 
 const key = (value: string, modifiers: Partial<KeyboardEvent> = {}) => ({ key: value, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...modifiers }) as KeyboardEvent;
 
@@ -36,6 +36,20 @@ describe('text size keys', () => {
 describe('stepAppTextScale', () => {
   beforeEach(() => { vi.useFakeTimers(); state.settings = { textScale: 100 }; saveSettings.mockClear(); });
   afterEach(() => vi.useRealTimers());
+
+  it('accumulates trackpad pinch without a modifier keydown', () => {
+    const target = new EventTarget();
+    vi.stubGlobal('window', target);
+    vi.stubGlobal('WheelEvent', { DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 });
+    const stop = startTextZoom();
+    try {
+      for (let i = 0; i < 2; i++) target.dispatchEvent(Object.assign(new Event('wheel'), { ctrlKey: true, deltaMode: 0, deltaY: -WHEEL_STEP / 2 }));
+      expect(state.settings?.textScale).toBeGreaterThan(100);
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+    }
+  });
 
   it('applies each step at once and saves only the last', () => {
     expect(stepAppTextScale(1)).toBe(110);
@@ -66,6 +80,35 @@ describe('stepAppTextScale', () => {
     vi.runAllTimers();
     expect(saveSettings).not.toHaveBeenCalled();
   });
+});
+
+it('only blocks wheel with a held zoom modifier and cleans up on release, blur and unmount', () => {
+  const target = new EventTarget();
+  vi.stubGlobal('window', target);
+  vi.stubGlobal('WheelEvent', { DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 });
+  const stop = startTextZoom();
+  const send = (type: string, ctrlKey = false, metaKey = false) => target.dispatchEvent(Object.assign(
+    new Event(type, { cancelable: true }), { key: 'Control', ctrlKey, metaKey, deltaY: 1, deltaMode: 0 },
+  ));
+  try {
+    expect(send('wheel', true)).toBe(true);
+    send('keydown', true);
+    expect(send('wheel')).toBe(true);
+    expect(send('wheel', true)).toBe(false);
+    send('keyup');
+    expect(send('wheel', true)).toBe(true);
+    send('keydown', false, true);
+    expect(send('wheel', false, true)).toBe(false);
+    send('blur');
+    expect(send('wheel', false, true)).toBe(true);
+    send('keydown', true);
+    stop();
+    send('keydown', true);
+    expect(send('wheel', true)).toBe(true);
+  } finally {
+    stop();
+    vi.unstubAllGlobals();
+  }
 });
 
 describe('wheelStepper', () => {

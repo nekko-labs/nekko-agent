@@ -52,7 +52,7 @@ final class ThemeLanguageTests: XCTestCase {
         XCTAssertTrue(preview.waitForExistence(timeout: 5), "Settings opens Simple mode")
         XCTAssertEqual(preview.buttons.count, 2, "both preview modes are present")
         attach(app, "mode-label-simple-preview")
-        // Stable identifier and segment position, not Expert/Detailed text.
+        // Stable identifier and segment position, not Expert/Advanced text.
         preview.buttons.element(boundBy: 1).tap()
         XCTAssertTrue(preview.buttons.element(boundBy: 1).isSelected)
         attach(app, "mode-label-full-preview")
@@ -69,8 +69,8 @@ final class ThemeLanguageTests: XCTestCase {
         XCTAssertTrue(view.waitForExistence(timeout: 10))
         view.tap()
         attach(app, "customize-view-options")
-        // Simple / Detailed is the compact row atop the view menu (#2449); reopen the menu if the pick closed it.
-        let detailed = app.buttons["Detailed"].firstMatch
+        // Simple / Advanced is the compact row atop the view menu (#2449); reopen the menu if the pick closed it.
+        let detailed = app.buttons["Advanced"].firstMatch
         if detailed.waitForExistence(timeout: 5) {
             detailed.tap()
             let customize = app.buttons["Customize…"].firstMatch
@@ -79,7 +79,8 @@ final class ThemeLanguageTests: XCTestCase {
             attach(app, "customize-view-options-detailed")
             customize.tap()
             XCTAssertTrue(app.buttons["customize.Experience"].waitForExistence(timeout: 5))
-            XCTAssertTrue(app.buttons["settings.theme"].waitForExistence(timeout: 5), "Customize reuses the existing theme picker")
+            // The theme strip since #6211; the single theme row on a baseline from before it.
+            XCTAssertTrue(app.buttons["customize.allThemes"].waitForExistence(timeout: 5) || app.buttons["settings.theme"].exists, "Customize opens on the theme")
             attach(app, "customize-experience")
             app.buttons["customize.Connectors"].tap()
             attach(app, "customize-connectors")
@@ -130,8 +131,7 @@ final class ThemeLanguageTests: XCTestCase {
         }
         let field = app.input("nekko-agent-pair:?relay=…")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        field.typeText("relay=wss://relay.example.com&room=a1b2c3d4e5f60718&key=00112233445566778899aabbccddeeff&host=BJ7go4GGB9flqEQfjn77eO%2BWT5J%2Bxi8WJkMUlZycp%2BJNohdWg8JmKM5w1b22gUGNVRucsADtge0BdgHP9q8HUaE%3D")
+        field.tapAndType("relay=wss://relay.example.com&room=a1b2c3d4e5f60718&key=00112233445566778899aabbccddeeff&host=BJ7go4GGB9flqEQfjn77eO%2BWT5J%2Bxi8WJkMUlZycp%2BJNohdWg8JmKM5w1b22gUGNVRucsADtge0BdgHP9q8HUaE%3D")
         app.buttons[pair].firstMatch.tap()
         if app.buttons[notNow].waitForExistence(timeout: 3) { app.buttons[notNow].tap() }
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

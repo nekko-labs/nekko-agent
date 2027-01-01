@@ -108,6 +108,9 @@ final class PaneHost {
         paths[layout.focusedId, default: []].append(route)
     }
 
+    /// New chat is open in a pane, as its content or pushed over it.
+    var composing: Bool { layout.panes.contains { $0.content == .newChat } || paths.values.contains { $0.contains(.newChat) } }
+
     func takeTip() {
         if let t = tip { update { $0 = t } }
         tip = nil
@@ -116,6 +119,18 @@ final class PaneHost {
     func dismissTip() { tip = nil }
 
     // MARK: Each pane's navigation
+
+    /// Folding keeps New chat even though it has no session ID yet.
+    var compactPath: [Route] {
+        func composerRoute(_ content: PaneContent) -> Route? {
+            switch content {
+            case .newChat, .chat: return Self.route(content)
+            case .chats, .empty, .monitors: return nil
+            }
+        }
+        let root = composerRoute(layout.focused.content) ?? composerRoute(layout.other(layout.focusedId).content)
+        return (root.map { [$0] } ?? []) + (paths[layout.focusedId] ?? [])
+    }
 
     /// Pane `id`'s navigation path as `display` shows it. With the list behind
     /// the pane (open, tall), the list is the root and the pane's chat is pushed on it.
@@ -185,7 +200,7 @@ struct PanesView: View {
     @Environment(\.palette) private var palette
     @Environment(\.horizontalSizeClass) private var hClass
     @Environment(\.verticalSizeClass) private var vClass
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     /// The whole window, safe areas and keyboard included: what the posture is read from.
     @State private var window: CGSize = .zero
     /// The split when a divider drag began.
@@ -695,7 +710,7 @@ struct PaneStatusDot: View {
     let focused: Bool
     @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
 
     var body: some View {
         let activity = content.chatId.flatMap { store.activity[$0] }

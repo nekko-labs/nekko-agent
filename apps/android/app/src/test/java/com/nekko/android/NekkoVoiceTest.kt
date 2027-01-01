@@ -44,6 +44,18 @@ class NekkoVoiceTest {
         assertTrue(v.dispatch("confirm send to Ship Android saying Hello", c, 2) is NekkoVoice.Result.Message)
     }
 
+    @Test fun `Neco address and spoken punctuation preserve exact confirmation`() {
+        val v = NekkoVoice()
+        val context = c.copy(targets = listOf(target.copy(name = "Comma Lab")))
+        assertTrue(message(v.dispatch("Neco, status.", context)).contains("3 Building"))
+        val first = "Neco, send to Comma Lab saying Hi comma can you check this question mark new line Thanks exclamation point"
+        assertTrue(message(v.dispatch(first, context)).contains("Nothing sent yet"))
+        assertTrue(message(v.dispatch("Neco, confirm send to Comma Lab saying Different", context)).startsWith("Not sent"))
+        v.dispatch(first, context)
+        assertEquals(NekkoVoice.Result.Send("pc-1", "chat-1", "Hi, can you check this?\nThanks!"),
+            v.dispatch(first.replace("send to", "confirm send to"), context))
+    }
+
     @Test fun `ambiguous missing substring and unloaded targets never select focus`() {
         for (context in listOf(c.copy(targets = listOf(target, target.copy(id = "other"))), c.copy(targets = emptyList()), c.copy(loaded = false))) {
             assertTrue(message(NekkoVoice().dispatch("send to Ship Android saying Hi", context)).startsWith("Not sent"))

@@ -20,6 +20,7 @@ struct ComputersView: View {
 
     var body: some View {
         List {
+            FleetSetupSection()
             Section {
                 ForEach(localComputers) { c in
                     // A tap opens the computer's page (2026-10-24); the actions stay on swipe and touch-and-hold.
@@ -76,7 +77,7 @@ struct ComputersView: View {
     }
 
     private func subtitle(_ c: Computer) -> String {
-        let line = "\(stateName(store.state(of: c.id))) · \(routeName(c.route)) · \(c.relayHost)"
+        let line = [stateName(store.state(of: c.id)), store.liveRoute(of: c.id).map(connectionName)].compactMap { $0 }.joined(separator: " · ")
         return c.fromAccount ? String(localized: "From your Nekko Cloud account") + " · " + line : line
     }
 
@@ -114,7 +115,7 @@ struct ComputerConnectionToggle: View {
     }
 }
 
-/// The account row atop Settings: an avatar, who you are on Nekko Cloud, and one line on
+/// The account row atop Settings: the profile's cat or picture, who you are on Nekko Cloud, and one line on
 /// sync. A tap opens the account and sync. Signed out, it invites you to sign in.
 struct ProfileRow: View {
     @Environment(CloudSync.self) private var cloud
@@ -122,12 +123,10 @@ struct ProfileRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AvatarBadge(size: 56) {
-                if let email = cloud.account?.email, let first = email.first {
-                    Text(String(first).uppercased()).font(.title2.weight(.semibold)).foregroundStyle(palette.accent)
-                } else {
-                    CatMark().frame(width: 28, height: 28).foregroundStyle(palette.inkSoft)
-                }
+            if let look = cloud.look {
+                ProfileMark(look: look, size: 56)
+            } else {
+                AvatarBadge(size: 56) { CatMark().frame(width: 28, height: 28).foregroundStyle(palette.inkSoft) }
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.title3.weight(.semibold)).foregroundStyle(palette.ink).lineLimit(1)
@@ -139,19 +138,25 @@ struct ProfileRow: View {
     }
 
     private var title: String {
-        cloud.account?.email ?? String(localized: "Sign in to Nekko Cloud")
+        cloud.look?.name ?? cloud.account?.email ?? String(localized: "Sign in to Nekko Cloud")
     }
 
     private var detail: String {
         guard let account = cloud.account, cloud.signedIn else { return String(localized: "Keep your chats on every device.") }
-        let plan = account.plan == "team" ? String(localized: "Enterprise") : account.plan == "pro" ? String(localized: "Pro") : String(localized: "Free")
+        let plan: String
+        switch account.plan {
+        case "team": plan = String(localized: "Enterprise")
+        case "trial": plan = String(localized: "Trial")
+        case "pro": plan = String(localized: "Pro")
+        default: plan = String(localized: "Free")
+        }
         let sync: String
         switch cloud.phase {
         case .idle: sync = String(localized: "Up to date")
         case .syncing: sync = String(localized: "Syncing…")
         case .needsJoin: sync = String(localized: "Add this iPhone")
         case .awaitingApproval: sync = String(localized: "Waiting for approval")
-        case .needsPlan: sync = String(localized: "Sync isn’t included")
+        case .needsPlan: sync = account.plan == "free" ? String(localized: "Sync with Pro") : String(localized: "Sync unavailable")
         case .notSetUp: sync = String(localized: "Turn sync on on your computer")
         case .error: sync = String(localized: "Needs attention")
         case .signedOut: sync = ""
@@ -170,19 +175,13 @@ struct ComputerAvatarRow: View {
     var body: some View {
         let state = store.state(of: computer.id)
         HStack(spacing: 12) {
-            AvatarBadge {
-                if computer.icon != nil {
-                    ComputerGlyph(icon: computer.icon, size: 22).foregroundStyle(palette.ink)
-                } else {
-                    Image(systemName: "desktopcomputer").font(.system(size: 18)).foregroundStyle(palette.ink)
-                }
-            }
-            .overlay(alignment: .bottomTrailing) {
+            HardwareArt(computer: computer, width: 56)
+                .overlay(alignment: .bottomTrailing) {
                 Circle().fill(dot(state)).frame(width: 10, height: 10)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(computer.name).font(.body.weight(.medium)).foregroundStyle(palette.ink).lineLimit(1)
-                Text("\(stateName(state)) · \(routeName(computer.route))").font(.caption).foregroundStyle(palette.inkFaint).lineLimit(1)
+                Text([stateName(state), store.liveRoute(of: computer.id).map(connectionName)].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(palette.inkFaint).lineLimit(1)
             }
         }
         .padding(.vertical, 4)
@@ -214,6 +213,7 @@ struct SettingsView: View {
     @State private var testResult: (text: String, ok: Bool)?
     @State private var sendingFeedback = false
     @State private var voiceIntro = VoiceIntroGate()
+    @State private var voicePhrases = false
 
     /// Computers that are the cloud fleet's rows show under Manage computers instead.
     private var localComputers: [Computer] {
@@ -226,10 +226,26 @@ struct SettingsView: View {
         List {
             // Your Nekko Cloud account first, as the Apple Account sits atop iOS Settings.
             Section {
-                NavigationLink(value: Route.cloud) { ProfileRow() }
-                    .accessibilityIdentifier("settings.cloud")
+                NavigationLink(value: Route.account) { ProfileRow() }
+                    .accessibilityIdentifier("settings.account")
+                if cloud.signedIn, let account = cloud.account {
+                    NavigationLink(value: Route.account) { MembershipSky(plan: account.plan) }
+                }
             }
-            // Computers second: each an avatar row that opens its page, and a plus.
+            if let computer = store.active {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(computer.name).font(.headline)
+                        Text("✓ Phone paired").foregroundStyle(palette.success)
+                        if store.summariesLoaded {
+                            let count = min(50, store.summaries.count)
+                            if count > 0 { Text("✓ First chat") } else { Text("Next: Start your first chat") }
+                            Text("\(count) of 50 chats on this computer").font(.footnote).foregroundStyle(palette.inkSoft)
+                            ProgressView(value: Double(count), total: 50)
+                        }
+                    }
+                } header: { SectionHeader("Milestones") }
+            }
             Section {
                 ForEach(localComputers) { c in
                     NavigationLink(value: Route.computer(c.id)) { ComputerAvatarRow(computer: c) }
@@ -243,7 +259,7 @@ struct SettingsView: View {
                         ForEach(store.computers) { ComputerLabel(c: $0).tag(Optional($0.id)) }
                     }
                 }
-                NavigationLink(value: Route.computers) { Label("Manage computers", systemImage: "desktopcomputer").labelStyle(.quietRow) }
+                NavigationLink(value: Route.computers) { Label("Manage computers", image: "theme-laptop").labelStyle(.quietRow) }
                     .accessibilityIdentifier("settings.computers")
             } header: { SectionHeader("Computers") }
             Section {
@@ -251,12 +267,16 @@ struct SettingsView: View {
                 Picker("Plan display", selection: $prefs.planDisplay) {
                     ForEach(PlanDisplay.allCases) { mode in Text(mode.label).tag(mode) }
                 }.accessibilityIdentifier("settings.planDisplay")
-                NavigationLink(value: Route.customize) { Label("Customize", systemImage: "slider.horizontal.3").labelStyle(.quietRow) }
+                NavigationLink(value: Route.customize) { Label("Customize", image: "setting_sliders").labelStyle(.quietRow) }
                     .accessibilityIdentifier("settings.customize")
                 NavigationLink(value: Route.simpleMode) {
-                    LabeledContent("Simple mode", value: prefs.expertMode ? String(localized: "Detailed") : String(localized: "Simple"))
+                    LabeledContent("Simple mode", value: prefs.expertMode ? String(localized: "Advanced") : String(localized: "Simple"))
                 }
                 .accessibilityIdentifier("settings.simpleMode")
+                NavigationLink(value: Route.accessibility) {
+                    LabeledContent("Accessibility", value: prefs.reduceMotion == .always ? String(localized: "Reduce motion") : String(localized: "Match iPhone"))
+                }
+                .accessibilityIdentifier("settings.accessibility")
                 Button {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 } label: {
@@ -360,6 +380,10 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.inline)
                 Toggle("Use Whisper on the computer when available", isOn: $prefs.dictationOnComputer)
+                NavigationLink(value: Route.voiceWords) { LabeledContent("Words", value: app.voice.lists.words.count.formatted()) }
+                    .accessibilityIdentifier("settings.voiceWords")
+                NavigationLink(value: Route.voiceCommands) { LabeledContent("Voice commands", value: app.voice.lists.commands.count.formatted()) }
+                    .accessibilityIdentifier("settings.voiceCommands")
             } header: { SectionHeader("Dictation") } footer: {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(prefs.dictationHold
@@ -371,6 +395,11 @@ struct SettingsView: View {
                         // A footnote-sized link is ~16 pt tall; the accessibility audit's hit-region check wants 44.
                         .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
                         .accessibilityIdentifier("settings.voiceIntro")
+                    Button("What you can say") { voicePhrases = true }
+                        .font(.footnote)
+                        .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                        .accessibilityIdentifier("settings.voicePhrases")
+                        .sheet(isPresented: $voicePhrases) { VoicePhrasesSheet() }
                 }
             }
             if store.active != nil {
@@ -434,7 +463,7 @@ struct SettingsView: View {
                 if let v = store.hostVersion { LabeledContent("Nekko Agent on \(store.active?.name ?? "computer")", value: v) }
                 LabeledContent("Phone protocol", value: store.hostProtocol.map { "\(PhoneProtocol.version) here, \($0) on the computer" } ?? "\(PhoneProtocol.version)")
                 ProtocolBanner()
-                LabeledContent("Transport", value: store.active.map { "\(routeName($0.route)), end-to-end encrypted" } ?? "–")
+                LabeledContent("Transport", value: store.active.flatMap { store.liveRoute(of: $0.id) }.map { "\(connectionName($0)), end-to-end encrypted" } ?? "–")
                 Link("Remote access guide", destination: URL(string: "https://nekkoagent.com/docs/remote")!)
                 Button { sendingFeedback = true } label: { Label("Send feedback", systemImage: "envelope") }
                     .accessibilityIdentifier("settings.feedback")
@@ -452,7 +481,7 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .yoloWarning($yoloAsk)
         .sheet(isPresented: $sendingFeedback) { FeedbackSheet() }
-        .sheet(isPresented: $voiceIntro.showing, onDismiss: { voiceIntro.closed(app.prefs) {} }) { VoiceIntroView() }
+        .sheet(isPresented: $voiceIntro.showing, onDismiss: { voiceIntro.closed(app.prefs) { _ in } }) { VoiceIntroView() }
         .confirmationDialog("Forget all computers and keys?", isPresented: $confirmWipe, titleVisibility: .visible) {
             Button("Forget everything", role: .destructive) { app.forgetEverything() }
         }
@@ -514,12 +543,12 @@ struct ThemePicker: View {
         case "dark": return String(localized: "Dark")
         default:
             guard let p = ThemePreset.find(id) else { return id }
-            return p.family.map { "\($0) · \(p.label)" } ?? p.label
+            return p.family.map { $0 == p.label ? p.label : "\($0) · \(p.label)" } ?? p.label
         }
     }
 }
 
-private struct ThemeList: View {
+struct ThemeList: View {
     @Binding var selection: String
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
@@ -566,3 +595,4 @@ private struct ThemeList: View {
         .accessibilityAddTraits(selection == id ? .isSelected : [])
     }
 }
+

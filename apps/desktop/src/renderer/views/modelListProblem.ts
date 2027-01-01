@@ -1,3 +1,5 @@
+import { tx } from '../texts.js';
+
 /** A provider card shows a filter box past this many models, like the composer's model picker. */
 export const MODEL_FILTER_THRESHOLD = 8;
 
@@ -14,8 +16,8 @@ export function modelListProblem(input: {
   label: string;
   baseUrl: string;
 }): string | null {
-  if (input.local && input.connFailed) return `${input.label} didn't answer at ${input.baseUrl}. Is it running?`;
-  if (input.error && input.connFailed) return "Couldn't list models.";
-  if (input.error) return `Couldn't list models: ${input.error}`;
+  if (input.local && input.connFailed) return tx("{name} didn't answer at {url}. Is it running?", { name: input.label, url: input.baseUrl });
+  if (input.error && input.connFailed) return tx("Couldn't list models.");
+  if (input.error) return tx("Couldn't list models: {error}", { error: input.error });
   return null;
 }

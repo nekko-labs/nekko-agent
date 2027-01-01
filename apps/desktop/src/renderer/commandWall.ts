@@ -1,5 +1,6 @@
+import { DEFAULT_NEXT_UP, readNextUp, type NextUpPrefs } from './nextUp.js';
 import type { CommandWallSetting, PendingInput, SessionSummary, TerminalInfo, WallLayout, MonitorsDock, MonitorKey } from '@nekko-agent/shared';
-import { DEFAULT_WALL_LAYOUT, DEFAULT_MONITORS_DOCK, BLOCKED_META, getSessionWorkspaceIds, isArchived, sessionLane } from '@nekko-agent/shared';
+import { isPluginSurfaceId, officialSurfaces, surfaceName, DEFAULT_WALL_LAYOUT, DEFAULT_MONITORS_DOCK, BLOCKED_META, getSessionWorkspaceIds, isArchived, sessionLane } from '@nekko-agent/shared';
 import {
   allPanes,
   canSplit,
@@ -48,12 +49,10 @@ export const WALL_KINDS: readonly WallKind[] = ['chat', 'terminal', 'browser', '
 
 export type { WallLayout, WallLayoutMode, MonitorsDock, MonitorsSide, MonitorKey } from '@nekko-agent/shared';
 export { DEFAULT_WALL_LAYOUT, DEFAULT_MONITORS_DOCK };
-export const MONITORS: Array<{ key: MonitorKey; label: string; blurb: string }> = [
-  { key: 'running', label: 'Running', blurb: 'What Nekko is running and which chat started it' },
-  { key: 'hardware', label: 'Hardware', blurb: 'Local resource monitors' },
-  { key: 'utilization', label: 'Utilization', blurb: 'Tokens and model usage' },
-  { key: 'budget', label: 'Budget', blurb: 'Monthly spend against your advisory budget' },
-];
+/** The dock's monitors, from the surface registry in its order (#4332). */
+export const MONITORS: Array<{ key: MonitorKey; label: string; blurb: string }> = officialSurfaces('monitor', 'dock.monitors').map((s) => (
+  { key: surfaceName(s.id) as MonitorKey, label: s.label, blurb: s.hint ?? '' }
+));
 
 export type ComposerSide = 'top' | 'bottom';
 export type ComposerAlign = 'left' | 'center' | 'right';
@@ -115,6 +114,10 @@ export interface CommandWallState {
   activeZone?: string | null;
   /** The zones intro has been shown (or dismissed) once. */
   zonesIntro?: boolean;
+  /** Which profiles' windows show: all mixed (the default), grouped, or one profile's id. */
+  profileView?: WallProfileView;
+  /** The Next up panel: open or closed, its side and its tab. */
+  nextUp?: NextUpPrefs;
 }
 
 export interface AgentPanelPrefs {
@@ -151,6 +154,8 @@ export const DEFAULT_WALL_STATE: CommandWallState = {
   zones: false,
   activeZone: null,
   zonesIntro: false,
+  profileView: 'all',
+  nextUp: DEFAULT_NEXT_UP,
 };
 
 export const WALL_STATE_KEY = 'nekko.commandWall';
@@ -368,6 +373,14 @@ export function openWallPane(state: CommandWallState, kind: PaneKind, refId: str
   return root === state.root && hero === state.hero && filter === state.filter && activeZone === state.activeZone ? state : { ...state, root, hero, filter, activeZone };
 }
 
+/** The window showing chat `from` shows chat `to` instead, in the same place. */
+export function replaceWallChat(state: CommandWallState, from: string, to: string): CommandWallState {
+  const id = zoneOf(state.root, 'chat', from);
+  if (!id) return state;
+  const { [from]: fold, ...folded } = state.folded;
+  return { ...state, root: fillZone(state.root, id, 'chat', to), activeZone: id, folded: fold === undefined ? state.folded : { ...folded, [to]: fold }, hero: state.hero === from ? to : state.hero };
+}
+
 export function addPanes(root: WbNode | null, panes: WbPane[], aspect = DEFAULT_ASPECT): WbNode | null {
   return panes.reduce<WbNode | null>((tree, p) => addPane(tree, p, aspect), root);
 }
@@ -381,7 +394,56 @@ export function filterTree(root: WbNode | null, filter: WallFilter): WbNode | nu
     .reduce<WbNode | null>((tree, p) => removePane(tree, p.id), root);
 }
 
-/** A chat the wall can show: a real conversation, not archived, not a task's or training run's. */
+/* ---------- profiles on the wall (profiles slice 2, spec/platform/profiles.md) ---------- */
+
+/** All profiles mixed, sectioned by profile, or one profile's id. */
+export type WallProfileView = 'all' | 'grouped' | (string & {});
+/** The display-only split that holds the grouped view's sections. Never saved, never resized. */
+export const PROFILE_GROUPS_SPLIT = '__profile_groups__';
+
+export function readProfileView(raw: unknown): WallProfileView {
+  return typeof raw === 'string' && (raw === 'grouped' || /^p_[A-Za-z0-9_-]{1,40}$/.test(raw)) ? raw : 'all';
+}
+
+/**
+ * The tree without the windows `drop` names. Unlike `removePane` it never
+ * rewrites a split, so every split left keeps its id, and one that lost no
+ * children keeps its sizes too: its dividers still address the saved tree.
+ */
+export function pruneTree(node: WbNode | null, drop: (p: WbPane) => boolean): WbNode | null {
+  if (!node) return null;
+  if (!isSplit(node)) return drop(node) ? null : node;
+  const kept: Array<{ child: WbNode; size: number }> = [];
+  node.children.forEach((c, i) => { const child = pruneTree(c, drop); if (child) kept.push({ child, size: node.sizes[i] }); });
+  if (kept.length === 0) return null;
+  if (kept.length === 1) return kept[0].child;
+  if (kept.length === node.children.length && kept.every((k, i) => k.child === node.children[i])) return node;
+  const total = kept.reduce((a, k) => a + k.size, 0) || 1;
+  return { ...node, children: kept.map((k) => k.child), sizes: kept.map((k) => k.size / total) };
+}
+
+/**
+ * What the wall draws for its profile view. `profileOf` names a window's
+ * profile, or null for a window that has none (an empty zone, a shell, a
+ * file), which every view keeps. One profile shows only its windows; Grouped
+ * puts each profile's windows in a section of their own, side by side in the
+ * profiles' order, with the windows that have no profile last. Each section
+ * is the saved tree with the other windows lifted out, so a divider inside
+ * it still resizes the saved tree. The saved tree itself is never changed.
+ */
+export function profileViewTree(root: WbNode | null, view: WallProfileView, profileOf: (p: WbPane) => string | null, order: readonly string[]): WbNode | null {
+  if (!root || view === 'all') return root;
+  if (view !== 'grouped') return pruneTree(root, (p) => { const id = profileOf(p); return id !== null && id !== view; });
+  const present = new Set(allPanes(root).map(profileOf));
+  const keys: Array<string | null> = [...order.filter((id) => present.has(id)), ...[...present].filter((id): id is string => id !== null && !order.includes(id)), ...(present.has(null) ? [null] : [])];
+  if (keys.length <= 1) return root;
+  const sections = keys.map((key) => pruneTree(root, (p) => profileOf(p) !== key)).filter((n): n is WbNode => !!n);
+  const weights = sections.map((s) => allPanes(s).length);
+  const total = weights.reduce((a, b) => a + b, 0);
+  return { id: PROFILE_GROUPS_SPLIT, dir: 'row', children: sections, sizes: weights.map((w) => w / total) };
+}
+
+/** A chat a wall may start with: a real conversation, not archived, not a task's or training run's. */
 function wallChat(s: SessionSummary): boolean {
   return !isArchived(s) && !s.taskId && !s.trainingRunId;
 }
@@ -401,7 +463,8 @@ export function seedWall(state: CommandWallState, pool: SessionSummary[], now: n
 /**
  * Keep the wall honest against what exists: a zone whose chat is gone or
  * archived (archiving a chat takes it off the board) or whose terminal is
- * gone is emptied, never removed. New chats are not opened on the board by
+ * gone is emptied, never removed. An automation or training chat stays: only
+ * the person puts one here. New chats are not opened on the board by
  * themselves; they wait in the agents panel. Called once both lists have
  * loaded; returns the same object when nothing changed.
  */
@@ -416,7 +479,7 @@ export function reconcileWall(state: CommandWallState, sessions: SessionSummary[
   let root = state.root;
   for (const p of allPanes(state.root)) {
     const chat = p.kind === 'chat' ? chatById.get(p.refId) : undefined;
-    const keep = p.kind === 'chat' ? !!chat && wallChat(chat) : p.kind === 'terminal' ? termIds.has(p.refId) : true;
+    const keep = p.kind === 'chat' ? !!chat && !isArchived(chat) : p.kind === 'terminal' ? termIds.has(p.refId) : true;
     if (keep) continue;
     // An archived chat leaves a zone that offers a new chat in its folders (#2187).
     if (chat && isArchived(chat)) {
@@ -609,7 +672,9 @@ function sanitize(node: unknown, reserve: (id: string) => void, dock: MonitorsDo
     ...(Number.isInteger(n.tint) && (n.tint as number) >= 0 && (n.tint as number) < ZONE_TINTS ? { tint: n.tint as number } : {}),
   };
   if (n.kind === 'zone') { reserve(n.id); return { id: n.id, kind: 'zone', refId: '', ...zone }; }
-  if (!WALL_KINDS.includes(n.kind as WallKind) || typeof n.refId !== 'string') return null;
+  // A plugin's panel is kept by id even while its plugin is off (#4332).
+  const plugin = typeof n.kind === 'string' && isPluginSurfaceId(n.kind) && n.kind.length <= 200;
+  if ((!plugin && !WALL_KINDS.includes(n.kind as WallKind)) || typeof n.refId !== 'string') return null;
   reserve(n.id);
   return { id: n.id, kind: n.kind as PaneKind, refId: n.refId, ...zone };
 }
@@ -618,14 +683,16 @@ function record(raw: unknown): Record<string, unknown> {
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
 }
 
+/** Settings edits these on the saved wall. A parked board already read its
+ * preferences at mount, so only reuse it if they and the profile still match. */
+export function parkedWallKey(profile: string | undefined, wall?: CommandWallSetting): string {
+  return JSON.stringify([profile, wall?.layout, wall?.autoAdd, wall?.zonesIntro]);
+}
+
 export function sanitizeWallLayout(raw: unknown): WallLayout {
   const value = record(raw);
-  const dimension = (n: unknown, fallback: number) => typeof n === 'number' && Number.isFinite(n)
-    ? Math.min(6, Math.max(1, Math.round(n))) : fallback;
   return {
     mode: value.mode === 'focus' ? 'focus' : value.mode === 'grid' || value.mode === 'fixed' ? 'grid' : DEFAULT_WALL_LAYOUT.mode,
-    cols: dimension(value.cols, DEFAULT_WALL_LAYOUT.cols),
-    rows: dimension(value.rows, DEFAULT_WALL_LAYOUT.rows),
     // Grid was a third layout mode until 2026-10-24; a wall saved in it opens as Dynamic with Fixed grid on.
     fixedGrid: value.fixedGrid === true || value.mode === 'fixed',
   };
@@ -667,6 +734,16 @@ export function placeMonitor(raw: unknown, key: MonitorKey, anchor: MonitorKey, 
   order.splice(order.indexOf(key), 1);
   order.splice(order.indexOf(anchor) + (where === 'after' ? 1 : 0), 0, key);
   return order;
+}
+
+/** Whether the dock is open in the mode this computer is in (Simple and Detailed keep their own). */
+export function monitorsShown(dock: CommandWallState['dock'], detailed: boolean): boolean {
+  return detailed ? dock.show : !!dock.simpleShow;
+}
+
+/** Open or close the dock in both modes, the way its own button always has. */
+export function setMonitorsShown(state: CommandWallState, show: boolean): CommandWallState {
+  return { ...state, dock: { ...state.dock, show, simpleShow: show } };
 }
 
 export function sanitizeMonitorsDock(raw: unknown): MonitorsDock {
@@ -769,6 +846,8 @@ export function loadWallState(storage: Pick<Storage, 'getItem'> | undefined, set
       zones: saved.zones === true,
       activeZone: typeof saved.activeZone === 'string' ? saved.activeZone : null,
       zonesIntro: saved.zonesIntro === true,
+      profileView: readProfileView(saved.profileView),
+      nextUp: readNextUp(saved.nextUp),
     };
   } catch {
     return DEFAULT_WALL_STATE;
@@ -785,7 +864,7 @@ export function saveWallState(storage: Pick<Storage, 'setItem'> | undefined, sta
 
 /** The wall as the setting stores it: the same fields, typed loosely for the shared schema. */
 export function toWallSetting(state: CommandWallState): CommandWallSetting {
-  return { layout: state.layout, dock: state.dock, hero: state.hero, folded: state.folded, root: state.root, autoAdd: state.autoAdd, filter: state.filter, watermark: state.watermark, composer: state.composer, tabs: state.tabs, agentPanel: state.agentPanel, snap: !!state.snap, zones: !!state.zones, activeZone: state.activeZone ?? null, zonesIntro: !!state.zonesIntro };
+  return { layout: state.layout, dock: state.dock, hero: state.hero, folded: state.folded, root: state.root, autoAdd: state.autoAdd, filter: state.filter, watermark: state.watermark, composer: state.composer, tabs: state.tabs, agentPanel: state.agentPanel, snap: !!state.snap, zones: !!state.zones, activeZone: state.activeZone ?? null, zonesIntro: !!state.zonesIntro, profileView: state.profileView ?? 'all', nextUp: state.nextUp ?? DEFAULT_NEXT_UP };
 }
 
 /* ---------- the ribbon ---------- */

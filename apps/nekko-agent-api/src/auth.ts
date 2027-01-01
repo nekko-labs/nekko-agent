@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Db } from "./db.js";
 
 export type Plan = "free" | "pro" | "team";
@@ -33,6 +33,12 @@ declare module "fastify" {
   interface FastifyInstance {
     /** Set by buildServer when NEKKO_ACCOUNTS_ALLOWED_DOMAINS / _EMAILS is non-empty. */
     accountGate?: AccountGate;
+    /**
+     * True when Nekko Cloud sign-up is in waitlist mode (Floop #4628). In this
+     * mode new emails are blocked; existing accounts (already in the DB) keep
+     * working. Only absent when NEKKO_CLOUD_SIGNUP_MODE=open.
+     */
+    waitlistMode?: true;
   }
 }
 
@@ -120,4 +126,46 @@ export async function authenticateToken(db: Db, token: string, purpose: string |
     );
   }
   return { userId: row.user_id, email: row.email, plan: row.plan, tokenId: row.id, deviceId: row.device_id, purpose: row.purpose };
+}
+
+/**
+ * Who waitlist mode lets in (Floop #4628 + migration 0030):
+ *   1. Email matches the env allow-list (NEKKO_ACCOUNTS_ALLOWED_EMAILS /
+ *      NEKKO_ACCOUNTS_ALLOWED_DOMAINS) -- fast path, no DB hit.
+ *   2. Existing account: a `users` row already exists for this subject or email
+ *      (existing beta tester who signed up before waitlist mode).
+ *   3. Dashboard invite: an unused row in `invite_allow_list` (migration 0030)
+ *      so a team member can invite someone without touching env vars.
+ *
+ * New allow paths are added here, never as a parallel check.
+ */
+async function isBetaAllowed(db: Db, subject: string, email: string, gate?: AccountGate): Promise<boolean> {
+  // 1. env allow-list (no DB round-trip)
+  if (gate && accountAllowed(gate, email)) return true;
+  // 2. existing beta account
+  const { rows: existing } = await db.query<{ id: string }>(
+    "select id from users where auth_subject = $1 or lower(email) = lower($2) limit 1",
+    [subject, email],
+  );
+  if (existing.length > 0) return true;
+  // 3. invited via the team dashboard (invite_allow_list table, migration 0030)
+  if (email) {
+    const { rows: invited } = await db.query(
+      "select 1 from invite_allow_list where lower(email) = lower($1) and used_at is null",
+      [email],
+    );
+    if (invited.length > 0) return true;
+  }
+  return false;
+}
+
+/**
+ * May this identity sign in, and so have an account made for it? Every sign-in
+ * asks this before `userForIdentity`, which inserts the row that lets someone
+ * past the waitlist from then on. (A share invite is its own invitation, and
+ * decides for itself in shares.ts.)
+ */
+export async function signInAllowed(app: FastifyInstance, db: Db, id: { subject: string; email: string; emailVerified: boolean }): Promise<boolean> {
+  if (!app.waitlistMode) return accountAllowed(app.accountGate, id.email, id.emailVerified);
+  return id.emailVerified && await isBetaAllowed(db, id.subject, id.email, app.accountGate).catch(() => false);
 }

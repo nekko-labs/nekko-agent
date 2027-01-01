@@ -6,9 +6,12 @@ import { Group, Modal, Row, Toggle } from './primitives/index.js';
 import { GfCloseIcon, GfIcon, isGfIconName } from '../gentleface-icons.js';
 import { useStore } from '../store.js';
 import { saveSettings } from '../settingsIndex.js';
-import { runningSessionIds } from '../liveRuns.js';
-import { localAgentStarts, onLocalAgentWorking } from '../workingAgents.js';
+import { busyNow } from '../agentsBusy.js';
+import { onLocalAgentWorking } from '../workingAgents.js';
 import { autoOpen, highlightsFor, lineOf, markShown, newerLine, prUrl, seenLine, shownLine, splitHighlights, whatsNewUrl, type Highlight } from '../whatsNew.js';
+import { reducedMotionQuery } from '../motion.js';
+import { linesSince } from '../updateMoments.js';
+import { CaughtUp } from './UpdateMoments.js';
 
 /** How often a launch that is waiting for quiet looks again, besides when a run ends. */
 const RECHECK_MS = 15_000;
@@ -49,19 +52,6 @@ function ShowAfterUpdates() {
   );
 }
 
-/** Whether opening now would interrupt: an agent running or waiting for an answer, or another dialog up. Unknown counts as busy. */
-async function busyNow(): Promise<boolean> {
-  if (useStore.getState().onboardingOpen || document.querySelector('[aria-modal="true"]')) return true;
-  if (localAgentStarts().length > 0 || runningSessionIds().length > 0) return true;
-
-  const [running, pending] = await Promise.all([
-    window.nekko.runningSessions().catch(() => null),
-    window.nekko.pendingInput().catch(() => null),
-  ]);
-
-  return !running || !pending || running.length > 0 || Object.keys(pending).length > 0;
-}
-
 function Sheet({ version, data, onClose }: { version: string; data?: unknown; onClose: () => void }) {
   const titleId = useId();
   const body = useRef<HTMLDivElement>(null);
@@ -82,7 +72,7 @@ function Sheet({ version, data, onClose }: { version: string; data?: unknown; on
 
     // The button that had focus is gone: hand it to the first row it revealed, and bring that row into view.
     const row = firstMore.current?.querySelector('button');
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const still = reducedMotionQuery().matches;
     row?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
   }, [expanded]);
@@ -140,12 +130,14 @@ function Sheet({ version, data, onClose }: { version: string; data?: unknown; on
  * The "What's new" sheet: the few changes in this version worth knowing,
  * from the highlights bundled with the build, and a link to the website's
  * What's new page. A modal over whatever view is showing, opened with
- * `openWhatsNew()`, and by itself once on the first launch on a newer line
- * (`autoOpen`; spec/desktop/whats-new-sheet.md). `data` replaces the bundled
+ * `openWhatsNew()`. The first launch on a newer line opens "You're all caught
+ * up" instead, once (`autoOpen`; spec/desktop/whats-new-sheet.md). `data` replaces the bundled
  * highlights (tests).
  */
 export function WhatsNewSheet({ data }: { data?: unknown } = {}) {
   const [open, setOpen] = useState(false);
+  // The line this install came from, while "You're all caught up" is up.
+  const [arrivedFrom, setArrivedFrom] = useState<string | null>(null);
   const { app, previousVersion, dismissResult } = useUpdater();
   const version = app?.version;
   const settingsLoaded = useStore((s) => s.settings !== null);
@@ -162,8 +154,8 @@ export function WhatsNewSheet({ data }: { data?: unknown } = {}) {
 
   // However it opened, this line has now been shown.
   useEffect(() => {
-    if (open && version) markShown(lineOf(version));
-  }, [open, version]);
+    if ((open || arrivedFrom) && version) markShown(lineOf(version));
+  }, [open, arrivedFrom, version]);
 
   // Once per launch: open by itself, wait for quiet, or settle the line as seen.
   useEffect(() => {
@@ -200,7 +192,7 @@ export function WhatsNewSheet({ data }: { data?: unknown } = {}) {
 
       stopListening();
       if (next === 'open') {
-        setOpen(true);
+        setArrivedFrom(seen);
         dismiss.current();
       } else if (line) {
         markShown(newerLine(seen, line));
@@ -216,6 +208,10 @@ export function WhatsNewSheet({ data }: { data?: unknown } = {}) {
       stopListening();
     };
   }, [app, previousVersion, settingsLoaded, data]);
+
+  if (arrivedFrom && version) {
+    return <CaughtUp version={version} lines={linesSince(arrivedFrom, version, data)} extra={<ShowAfterUpdates />} onClose={() => setArrivedFrom(null)} />;
+  }
 
   if (!open || !version) return null;
 

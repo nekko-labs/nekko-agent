@@ -12,7 +12,9 @@ use serde_json::Value;
 /// other computer's gate still decides each one.
 pub const ROUTED: &[&str] = &[
     "agent:replay",
+    "artifact:read",
     "attachment:import",
+    "attachment:upload",
     "changes:accept",
     "changes:acceptAll",
     "changes:list",
@@ -25,6 +27,7 @@ pub const ROUTED: &[&str] = &[
     "chat:interruptQueued",
     "chat:queue",
     "chat:send",
+    "chat:sendQueued",
     "chat:steer",
     "context:preview",
     "files:list",
@@ -37,17 +40,22 @@ pub const ROUTED: &[&str] = &[
     "session:delete",
     "session:fork",
     "session:get",
+    "session:getComposerDraft",
     "session:images",
     "session:page",
     "session:setAttachments",
+    "session:setComposerDraft",
     "session:setOptions",
+    "session:setSupportingWorkspaces",
+    "session:setWorkspace",
+    "session:toolOutput",
     "session:truncate",
     "session:watches",
     "tool:approve",
 ];
 
 /// These answer when the whole turn is over.
-pub const LONG: &[&str] = &["chat:send", "chat:interruptQueued", "chat:compact"];
+pub const LONG: &[&str] = &["chat:send", "chat:sendQueued", "chat:interruptQueued", "chat:compact"];
 
 /// The keys that hold a chat's, a folder's or a provider's id, in replies and events.
 const ID_KEYS: &[&str] = &["sessionId", "parentSessionId", "workspaceId", "newSessionId", "providerId"];
@@ -87,7 +95,38 @@ pub fn route(channel: &str, args: &[Value]) -> Route {
     if let Some(first) = args.first_mut() {
         unqualify(&computer, first);
     }
+    // The picker sends the provider in the options patch, not the chat id argument.
+    // Strip only the owning computer's prefix, including for a pinned Fusion primary.
+    if channel == "session:setOptions"
+        && let Some(patch) = args.get_mut(1)
+    {
+        for path in ["/providerId", "/fusionPrimary/providerId"] {
+            if let Some(id @ Value::String(_)) = patch.pointer_mut(path) {
+                unqualify(&computer, id);
+            }
+        }
+    }
+    // A chat's folders are that computer's folder ids, qualified like the chat.
+    if matches!(channel, "session:setWorkspace" | "session:setSupportingWorkspaces")
+        && let Some(folders) = args.get_mut(1)
+    {
+        match folders {
+            Value::Array(list) => list.iter_mut().for_each(|v| unqualify(&computer, v)),
+            one => unqualify(&computer, one),
+        }
+    }
     Route::Remote(computer, args)
+}
+
+/// Leave out what the other computer's version would refuse the whole call over.
+/// `route` only records how Auto picked the model, so the prompt is worth more than it.
+pub fn fit_version(channel: &str, args: &mut [Value], features: &[String]) {
+    if channel == "chat:send"
+        && !features.iter().any(|f| f == nekko_remote::hello::SEND_ROUTE)
+        && let Some(opts) = args.first_mut().and_then(Value::as_object_mut)
+    {
+        opts.remove("route");
+    }
 }
 
 fn unqualify(computer: &str, v: &mut Value) {
@@ -187,6 +226,49 @@ mod tests {
         assert_eq!(
             route("tool:approve", &[json!("@gomi1234:s_abc"), json!("call_1"), json!(true)]),
             Route::Remote("gomi1234".into(), vec![json!("s_abc"), json!("call_1"), json!(true)])
+        );
+    }
+
+    #[test]
+    fn an_auto_prompt_reaches_an_older_computer_without_its_route() {
+        let sent = json!({ "sessionId": "s1", "modelId": "m", "text": "hi", "route": { "quality": "normal" } });
+        let fitted = |channel: &str, features: &[&str]| {
+            let mut args = vec![sent.clone()];
+            fit_version(channel, &mut args, &features.iter().map(|f| f.to_string()).collect::<Vec<_>>());
+            args.remove(0)
+        };
+        let without = json!({ "sessionId": "s1", "modelId": "m", "text": "hi" });
+        assert_eq!(fitted("chat:send", &[]), without);
+        assert_eq!(fitted("chat:send", &["session:page"]), without);
+        assert_eq!(fitted("chat:send", nekko_remote::hello::FEATURES), sent);
+        assert_eq!(fitted("chat:queue", &[]), sent, "only a send carries it");
+    }
+
+    #[test]
+    fn switching_a_remote_chat_keeps_each_provider_scoped_exactly_once() {
+        for primary in [Value::Null, json!({"providerId":"@mac:gpt","modelId":"m"})] {
+            let patch = json!({"providerId":"@mac:gpt","modelId":"m","fusionPrimary":primary});
+            let Route::Remote(_, mut args) = route("session:setOptions", &[json!("@mac:s"), patch.clone()]) else {
+                panic!("expected remote options");
+            };
+            assert_eq!(args[1]["providerId"], "gpt");
+            if !primary.is_null() {
+                assert_eq!(args[1]["fusionPrimary"]["providerId"], "gpt");
+            }
+            qualify_ids("mac", &mut args[1]);
+            assert_eq!(args[1], patch);
+        }
+    }
+
+    #[test]
+    fn a_chats_folders_on_another_computer_are_raw_when_they_arrive() {
+        assert_eq!(
+            route("session:setWorkspace", &[json!("@gomi1234:s1"), json!("@gomi1234:w1")]),
+            Route::Remote("gomi1234".into(), vec![json!("s1"), json!("w1")])
+        );
+        assert_eq!(
+            route("session:setSupportingWorkspaces", &[json!("@gomi1234:s1"), json!(["@gomi1234:w1", "@gomi1234:w2"])]),
+            Route::Remote("gomi1234".into(), vec![json!("s1"), json!(["w1", "w2"])])
         );
     }
 

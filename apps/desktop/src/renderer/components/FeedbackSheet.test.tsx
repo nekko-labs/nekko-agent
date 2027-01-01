@@ -63,6 +63,20 @@ describe('Send feedback sheet', () => {
     expect(crash).toMatch(/aria-checked="true"[^>]*aria-label="Include app info"|aria-label="Include app info"[^>]*aria-checked="true"/);
   });
 
+  it('fills in a written-up crash description and points at Send', () => {
+    const crash = renderToStaticMarkup(<FeedbackBody onClose={() => {}} draft={{ kind: 'improve', summary: 'Engine stopped', description: 'What went wrong\nIt stopped.', includeInfo: true }} />);
+    expect(crash).toContain('What went wrong\nIt stopped.');
+    expect(crash).toContain('data-testid="feedback-ready"');
+    expect(crash).toContain('Good to go!');
+    expect(crash).toContain('Click here to send');
+    expect(crash).toContain('or make any edits first.');
+  });
+
+  it('shows no ready hint for a note the person has yet to write', () => {
+    expect(renderToStaticMarkup(<FeedbackBody onClose={() => {}} draft={{ kind: 'improve', summary: 'x' }} />)).not.toContain('feedback-ready');
+    expect(html()).not.toContain('feedback-ready');
+  });
+
   it('reads the way in and any draft from the open event', () => {
     expect(feedbackOpening('rail')).toEqual({ source: 'rail' });
     expect(feedbackOpening('made-up')).toEqual({ source: 'link' });

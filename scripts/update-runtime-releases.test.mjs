@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseRelease, currentPin, shouldUpdate, usableRelease } from './update-runtime-releases.mjs';
+import { ciScope } from './ci-scope.mjs';
+import { chooseRelease, currentPin, pullRequestArgs, shouldUpdate, usableRelease } from './update-runtime-releases.mjs';
 const names=['sd-master-abc-bin-win-cpu-x64.zip','sd-master-abc-bin-Darwin-macOS-26-arm64.zip','sd-master-abc-bin-Linux-Ubuntu-24.04-x86_64.zip'];
 test('never downgrades a pin or creates duplicate updates',()=>{
   assert.equal(shouldUpdate('llama','b11011','b11123'),true);
@@ -25,4 +26,11 @@ test('reads the pinned tag from the engine crate', () => {
   assert.equal(currentPin(source, 'ggml-org/llama.cpp'), 'b11224');
   assert.equal(currentPin(source, 'leejet/stable-diffusion.cpp'), 'master-929-3f8527a');
   assert.equal(currentPin(source, 'someone/else'), undefined);
+});
+
+test('an update PR opens or retitles, and runs the Rust tests on its pin with no label', () => {
+  const at = { runtime: 'llama', repo: 'ggml-org/llama.cpp', tag: 'b2', repoName: 'o/r', branch: 'runtime-update/llama' };
+  assert.deepEqual(pullRequestArgs(at).slice(0, 2), ['pr', 'create']);
+  assert.deepEqual(pullRequestArgs({ ...at, existing: 7 }), ['pr', 'edit', '7', '--repo', 'o/r', '--title', 'Update ggml-org/llama.cpp to b2']);
+  assert.deepEqual(ciScope({ event: 'pull_request', files: ['crates/nekko-engine/src/builds.rs'] }).daemon_os, ['ubuntu-latest']);
 });

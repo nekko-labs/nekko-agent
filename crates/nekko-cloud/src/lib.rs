@@ -32,9 +32,13 @@ mod fleet_link;
 pub mod github_app;
 mod http;
 pub mod library;
+pub mod look;
+pub mod nekko_app;
 mod org_records;
 mod orgs;
 mod pace;
+pub mod prefs;
+mod previews;
 mod project_icons;
 pub mod reach;
 pub mod records;
@@ -78,6 +82,7 @@ pub const CHANNELS: &[&str] = &[
     "cloud:beginOAuth",
     "cloud:cancelOAuth",
     "cloud:providers",
+    "cloud:availability",
     "cloud:signOut",
     "cloud:deleteAccount",
     "cloud:projectIcons",
@@ -89,6 +94,9 @@ pub const CHANNELS: &[&str] = &[
     "cloud:referralAttribute",
     "cloud:teamFeatures",
     "cloud:setTeamFeature",
+    // Generic account/billing/referral/offers API proxy (Floop #4585).
+    // Takes (method, path, body?) and forwards with the device token.
+    "cloud:api",
     "sync:turnOn",
     "sync:confirmRecoveryKey",
     "sync:restore",
@@ -101,6 +109,7 @@ pub const CHANNELS: &[&str] = &[
     "sync:setKind",
     "sync:deleteAll",
     "library:sync",
+    "library:previews",
     "org:list",
     "org:create",
     "org:get",
@@ -153,6 +162,15 @@ fn push_batches(sizes: &[usize]) -> Vec<std::ops::Range<usize>> {
     out
 }
 const PULL_PAGE: u32 = 200;
+
+/// How applying one pulled page ended.
+enum PageEnd {
+    Applied,
+    /// It holds a record under a newer key epoch than this device's.
+    NewerEpoch,
+    /// A kind came back on meanwhile and moved the cursor back.
+    Rewound,
+}
 const OAUTH_TTL: Duration = Duration::from_secs(10 * 60);
 
 pub struct Options {
@@ -170,11 +188,17 @@ pub struct Options {
 
 #[derive(Default)]
 struct Live {
+    // Reuse the account decision across beats, never across sign-ins.
+    picker_gate: Option<(coalesce::Refreshed, Result<(), String>)>,
     /// The `reach` digest a pass was last started for, and when (decision 0128):
     /// the same one again waits five minutes, so a failing write isn't retried every few seconds.
     reach_kicked: Option<(String, std::time::Instant)>,
     syncing: bool,
+    preview_batches: bool,
     reusable_version: u64,
+    chat_metadata_version: u64,
+    /// Counts the profile's look and settings taken from the cloud, so clients know to re-read them.
+    prefs_version: u64,
     progress: Option<(usize, usize)>,
     /// The last `/v1/sync/state`.
     remote: Option<Value>,
@@ -187,8 +211,12 @@ struct Live {
     proven: Option<(String, u32)>,
     /// The last `GET /v1/orgs` list, for the `orgs` summary on the status.
     orgs: Option<Vec<Value>>,
+    /// The `/v1/orgs` rows the runner read reuses: the token they were read with, and when.
+    runner_orgs: Option<(String, std::time::Instant, Vec<Value>)>,
     /// How sharing with each org is going.
     shares: BTreeMap<String, orgs::ShareLive>,
+    /// Each org's computers as last opened, so a refresh opens only what changed.
+    fleet_opened: BTreeMap<String, orgs::OpenedFleet>,
     /// Computers of this account that can be reached, from the last fleet
     /// lists (`org/device`), with how to reach them (decision 0102).
     fleet_targets: BTreeMap<String, fleet_link::FleetTarget>,
@@ -210,6 +238,11 @@ pub struct Cloud {
     api: Api,
     sessions: Arc<SessionStore>,
     reusable: std::sync::OnceLock<Arc<dyn reusable::Store>>,
+    prefs: std::sync::OnceLock<Arc<dyn prefs::Store>>,
+    /// The profile's name, colour and icon, kept with the account (look.rs).
+    look: std::sync::OnceLock<Arc<dyn look::Store>>,
+    /// One comparison of the look at a time.
+    look_run: tokio::sync::Mutex<()>,
     vault: Box<dyn Vault>,
     publish: Arc<dyn Fn(Value) + Send + Sync>,
     busy: Arc<dyn Fn(&str) -> bool + Send + Sync>,
@@ -239,6 +272,28 @@ pub struct Cloud {
     full_read: Mutex<pace::FullRead>,
     /// Per-repo GitHub App installation token cache (decision 0140, phase 3).
     app_token_cache: github_app::AppTokenCache,
+    /// Asked before a sign-in is kept: the daemon refuses an account another
+    /// profile on this computer already uses ([`Cloud::set_account_guard`]).
+    account_guard: std::sync::OnceLock<AccountGuard>,
+    /// Finds this computer's own copy of a file a chat showed, once the file is gone
+    /// ([`Cloud::set_kept_files`]).
+    kept_files: std::sync::OnceLock<KeptFiles>,
+    /// How many times `state.json` was written.
+    #[cfg(test)]
+    saves: std::sync::atomic::AtomicUsize,
+}
+
+/// The kept copy of a path nothing is at any more, or None.
+pub type KeptFiles = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
+
+/// Asked with the account id a sign-in is about to keep. `Err` refuses it
+/// with a message the user reads; `Ok` holds a claim until the sign-in is
+/// written, so two sign-ins to the same account cannot both pass.
+pub type AccountGuard = Arc<dyn Fn(&str) -> Result<Box<dyn std::any::Any + Send>, String> + Send + Sync>;
+
+thread_local! {
+    /// This thread is inside [`Cloud::saving_once`].
+    static HOLDING_SAVES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -253,6 +308,55 @@ fn e(err: HttpError) -> String {
     err.message
 }
 
+/// Validates a path for the `cloud:api` generic proxy channel.
+///
+/// Allowed prefixes: `/v1/account/`, `/v1/billing/`, `/v1/referrals/`, `/v1/offers/`,
+/// `/v1/shares/` and `/v1/s/` (shared Library files, #4485), or the exact paths
+/// `/v1/account` and `/v1/shares` (no trailing slash).
+///
+/// Rejected: non-ASCII, `..` segments, `//`, any `://` scheme, backslashes,
+/// paths over 200 characters.
+pub fn validate_api_path(path: &str) -> bool {
+    const ALLOWED_PREFIXES: &[&str] =
+        &["/v1/account/", "/v1/billing/", "/v1/referrals/", "/v1/offers/", "/v1/shares/", "/v1/s/"];
+    if path.len() > 200 {
+        return false;
+    }
+    if !path.is_ascii() {
+        return false;
+    }
+    if path.contains("..") {
+        return false;
+    }
+    if path.contains("//") {
+        return false;
+    }
+    if path.contains("://") {
+        return false;
+    }
+    if path.contains('\\') {
+        return false;
+    }
+    if path == "/v1/account" || path == "/v1/shares" {
+        return true;
+    }
+    // The suffix after the prefix must be non-empty (no bare trailing slash).
+    ALLOWED_PREFIXES.iter().any(|prefix| path.starts_with(prefix) && path.len() > prefix.len())
+}
+
+/// Whether a `cloud:api` call may go out without a sign-in (#4727): reading one
+/// shared file's sealed bytes, `GET /v1/s/<id>`. A share anyone with the link can
+/// open needs no account; a restricted one still answers 401 to a signed-out caller.
+pub fn anonymous_read(method: &str, path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("/v1/s/") else { return false };
+    let id = match method {
+        "GET" => rest,
+        "POST" => rest.strip_suffix("/redeem").unwrap_or_default(),
+        _ => return false,
+    };
+    id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 impl Cloud {
     pub fn new(o: Options) -> Arc<Cloud> {
         let mut state = State::load(&o.dir);
@@ -263,6 +367,9 @@ impl Cloud {
             dir: o.dir,
             sessions: o.sessions,
             reusable: Default::default(),
+            prefs: Default::default(),
+            look: Default::default(),
+            look_run: Default::default(),
             vault: o.vault,
             publish: o.publish,
             busy: o.busy,
@@ -281,7 +388,35 @@ impl Cloud {
             nudge_window_ms: std::sync::atomic::AtomicU64::new(pace::NUDGE_WINDOW.as_millis() as u64),
             full_read: Mutex::default(),
             app_token_cache: github_app::new_cache(),
+            #[cfg(test)]
+            saves: Default::default(),
+            account_guard: std::sync::OnceLock::new(),
+            kept_files: std::sync::OnceLock::new(),
         })
+    }
+
+    /// What every sign-in asks before it is kept (see [`AccountGuard`]). Set once.
+    pub fn set_account_guard(&self, guard: AccountGuard) {
+        let _ = self.account_guard.set(guard);
+    }
+
+    /// Where a file a chat showed is once its own path is gone (nekkod's kept_files.rs). While there
+    /// is such a copy, the file stays in Nekko Cloud: the chat still shows it everywhere. Set once.
+    pub fn set_kept_files(&self, find: KeptFiles) {
+        let _ = self.kept_files.set(find);
+    }
+
+    /// Where to read `path` from: itself, or its kept copy.
+    fn on_disk(&self, path: &str) -> PathBuf {
+        let gone = std::fs::metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        gone.then(|| self.kept_files.get()?(path)).flatten().unwrap_or_else(|| PathBuf::from(path))
+    }
+
+    /// The account this computer is signed in to here: its id while a token is
+    /// held. `None` signed out, even with the account still remembered.
+    pub fn signed_in_as(&self) -> Option<String> {
+        self.vault.get("token")?;
+        self.account().map(|a| a.id).filter(|id| !id.is_empty())
     }
 
     /// Sync in the background while it is on. Without the Relay account channel the pass runs about
@@ -300,6 +435,8 @@ impl Cloud {
             loop {
                 if me.ready() {
                     let _ = me.sync_quick().await;
+                } else {
+                    me.read_account_when_due().await;
                 }
                 let spread = pace::unit();
                 let mut waited = Duration::ZERO;
@@ -352,6 +489,7 @@ impl Cloud {
                 Ok(self.changed())
             }
             "cloud:providers" => Ok(self.providers().await),
+            "cloud:availability" => Ok(self.api.availability().await),
             "cloud:signOut" => self.sign_out().await,
             "cloud:deleteAccount" => self.delete_account().await,
             "cloud:projectIcons" => Ok(self.project_icons()),
@@ -383,6 +521,46 @@ impl Cloud {
             }
             "cloud:billingPortal" => {
                 self.api.send(&self.token()?, reqwest::Method::POST, "/v1/billing/portal", None).await.map_err(e)
+            }
+            // Generic account/billing/referral/offers API proxy (Floop #4585).
+            // args[0] = method (GET/POST/PUT/DELETE), args[1] = path, args[2] = JSON body (optional).
+            "cloud:api" => {
+                let method_str = arg(args, 0).to_ascii_uppercase();
+                let path = arg(args, 1);
+                let body_str = if args.len() > 2 {
+                    args[2].as_str().map(str::to_string).unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                // Validate method.
+                let method = match method_str.as_str() {
+                    "GET" => reqwest::Method::GET,
+                    "POST" => reqwest::Method::POST,
+                    "PUT" => reqwest::Method::PUT,
+                    "DELETE" => reqwest::Method::DELETE,
+                    _ => return Err("cloud:api: method must be GET, POST, PUT or DELETE".into()),
+                };
+                // Validate path: ASCII, no .., no //, no scheme, no backslash, max 200 chars,
+                // and must start with an allowed prefix or be exactly /v1/account.
+                if !validate_api_path(&path) {
+                    return Err("cloud:api: path not allowed".into());
+                }
+                let body: Option<Value> = if body_str.is_empty() {
+                    None
+                } else {
+                    match serde_json::from_str(&body_str) {
+                        Ok(v) => Some(v),
+                        Err(_) => return Err("cloud:api: body is not valid JSON".into()),
+                    }
+                };
+                // A shared file is read signed in when this computer is (a restricted share
+                // needs it), and without an account otherwise (#4727).
+                let token = match self.vault.get("token") {
+                    Some(t) => Some(t),
+                    None if anonymous_read(&method_str, &path) => None,
+                    None => Some(self.token()?),
+                };
+                self.api.send_as(token.as_deref(), method, &path, body).await.map_err(e)
             }
             // Team accounts only (decision 0092); the API answers 404 to everyone else.
             "cloud:teamFeatures" => self.api.get(&self.token()?, "/v1/staff/features").await.map_err(e),
@@ -442,6 +620,7 @@ impl Cloud {
             "sync:deleteAll" => self.delete_all().await,
             // The files Library lists on this computer (#2748). Kept only while Library sync is
             // available to this account; a new or changed file starts a sync at once.
+            "library:previews" => self.read_previews(args.first().unwrap_or(&Value::Null)).await,
             "library:sync" => {
                 if !self.library_available() {
                     return Ok(self.status());
@@ -449,8 +628,10 @@ impl Cloud {
                 let files = library::files_from_app(args.first().unwrap_or(&Value::Null));
                 let mut fresh = false;
                 self.edit(|s| {
-                    for f in files {
-                        if s.library_files.len() >= library::MAX_FILES && !s.library_files.contains_key(&f.path) {
+                    for mut f in files {
+                        if let Some(old) = s.library_files.get(&f.path) {
+                            library::keep_preview(&mut f, old);
+                        } else if s.library_files.len() >= library::MAX_FILES {
                             continue;
                         }
                         if s.library_files.get(&f.path) != Some(&f) {
@@ -474,7 +655,36 @@ impl Cloud {
     fn edit(&self, f: impl FnOnce(&mut State)) -> Result<(), String> {
         let mut s = lock(&self.state);
         f(&mut s);
+        if HOLDING_SAVES.get() {
+            return Ok(());
+        }
+        self.save(&s)
+    }
+
+    fn save(&self, s: &State) -> Result<(), String> {
+        #[cfg(test)]
+        self.saves.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         s.save(&self.dir)
+    }
+
+    /// Run `work` with its `edit`s kept in memory, then save once, also when it fails. The whole
+    /// state is one file (megabytes on an account with thousands of chats), so a save per pulled
+    /// record made a page of 200 take seconds. A stop before the save pulls the page again, which
+    /// changes nothing already applied. `work` can't await, so only its own edits are held: one
+    /// from another thread meanwhile saves at once, with everything held so far.
+    fn saving_once<T>(&self, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        struct Hold(bool);
+        impl Drop for Hold {
+            fn drop(&mut self) {
+                HOLDING_SAVES.set(self.0);
+            }
+        }
+        let hold = Hold(HOLDING_SAVES.replace(true));
+        let done = work();
+        drop(hold);
+        let saved = self.save(&lock(&self.state));
+        let done = done?;
+        saved.map(|()| done)
     }
 
     fn token(&self) -> Result<String, String> {
@@ -514,19 +724,58 @@ impl Cloud {
         }
     }
 
+    /// The Relay refused `ticket` (#5117): the next [`Cloud::relay_ticket`] for this scope and
+    /// room asks Nekko Cloud for a fresh one. A newer ticket held meanwhile is kept.
+    pub fn refused_relay_ticket(&self, scope: &str, room: Option<&str>, ticket: &str) {
+        if let Ok(token) = self.token() {
+            self.tickets.refused(&token, scope, room, ticket);
+        }
+    }
+
     /// Tells Nekko Cloud which CI runners its picker may send jobs to (decision 0064), or
     /// takes this computer out with `None`. Errors are what the owner reads.
     pub async fn runner_presence(&self, body: Option<Value>) -> Result<(), String> {
         let token = self.token().map_err(|_| "Sign in to Nekko Cloud to use the Nekko Cloud picker.".to_string())?;
-        let method = if body.is_some() { reqwest::Method::PUT } else { reqwest::Method::DELETE };
-        match self.api.send(&token, method, "/v1/runners/presence", body).await {
+        const OFF: &str = "The Nekko Cloud picker isn't available for this account yet.";
+        const SIGN_IN: &str = "Sign in to Nekko Cloud again to use the Nekko Cloud picker.";
+        const PATH: &str = "/v1/runners/presence";
+        let Some(body) = body else {
+            // Withdrawal is allowed even after a downgrade or a feature switch.
+            return self.api.send(&token, reqwest::Method::DELETE, PATH, None).await.map(|_| ()).map_err(e);
+        };
+        let remember = |decision: Result<(), String>| {
+            let mut checked = coalesce::Refreshed::default();
+            checked.mark(&token, Instant::now());
+            lock(&self.live).picker_gate = Some((checked, decision.clone()));
+            decision
+        };
+        let cached = lock(&self.live)
+            .picker_gate
+            .as_ref()
+            .filter(|(checked, _)| checked.is_fresh(&token, Instant::now(), Duration::from_secs(300)))
+            .map(|(_, decision)| decision.clone());
+        if let Some(decision) = cached {
+            decision?;
+        } else {
+            let me = match self.api.get(&token, "/v1/auth/me").await {
+                Ok(me) => me,
+                Err(err) if err.status == 401 => return remember(Err(SIGN_IN.into())),
+                Err(err) => return Err(e(err)),
+            };
+            remember(match me["account"]["features"]["ci-fleet"].as_bool() {
+                Some(true) => Ok(()),
+                Some(false) => Err(OFF.into()),
+                None => return Err("Nekko Cloud didn't return the picker feature flag.".into()),
+            })?;
+        }
+        match self.api.send(&token, reqwest::Method::PUT, PATH, Some(body)).await {
             Ok(_) => Ok(()),
-            Err(err) => Err(match (err.status, err.code.as_str()) {
-                (402, _) => "The Nekko Cloud picker is part of Nekko Cloud Pro.".into(),
-                (404, _) => "The Nekko Cloud picker isn't available for this account yet.".into(),
-                (401, _) => "Sign in to Nekko Cloud again to use the Nekko Cloud picker.".into(),
-                _ => format!("Nekko Cloud didn't take this Mac's runners: {}", err.message),
-            }),
+            Err(err) => match err.status {
+                402 => remember(Err("The Nekko Cloud picker is part of Nekko Cloud Pro.".into())),
+                404 => remember(Err(OFF.into())),
+                401 => remember(Err(SIGN_IN.into())),
+                _ => Err(format!("Nekko Cloud didn't take this Mac's runners: {}", err.message)),
+            },
         }
     }
 
@@ -541,6 +790,45 @@ impl Cloud {
         github_app::broker_token(&self.app_token_cache, &self.api, &cloud_token, repo, github_token).await
     }
 
+    // -------------------------------------------------------- Nekko App offers
+
+    /// Whether this computer is signed in to Nekko Cloud and may long-poll for offers.
+    pub fn nekko_app_enabled(&self) -> bool {
+        self.vault.get("token").is_some()
+    }
+
+    /// Long-poll for one offer (decision 0168): `Ok(None)` when the wait ended
+    /// with nothing, `Err` (with the HTTP status, 0 for a network failure or
+    /// no sign-in) so the caller can back off.
+    pub async fn nekko_app_poll(
+        &self,
+        repos: &[String],
+        idle: bool,
+    ) -> Result<Option<nekko_app::Offer>, (u16, String)> {
+        let token = self.token().map_err(|e| (0, e))?;
+        nekko_app::poll_offers(&self.api, &token, repos, idle).await.map_err(|e| (e.status, e.message))
+    }
+
+    /// Accept an offer. `true` when it is ours; `false` when it is gone (409)
+    /// or the accept failed, so the loop drops it (Cloud re-offers it).
+    pub async fn nekko_app_accept(&self, offer_id: &str) -> bool {
+        let Ok(token) = self.token() else { return false };
+        nekko_app::accept_offer(&self.api, &token, offer_id).await.unwrap_or(false)
+    }
+
+    /// Send a heartbeat for an in-flight offer (every ~30 s). Errors are
+    /// ignored; a missed heartbeat at most causes the offer to time out.
+    pub async fn nekko_app_heartbeat(&self, offer_id: &str) {
+        let Ok(token) = self.token() else { return };
+        let _ = nekko_app::heartbeat_offer(&self.api, &token, offer_id).await;
+    }
+
+    /// Say how an offered run went.
+    pub async fn nekko_app_done(&self, offer_id: &str, outcome: nekko_app::OfferOutcome, error: Option<&str>) {
+        let Ok(token) = self.token() else { return };
+        let _ = nekko_app::done_offer(&self.api, &token, offer_id, outcome, error).await;
+    }
+
     fn key_id(&self) -> u32 {
         lock(&self.state).key_id.unwrap_or(0)
     }
@@ -552,6 +840,14 @@ impl Cloud {
     /// Signed in with a Nekko team account (decision 0092).
     pub fn is_staff(&self) -> bool {
         self.account().is_some_and(|a| a.staff)
+    }
+
+    /// Signed in as someone on the Nekko team, for marking usage reports
+    /// `internal`: a staff account, or any account whose email (proven at
+    /// sign-in) is at nekkolabs.com. Wider than [`Self::is_staff`], which
+    /// unlocks unreleased features and stays a deliberate list.
+    pub fn is_team(&self) -> bool {
+        self.account().is_some_and(|a| a.is_team())
     }
 
     /// The signed-in account's id, for usage reports a person chose to link
@@ -615,9 +911,64 @@ impl Cloud {
         lock(&self.state).account_record.as_deref().and_then(|t| AccountRecord::parse(t.as_bytes()))
     }
 
+    /// Signed in without sync (its plan, or it is off here): the account is still read every 10
+    /// minutes, so the profile's look follows.
+    async fn read_account_when_due(&self) {
+        let Ok(token) = self.token() else { return };
+        if lock(&self.full_read).due(&token, Instant::now()) && self.refresh().await.is_ok() {
+            self.changed();
+        }
+    }
+
+    /// The profile's look or settings may have changed here: send what did, now rather than at the
+    /// next timer pass.
+    pub async fn profile_changed(self: &Arc<Self>) {
+        if self.look_waits() {
+            let _ = self.refresh().await;
+        }
+        if self.ready() && self.prefs_wait() {
+            let _ = self.sync_quick().await;
+        }
+    }
+
     fn ready(&self) -> bool {
         let s = lock(&self.state);
         s.enabled && s.account.as_ref().is_some_and(|a| a.can_sync) && self.vault.get("token").is_some()
+    }
+
+    /// Back up files a reply just made, without Library open (nekkod's made_files.rs). Only while
+    /// Library sync is on here. What the app said about a file (its title, its thumbnail) is kept.
+    /// Syncs at once when one is new or changed since it was last sent.
+    pub async fn note_files(self: &Arc<Self>, files: Vec<state::LibraryFile>) -> Result<(), String> {
+        if !self.library_available() || !self.ready() || !lock(&self.state).kind_on("library") {
+            return Ok(());
+        }
+        let mut fresh = Vec::new();
+        let mut waiting = false;
+        {
+            let s = lock(&self.state);
+            for f in files {
+                let sent = s.library.get(&f.path).filter(|k| !k.deleted);
+                waiting |= std::fs::metadata(&f.path).is_ok_and(|m| {
+                    let modified = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+                    let modified = modified.map_or(0.0, |d| d.as_millis() as f64);
+                    m.len() <= library::MAX_FILE_BYTES
+                        && sent.is_none_or(|k| k.size != m.len() || k.modified_at != modified)
+                });
+                if !s.library_files.contains_key(&f.path) && s.library_files.len() + fresh.len() < library::MAX_FILES {
+                    fresh.push(f);
+                }
+            }
+        }
+        if !fresh.is_empty() {
+            self.edit(|s| {
+                for f in fresh {
+                    s.library_files.entry(f.path.clone()).or_insert(f);
+                }
+            })?;
+            self.changed();
+        }
+        if waiting { self.sync_quick().await } else { Ok(()) }
     }
 
     /// Library sync is open to this account: a plan that syncs and the `library-cloud` switch.
@@ -754,7 +1105,10 @@ impl Cloud {
                         "id": id, "deviceId": f.device_id, "device": f.device, "path": path, "originalPath": f.path,
                         "title": f.title, "kind": f.kind, "chat": f.chat, "modifiedAt": f.modified_at, "size": f.size,
                     });
-                    if !f.thumbnail_data.is_empty() {
+                    if let Some(rev) = s.preview_revisions.get(id).filter(|_| on) {
+                        obj["previewRevision"] = json!(rev);
+                        obj["fileRevision"] = json!(s.revisions.get(id));
+                    } else if !f.thumbnail_data.is_empty() {
                         obj["thumbnailData"] = json!(f.thumbnail_data);
                     }
                     if f.thumb_only {
@@ -767,6 +1121,11 @@ impl Cloud {
         } else {
             Value::Null
         };
+        // What syncs on this computer, kind by kind (#3089).
+        let mut kinds = json!({ "chats": s.kind_on("chats"), "library": s.kind_on("library") });
+        if self.reusable.get().is_some() {
+            kinds["reusable"] = json!(s.kind_on(reusable::COLLECTION));
+        }
         json!({
             "signedIn": signed_in,
             "projectIcons": if signed_in {
@@ -786,12 +1145,10 @@ impl Cloud {
                 "phase": phase,
                 "enabled": s.enabled,
                 // What syncs on this computer, kind by kind (#3089).
-                "kinds": if self.reusable.get().is_some() {
-                    json!({ "chats": s.kind_on("chats"), "library": s.kind_on("library"), "reusable": s.reusable_on })
-                } else {
-                    json!({ "chats": s.kind_on("chats"), "library": s.kind_on("library") })
-                },
+                "kinds": kinds,
                 "reusableVersion": live.reusable_version,
+                "chatMetadataVersion": live.chat_metadata_version,
+                "prefsVersion": live.prefs_version,
                 "recoveryConfirmed": s.recovery_confirmed,
                 "keyEpoch": s.key_id,
                 "lastSyncAt": s.last_sync_at,
@@ -850,6 +1207,7 @@ impl Cloud {
         let token = self.token()?;
         let me = self.api.get(&token, "/v1/auth/me").await.map_err(e)?;
         let account = Account::from_api(&me["account"]);
+        let look_rev = me["account"]["lookRev"].as_u64();
         {
             let mut s = lock(&self.state);
             if self.token().as_deref() != Ok(token.as_str()) || s.account.as_ref().is_some_and(|a| a.id != account.id) {
@@ -857,6 +1215,10 @@ impl Cloud {
             }
             s.account = Some(account);
             s.save(&self.dir)?;
+        }
+        // Never holds up the account; what did not arrive is made up by the next read.
+        if let Err(err) = self.sync_look(&token, look_rev).await {
+            eprintln!("nekkod: the profile's look did not sync: {err}");
         }
         let remote = self.api.get(&token, "/v1/sync/state").await.map_err(e)?;
         lock(&self.live).remote = Some(remote);
@@ -994,6 +1356,11 @@ impl Cloud {
         let res = self.api.session(access_token, &label).await.map_err(e)?;
         let token = res["token"].as_str().ok_or("Nekko Cloud sent no token.")?.to_string();
         let account = Account::from_api(&res["account"]);
+        // Refused before anything here changes, and the session just made is ended.
+        if let Err(why) = self.account_claim(&account.id) {
+            let _ = self.api.send(&token, reqwest::Method::DELETE, "/v1/auth/session", None).await;
+            return Err(why);
+        }
         let other_account = lock(&self.state).account.as_ref().is_some_and(|old| old.id != account.id);
         if other_account {
             // This computer leaves the old account's org lists, then another account's keys never mix with this one's.
@@ -1003,6 +1370,15 @@ impl Cloud {
             self.forget_keys();
         }
         {
+            // Asked again and held while the sign-in is written: a second sign-in to the same
+            // account elsewhere on this computer meanwhile is refused.
+            let _claim = match self.account_claim(&account.id) {
+                Ok(claim) => claim,
+                Err(why) => {
+                    let _ = self.api.send(&token, reqwest::Method::DELETE, "/v1/auth/session", None).await;
+                    return Err(why);
+                }
+            };
             let mut s = lock(&self.state);
             if s.account.as_ref().is_some_and(|old| old.id != account.id) {
                 s.reset_sync();
@@ -1018,6 +1394,14 @@ impl Cloud {
             self.kick();
         }
         Ok(self.changed())
+    }
+
+    /// The guard's answer for `account_id`; with no guard, nothing to hold.
+    fn account_claim(&self, account_id: &str) -> Result<Box<dyn std::any::Any + Send>, String> {
+        match self.account_guard.get() {
+            Some(guard) => guard(account_id),
+            None => Ok(Box::new(())),
+        }
     }
 
     async fn sign_out(&self) -> Result<Value, String> {
@@ -1040,6 +1424,7 @@ impl Cloud {
             live.orgs = None;
             // How to reach this account's computers goes with the sign-in.
             live.fleet_targets.clear();
+            live.fleet_opened.clear();
             live.account_computers.clear();
             live.reach_read_at = None;
         }
@@ -1682,6 +2067,14 @@ impl Cloud {
         self.sync_with(false).await
     }
 
+    /// A local archive or restore should wake sync only for a participating computer.
+    pub async fn sync_archive_change(self: &Arc<Self>) -> Result<(), String> {
+        if self.ready() && lock(&self.state).kind_on("chats") {
+            self.sync_quick().await?;
+        }
+        Ok(())
+    }
+
     /// A pass from a timer, a nudge, the channel coming up or a wake from sleep: it only pulls (and
     /// pushes what changed here), without reading the account and sync state again, unless a full
     /// read is due (on start, asked for by a settings or organizations nudge, or 10 minutes old).
@@ -1755,6 +2148,12 @@ impl Cloud {
                 s.cursor = 0;
                 s.rewinds += 1;
             }
+            // An older build passed over the settings it did not know: pull them once.
+            if !s.profile_settings_ready {
+                s.profile_settings_ready = true;
+                s.cursor = 0;
+                s.rewinds += 1;
+            }
             if !s.z_ready {
                 s.z_ready = true;
                 s.z_catchup = s.cursor > 0;
@@ -1784,13 +2183,22 @@ impl Cloud {
             let groups_again = self.push_chat_groups(token).await?;
             let library_again = self.push_library(token).await?;
             let reusable_again = self.push_reusable(token).await?;
+            // The profile's settings; a failure waits for the next pass.
+            let prefs_again = self.push_prefs(token).await.unwrap_or(false);
             // This device's pins record; a failure waits for the next pass.
             let pins_again = self.push_pins(token).await.unwrap_or(false);
             // How this computer is reached (decision 0128); a failure waits for the next pass.
             if let Err(err) = self.push_reach(token).await {
                 eprintln!("nekkod: {err}");
             }
-            if !chats_again && !groups_again && !library_again && !reusable_again && !pins_again && !icons_again {
+            if !chats_again
+                && !groups_again
+                && !library_again
+                && !reusable_again
+                && !prefs_again
+                && !pins_again
+                && !icons_again
+            {
                 return Ok(());
             }
         }
@@ -1846,13 +2254,17 @@ impl Cloud {
     /// (`State::rewinds`) and carries on from there rather than past it.
     async fn pull(&self, token: &str) -> Result<bool, String> {
         let account_id = self.account_id()?;
-        'pages: loop {
+        loop {
             let (since, rewinds) = {
                 let s = lock(&self.state);
                 (s.cursor, s.rewinds)
             };
-            let page =
-                self.api.get(token, &format!("/v1/sync/pull?since={since}&limit={PULL_PAGE}")).await.map_err(e)?;
+            let page = self
+                .api
+                .get(token, &format!("/v1/sync/pull?since={since}&limit={PULL_PAGE}&previews=defer"))
+                .await
+                .map_err(e)?;
+            lock(&self.live).preview_batches = page["previewBatches"] == true;
             let objects = page["objects"].as_array().cloned().unwrap_or_default();
             let held = self.key_id();
             // Moves the cursor on, unless a kind came back on since this page began.
@@ -1867,23 +2279,28 @@ impl Cloud {
                 })?;
                 Ok(!rewound)
             };
-            for o in &objects {
-                if o["keyId"].as_u64().is_some_and(|k| k > u64::from(held)) {
-                    return Ok(false);
+            let page_end = self.saving_once(|| {
+                for o in &objects {
+                    if o["keyId"].as_u64().is_some_and(|k| k > u64::from(held)) {
+                        return Ok(PageEnd::NewerEpoch);
+                    }
+                    let skip = lock(&self.state).skips_collection(o["collection"].as_str().unwrap_or(""));
+                    if !skip {
+                        self.apply(&account_id, o)?;
+                    }
+                    if let Some(seq) = o["seq"].as_u64()
+                        && !advance(seq)?
+                    {
+                        return Ok(PageEnd::Rewound);
+                    }
                 }
-                let skip = lock(&self.state).skips_collection(o["collection"].as_str().unwrap_or(""));
-                if !skip {
-                    self.apply(&account_id, o)?;
-                }
-                if let Some(seq) = o["seq"].as_u64()
-                    && !advance(seq)?
-                {
-                    continue 'pages;
-                }
-            }
-            let next = page["next"].as_u64().unwrap_or(since);
-            if !advance(next)? {
-                continue 'pages;
+                let next = page["next"].as_u64().unwrap_or(since);
+                Ok(if advance(next)? { PageEnd::Applied } else { PageEnd::Rewound })
+            })?;
+            match page_end {
+                PageEnd::NewerEpoch => return Ok(false),
+                PageEnd::Rewound => continue,
+                PageEnd::Applied => {}
             }
             if page["more"].as_bool() != Some(true) || objects.is_empty() {
                 return Ok(true);
@@ -1896,6 +2313,9 @@ impl Cloud {
     /// still write. Anything that doesn't open, or isn't newer than a revision
     /// seen before (a rollback), is ignored.
     fn apply(&self, account_id: &str, o: &Value) -> Result<(), String> {
+        if o["collection"] == previews::COLLECTION {
+            return self.note_preview(o);
+        }
         let (Some(collection), Some(oid), Some(rev), Some(kid), Some(blob)) = (
             o["collection"].as_str(),
             o["objectId"].as_str(),
@@ -1934,6 +2354,12 @@ impl Cloud {
                 };
                 self.apply_reusable(&keyring, oid, rev, kid, &plain)?;
             }
+            prefs::COLLECTION => {
+                let Ok(plain) = open_record(&keyring, account_id, kid, collection, oid, rev, blob) else {
+                    return Ok(());
+                };
+                self.apply_prefs(&keyring, oid, rev, kid, &plain)?;
+            }
             records::CHAT => {
                 let Ok(plain) = open_record(&keyring, account_id, kid, collection, oid, rev, blob) else {
                     return Ok(());
@@ -1963,6 +2389,15 @@ impl Cloud {
                 let busy = (self.busy)(&id);
                 match rec {
                     ChatRecord::Chat(mut chat) => {
+                        // A home refresh must not clear a local sync exclusion before we
+                        // collect this device's pin and archive decisions for publication.
+                        if records::excluded(&chat).is_some()
+                            || local.as_ref().is_some_and(|l| records::excluded(l).is_some())
+                        {
+                            return self.edit(|s| {
+                                s.revisions.insert(oid.into(), rev);
+                            });
+                        }
                         let theirs = records::updated_at(&chat);
                         let me = lock(&self.state).device_id.clone().unwrap_or_default();
                         // Its pictures (#3298): the chat store puts each back from beside the
@@ -1993,26 +2428,8 @@ impl Cloud {
                         };
                         let same = !foreign && local.as_ref().is_some_and(|l| theirs == records::updated_at(l));
                         if foreign {
-                            // How the copy is arranged here is this computer's.
-                            if let (Some(l), Some(o)) = (&local, chat.as_object_mut()) {
-                                for key in records::KEPT_HERE {
-                                    match l.get(key) {
-                                        Some(v) => o.insert(key.into(), v.clone()),
-                                        None => o.remove(key),
-                                    };
-                                }
-                                // A pin changed here after the copy's own (not pushed in a pins
-                                // record yet, since pull runs before push) is not lost to it.
-                                if records::pin_changed_at(l)
-                                    > o.get("pinChangedAt").and_then(Value::as_f64).unwrap_or(0.0)
-                                {
-                                    for key in records::PIN_FIELDS {
-                                        match l.get(key) {
-                                            Some(v) => o.insert(key.into(), v.clone()),
-                                            None => o.remove(key),
-                                        };
-                                    }
-                                }
+                            if let Some(l) = &local {
+                                records::preserve_copy(l, &mut chat, &me);
                             }
                         } else if let Some(o) = chat.as_object_mut() {
                             // This computer's own chat: the file says nothing about a home.
@@ -2174,6 +2591,7 @@ impl Cloud {
         };
         if from == mine {
             return self.edit(|s| {
+                s.preview_revisions.remove(oid);
                 s.revisions.insert(oid.into(), rev);
             });
         }
@@ -2191,6 +2609,7 @@ impl Cloud {
                     // Store the metadata and thumbnail but write nothing to disk.
                     lock(&self.live).pulled += 1;
                     return self.edit(|s| {
+                        s.preview_revisions.remove(oid);
                         s.revisions.insert(oid.into(), rev);
                         s.library_remote.insert(oid.into(), f);
                     });
@@ -2205,6 +2624,7 @@ impl Cloud {
                     lock(&self.live).pulled += 1;
                 }
                 self.edit(|s| {
+                    s.preview_revisions.remove(oid);
                     s.revisions.insert(oid.into(), rev);
                     if written {
                         s.library_remote.insert(oid.into(), f);
@@ -2214,6 +2634,7 @@ impl Cloud {
                 })
             }
             LibraryRecord::Deleted { .. } => self.edit(|s| {
+                s.preview_revisions.remove(oid);
                 s.revisions.insert(oid.into(), rev);
                 s.library_remote.remove(oid);
             }),
@@ -2243,81 +2664,57 @@ impl Cloud {
         self.edit(|s| {
             s.revisions.insert(oid.into(), rev);
             if rec.device_id != me {
-                let entries = rec
-                    .entries
-                    .iter()
-                    .map(|(k, e)| (k.clone(), state::PinsEntry { pinned: e.pinned, at: e.at }))
-                    .collect();
-                s.device_pins.insert(rec.device_id.clone(), entries);
+                s.device_pins.insert(rec.device_id.clone(), rec.entries);
+                s.device_archives.insert(rec.device_id, rec.archives);
             }
         })
     }
 
-    /// After a pull, merge every device's pins records (LWW per chat id) and apply the
-    /// result to local chat files. Own chats get their `pinned` and `pinChangedAt` updated via
-    /// `apply_synced_pin` (which also bumps `updatedAt` so the updated chat record is pushed).
-    /// Foreign copies are updated in-place via `put_synced` to avoid pushing them.
+    /// Merge pins and archives independently. Save own chats so their record also
+    /// carries the result to older readers; a foreign copy keeps its home clock.
     fn apply_merged_pins(&self) -> Result<(), String> {
-        let st = lock(&self.state).clone();
+        let mut st = lock(&self.state).clone();
         let me = st.device_id.clone().unwrap_or_default();
-        if me.is_empty() || !lock(&self.state).kind_on("chats") {
+        if me.is_empty() || !st.kind_on("chats") {
             return Ok(());
         }
-        // Build this device's current pins from chat file summaries.
         let summaries = self.sessions.summaries();
-        let my_pins: Vec<records::PinsRecord> = {
-            let mut entries = std::collections::BTreeMap::new();
-            for s in &summaries {
-                let Some(id) = s["id"].as_str() else { continue };
-                if let (Some(pinned), Some(at)) =
-                    (s["pinned"].as_bool(), s["pinChangedAt"].as_f64().filter(|&v| v > 0.0))
-                {
-                    entries.insert(id.to_string(), records::PinsEntry { pinned, at });
-                }
-            }
-            vec![records::PinsRecord { device_id: me.clone(), entries }]
-        };
-        // Other devices' pins from state.
-        let other_pins: Vec<records::PinsRecord> = st
-            .device_pins
-            .iter()
-            .map(|(dev_id, entries)| records::PinsRecord {
-                device_id: dev_id.clone(),
-                entries: entries
-                    .iter()
-                    .map(|(k, e)| (k.clone(), records::PinsEntry { pinned: e.pinned, at: e.at }))
-                    .collect(),
-            })
-            .collect();
-        let all_refs: Vec<&records::PinsRecord> = my_pins.iter().chain(other_pins.iter()).collect();
-        let merged = records::merge_pins(&all_refs);
-        // The chats that have been tombstoned here: don't apply pins to deleted chats.
-        let tombstoned: std::collections::BTreeSet<&str> =
-            st.chats.iter().filter(|(_, k)| k.deleted).map(|(id, _)| id.as_str()).collect();
-        for (chat_id, (entry, _winning_dev)) in &merged {
-            if tombstoned.contains(chat_id.as_str()) {
+        let deleted = |id: &str| st.chats.get(id).is_some_and(|c| c.deleted);
+        let local = records::PinsRecord::from_summaries(&me, &summaries, deleted);
+        st.device_pins.insert(me.clone(), local.entries);
+        st.device_archives.insert(me.clone(), local.archives);
+        let pins = records::merge_decisions(st.device_pins.iter().map(|(id, m)| (id.as_str(), m)), |e| e.at);
+        let archives = records::merge_decisions(st.device_archives.iter().map(|(id, m)| (id.as_str(), m)), |e| e.at);
+        for summary in &summaries {
+            let Some(id) = summary["id"].as_str() else { continue };
+            if deleted(id) || records::excluded(summary).is_some() {
                 continue;
             }
-            let Some(chat) = self.sessions.get(chat_id) else { continue };
-            let cur_pinned = chat["pinned"].as_bool().unwrap_or(false);
-            let cur_at = chat["pinChangedAt"].as_f64().unwrap_or(0.0);
-            if cur_pinned == entry.pinned && (cur_at - entry.at).abs() < 1.0 {
-                continue; // already matches; no write needed
+            let pin = pins.get(id).map(|(e, _)| *e);
+            let archive = archives.get(id).map(|(e, _)| *e);
+            if !records::decisions_differ(summary, pin, archive) {
+                continue;
             }
-            let is_foreign = records::home_of(&chat).is_some_and(|h| h != me);
-            if is_foreign {
-                // Foreign copies are read-only: update pin in place without bumping updatedAt.
-                let mut updated = chat.clone();
-                if let Some(o) = updated.as_object_mut() {
-                    o.insert("pinned".into(), serde_json::json!(entry.pinned));
-                    o.insert("pinChangedAt".into(), serde_json::json!(entry.at));
+            // A remote action cannot stop a turn on its owner. Leave the decision in
+            // the device record and apply it on a later pass once the tree is idle.
+            let archive = archive.filter(|a| {
+                a.archived_at.is_none()
+                    || !nekko_store::chat_and_descendants(id, &summaries).iter().any(|chat| (self.busy)(chat))
+            });
+            if !records::decisions_differ(summary, pin, archive) {
+                continue;
+            }
+            if records::home_of(summary).is_some_and(|h| h != me) {
+                let Some(mut chat) = self.sessions.get(id) else { continue };
+                if let Some(o) = chat.as_object_mut()
+                    && records::apply_decisions(o, pin, archive)
+                {
+                    self.sessions.put_synced(&chat)?;
                 }
-                let _ = self.sessions.put_synced(&updated);
             } else {
-                // Own chats: bump updatedAt so the updated chat record is pushed, carrying the
-                // merged pin to devices that read only chat records (phones, pre-pins builds).
-                let _ = self.sessions.apply_synced_pin(chat_id, entry.pinned, entry.at);
+                self.sessions.update_if(id, |chat| Ok(records::apply_decisions(chat, pin, archive)))?;
             }
+            lock(&self.live).chat_metadata_version += 1;
         }
         Ok(())
     }
@@ -2338,23 +2735,12 @@ impl Cloud {
         if me.is_empty() {
             return Ok(false);
         }
-        // Build the pins content from all chats that have a pinChangedAt timestamp.
         let summaries = self.sessions.summaries();
-        let tombstoned: std::collections::BTreeSet<String> = {
-            let s = lock(&self.state);
-            s.chats.iter().filter(|(_, k)| k.deleted).map(|(id, _)| id.clone()).collect()
+        let record = {
+            let st = lock(&self.state);
+            records::PinsRecord::from_summaries(&me, &summaries, |id| st.chats.get(id).is_some_and(|c| c.deleted))
         };
-        let mut entries = std::collections::BTreeMap::new();
-        for s in &summaries {
-            let Some(id) = s["id"].as_str() else { continue };
-            if tombstoned.contains(id) {
-                continue;
-            }
-            if let (Some(pinned), Some(at)) = (s["pinned"].as_bool(), s["pinChangedAt"].as_f64().filter(|&v| v > 0.0)) {
-                entries.insert(id.to_string(), records::PinsEntry { pinned, at });
-            }
-        }
-        let plain = records::pins_plaintext(&me, &entries);
+        let plain = records::lifecycle_plaintext(&me, &record.entries, &record.archives);
         let now_digest = records::digest(&plain);
         {
             let s = lock(&self.state);
@@ -2363,8 +2749,8 @@ impl Cloud {
             }
             // Skip the first push of an empty record: other devices treat an absent pins record
             // as "no pins from this device", which is semantically identical. We push as soon as
-            // at least one chat has an explicit pinChangedAt (a user pin or unpin action).
-            if entries.is_empty() && s.pins.is_none() {
+            // at least one chat has a timestamped pin or archive decision.
+            if record.entries.is_empty() && record.archives.is_empty() && s.pins.is_none() {
                 return Ok(false);
             }
         }
@@ -2388,6 +2774,9 @@ impl Cloud {
                         s.revisions.insert(oid.clone(), revision);
                         s.pins = Some(state::PinsSynced { digest: now_digest.clone(), key_id });
                     })?;
+                    // An archive on a foreign copy may be the pass's only write.
+                    // Count it so sync_with notifies peers over Relay.
+                    lock(&self.live).pushed += 1;
                     break;
                 }
                 Some("conflict") => {
@@ -2398,12 +2787,8 @@ impl Cloud {
                     break;
                 }
                 _ => {
-                    // Unexpected server response (e.g. a stub in tests or an older Nekko Cloud):
-                    // record the digest so the same record isn't re-pushed on every pass.
-                    let _ = self.edit(|s| {
-                        s.pins = Some(state::PinsSynced { digest: now_digest.clone(), key_id });
-                    });
-                    break;
+                    // Only acknowledge a decision the service actually stored.
+                    return Err("The chat metadata update was not accepted; it will be retried.".into());
                 }
             }
         }
@@ -2671,7 +3056,7 @@ impl Cloud {
     }
 
     /// Push the Library files that are new or changed here, and a tombstone for each synced
-    /// one gone from disk (#2748). Files are read a request at a time, never all at once. A file
+    /// one gone from disk (#2748) that no chat keeps a copy of. Files are read a request at a time, never all at once. A file
     /// over `MAX_FILE_BYTES` or that can't be read is skipped and says why; a full plan stops
     /// the Library push without failing the sync. True when a conflict needs another pass.
     async fn push_library(&self, token: &str) -> Result<bool, String> {
@@ -2685,6 +3070,7 @@ impl Cloud {
         let key_id = self.key_id();
         let keyring = self.keyring(key_id).ok_or("This device has no sync keys.")?;
 
+        let separate = lock(&self.live).preview_batches;
         enum Work {
             File {
                 path: String,
@@ -2709,7 +3095,7 @@ impl Cloud {
             st.library_files.keys().chain(st.library.iter().filter(|(_, k)| !k.deleted).map(|(p, _)| p)).collect();
         for path in paths {
             let synced = st.library.get(path).filter(|k| !k.deleted);
-            match std::fs::metadata(path) {
+            match std::fs::metadata(self.on_disk(path)) {
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                     gone_from_list.push(path.clone());
                     if synced.is_some() {
@@ -2740,18 +3126,19 @@ impl Cloud {
                         k.key_id == key_id
                             && k.size == size
                             && k.modified_at == modified
-                            && k.thumbnail_digest
-                                == st
-                                    .library_files
-                                    .get(path)
-                                    .map(|f| {
-                                        if f.thumbnail_data.is_empty() {
-                                            String::new()
-                                        } else {
-                                            records::digest(f.thumbnail_data.as_bytes())
-                                        }
-                                    })
-                                    .unwrap_or_default()
+                            && (separate
+                                || k.thumbnail_digest
+                                    == st
+                                        .library_files
+                                        .get(path)
+                                        .map(|f| {
+                                            if f.thumbnail_data.is_empty() {
+                                                String::new()
+                                            } else {
+                                                records::digest(f.thumbnail_data.as_bytes())
+                                            }
+                                        })
+                                        .unwrap_or_default())
                     }) {
                         work.push(Work::File { path: path.clone(), size, modified });
                     }
@@ -2825,7 +3212,7 @@ impl Cloud {
                     }
                     Work::File { path, size, modified } => {
                         let Some(f) = st.library_files.get(&path) else { continue };
-                        let Ok(data) = std::fs::read(&path) else {
+                        let Ok(data) = std::fs::read(self.on_disk(&path)) else {
                             skipped.insert(path, "unreadable");
                             continue;
                         };
@@ -2837,10 +3224,17 @@ impl Cloud {
                         // whose thumbnail hasn't changed) is only noted, not uploaded.
                         let what = serde_json::to_vec(&json!([f.title, f.kind, f.chat])).unwrap_or_default();
                         let digest = records::digest(&[what, data.clone()].concat());
-                        let thumbnail_digest = if f.thumbnail_data.is_empty() {
-                            String::new()
-                        } else {
+                        // A saved file can change before a new screen capture arrives.
+                        // Don't attach the old still to the new contents. A re-key of
+                        // unchanged contents does need a freshly sealed preview.
+                        let thumbnail_digest = if !separate && !f.thumbnail_data.is_empty() {
                             records::digest(f.thumbnail_data.as_bytes())
+                        } else {
+                            st.library
+                                .get(&path)
+                                .filter(|old| old.digest != digest)
+                                .map(|old| old.thumbnail_digest.clone())
+                                .unwrap_or_default()
                         };
                         let synced = LibrarySynced {
                             modified_at: modified,
@@ -2854,14 +3248,21 @@ impl Cloud {
                             !k.deleted
                                 && k.key_id == key_id
                                 && k.digest == synced.digest
-                                && k.thumbnail_digest == synced.thumbnail_digest
+                                && (separate || k.thumbnail_digest == synced.thumbnail_digest)
                         }) {
                             self.edit(|s| {
-                                s.library.insert(path.clone(), synced.clone());
+                                if let Some(previous) = s.library.get_mut(&path) {
+                                    previous.modified_at = modified;
+                                    previous.size = size;
+                                }
                             })?;
                             continue;
                         }
-                        let plain = library::file_plaintext(&device_id, &st.device_label, f, modified, &data);
+                        let mut original = f.clone();
+                        if separate {
+                            original.thumbnail_data.clear();
+                        }
+                        let plain = library::file_plaintext(&device_id, &st.device_label, &original, modified, &data);
                         (path, plain, synced)
                     }
                 };
@@ -2908,6 +3309,7 @@ impl Cloud {
                     Some("ok") => {
                         lock(&self.live).pushed += 1;
                         self.edit(|s| {
+                            s.preview_revisions.remove(&oid);
                             s.revisions.insert(oid, revision);
                             s.library.insert(path, synced);
                         })?;
@@ -2923,6 +3325,10 @@ impl Cloud {
                     _ => {}
                 }
             }
+        }
+        if separate && !again {
+            // A missing picture must never block originals or unrelated sync kinds.
+            again |= self.push_previews(token, &st, &skipped).await.unwrap_or(false);
         }
         lock(&self.live).library_skipped = skipped;
         Ok(again)
@@ -2978,6 +3384,12 @@ fn picture_work(
 mod compression_tests;
 #[cfg(test)]
 mod idle_tests;
+#[cfg(test)]
+mod profile_tests;
+#[cfg(test)]
+mod pull_saves_tests;
+#[cfg(test)]
+mod relay_ticket_tests;
 
 #[cfg(test)]
 mod push_batch_tests {

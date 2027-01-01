@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Writing in a shared file together, and the tour steps that show it (#5722). Seen only while library-multiplayer is on. -->
+<resources>
+    <string name="library_live_on">Live</string>
+    <string name="library_live_with">Live with %1$s</string>
+    <string name="library_live_connecting">Connecting…</string>
+    <string name="library_live_reconnecting">Reconnecting. Your changes are kept here</string>
+    <string name="library_live_reconnecting_view">Reconnecting…</string>
+    <string name="library_live_undo">Undo</string>
+    <string name="library_live_redo">Redo</string>
+    <string name="library_live_follow">Follow %1$s</string>
+    <string name="library_live_following">Following %1$s</string>
+    <string name="library_live_viewing">%1$s, viewing</string>
+    <string name="library_live_stop">Stop</string>
+    <string name="library_live_conflict">A version saved elsewhere changed the same lines. This text was kept, and the other version is kept in Nekko Cloud for 30 days.</string>
+    <string name="library_tour_here">When they open it, you see them here.</string>
+    <string name="library_tour_write">You can both write at once.</string>
+    <string name="library_tour_follow">Tap someone to follow along.</string>
+    <string name="library_tour_follow_more">Your screen goes where theirs goes.</string>
+    <string name="library_kyoto_tea">Tea at three, booked</string>
+    <string name="library_kyoto_umbrella">Umbrella, just in case</string>
+</resources>

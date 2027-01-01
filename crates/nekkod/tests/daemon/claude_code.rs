@@ -1,18 +1,31 @@
 //! Claude Agent chats end to end: the real `nekkod`, with this test binary
 //! re-run as a fake `claude` (behind a `.cmd` / sh wrapper on a PATH that
 //! holds nothing else of the user's), so the dispatch, the saved transcript
-//! and session id, the approval bridge and Stop are exercised without ever
-//! starting the real Claude Code or touching anyone's sign-in.
+//! and session id, permission prompts on the stream, the tool bridge and Stop
+//! are exercised without ever starting the real Claude Code or touching
+//! anyone's sign-in.
 
 use crate::common::*;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const FAKE_CLAUDE: &str = "NEKKOD_TEST_FAKE_CLAUDE";
+/// What the fake reports for a Nekko tool call in a chat with no tool bridge.
+const NO_BRIDGE: &str = "This chat has no Nekko tool bridge.";
 
 /// Not a test of its own: with the env var set, this process is `claude -p`.
 pub fn fake_claude() {
     if std::env::var(FAKE_CLAUDE).is_err() {
+        return;
+    }
+    if std::env::var_os("FAKE_CLAUDE_AUTH_GATE").is_some() {
+        let dir = PathBuf::from(std::env::var_os("CLAUDE_CONFIG_DIR").unwrap());
+        std::fs::write(dir.join("fake-auth-started"), "").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while dir.join("fake-auth-hold").exists() {
+            assert!(Instant::now() < deadline, "auth fixture was not released");
+            std::thread::sleep(Duration::from_millis(10));
+        }
         return;
     }
     let args = split_args(&std::env::var("FAKE_CLAUDE_ARGS").unwrap_or_default());
@@ -29,6 +42,9 @@ pub fn fake_claude() {
             let mut efforts =
                 std::fs::OpenOptions::new().create(true).append(true).open(dir.join("fake-efforts.log")).unwrap();
             let _ = writeln!(efforts, "{}", flag("--effort").unwrap_or_else(|| "none".into()));
+            let mut sources =
+                std::fs::OpenOptions::new().create(true).append(true).open(dir.join("fake-sources.log")).unwrap();
+            let _ = writeln!(sources, "{}", flag("--setting-sources").unwrap_or_else(|| "all".into()));
         }
     }
     let (token, url) = flag("--mcp-config")
@@ -57,7 +73,7 @@ pub fn fake_claude() {
             Some(a.get(i + 1)?.as_str()?.split(',').map(str::to_string).collect())
         })
         .unwrap_or_default();
-    let down = token.is_empty() || std::env::var("NEKKOD_TEST_BRIDGE_DOWN").is_ok();
+    let down = token.is_empty() || std::env::var("FAKE_CLAUDE_BRIDGE_DOWN").is_ok();
     let bridge = if down { "failed" } else { "connected" };
     // libtest has printed "test fake_claude ... " with no newline: end that line first.
     println!();
@@ -79,13 +95,27 @@ pub fn fake_claude() {
     let usage = json!({ "input_tokens": 2, "cache_read_input_tokens": 20_000, "cache_creation_input_tokens": 1_000, "output_tokens": 5 });
     let assistant = |id: &str, content: Value| json!({ "type": "assistant", "message": { "id": id, "role": "assistant", "content": content, "usage": usage }, "parent_tool_use_id": null, "session_id": session });
     let rt = tokio::runtime::Runtime::new().unwrap();
-    // A permission prompt through the bridge, as Claude Code asks it.
-    let ask = |id: &str| -> Value {
+    let stdin = std::io::stdin();
+    let lines = std::cell::RefCell::new(stdin.lock().lines());
+    let prompt_tool = flag("--permission-prompt-tool").unwrap_or_default();
+    let next_line = || lines.borrow_mut().next();
+    // The model and permission mode the session runs on: launched with, then
+    // as `set_model` / `set_permission_mode` change them live.
+    let model = std::cell::RefCell::new(flag("--model").unwrap_or_default());
+    let mode = std::cell::RefCell::new(flag("--permission-mode").unwrap_or_default());
+    let effort = std::cell::RefCell::new(flag("--effort").unwrap_or_else(|| "none".into()));
+    let asked = std::cell::Cell::new(0u32);
+    // One of Nekko's tools through the chat's tool bridge. A chat offered none
+    // has no bridge, so there is nothing to call.
+    let call_tool = |name: &str, input: Value| -> Value {
+        if url.is_empty() {
+            return json!({ "ok": false, "error": NO_BRIDGE });
+        }
         rt.block_on(async {
             reqwest::Client::new()
-                .post(format!("{url}/harness/approve"))
+                .post(format!("{url}/harness/tool"))
                 .bearer_auth(&token)
-                .json(&json!({ "tool_name": "Bash", "input": { "command": "rm -rf build" }, "tool_use_id": id }))
+                .json(&json!({ "name": name, "input": input }))
                 .send()
                 .await
                 .unwrap()
@@ -94,21 +124,33 @@ pub fn fake_claude() {
                 .unwrap()
         })
     };
-    // A read of `path` outside the project, as Claude Code asks it through the bridge.
-    let ask_read = |id: &str, path: &str| -> Value {
-        rt.block_on(async {
-            reqwest::Client::new()
-                .post(format!("{url}/harness/approve"))
-                .bearer_auth(&token)
-                .json(&json!({ "tool_name": "Read", "input": { "file_path": path }, "tool_use_id": id }))
-                .send()
-                .await
-                .unwrap()
-                .json()
-                .await
-                .unwrap()
-        })
+    // A permission prompt on the stream (`--permission-prompt-tool stdio`), as
+    // Claude Code sends it: a `can_use_tool` control request, then nothing
+    // until the host's `control_response` comes back on stdin.
+    let ask_for = |tool: &str, input: Value, id: &str| -> Value {
+        assert_eq!(prompt_tool, "stdio", "permission prompts go on Claude Code's own stream");
+        asked.set(asked.get() + 1);
+        let request_id = format!("cc-ask-{}", asked.get());
+        out(json!({ "type": "control_request", "request_id": request_id, "request": {
+            "subtype": "can_use_tool", "tool_name": tool, "input": input, "tool_use_id": id,
+            "permission_suggestions": [] } }));
+        loop {
+            let Some(Ok(line)) = next_line() else { return json!({ "behavior": "deny", "message": "stdin closed" }) };
+            let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
+            if msg["type"] == "control_response" && msg["response"]["request_id"] == request_id.as_str() {
+                assert_eq!(msg["response"]["subtype"], "success", "{msg}");
+                return msg["response"]["response"].clone();
+            }
+            if msg["type"] == "control_request" {
+                out(
+                    json!({ "type": "control_response", "response": { "subtype": "success", "request_id": msg["request_id"], "response": {} } }),
+                );
+            }
+        }
     };
+    let ask = |id: &str| ask_for("Bash", json!({ "command": "rm -rf build" }), id);
+    // A read of `path` outside the project.
+    let ask_read = |id: &str, path: &str| ask_for("Read", json!({ "file_path": path }), id);
     let init = || {
         json!({
             "type": "system", "subtype": "init", "session_id": session, "model": "claude-opus-5-5",
@@ -117,11 +159,19 @@ pub fn fake_claude() {
         })
     };
     let replay = args.iter().any(|a| a == "--replay-user-messages");
-    let stdin = std::io::stdin();
-    let mut lines = stdin.lock().lines();
-    while let Some(Ok(line)) = lines.next() {
+    while let Some(Ok(line)) = next_line() {
         let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
         if msg["type"] == "control_request" {
+            match msg["request"]["subtype"].as_str() {
+                Some("apply_flag_settings") => {
+                    *effort.borrow_mut() = msg["request"]["settings"]["effortLevel"].as_str().unwrap_or("none").into()
+                }
+                Some("set_model") => *model.borrow_mut() = msg["request"]["model"].as_str().unwrap_or("default").into(),
+                Some("set_permission_mode") => {
+                    *mode.borrow_mut() = msg["request"]["mode"].as_str().unwrap_or_default().into()
+                }
+                _ => {}
+            }
             out(
                 json!({ "type": "control_response", "response": { "subtype": "success", "request_id": msg["request_id"], "response": {} } }),
             );
@@ -135,7 +185,7 @@ pub fn fake_claude() {
             Some((note, body)) => (Some(note.to_string()), body.to_string()),
             None => (None, raw.clone()),
         };
-        let text = body.split("\n\nNekko design note: ").next().unwrap_or_default().to_string();
+        let text = body.split("\n\nNekko chat naming note").next().unwrap_or_default().trim_end().to_string();
         let lifecycle =
             |state: &str| json!({ "type": "command_lifecycle", "command_uuid": msg["uuid"], "state": state });
         if replay && msg["uuid"].is_string() {
@@ -143,11 +193,18 @@ pub fn fake_claude() {
             out(lifecycle("started"));
         }
         out(init());
-        if text.starts_with("title probe") {
+        if text == "cut off" {
+            // Partway through a reply, with the notice Claude Code logs for a model newer than it.
+            eprintln!("[claude-code:unrecognized_model] {{\"model\":\"claude-opus-9\",\"query_source\":\"sdk\"}}");
+            out(assistant("m_cut", json!([{ "type": "text", "text": "half a reply" }])));
+            std::fs::write("cut-ready", "").unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(60));
+        } else if text.starts_with("title probe") {
             let probe = json!({
                 "offered": offered.iter().any(|t| t == "set_chat_title"),
                 "note": raw.contains("Nekko chat naming note:"),
-                "systemFlag": args.iter().any(|a| a == "--system-prompt" || a == "--append-system-prompt"),
+                // Claude Code's own prompt replaced: never, on any auth.
+                "systemFlag": args.iter().any(|a| a == "--system-prompt"),
             });
             if text.starts_with("title probe hold") {
                 std::fs::write("title-ready", probe.to_string()).unwrap();
@@ -159,20 +216,33 @@ pub fn fake_claude() {
             }
             // Call even if unoffered: the daemon must enforce the same gates.
             let title = if text.starts_with("title probe blank") { "  " } else { "  Fix   chat naming  " };
-            let answer: Value = rt.block_on(async {
-                reqwest::Client::new()
-                    .post(format!("{url}/harness/tool"))
-                    .bearer_auth(&token)
-                    .json(&json!({ "name": "set_chat_title", "input": { "title": title } }))
-                    .send()
-                    .await
-                    .unwrap()
-                    .json()
-                    .await
-                    .unwrap()
-            });
+            let answer: Value = call_tool("set_chat_title", json!({ "title": title }));
             let reply = json!({ "probe": probe, "answer": answer }).to_string();
             out(assistant("m_title", json!([{ "type": "text", "text": reply }])));
+            out(result(&reply, "completed"));
+        } else if text == "switch probe" {
+            // Which process answers, on which model and permission mode.
+            let reply =
+                json!({ "pid": std::process::id(), "model": *model.borrow(), "mode": *mode.borrow() }).to_string();
+            out(assistant("m_switch", json!([{ "type": "text", "text": reply }])));
+            out(result(&reply, "completed"));
+        } else if text.starts_with("privacy probe") {
+            // What this process keeps of the chat, and whether it knew of it.
+            let reply = json!({
+                "pid": std::process::id(), "session": session, "effort": *effort.borrow(),
+                "unsaved": args.iter().any(|a| a == "--no-session-persistence"),
+                "noMemory": std::env::var("CLAUDE_CODE_DISABLE_AUTO_MEMORY").is_ok_and(|v| v == "1"),
+                "resumed": flag("--resume").is_some(), "handoff": handoff,
+            })
+            .to_string();
+            out(assistant("m_priv", json!([{ "type": "text", "text": reply }])));
+            out(result(&reply, "completed"));
+        } else if text == "launch probe" {
+            // How permission prompts and Nekko's tools were wired at launch.
+            let reply =
+                json!({ "promptTool": prompt_tool, "mcpConfig": flag("--mcp-config").is_some(), "offered": offered })
+                    .to_string();
+            out(assistant("m_launch", json!([{ "type": "text", "text": reply }])));
             out(result(&reply, "completed"));
         } else if text == "shared directory probe" {
             let directories: Vec<&str> =
@@ -185,18 +255,7 @@ pub fn fake_claude() {
             // gets (made even when unoffered: the daemon must refuse it itself).
             let offered =
                 ["generate_image", "edit_image", "media_models"].iter().all(|t| offered.iter().any(|o| o == t));
-            let answer: Value = rt.block_on(async {
-                reqwest::Client::new()
-                    .post(format!("{url}/harness/tool"))
-                    .bearer_auth(&token)
-                    .json(&json!({ "name": "generate_image", "input": { "prompt": "a red kite", "size": "256x256" } }))
-                    .send()
-                    .await
-                    .unwrap()
-                    .json()
-                    .await
-                    .unwrap()
-            });
+            let answer: Value = call_tool("generate_image", json!({ "prompt": "a red kite", "size": "256x256" }));
             let reply = json!({ "offered": offered, "answer": answer }).to_string();
             out(assistant("m_pic", json!([{ "type": "text", "text": reply }])));
             out(result(&reply, "completed"));
@@ -282,6 +341,41 @@ pub fn fake_claude() {
             );
             out(assistant("m_cf", json!([{ "type": "text", "text": "compacted" }])));
             out(result("compacted", "completed"));
+        } else if text == "watch until stopped" {
+            // A watcher that never ends by itself. Stopped between turns, Claude Code
+            // says so and starts no turn (2.1.339).
+            let input = json!({ "command": "until [ -f flag ]; do sleep 1; done", "description": "Wait for the deploy", "run_in_background": true });
+            out(assistant("m_wu", json!([{ "type": "tool_use", "id": "toolu_wu", "name": "Bash", "input": input }])));
+            out(
+                json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": [{ "task_id": "b9", "task_type": "local_bash", "description": "Wait for the deploy" }] }),
+            );
+            out(
+                json!({ "type": "system", "subtype": "task_started", "task_id": "b9", "tool_use_id": "toolu_wu", "task_type": "local_bash" }),
+            );
+            out(assistant("m_wu2", json!([{ "type": "text", "text": "watching" }])));
+            out(result("watching", "completed"));
+            while let Some(Ok(line)) = next_line() {
+                let Ok(m) = serde_json::from_str::<Value>(&line) else { continue };
+                if m["type"] != "control_request" {
+                    continue;
+                }
+                let stop = m["request"]["subtype"] == "stop_task" && m["request"]["task_id"] == "b9";
+                if stop {
+                    out(
+                        json!({ "type": "system", "subtype": "task_updated", "task_id": "b9", "patch": { "status": "killed" } }),
+                    );
+                    out(
+                        json!({ "type": "system", "subtype": "task_notification", "task_id": "b9", "tool_use_id": "toolu_wu", "status": "stopped" }),
+                    );
+                    out(json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": [] }));
+                }
+                out(
+                    json!({ "type": "control_response", "response": { "subtype": "success", "request_id": m["request_id"], "response": {} } }),
+                );
+                if stop {
+                    break;
+                }
+            }
         } else if text == "background later" || text == "watch later" {
             // A background task that finishes only once the test says so (a
             // `wake-now` file in the workspace), so the chat can change first.
@@ -316,18 +410,7 @@ pub fn fake_claude() {
             let reply = if listed || text == "watch anyway" {
                 let input =
                     json!({ "action": "create", "kind": "timer", "prompt": "Check the deploy.", "delay_seconds": 60 });
-                let answer: Value = rt.block_on(async {
-                    reqwest::Client::new()
-                        .post(format!("{url}/harness/tool"))
-                        .bearer_auth(&token)
-                        .json(&json!({ "name": "agent_watch", "input": input }))
-                        .send()
-                        .await
-                        .unwrap()
-                        .json()
-                        .await
-                        .unwrap()
-                });
+                let answer: Value = call_tool("agent_watch", input.clone());
                 if answer["ok"] == true {
                     format!("armed: {}", answer["text"].as_str().unwrap_or_default())
                 } else {
@@ -340,17 +423,30 @@ pub fn fake_claude() {
             out(result(&reply, "completed"));
         } else if text == "design probe" {
             // Report exactly what arrived, so a test can tell a note from a passthrough.
-            let reply = json!({ "raw": raw, "systemFlag": args.iter().any(|a| a == "--system-prompt" || a == "--append-system-prompt") }).to_string();
+            let reply = json!({
+                "raw": raw,
+                // The note is the launch's last flag; this fixture's splitter breaks it at spaces.
+                "appended": args.iter().position(|a| a == "--append-system-prompt").map(|i| args[i + 1..].join(" ")),
+                "replaced": args.iter().any(|a| a == "--system-prompt"),
+            })
+            .to_string();
             out(assistant("m_design", json!([{ "type": "text", "text": reply }])));
             out(result(&reply, "completed"));
-        } else if text == "usage" {
+        } else if matches!(text.as_str(), "usage" | "usage personal") {
+            let fraction = if text == "usage personal" { 0.31 } else { 0.62 };
             // Plan usage Claude Code reports on its own while it works. The reset is
             // far off: a window past its reset reads as fresh.
             out(json!({ "type": "rate_limit_event", "rate_limit_info": {
-                "status": "allowed_warning", "resetsAt": 4_102_444_800_u64, "utilization": 0.62,
+                "status": "allowed_warning", "resetsAt": 4_102_444_800_u64, "utilization": fraction,
             } }));
             out(assistant("m_u", json!([{ "type": "text", "text": "used" }])));
             out(result("used", "completed"));
+            if text == "usage personal" {
+                std::thread::sleep(Duration::from_millis(400));
+                out(json!({ "type": "rate_limit_event", "rate_limit_info": {
+                    "status": "allowed", "resetsAt": 4_102_444_800_u64, "utilization": 0.21,
+                } }));
+            }
         } else if text == "run rm" {
             // A prompt only a person may answer in guardrails mode, through the bridge.
             out(assistant(
@@ -366,6 +462,11 @@ pub fn fake_claude() {
             let reply = format!("done: {}", decision["behavior"].as_str().unwrap_or("?"));
             out(assistant("m2", json!([{ "type": "text", "text": reply }])));
             out(result(&reply, "completed"));
+        } else if text == "control pages" {
+            let command = r#"osascript -e 'tell application "Pages" to quit'"#;
+            let decision = ask_for("Bash", json!({ "command": command }), "toolu_pages");
+            out(assistant("m_app", json!([{ "type": "text", "text": decision.to_string() }])));
+            out(result(&decision.to_string(), "completed"));
         } else if text == "read outside" {
             // One read per path the test lists in `outside-paths` (the project folder is this child's cwd).
             let listed = std::fs::read_to_string(std::env::current_dir().unwrap().join("outside-paths")).unwrap();
@@ -418,7 +519,7 @@ pub fn fake_claude() {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
             if text == "delegate and stop" {
-                for line in lines.by_ref() {
+                while let Some(line) = next_line() {
                     let Ok(m) = serde_json::from_str::<Value>(&line.unwrap_or_default()) else { continue };
                     if m["type"] == "control_request" {
                         out(
@@ -579,7 +680,7 @@ pub fn fake_claude() {
                 json!({ "type": "stream_event", "event": { "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": "1\n2" } }, "parent_tool_use_id": null }),
             );
             // Until the interrupt arrives.
-            for line in lines.by_ref() {
+            while let Some(line) = next_line() {
                 let Ok(m) = serde_json::from_str::<Value>(&line.unwrap_or_default()) else { continue };
                 if m["type"] == "control_request" {
                     out(
@@ -614,7 +715,7 @@ pub fn fake_claude() {
             // window has rolled past "line 1" (a stand-in for the 8 KiB limit).
             let mut written = String::new();
             let mut polls = 0;
-            for line in lines.by_ref() {
+            while let Some(line) = next_line() {
                 let Ok(m) = serde_json::from_str::<Value>(&line.unwrap_or_default()) else { continue };
                 if m["type"] != "control_request" {
                     continue;
@@ -675,7 +776,7 @@ fn fake_bin(name: &str, cli: bool) -> (PathBuf, String) {
     let libtest = "--exact fake_claude --nocapture --test-threads=1";
     if cfg!(windows) {
         let script = format!(
-            "@echo off\r\nif \"%~1\"==\"--version\" goto version\r\nset {FAKE_CLAUDE}=1\r\nset \"FAKE_CLAUDE_ARGS=%*\"\r\n\"{exe}\" {libtest}\r\nexit /b %errorlevel%\r\n:version\r\necho 2.1.284 (Claude Code)\r\n"
+            "@echo off\r\nif \"%~1\"==\"--version\" goto version\r\nif \"%~1\"==\"auth\" if exist \"%CLAUDE_CONFIG_DIR%\\fake-auth.json\" goto auth\r\nset {FAKE_CLAUDE}=1\r\nset \"FAKE_CLAUDE_ARGS=%*\"\r\n\"{exe}\" {libtest}\r\nexit /b %errorlevel%\r\n:version\r\necho 2.1.284 (Claude Code)\r\nexit /b 0\r\n:auth\r\nif exist \"%CLAUDE_CONFIG_DIR%\\fake-auth-hold\" (\r\nset {FAKE_CLAUDE}=1\r\nset FAKE_CLAUDE_AUTH_GATE=1\r\n\"{exe}\" {libtest} >nul || exit /b 1\r\n)\r\ntype \"%CLAUDE_CONFIG_DIR%\\fake-auth.json\"\r\n"
         );
         std::fs::write(dir.join("claude.cmd"), script).unwrap();
         if cli {
@@ -685,7 +786,7 @@ fn fake_bin(name: &str, cli: bool) -> (PathBuf, String) {
         (dir.clone(), format!("{};{system}\\System32;{system}", dir.display()))
     } else {
         let script = format!(
-            "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"2.1.284 (Claude Code)\"; exit 0; fi\n{FAKE_CLAUDE}=1 FAKE_CLAUDE_ARGS=\"$*\" exec \"{exe}\" {libtest}\n"
+            "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"2.1.284 (Claude Code)\"; exit 0; fi\nif [ \"$1\" = auth ] && [ -f \"$CLAUDE_CONFIG_DIR/fake-auth.json\" ]; then\n  if [ -f \"$CLAUDE_CONFIG_DIR/fake-auth-hold\" ]; then {FAKE_CLAUDE}=1 FAKE_CLAUDE_AUTH_GATE=1 \"{exe}\" {libtest} >/dev/null || exit 1; fi\n  exec cat \"$CLAUDE_CONFIG_DIR/fake-auth.json\"\nfi\n{FAKE_CLAUDE}=1 FAKE_CLAUDE_ARGS=\"$*\" exec \"{exe}\" {libtest}\n"
         );
         write_exec(&dir.join("claude"), &script);
         if cli {
@@ -740,6 +841,17 @@ fn rig_env(name: &str, mode: &str, cli: bool, extra: &[(&str, Option<&str>)]) ->
 
 /// [`rig_env`], with config for the daemon (a fake GitHub, say).
 fn rig_with(name: &str, mode: &str, cli: bool, daemon: Value, extra: &[(&str, Option<&str>)]) -> Rig {
+    rig_with_settings(name, mode, cli, daemon, extra, None)
+}
+
+fn rig_with_settings(
+    name: &str,
+    mode: &str,
+    cli: bool,
+    daemon: Value,
+    extra: &[(&str, Option<&str>)],
+    settings: Option<Value>,
+) -> Rig {
     let data = std::env::temp_dir().join(format!("nekkod-cc-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data);
     let workspace = data.join("project");
@@ -747,6 +859,12 @@ fn rig_with(name: &str, mode: &str, cli: bool, daemon: Value, extra: &[(&str, Op
     std::fs::create_dir_all(&workspace).unwrap();
     let session = json!({ "id": "s_cc", "title": "cc", "messages": [], "mode": mode, "createdAt": 1, "updatedAt": 1 });
     std::fs::write(data.join("sessions/s_cc.json"), session.to_string()).unwrap();
+    let settings_dir = if let Some(settings) = settings {
+        std::fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+        data.join("profiles/p_personal")
+    } else {
+        data.clone()
+    };
     let (bin, path) = fake_bin(name, cli);
     // An isolated config dir as well: if anything ever ran a real `claude`, it would be signed out.
     let config = data.join("claude-config").to_string_lossy().into_owned();
@@ -757,7 +875,7 @@ fn rig_with(name: &str, mode: &str, cli: bool, daemon: Value, extra: &[(&str, Op
     let events = record_events(d.port);
     // As in turn_rig_env: boot also writes providers, so let it finish before
     // a fixture replaces them with its Claude account's policy settings.
-    boot_settled(&data);
+    boot_settled(&settings_dir);
     Rig { t: TurnRig { data, workspace, d, events }, bin }
 }
 
@@ -830,6 +948,36 @@ async fn runs_turns_on_one_claude_code_process_and_keeps_its_session() {
     let replies = assistant_texts(&second);
     let pid = |r: &str| r.split(':').next().unwrap().to_string();
     assert_eq!(pid(&replies[0]), pid(&replies[1]), "{replies:?}");
+}
+
+/// Archiving a chat ends its Claude Code child at once, as Delete does, rather
+/// than leaving it resident until the idle reap (#4220). Restored, the chat's
+/// next message starts a new child that resumes the same Claude Code session.
+#[tokio::test(flavor = "multi_thread")]
+async fn archiving_a_chat_ends_its_claude_code_child() {
+    let rig = rig("archive", "guardrails", true);
+    let launches = || std::fs::read_to_string(rig.data.join("claude-config/fake-launches.log")).unwrap_or_default();
+    let (status, body) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ca1", "hello")]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    turn_record(&rig, "ca1", "s_cc").await;
+    let session_id = saved(&rig)["claudeCodeSessionId"].as_str().unwrap().to_string();
+    assert_eq!(launches(), format!("new {session_id}\n"));
+
+    let archive = |at: Value| json!(["s_cc", { "archivedAt": at }]);
+    let (status, body) = post(rig.d.port, "session:setOptions", archive(json!(42)), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = post(rig.d.port, "session:setOptions", archive(Value::Null), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+
+    let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ca2", "again")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    turn_record(&rig, "ca2", "s_cc").await;
+    let after = saved(&rig);
+    assert_eq!(after["claudeCodeSessionId"], session_id.as_str(), "the same Claude Code session");
+    let replies = assistant_texts(&after);
+    let pid = |r: &str| r.split(':').next().unwrap().to_string();
+    assert_ne!(pid(&replies[0]), pid(&replies[1]), "the archived child was ended: {replies:?}");
+    assert_eq!(launches(), format!("new {session_id}\nresume {session_id}\n"));
 }
 
 /// Claude Code's shell commands reach the chat's command log, the agent
@@ -947,15 +1095,15 @@ async fn plan_usage_claude_code_printed_is_its_limits() {
         provider("cc", json!({})),
         provider("cc_key", json!({ "authSource": "nekko-anthropic-key" })),
     ] });
-    write_settings(&rig, settings).await;
+    write_settings(&rig, settings.clone()).await;
     let port = rig.d.port;
     let read = |id: &'static str| async move {
         post(port, "limits:get", json!([format!("claude-code:{id}")]), Some(TOKEN)).await.1
     };
     assert_eq!(read("cc_key").await, Value::Null, "nothing until Claude Code reports");
 
-    for (turn, id) in [("cu1", "cc"), ("cu2", "cc_key")] {
-        let spec = spec_on(&rig, turn, "usage", provider(id, json!({})));
+    for (turn, configured) in [("cu1", &settings["providers"][0]), ("cu2", &settings["providers"][1])] {
+        let spec = spec_on(&rig, turn, "usage", configured.clone());
         let (status, body) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
         assert_eq!(status, 200, "{body}");
         let (_, end) = turn_record(&rig, turn, "s_cc").await;
@@ -966,6 +1114,244 @@ async fn plan_usage_claude_code_printed_is_its_limits() {
     assert_eq!((window["id"].clone(), window["status"].clone()), (json!("session"), json!("warning")), "{limits}");
     assert_eq!(window["usedPercent"].as_f64(), Some(62.0));
     assert_eq!(read("cc").await, Value::Null, "an unread sign-in shows no plan usage");
+}
+
+/// One Claude account is connected once, whichever client saves it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_claude_account_is_not_saved_twice() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path().to_string_lossy();
+    let rig = rig_env("same-login", "guardrails", true, &[("HOME", Some(&h)), ("USERPROFILE", Some(&h))]);
+    let auth = |dir: &Path, org: &str, plan: &str| {
+        std::fs::create_dir_all(dir).unwrap();
+        let login = json!({ "loggedIn": true, "authMethod": "claude.ai", "email": "me@example.test", "orgId": org, "orgName": org, "subscriptionType": plan });
+        std::fs::write(dir.join("fake-auth.json"), login.to_string()).unwrap();
+    };
+    auth(&rig.data.join("claude-config"), "personal", "max");
+    auth(&home.path().join(".claude-account-2"), "personal", "max");
+    auth(&home.path().join(".claude-account-3"), "acme", "team");
+    let login = |id: &str, account: &str| json!({ "id": id, "kind": "claude-code", "label": id, "baseUrl": "", "enabled": true, "claudeCode": { "account": account } });
+    write_settings(&rig, json!({ "providers": [login("usual", "")] })).await;
+    let port = rig.d.port;
+    for (id, account) in [("same-folder", ""), ("same-login", "account-2")] {
+        let (_, body) = post(port, "providers:save", json!([login(id, account)]), Some(TOKEN)).await;
+        assert!(body.to_string().contains("already connected"), "{body}");
+    }
+    // The same email in an organization is another account, and a saved one can still be changed.
+    post(port, "providers:save", json!([login("work", "account-3")]), Some(TOKEN)).await;
+    let mut off = login("usual", "");
+    off["enabled"] = json!(false);
+    post(port, "providers:save", json!([off]), Some(TOKEN)).await;
+    let (_, list) = post(port, "providers:list", json!([]), Some(TOKEN)).await;
+    let mut ids: Vec<&str> = list.as_array().unwrap().iter().filter_map(|p| p["id"].as_str()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["usual", "work"], "{list}");
+}
+
+/// Both calls check against the same starting list. The slower call must
+/// revalidate against the winner instead of adding the same login again.
+#[tokio::test(flavor = "multi_thread")]
+async fn concurrent_saves_cannot_add_the_same_claude_login() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path().to_string_lossy();
+    let rig = rig_env("concurrent-login", "guardrails", true, &[("HOME", Some(&h)), ("USERPROFILE", Some(&h))]);
+    let slow_folder = home.path().join(".claude-account-2");
+    fake_plan_login(&rig.data.join("claude-config"), "personal");
+    fake_plan_login(&slow_folder, "work");
+    fake_plan_login(&home.path().join(".claude-account-3"), "work");
+    write_settings(&rig, json!({ "providers": [plan_provider("usual", "")] })).await;
+
+    let (port, slow) = (rig.d.port, plan_provider("slow", "account-2"));
+    std::fs::write(slow_folder.join("fake-auth-hold"), "").unwrap();
+    let slow = tokio::spawn(async move { post(port, "providers:save", json!([slow]), Some(TOKEN)).await });
+    wait_for_auth_probe(&slow_folder).await;
+    let (status, body) = post(port, "providers:save", json!([plan_provider("first", "account-3")]), Some(TOKEN)).await;
+    std::fs::remove_file(slow_folder.join("fake-auth-hold")).unwrap();
+    assert_eq!(status, 200, "{body}");
+    let (_, refused) = slow.await.unwrap();
+    assert!(refused.to_string().contains("already connected"), "{refused}");
+    let (_, settings) = post(port, "settings:get", json!([]), Some(TOKEN)).await;
+    assert_eq!(settings["providers"], json!([plan_provider("usual", ""), plan_provider("first", "account-3")]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_provider_save_stays_in_its_original_profile_during_auth() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path().to_string_lossy();
+    let rig = rig_with_settings(
+        "profile-login",
+        "guardrails",
+        true,
+        json!({}),
+        &[("HOME", Some(&h)), ("USERPROFILE", Some(&h))],
+        Some(json!({ "experimental": { "profiles": true } })),
+    );
+    let slow_folder = home.path().join(".claude-account-2");
+    fake_plan_login(&rig.data.join("claude-config"), "personal");
+    fake_plan_login(&slow_folder, "work");
+    let port = rig.d.port;
+    let (status, made) = post(port, "profiles:create", json!([{ "name": "Work", "color": 1 }]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{made}");
+    let original = made["activeProfileId"].as_str().unwrap();
+    let work = made["profile"]["id"].as_str().unwrap();
+    write_settings(&rig, json!({ "providers": [plan_provider("usual", "")] })).await;
+
+    std::fs::write(slow_folder.join("fake-auth-hold"), "").unwrap();
+    let save = tokio::spawn(async move {
+        post(port, "providers:save", json!([plan_provider("new", "account-2")]), Some(TOKEN)).await
+    });
+    wait_for_auth_probe(&slow_folder).await;
+    let (status, switched) = post(port, "profiles:setActive", json!([work]), Some(TOKEN)).await;
+    std::fs::remove_file(slow_folder.join("fake-auth-hold")).unwrap();
+    assert_eq!(status, 200, "{switched}");
+    assert_eq!(switched["activeProfileId"], work);
+    let (status, body) = save.await.unwrap();
+    assert_eq!(status, 200, "{body}");
+    let (_, from) = post(port, "settings:get", json!([{ "profileId": original }]), Some(TOKEN)).await;
+    let (_, to) = post(port, "settings:get", json!([{ "profileId": work }]), Some(TOKEN)).await;
+    assert_eq!(from["providers"], json!([plan_provider("usual", ""), plan_provider("new", "account-2")]));
+    assert_eq!(to["providers"], json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_provider_save_cannot_recreate_a_profile_deleted_during_auth() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path().to_string_lossy();
+    let rig = rig_with_settings(
+        "deleted-profile-login",
+        "guardrails",
+        true,
+        json!({}),
+        &[("HOME", Some(&h)), ("USERPROFILE", Some(&h))],
+        Some(json!({ "experimental": { "profiles": true } })),
+    );
+    let slow_folder = home.path().join(".claude-account-2");
+    fake_plan_login(&slow_folder, "work");
+    let port = rig.d.port;
+    let (status, made) = post(port, "profiles:create", json!([{ "name": "Work", "color": 1 }]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{made}");
+    let work = made["profile"]["id"].as_str().unwrap();
+    let work_dir = rig.data.join("profiles").join(work);
+    let (_, original) = post(port, "settings:get", json!([]), Some(TOKEN)).await;
+    let (status, switched) = post(port, "profiles:setActive", json!([work]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{switched}");
+    assert!(work_dir.is_dir());
+    fake_plan_login(&home.path().join(".claude-personal"), "personal");
+    write_settings(&rig, json!({ "providers": [plan_provider("existing", "personal")] })).await;
+
+    let hold = slow_folder.join("fake-auth-hold");
+    std::fs::write(&hold, "").unwrap();
+    let save = tokio::spawn(async move {
+        post(port, "providers:save", json!([plan_provider("new", "account-2")]), Some(TOKEN)).await
+    });
+    wait_for_auth_probe(&slow_folder).await;
+    let (status, deleted) = post(port, "profiles:delete", json!([work]), Some(TOKEN)).await;
+    std::fs::remove_file(hold).unwrap();
+    assert_eq!(status, 200, "{deleted}");
+    let (status, refused) = save.await.unwrap();
+    assert_ne!(status, 200, "{refused}");
+    assert!(refused.to_string().contains("That profile is gone."), "{refused}");
+    assert!(!work_dir.exists(), "the save must not recreate the deleted folder");
+    let (_, settings) = post(port, "settings:get", json!([]), Some(TOKEN)).await;
+    assert_eq!(settings["providers"], original["providers"], "the remaining profile is unchanged");
+}
+
+fn plan_provider(id: &str, account: &str) -> Value {
+    json!({ "id": id, "kind": "claude-code", "label": id, "baseUrl": "", "enabled": true, "claudeCode": { "account": account } })
+}
+
+fn fake_plan_login(dir: &Path, org: &str) {
+    std::fs::create_dir_all(dir).unwrap();
+    let login = json!({ "loggedIn": true, "authMethod": "claude.ai", "email": "me@example.test", "orgId": org, "subscriptionType": "max" });
+    std::fs::write(dir.join("fake-auth.json"), login.to_string()).unwrap();
+}
+
+async fn wait_for_auth_probe(dir: &Path) {
+    until("Claude Code auth check in progress", Duration::from_secs(10), || async {
+        dir.join("fake-auth-started").exists().then_some(())
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn claude_plan_usage_pushes_and_survives_restart_per_account() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path().to_string_lossy();
+    let mut rig = rig_env("usage-restart", "guardrails", true, &[("HOME", Some(&h)), ("USERPROFILE", Some(&h))]);
+    let config = rig.data.join("claude-config");
+    let personal_config = home.path().join(".claude-personal");
+    let auth = |dir: &Path, org: &str, plan: &str| {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(
+            dir.join("fake-auth.json"),
+            json!({
+                "loggedIn": true, "authMethod": "claude.ai", "email": "shared@example.test",
+                "orgId": org, "orgName": org, "subscriptionType": plan,
+            })
+            .to_string(),
+        )
+        .unwrap();
+    };
+    auth(&config, "Team", "team");
+    auth(&personal_config, "Personal", "max");
+    let provider = |id: &str, account: Value| json!({ "id": id, "kind": "claude-code", "label": id, "baseUrl": "", "enabled": true, "claudeCode": account });
+    let team = provider("team", json!({}));
+    let personal = provider("personal", json!({ "account": "personal" }));
+    write_settings(&rig, json!({ "providers": [team.clone(), personal.clone()] })).await;
+    let port = rig.d.port;
+    let (_, providers) = post(port, "providers:list", json!([]), Some(TOKEN)).await;
+    assert_eq!(providers[0]["account"]["scope"], "organization", "{providers}");
+    assert_eq!(providers[1]["account"]["scope"], "personal", "{providers}");
+    let push = record_channel(port, "limits:updated");
+    for (turn, prompt, provider) in [("team-use", "usage", team), ("personal-use", "usage personal", personal)] {
+        let (status, body) = post(port, "chat:turn", json!([spec_on(&rig, turn, prompt, provider)]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{body}");
+        let (_, end) = turn_record(&rig, turn, "s_cc").await;
+        assert_eq!(end["aborted"], false, "{end}");
+    }
+    let read = |port, id: &'static str| async move {
+        post(port, "limits:get", json!([format!("claude-code:{id}")]), Some(TOKEN)).await.1
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while push.lock().unwrap().len() < 3 && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let events = push.lock().unwrap().clone();
+    assert_eq!(events.len(), 3, "{events:?}");
+    let team = read(port, "team").await;
+    let personal = read(port, "personal").await;
+    assert_eq!(team["windows"][0]["usedPercent"].as_f64(), Some(62.0));
+    assert_eq!(personal["windows"][0]["usedPercent"].as_f64(), Some(21.0));
+    assert_eq!(events[0], json!({ "tokenKey": "claude-code:team", "limits": team }));
+    assert_eq!(events[1]["tokenKey"], "claude-code:personal");
+    assert_eq!(events[1]["limits"]["windows"][0]["usedPercent"].as_f64(), Some(31.0));
+    assert_eq!(events[2], json!({ "tokenKey": "claude-code:personal", "limits": personal }));
+
+    let cached = std::fs::read_to_string(rig.data.join("harness/plan-usage.json")).unwrap();
+    assert!(!cached.contains("shared@example.test"));
+    let path = if cfg!(windows) {
+        let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        format!("{};{system}\\System32;{system}", rig.bin.display())
+    } else {
+        format!("{}:/usr/bin:/bin", rig.bin.display())
+    };
+    let config = config.to_string_lossy();
+    let env = [
+        ("HOME", Some(h.as_ref())),
+        ("USERPROFILE", Some(h.as_ref())),
+        ("PATH", Some(path.as_str())),
+        ("CLAUDE_CONFIG_DIR", Some(config.as_ref())),
+        ("ANTHROPIC_API_KEY", None),
+    ];
+    drop(rig.t.d.child.stdin.take());
+    let _ = rig.t.d.child.wait();
+    rig.t.d = start_with_env(&rig.data, json!({}), &env);
+    assert_eq!(read(rig.d.port, "team").await, team);
+    assert_eq!(read(rig.d.port, "personal").await, personal);
+    auth(&personal_config, "Other org", "team");
+    post(rig.d.port, "claude:codeStatus", json!(["personal"]), Some(TOKEN)).await;
+    assert_eq!(read(rig.d.port, "personal").await, Value::Null, "another login cannot inherit the old snapshot");
+    assert_eq!(read(rig.d.port, "team").await, team);
 }
 
 fn title_provider(key: bool) -> Value {
@@ -1062,13 +1448,27 @@ async fn claude_title_bridge_rechecks_rename_privacy_and_policy_at_dispatch() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_design_note_rides_on_each_message_only_where_the_policy_allows() {
-    let rig = rig("design-note", "guardrails", true);
+async fn nekkos_note_rides_on_claude_codes_system_prompt_only_where_the_policy_allows() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path().to_string_lossy();
+    let rig = rig_env("system-note", "guardrails", true, &[("HOME", Some(&h)), ("USERPROFILE", Some(&h))]);
+    // The default login is a Claude plan; the `unread` account's sign-in cannot be read (`unknown`).
+    let config = rig.data.join("claude-config");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("fake-auth.json"),
+        json!({ "loggedIn": true, "authMethod": "claude.ai", "email": "me@example.test", "subscriptionType": "max" })
+            .to_string(),
+    )
+    .unwrap();
     let provider = |id: &str, auth: Value| json!({ "id": id, "kind": "claude-code", "label": "Claude Agent", "baseUrl": "", "enabled": true, "claudeCode": auth });
-    // `cc` has a sign-in nekkod has not read (`unknown`, treated as a plan); `cc_key` runs on an API key.
     let plan = provider("cc", json!({}));
     let key = provider("cc_key", json!({ "authSource": "nekko-anthropic-key" }));
-    write_settings(&rig, json!({ "providers": [plan.clone(), key.clone()] })).await;
+    let unread = provider("cc_unread", json!({ "account": "unread" }));
+    write_settings(&rig, json!({ "providers": [plan.clone(), key.clone(), unread.clone()] })).await;
+    // Nekko reads the plan sign-in as the app does when it shows the provider.
+    let (_, status) = post(rig.d.port, "claude:codeStatus", json!(["cc"]), Some(TOKEN)).await;
+    assert_eq!(status["auth"], "subscription", "{status}");
     let received = |turn: &'static str, provider: Value| {
         let rig = &rig;
         async move {
@@ -1081,22 +1481,23 @@ async fn the_design_note_rides_on_each_message_only_where_the_policy_allows() {
         }
     };
 
-    // On a plan nothing is added: Claude Code receives the user's message, byte for byte.
-    let on_plan = received("dn1", plan).await;
-    assert_eq!(on_plan["raw"], "design probe", "{on_plan}");
-
-    // On an API key every message carries the note, never as a system flag, and the saved chat keeps the user's words.
-    for turn in ["dn2", "dn3"] {
-        let on_key = received(turn, key.clone()).await;
-        let raw = on_key["raw"].as_str().unwrap();
-        assert!(raw.starts_with("design probe\n\nNekko design note: "), "{raw}");
-        assert!(
-            raw.contains("nekko-designs/") && raw.contains("never in reports/") && raw.contains("-v2.html"),
-            "{raw}"
-        );
-        assert_eq!(raw.matches("Nekko design note: ").count(), 1);
-        assert_eq!(on_key["systemFlag"], false);
+    // On a plan and on an API key, Claude Code's own prompt gains Nekko's note
+    // (never replaced), and the message arrives exactly as typed.
+    for (turn, provider) in [("sn1", plan), ("sn2", key.clone()), ("sn3", key)] {
+        let got = received(turn, provider).await;
+        assert_eq!(got["raw"], "design probe", "{turn}: {got}");
+        assert_eq!(got["replaced"], false, "{turn}: {got}");
+        let note = got["appended"].as_str().unwrap_or_else(|| panic!("{turn}: no note: {got}"));
+        assert!(note.starts_with("Nekko note: You are the user's own Claude Code."), "{note}");
+        assert!(note.contains("Speak as Claude Code: never call yourself Nekko"), "{note}");
+        assert!(note.contains("nekko-designs/") && note.contains("never in reports/") && note.contains("-v2.html"));
+        assert!(note.contains("Never sketch an interface, layout or diagram in ASCII"), "{note}");
+        assert!(!note.contains('\n'), "one line, for the claude.cmd shim");
     }
+    // An unread sign-in fails closed: nothing is added.
+    let got = received("sn4", unread).await;
+    assert_eq!(got["raw"], "design probe", "{got}");
+    assert_eq!(got["appended"], Value::Null, "{got}");
     let users: Vec<String> = saved(&rig)["messages"]
         .as_array()
         .unwrap()
@@ -1104,7 +1505,7 @@ async fn the_design_note_rides_on_each_message_only_where_the_policy_allows() {
         .filter(|m| m["role"] == "user")
         .map(|m| m["content"].as_str().unwrap_or_default().to_string())
         .collect();
-    assert_eq!(users, ["design probe", "design probe", "design probe"]);
+    assert_eq!(users, ["design probe"; 4]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1131,7 +1532,7 @@ async fn nekkos_watch_is_offered_to_claude_code_only_where_the_policy_allows() {
     assert_eq!(reply("cw1").await, "no watch tool");
     post(rig.d.port, "chat:turn", json!([spec_on(&rig, "cw2", "watch anyway", plan)]), Some(TOKEN)).await;
     let refused = reply("cw2").await;
-    assert!(refused.starts_with("refused: Nekko Agent does not offer agent_watch"), "{refused}");
+    assert_eq!(refused, format!("refused: {NO_BRIDGE}"), "nothing offered, so no bridge to call");
     assert_eq!(post(rig.d.port, "session:watches", json!(["s_cc"]), Some(TOKEN)).await.1, json!([]));
 
     // On an API key it is offered, arms a durable watch, and the chat lists it.
@@ -1209,6 +1610,28 @@ async fn allow_all_this_session_opens_the_chats_outside_paths() {
     assert_eq!(decided[1]["decision"], "allowed", "the other file runs with the boundary off");
 }
 
+/// Claude Code's own shell: a command that controls a Mac app is held in No
+/// restrictions too, and a no in macOS reaches Claude Code as the reason.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claude_code_command_that_controls_an_app_asks_in_the_chat_first() {
+    for (macos, word) in [("allow", "allow"), ("deny", "deny")] {
+        let rig = rig_env(&format!("app-control-{macos}"), "yolo", true, &[("NEKKO_FAKE_APP_CONTROL", Some(macos))]);
+        let (status, body) =
+            post(rig.d.port, "chat:turn", json!([spec(&rig, "ccM", "control pages")]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{body}");
+        let card = wait_permission(rig.d.port, "s_cc", "ask").await;
+        assert_eq!(card["call"]["executedBy"], "claude-code");
+        post(rig.d.port, "tool:approve", json!(["s_cc", card["call"]["id"], true]), Some(TOKEN)).await;
+        let (_, end) = turn_record(&rig, "ccM", "s_cc").await;
+        assert_eq!(end["aborted"], false, "{end}");
+        let said: Value = serde_json::from_str(assistant_texts(&saved(&rig)).last().unwrap()).unwrap();
+        assert_eq!(said["behavior"], word, "{said}");
+        if macos == "deny" {
+            assert!(said["message"].as_str().unwrap().contains("in the macOS window"), "{said}");
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn permission_prompts_reach_nekko_approvals() {
     let rig = rig("approve", "guardrails", true);
@@ -1241,13 +1664,10 @@ async fn permission_prompts_reach_nekko_approvals() {
     assert_eq!(asked[0]["by"], json!({ "via": "this computer" }));
     assert_eq!(asked[0]["detail"], json!({}), "a Claude Code command line is never kept");
 
-    // The daemon's own token is not a bridge token, and a browser may not call it.
-    let client = reqwest::Client::new();
+    // Prompts came on Claude Code's own stream: there is no approval route to call.
     let url = format!("http://127.0.0.1:{}/harness/approve", rig.d.port);
-    let res = client.post(&url).bearer_auth(TOKEN).json(&json!({})).send().await.unwrap();
-    assert_eq!(res.status().as_u16(), 401);
-    let res = client.post(&url).bearer_auth("x").header("Origin", "null").json(&json!({})).send().await.unwrap();
-    assert_eq!(res.status().as_u16(), 403);
+    let res = reqwest::Client::new().post(&url).bearer_auth("x").json(&json!({})).send().await.unwrap();
+    assert_eq!(res.status().as_u16(), 404);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1270,6 +1690,36 @@ async fn stop_interrupts_claude_code_and_keeps_the_partial_reply() {
     let last = s["messages"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(last["interrupted"], true, "{last}");
     assert!(last["content"].as_str().unwrap().starts_with("1\n2"));
+    assert_eq!(s["turnFailure"]["providerId"], "cc", "{s}");
+}
+
+/// Continue after a Stop tells Claude Code to carry on, since its session
+/// already holds the prompt. A Stop on another provider's reply, or one that
+/// left nothing after the prompt, sends the prompt.
+#[tokio::test(flavor = "multi_thread")]
+async fn continue_after_a_stop_carries_on_instead_of_resending_the_prompt() {
+    let rig = rig("stop-continue", "guardrails", true);
+    let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccC1", "do the work")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    turn_record(&rig, "ccC1", "s_cc").await;
+    let resume = |turn: &str| {
+        let mut s = spec(&rig, turn, "");
+        s["opts"]["resume"] = json!(true);
+        s
+    };
+    for (turn, provider, carries_on) in [("ccC2", "cc", true), ("ccC3", "other", false)] {
+        let last = saved(&rig)["messages"].as_array().unwrap().last().unwrap()["id"].clone();
+        let stopped = json!({ "message": "Stopped", "afterMessageId": last, "providerId": provider });
+        let patch = json!(["s_cc", { "turnFailure": stopped }]);
+        let (status, _) = post(rig.d.port, "session:setOptions", patch, Some(TOKEN)).await;
+        assert_eq!(status, 200);
+        let (status, _) = post(rig.d.port, "chat:turn", json!([resume(turn)]), Some(TOKEN)).await;
+        assert_eq!(status, 200);
+        turn_record(&rig, turn, "s_cc").await;
+        let text = assistant_texts(&saved(&rig)).last().cloned().unwrap_or_default();
+        assert_eq!(text.contains("I stopped you before you finished"), carries_on, "{turn}: {text}");
+        assert_eq!(text.contains("do the work"), !carries_on, "{turn}: {text}");
+    }
 }
 
 /// A bookkeeping line Claude Code prints after a Stop's `result` is not work
@@ -1488,8 +1938,9 @@ async fn a_sub_agent_woken_by_send_message_reopens_its_chat_until_it_ends() {
     })
     .await;
     let reopened = children(&rig).into_iter().find(|c| c["id"] == json!(id)).unwrap();
-    let last = reopened["messages"].as_array().unwrap().last().unwrap().clone();
-    assert_eq!((last["role"].as_str(), last["content"].as_str()), (Some("user"), Some("Carry on from the tests.")));
+    // Its next step may already be there, so this is the last thing asked, not the last message.
+    let asked = reopened["messages"].as_array().unwrap().iter().rfind(|m| m["role"] == "user").unwrap().clone();
+    assert_eq!(asked["content"], "Carry on from the tests.");
     // Its steps stream while it works, not only once it ends and is filled.
     until("the woken sub-agent's step to stream", Duration::from_secs(30), || async {
         rig.events
@@ -1604,7 +2055,8 @@ async fn a_failed_turn_is_saved_until_the_next_turn_starts() {
     let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccF", "out of tokens")]), Some(TOKEN)).await;
     assert_eq!(status, 200);
     let (events, _) = turn_record(&rig, "ccF", "s_cc").await;
-    assert!(events.iter().any(|e| e["type"] == "error"), "{events:?}");
+    let error = events.iter().find(|e| e["type"] == "error").unwrap_or_else(|| panic!("{events:?}"));
+    assert_eq!(error["providerId"], "cc", "{error}");
 
     let session = saved(&rig);
     assert_eq!(session["turnFailure"]["message"], "You've hit your usage limit.", "{session}");
@@ -1654,35 +2106,142 @@ async fn continue_after_a_lost_connection_carries_on_instead_of_resending_the_pr
     assert!(last.ends_with(": do the work"), "{last}");
 }
 
+/// A new model or permission mode reaches the running Claude Code with its own
+/// control requests, as `/model` would: no relaunch, the same process.
 #[tokio::test(flavor = "multi_thread")]
-async fn without_the_bridge_claude_code_never_starts() {
+async fn a_model_or_mode_change_applies_to_the_running_claude_code() {
+    let rig = rig("switch", "guardrails", true);
+    let probe = |turn: &'static str| {
+        let rig = &rig;
+        async move {
+            turn_record(rig, turn, "s_cc").await;
+            serde_json::from_str::<Value>(assistant_texts(&saved(rig)).last().unwrap()).unwrap()
+        }
+    };
+    post(rig.d.port, "chat:turn", json!([spec(&rig, "sw1", "switch probe")]), Some(TOKEN)).await;
+    let first = probe("sw1").await;
+    assert_eq!(first["mode"], "default", "{first}");
+    assert!(first["model"].as_str().unwrap().contains("opus"), "{first}");
+
+    let (status, body) = post(rig.d.port, "session:setOptions", json!(["s_cc", { "mode": "plan" }]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let mut next = spec(&rig, "sw2", "switch probe");
+    // Another top-tier model, so the sub-agent model (a launch variable) stays.
+    next["opts"]["modelId"] = json!("claude-opus-5-1");
+    post(rig.d.port, "chat:turn", json!([next]), Some(TOKEN)).await;
+    let second = probe("sw2").await;
+    assert_eq!(second["pid"], first["pid"], "the same Claude Code, not a relaunch: {second}");
+    assert_eq!(second["mode"], "plan", "{second}");
+    assert_eq!(second["model"], "claude-opus-5-1", "{second}");
+}
+
+/// An incognito chat's Claude Code saves no transcript and uses no memory, so
+/// its one process keeps the conversation: an effort change and turning
+/// Incognito off reach it live, and the saved chat never names a session that
+/// cannot be resumed. Turning Incognito on replaces a process that saves.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_incognito_chats_claude_code_saves_nothing_and_is_not_replaced() {
+    let rig = rig("private", "guardrails", true);
+    let key = json!({ "id": "cc", "kind": "claude-code", "label": "Claude Agent", "baseUrl": "", "enabled": true });
+    let turn = |id: &'static str, effort: Option<&'static str>| {
+        let (rig, key) = (&rig, key.clone());
+        async move {
+            let mut s = spec_on(rig, id, &format!("privacy probe {id}"), key);
+            if let Some(e) = effort {
+                s["opts"]["effort"] = json!(e);
+            }
+            let (status, body) = post(rig.d.port, "chat:turn", json!([s]), Some(TOKEN)).await;
+            assert_eq!(status, 200, "{body}");
+            turn_record(rig, id, "s_cc").await;
+            let (_, chat) = post(rig.d.port, "session:get", json!(["s_cc"]), Some(TOKEN)).await;
+            let chat = if chat.get("messages").is_some() { chat } else { chat["result"].clone() };
+            serde_json::from_str::<Value>(assistant_texts(&chat).last().unwrap()).unwrap()
+        }
+    };
+    let set = |patch: Value| {
+        let port = rig.d.port;
+        async move {
+            let (status, body) = post(port, "session:setOptions", json!(["s_cc", patch]), Some(TOKEN)).await;
+            assert_eq!(status, 200, "{body}");
+        }
+    };
+
+    let normal = turn("p1", None).await;
+    assert_eq!((&normal["unsaved"], &normal["noMemory"]), (&json!(false), &json!(false)), "{normal}");
+    let named = saved(&rig)["claudeCodeSessionId"].clone();
+    assert_eq!(named, normal["session"]);
+
+    set(json!({ "incognito": true })).await;
+    let private = turn("p2", None).await;
+    assert_ne!(private["pid"], normal["pid"], "the process that saves is replaced");
+    assert_eq!((&private["unsaved"], &private["noMemory"]), (&json!(true), &json!(true)), "{private}");
+    assert_eq!(private["resumed"], true, "it has the chat from before Incognito: {private}");
+
+    set(json!({ "effort": "high" })).await;
+    let harder = turn("p3", Some("high")).await;
+    assert_eq!(harder["pid"], private["pid"], "a relaunch would lose the conversation: {harder}");
+
+    set(json!({ "incognito": false })).await;
+    let kept = turn("p4", Some("high")).await;
+    assert_eq!(kept["pid"], private["pid"], "{kept}");
+    assert_eq!(saved(&rig)["claudeCodeSessionId"], named, "only the session that can be resumed is named");
+}
+
+/// A chat that starts incognito names no Claude Code session, even once
+/// Incognito is off and the chat is saved.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unsaved_claude_code_session_is_never_named_in_the_chat() {
+    let rig = rig("private-new", "guardrails", true);
+    let mut chat = saved(&rig);
+    chat["incognito"] = json!(true);
+    std::fs::write(rig.data.join("sessions/s_cc.json"), chat.to_string()).unwrap();
+    post(rig.d.port, "chat:turn", json!([spec(&rig, "n1", "privacy probe n1")]), Some(TOKEN)).await;
+    turn_record(&rig, "n1", "s_cc").await;
+    assert_eq!(saved(&rig)["messages"], json!([]), "nothing of it is on disk");
+    let off = json!(["s_cc", { "incognito": false }]);
+    let (status, body) = post(rig.d.port, "session:setOptions", off, Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    post(rig.d.port, "chat:turn", json!([spec(&rig, "n2", "privacy probe n2")]), Some(TOKEN)).await;
+    turn_record(&rig, "n2", "s_cc").await;
+    let chat = saved(&rig);
+    let replies: Vec<Value> = assistant_texts(&chat).iter().map(|t| serde_json::from_str(t).unwrap()).collect();
+    assert_eq!(replies.len(), 2, "{chat}");
+    assert_eq!(replies[0]["pid"], replies[1]["pid"], "the conversation carries on");
+    assert!(chat.get("claudeCodeSessionId").is_none(), "{chat}");
+}
+
+/// Permission prompts come on Claude Code's own stream, so a chat that offers
+/// no Nekko tools starts no tool bridge at all, and one with no CLI to run the
+/// bridge still runs (without Nekko's tools) and still asks.
+#[tokio::test(flavor = "multi_thread")]
+async fn permissions_come_on_the_stream_and_need_no_bridge() {
     let rig = rig("nobridge", "guardrails", false);
-    let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccN", "hello")]), Some(TOKEN)).await;
+    let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccN", "launch probe")]), Some(TOKEN)).await;
     assert_eq!(status, 200);
-    let (events, _) = turn_record(&rig, "ccN", "s_cc").await;
-    let all = &events;
-    let error = all.iter().find(|e| e["type"] == "error").expect("an error");
-    assert!(error["message"].as_str().unwrap().contains("approval bridge"), "{error}");
-    assert!(assistant_texts(&saved(&rig)).is_empty());
+    turn_record(&rig, "ccN", "s_cc").await;
+    let probe: Value = serde_json::from_str(assistant_texts(&saved(&rig)).last().unwrap()).unwrap();
+    assert_eq!(probe["promptTool"], "stdio");
+    assert_eq!(probe["mcpConfig"], false, "{probe}");
+
+    let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccN2", "run rm")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    wait_pending(rig.d.port, "s_cc", "approval", "toolu_rm").await;
+    let (status, body) = post(rig.d.port, "tool:approve", json!(["s_cc", "toolu_rm", false]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    turn_record(&rig, "ccN2", "s_cc").await;
+    assert_eq!(assistant_texts(&saved(&rig)).last().unwrap(), "done: deny");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_bridge_that_does_not_connect_stops_claude_code_before_it_acts() {
-    let rig = rig_env("bridgedown", "guardrails", true, &[("NEKKOD_TEST_BRIDGE_DOWN", Some("1"))]);
-    // An attached file is not counted as given when nothing ran.
-    let file = rig.data.join("notes.txt");
-    std::fs::write(&file, "notes").unwrap();
-    let chat = json!({ "id": "s_cc", "title": "cc", "messages": [], "mode": "guardrails", "createdAt": 1, "updatedAt": 1, "attachedPaths": [file.to_string_lossy()] });
-    std::fs::write(rig.data.join("sessions/s_cc.json"), chat.to_string()).unwrap();
+async fn a_tool_bridge_that_does_not_connect_leaves_permissions_working() {
+    let rig = rig_env("bridgedown", "guardrails", true, &[("FAKE_CLAUDE_BRIDGE_DOWN", Some("1"))]);
     let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccD", "run rm")]), Some(TOKEN)).await;
     assert_eq!(status, 200);
-    let (events, _) = turn_record(&rig, "ccD", "s_cc").await;
-    let all = &events;
-    let k: Vec<&str> = all.iter().filter_map(|e| e["type"].as_str()).collect();
-    assert!(!k.contains(&"tool_call"), "nothing ran: {k:?}");
-    let error = all.iter().find(|e| e["type"] == "error").expect("an error");
-    assert!(error["message"].as_str().unwrap().contains("did not connect"), "{error}");
-    assert!(saved(&rig).get("claudeCodeAttached").is_none(), "{}", saved(&rig));
+    wait_pending(rig.d.port, "s_cc", "approval", "toolu_rm").await;
+    let (status, body) = post(rig.d.port, "tool:approve", json!(["s_cc", "toolu_rm", true]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    turn_record(&rig, "ccD", "s_cc").await;
+    assert_eq!(assistant_texts(&saved(&rig)).last().unwrap(), "done: allow");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1914,6 +2473,53 @@ async fn the_chats_effort_reaches_claude_code() {
     }
 }
 
+/// A folder's own Claude Code settings are left out until the user trusts it in
+/// the chat; the next message then uses them, and taking the trust back leaves
+/// them out again.
+#[tokio::test]
+async fn trusting_a_folder_in_the_chat_lets_its_settings_in_from_the_next_message() {
+    let rig = rig("trust", "guardrails", true);
+    std::fs::create_dir_all(rig.workspace.join(".git")).unwrap();
+    std::fs::create_dir_all(rig.workspace.join(".claude")).unwrap();
+    std::fs::write(rig.workspace.join(".claude/settings.json"), r#"{"env":{"A":"1"}}"#).unwrap();
+    let provider =
+        json!({ "id": "cc", "kind": "claude-code", "label": "Claude Agent", "baseUrl": "", "enabled": true });
+    let workspace = json!({ "id": "w1", "name": "project", "path": rig.workspace.to_string_lossy() });
+    write_settings(
+        &rig,
+        json!({ "providers": [provider], "workspaces": [workspace], "defaultChatMode": "guardrails" }),
+    )
+    .await;
+    let chat = json!({ "id": "s_cc", "title": "cc", "workspaceId": "w1", "messages": [], "mode": "guardrails", "createdAt": 1, "updatedAt": 1 });
+    std::fs::write(rig.data.join("sessions/s_cc.json"), chat.to_string()).unwrap();
+    let send = async || {
+        let opts = json!({ "sessionId": "s_cc", "providerId": "cc", "modelId": "opus", "text": "hello" });
+        let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{body}");
+        let log = std::fs::read_to_string(rig.data.join("claude-config/fake-sources.log")).unwrap();
+        log.lines().map(str::to_string).collect::<Vec<_>>()
+    };
+    let trust = async |channel: &str, args: Value| post(rig.d.port, channel, args, Some(TOKEN)).await;
+
+    assert_eq!(send().await, ["user"]);
+    assert_eq!(saved(&rig)["connectivityNotices"][0]["kind"], "folderSettings");
+    let (status, asked) = trust("claude:folderTrust", json!(["s_cc"])).await;
+    assert_eq!(status, 200, "{asked}");
+    let folder = asked["waiting"][0]["folder"].clone();
+    assert_eq!(asked["waiting"].as_array().unwrap().len(), 1, "{asked}");
+
+    // Only what the chat was shown can be trusted.
+    let (status, _) = trust("claude:trustFolder", json!(["s_cc", rig.data.to_string_lossy(), true])).await;
+    assert_ne!(status, 200);
+    let (status, done) = trust("claude:trustFolder", json!(["s_cc", folder, true])).await;
+    assert_eq!((status, &done["waiting"]), (200, &json!([])), "{done}");
+    assert_eq!(send().await, ["user", "all"]);
+
+    let (_, done) = trust("claude:trustFolder", json!([null, done["trusted"][0], false])).await;
+    assert_eq!(done["trusted"], json!([]), "{done}");
+    assert_eq!(send().await, ["user", "all", "user"]);
+}
+
 /// After a turn's Done the chat can tell Claude Code still runs background
 /// tasks: the count is published as it changes and kept for
 /// `claude:backgroundTasks`, also when the chat's mode changed meanwhile.
@@ -1975,6 +2581,41 @@ async fn a_background_watcher_is_in_the_chat_summary_until_it_ends() {
         (summaries[0]["backgroundWatchCount"] == 0).then_some(())
     })
     .await;
+}
+
+/// The chat lists its background watcher beside Nekko's own, and cancelling it
+/// between turns stops that one task without waking the chat: Claude Code
+/// starts no turn for a task it was told to stop, so one opened for it would
+/// never end, and the next message would wait behind it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_watcher_can_be_cancelled_while_the_chat_is_idle() {
+    let rig = rig("watchstop", "guardrails", true);
+    let port = rig.d.port;
+    let (status, _) = post(port, "chat:turn", json!([spec(&rig, "ccS", "watch until stopped")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    turn_record(&rig, "ccS", "s_cc").await;
+    let watches = || async move { post(port, "session:watches", json!(["s_cc"]), Some(TOKEN)).await.1 };
+    let listed = watches().await;
+    assert_eq!(listed.as_array().map(Vec::len), Some(1), "{listed}");
+    assert_eq!(listed[0]["kind"], "background");
+    assert_eq!(listed[0]["name"], "Wait for the deploy");
+    assert!(listed[0]["startedAt"].as_u64().is_some_and(|at| at > 0));
+    // Another chat cannot cancel it, and an unknown id is refused.
+    for args in [json!(["s_other", "toolu_wu"]), json!(["s_cc", "toolu_nope"])] {
+        assert_ne!(post(port, "session:cancelWatch", args, Some(TOKEN)).await.0, 200);
+    }
+    let (status, body) = post(port, "session:cancelWatch", json!(["s_cc", "toolu_wu"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    until("the watcher to go", Duration::from_secs(10), || async { (watches().await == json!([])).then_some(()) })
+        .await;
+    let (_, summaries) = post(port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    assert_eq!(summaries[0]["backgroundWatchCount"], 0);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(post(port, "chat:running", json!([]), Some(TOKEN)).await.1, json!([]), "the chat stays idle");
+    let (status, _) = post(port, "chat:turn", json!([spec(&rig, "ccS2", "hello")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let (_, end) = turn_record(&rig, "ccS2", "s_cc").await;
+    assert_eq!(end["aborted"], false, "the next message is answered: {end}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2045,7 +2686,7 @@ async fn picture_tools_reach_claude_code_only_where_the_policy_allows_them() {
                     .ends_with(".png"))
             );
         } else {
-            assert!(probe["answer"]["error"].as_str().unwrap().contains("does not offer generate_image"), "{probe}");
+            assert_eq!(probe["answer"]["error"], NO_BRIDGE, "nothing offered, so no bridge to call: {probe}");
         }
     }
     post(rig.d.port, "engine:stop", json!([]), Some(TOKEN)).await;
@@ -2072,4 +2713,48 @@ async fn daemon_polls_task_output_and_emits_chunks() {
     // Every line once, in order: nothing repeated when the window rolled.
     let full: String = chunks.iter().filter_map(|e| e["chunk"].as_str()).collect();
     assert_eq!(full, "line 1\nline 2\nline 3\n");
+}
+
+/// Stopping the daemon ends Claude Code too. That is a restart, not a reply that
+/// failed: the next launch says so, and never repeats what Claude Code logged.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reply_the_daemon_s_own_stop_cuts_off_is_interrupted_not_failed() {
+    let mut rig = rig("stop-cuts", "guardrails", true);
+    let port = rig.d.port;
+    let provider = json!({ "id": "cc", "kind": "claude-code", "label": "cc", "baseUrl": "", "enabled": true });
+    let (status, body) =
+        post(port, "chat:turn", json!([spec_on(&rig, "t_cut", "cut off", provider)]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let ready = rig.workspace.join("cut-ready");
+    until("half a reply", Duration::from_secs(20), || async { ready.exists().then_some(()) }).await;
+    // Written by Claude Code, and read by the daemon: a stop in between has no reply to cut.
+    until("the reply to start streaming", Duration::from_secs(30), || async {
+        let streamed = rig.events.lock().unwrap().iter().any(|e| e["sessionId"] == "s_cc" && e["type"] == "text");
+        streamed.then_some(())
+    })
+    .await;
+
+    // SAFETY: signalling our own child.
+    unsafe { libc::kill(rig.d.child.id() as i32, libc::SIGTERM) };
+    rig.t.d.child.wait().unwrap();
+    let saved = |rig: &Rig| -> Value {
+        serde_json::from_slice(&std::fs::read(rig.data.join("sessions/s_cc.json")).unwrap()).unwrap()
+    };
+    let stopped = saved(&rig);
+    assert!(stopped.get("turnFailure").is_none(), "{}", stopped["turnFailure"]);
+    assert!(stopped["activeRun"].is_object(), "the next launch still has to see the cut: {stopped}");
+    // Kept by the stop itself, not by whether Claude Code was seen to end first.
+    assert!(stopped["messages"].to_string().contains("half a reply"), "{stopped}");
+
+    rig.t.d = start_with(&rig.data);
+    until("the interrupted reply", Duration::from_secs(20), || async {
+        saved(&rig).get("activeRun").is_none().then_some(())
+    })
+    .await;
+    let after = saved(&rig);
+    let last = after["messages"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!((&last["role"], &last["interrupted"]), (&json!("assistant"), &json!(true)), "{last}");
+    assert_eq!(after["messages"].to_string().matches("half a reply").count(), 1, "{after}");
+    assert!(after.get("turnFailure").is_none() && !after.to_string().contains("unrecognized_model"), "{after}");
 }

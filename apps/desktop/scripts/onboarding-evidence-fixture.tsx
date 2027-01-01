@@ -6,11 +6,18 @@ const displays = { displayId: null, list: current, toggle: current, setPlacement
 (window as any).nekkoChrome = { platform: 'darwin', systemLanguages: new URLSearchParams(location.search).get('system') === 'es' ? ['it-IT', 'es-MX', 'en-US'] : ['en-US'], titleBarHeight: 38, setTitleBarOverlay: () => {}, serviceControl: async () => ({}), reportNotificationVisibility: () => {}, displays };
 const settings: any = { providers: [], workspaceFolders: [], workspaces: [], theme: 'system', mascotEnabled: true, experimental: {}, agent: {} };
 const joined: unknown[] = [];
+const saved: unknown[] = [];
+const account = new URLSearchParams(location.search).has('account');
 const bridge: any = {
   getAppInfo: async () => ({ version: '0.0.0-fixture', platform: 'darwin' }),
   getSettings: async () => ({ ...settings }),
   updateSettings: async (p: any) => ({ ...Object.assign(settings, p) }),
   updatesJoin: async (...args: unknown[]) => { joined.push(args); return { ok: true }; },
+  // ?account: someone who set up another computer signs in on this one.
+  cloudStatus: async () => ({ signedIn: account, account: account ? { email: 'sam@example.com', plan: 'free', canSync: false } : null, oauthPending: false, sync: { phase: account ? 'needs-plan' : 'signed-out', enabled: false } }),
+  cloudRefresh: async () => bridge.cloudStatus(),
+  cloudApi: async (method: string, path: string, body: unknown) => { if (method === 'PUT') saved.push({ path, body }); return { setup: { name: 'Sam', uses: ['code', 'design'], firstTimeAI: false, theme: 'dark', themePreset: 'nebula', internet: true, reports: true } }; },
+  importBatches: async () => [],
   listProviders: async () => [], probeProviders: async () => [], listConnectors: async () => [], listRunners: async () => [], listSessionSummaries: async () => [], listModels: async () => [], listTerminals: async () => [],
   pendingInput: async () => ({}), runningSessions: async () => [], listTasks: async () => [],
   listInstalledSkills: async () => [], listExternalSkills: async () => [], listTools: async () => [], getMcpStatus: async () => [], listSkills: async () => [],
@@ -25,5 +32,5 @@ Object.assign(window, { nekko: new Proxy(bridge, { get(t, k: string) { if (k in 
   localization.syncDocumentLanguage?.();
   createRoot(document.getElementById('root')!).render(React.createElement(UpdateProvider, null, React.createElement(App)));
   const { openSettingsGroup } = await import('../src/renderer/settingsIndex');
-  (window as any).onboardingFixture = { settings, joined, openSettings: () => openSettingsGroup('general'), simple: () => ({ mode: localStorage.getItem('nekko.chatMode'), choices: localStorage.getItem('nekko.simpleChoices') }) };
+  (window as any).onboardingFixture = { settings, joined, saved, openSettings: () => openSettingsGroup('general'), simple: () => ({ mode: localStorage.getItem('nekko.chatMode'), choices: localStorage.getItem('nekko.simpleChoices') }) };
 })();

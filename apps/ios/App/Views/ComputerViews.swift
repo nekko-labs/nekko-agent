@@ -83,6 +83,7 @@ struct ComputerDetailView: View {
                     .listRowSeparator(.hidden).listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
             }
+            ConnectThroughSection(computer: c)
             Section {
                 ComputerConnectionToggle(computer: c, focusOnConnect: true)
             } footer: {
@@ -164,7 +165,7 @@ struct ComputerDetailView: View {
             }
             Section {
                 NavigationLink(value: Route.connection) {
-                    LabeledContent("Route", value: "\(routeName(c.route)) · \(c.relayHost)")
+                    LabeledContent("Route", value: store.liveRoute(of: c.id).map(connectionName) ?? stateName(store.state(of: c.id)))
                 }
                 LabeledContent("Status", value: stateName(store.state(of: c.id)))
                 LabeledContent("Paired") { Text(Date(timeIntervalSince1970: Double(c.pairedAt) / 1000), format: .relative(presentation: .named)) }
@@ -172,7 +173,6 @@ struct ComputerDetailView: View {
                     LabeledContent("Nekko Agent", value: [v, s?.edition].compactMap { $0 }.joined(separator: " · "))
                 }
             } header: { SectionTitle("Connection") }
-            ConnectThroughSection(computer: c)
             FleetRunnersSection(computerId: c.id, computers: fleetRunners)
             ComputerServiceSection(computerId: c.id)
             // Settings → This computer (SK-8): Security, sign out, stop remote access, quit.
@@ -206,16 +206,7 @@ struct ComputerDetailView: View {
 
     private func hero(_ c: Computer, _ s: MachineSummary?) -> some View {
         HStack(spacing: 12) {
-            Group {
-                if c.icon == nil {
-                    Image(systemName: c.platform == "darwin" ? "laptopcomputer" : "desktopcomputer").font(.title2)
-                } else {
-                    ComputerGlyph(icon: c.icon, size: 26)
-                }
-            }
-                .foregroundStyle(palette.accent).frame(width: 48, height: 48)
-                .background(palette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-                .accessibilityHidden(true)
+            HardwareArt(computer: c, width: 86)
             VStack(alignment: .leading, spacing: 3) {
                 Text(c.name).font(.title2.weight(.bold)).foregroundStyle(palette.ink).lineLimit(1)
                 HStack(spacing: 6) {
@@ -248,7 +239,7 @@ struct ComputerDetailView: View {
                 if let rt = m.latest {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text("\(rt.ms)").font(.title3.weight(.bold).monospacedDigit())
-                        Text("ms · \(routeName(c.route))").font(.caption).foregroundStyle(palette.inkFaint)
+                        Text("ms").font(.caption).foregroundStyle(palette.inkFaint)
                     }
                     Sparkline(values: m.samples.map { Double($0.ms) }).frame(height: 22)
                         .accessibilityLabel("Round trip, last \(m.samples.count) samples")
@@ -738,17 +729,25 @@ private struct ConnectThroughSection: View {
         let merged = store.withReach(computer)
         if merged.hasDirectRoute || merged.hasCloudRoute {
             let kinds = merged.routes
+            let publicRoutes = merged.allRoutes.filter { RelayRoute.of($0) == .internet }
+            let hosted = !publicRoutes.isEmpty && publicRoutes.allSatisfy(RelayRoute.isNekkoRelay)
+            let localOnly = merged.hasDirectRoute && !merged.allRoutes.contains { RelayRoute.of($0) == .tailscale }
             let tailscale = kinds.contains { RelayRoute.of($0) != .internet }
             let cloud = kinds.contains { RelayRoute.of($0) == .internet }
             Section {
-                row("Tailscale", id: "tailscale", on: tailscale, carried: merged.hasDirectRoute, lastOn: tailscale && !cloud) {
-                    store.setRouteChoice(computer.id, RouteChoice(tailscale: !tailscale, cloud: cloud))
+                if let live = store.liveRoute(of: computer.id) {
+                    LabeledContent("Connected via", value: connectionName(live))
                 }
-                row("Nekko Cloud Relay", id: "cloud", on: cloud, carried: merged.hasCloudRoute, lastOn: cloud && !tailscale) {
+                row(merged.hasCloudRoute && !hosted ? routeName(.internet) : "Nekko Cloud Relay", id: "cloud", on: cloud, carried: merged.hasCloudRoute, lastOn: cloud && !tailscale, recommended: hosted) {
                     store.setRouteChoice(computer.id, RouteChoice(tailscale: tailscale, cloud: !cloud))
                 }
+                row(localOnly ? routeName(.lan) : "Tailscale", id: "tailscale", on: tailscale, carried: merged.hasDirectRoute, lastOn: tailscale && !cloud) {
+                    store.setRouteChoice(computer.id, RouteChoice(tailscale: !tailscale, cloud: cloud))
+                }
             } header: { SectionTitle("Connect through") } footer: {
-                if !merged.hasCloudRoute {
+                if merged.hasCloudRoute && merged.hasDirectRoute {
+                    Text("Both selected: automatic. Select just one to use only that route.")
+                } else if !merged.hasCloudRoute {
                     Text(store.readsAccountReach
                          ? "Turn on Nekko Cloud Relay in Remote access on \(computer.name) to add it."
                          : "Sign in to Nekko Cloud on this iPhone to add it, or pair again from \(computer.name) with Nekko Cloud Relay on.")
@@ -760,10 +759,20 @@ private struct ConnectThroughSection: View {
         }
     }
 
-    private func row(_ title: String, id: String, on: Bool, carried: Bool, lastOn: Bool, toggle: @escaping () -> Void) -> some View {
+    @Environment(\.colorScheme) private var scheme
+
+    private func row(_ title: String, id: String, on: Bool, carried: Bool, lastOn: Bool, recommended: Bool = false, toggle: @escaping () -> Void) -> some View {
         Button(action: toggle) {
             HStack {
-                Text(title)
+                if recommended {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label(title, image: "setting_relay")
+                        Text("Recommended").font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(scheme == .dark ? Color(red: 1, green: 0.82, blue: 0.47) : Color(red: 0.5, green: 0.31, blue: 0))
+                } else {
+                    Text(title)
+                }
                 Spacer()
                 if on { Image(systemName: "checkmark").foregroundStyle(palette.accent).accessibilityHidden(true) }
             }

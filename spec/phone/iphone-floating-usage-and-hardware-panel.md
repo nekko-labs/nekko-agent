@@ -11,7 +11,7 @@ area: phone
 
 Keep the amounts people regularly check close to the Chats list without adding another general-menu control: fleet usage together with the active computer's hardware. The panel floats at the bottom and can collapse to a quiet left-edge tab. Values must come from Nekko Agent's existing reads, and stale or unavailable data must never look live.
 
-Design source: [`nekko-designs/iphone-floating-usage-monitor-design.html`](../../nekko-designs/iphone-floating-usage-monitor-design.html).
+Design source: [`nekko-designs/iphone-floating-usage-monitor-design.html`](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/iphone-floating-usage-monitor-design.html).
 
 ## What the person sees
 

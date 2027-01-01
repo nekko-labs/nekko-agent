@@ -41,6 +41,8 @@ fn request() -> ChatRequest {
         temperature: None,
         effort: None,
         think: None,
+        think_max: None,
+        must_call: false,
         prompt_caching: None,
         max_output_tokens: None,
     }

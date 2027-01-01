@@ -6,6 +6,7 @@ import com.nekko.protocol.PreviewRequest
 import com.nekko.protocol.PreviewResponse
 import com.nekko.protocol.PreviewUrls
 import com.nekko.protocol.RelayException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -27,6 +28,12 @@ class PreviewLoader(
     /** What the cache may hold in total. */
     private val byteLimit: Int = 32 * 1024 * 1024,
     thumbnailSlots: Int = 2,
+    /**
+     * The copy of a file Nekko Cloud synced to this phone, by the path it has on its computer. Read when the
+     * computer can't give the whole file: asleep, not connected, too large to send, or the file is gone there.
+     * Never kept in memory, so the computer's own file shows again as soon as it answers.
+     */
+    private val synced: suspend (path: String) -> ByteArray? = { null },
 ) {
     /** A body the web view can be handed: bytes and their type. */
     class Body(
@@ -46,8 +53,27 @@ class PreviewLoader(
     private val inFlight = HashMap<String, CompletableDeferred<Body>>()
     private val slots = Semaphore(thumbnailSlots)
 
+    /** The file at [path]: the computer's, else the copy Nekko Cloud synced here. */
+    suspend fun artifact(sessionId: String, path: String, reload: Boolean = false): Body {
+        val live = try {
+            fromComputer(sessionId, path, reload)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return syncedBody(path) ?: throw e
+        }
+        return if (live.truncated) syncedBody(path) ?: live else live
+    }
+
+    private suspend fun syncedBody(path: String): Body? {
+        val data = synced(path) ?: return null
+        val mime = PreviewUrls.mime(path)
+        val isText = mime.startsWith("text/") || mime == "application/json" || mime == "image/svg+xml"
+        return Body(data, mime, if (isText) "utf-8" else null)
+    }
+
     /** The file at [path], as `artifact:read` sent it. */
-    suspend fun artifact(sessionId: String, path: String, reload: Boolean = false): Body = load("a|$sessionId|$path", reload) {
+    private suspend fun fromComputer(sessionId: String, path: String, reload: Boolean): Body = load("a|$sessionId|$path", reload) {
         val f = ArtifactFile.from(read(PreviewRequest.artifact(sessionId, path))) ?: throw RelayException("Your computer sent nothing to show.")
         // A large binary file comes without its bytes; a large text file comes cut.
         if (f.truncated && (f.data.isEmpty() || !f.isText)) throw RelayException("Too large to open on a phone (${megabytes(f.size)}).")

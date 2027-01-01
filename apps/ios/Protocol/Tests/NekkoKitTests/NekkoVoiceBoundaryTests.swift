@@ -90,7 +90,10 @@ final class NekkoVoiceBoundaryTests: XCTestCase {
     func testReadOnlyRouteCompatibilityKeepsProcessingActive() async {
         let runner = NekkoVoiceRunner()
         var shown: (Bool, String) = (false, "")
-        runner.capture = { "status" }
+        runner.capture = { [weak runner] in
+            runner?.captureOpened()
+            return "status"
+        }
         runner.show = { shown = ($0, $1) }
         runner.route = { text in
             XCTAssertEqual(text, "status")
@@ -121,7 +124,10 @@ final class NekkoVoiceBoundaryTests: XCTestCase {
         let runner = NekkoVoiceRunner()
         var release: CheckedContinuation<Void, Never>?
         var shown: [(Bool, String)] = []
-        runner.capture = { "confirmed words" }
+        runner.capture = { [weak runner] in
+            runner?.captureOpened()
+            return "confirmed words"
+        }
         runner.show = { shown.append(($0, $1)) }
         runner.routeWithCommit = { _, permit in
             await withCheckedContinuation { release = $0 }

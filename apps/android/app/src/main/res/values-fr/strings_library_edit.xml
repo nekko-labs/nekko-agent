@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_library_edit.xml. -->
+<resources>
+    <string name="library_edit">Modifier</string>
+    <string name="library_edit_done">Terminé</string>
+    <string name="library_edit_field">Texte du fichier</string>
+    <string name="library_edit_too_long">Ce fichier est trop long pour être modifié sur un téléphone. Modifiez-le sur un ordinateur.</string>
+    <string name="library_edit_sending">Envoi de vos modifications…</string>
+    <string name="library_edit_saved">Enregistré. Toutes les personnes ayant accès le voient</string>
+    <string name="library_edit_current">À jour</string>
+    <string name="library_edit_updated">Mis à jour vers la dernière version</string>
+    <string name="library_edit_gone">N’est plus partagé. Voici la dernière version que vous avez ouverte</string>
+    <string name="library_edit_not_sent">Non envoyé</string>
+    <string name="library_edit_conflict">Quelqu’un a modifié les mêmes lignes que vous. Vos modifications sont conservées ici et pas encore envoyées.</string>
+    <string name="library_edit_refused">Vous ne pouvez plus modifier ce fichier. Vos dernières modifications sont uniquement sur ce téléphone.</string>
+    <string name="library_edit_gone_unsent">N’est plus partagé. Vos dernières modifications sont uniquement sur ce téléphone.</string>
+    <string name="library_edit_offline">Vos modifications sont conservées ici et partiront quand Nekko Cloud répondra.</string>
+    <string name="library_edit_sign_in">Vos modifications sont conservées ici. Connectez-vous avec une adresse à laquelle le fichier a été partagé pour les envoyer.</string>
+    <string name="library_edit_keep_mine">Garder les miennes</string>
+    <string name="library_edit_use_theirs">Utiliser les leurs</string>
+    <string name="library_edit_theirs_now">Vous avez maintenant leur version.</string>
+    <string name="library_edit_yours_back">Votre version est de retour.</string>
+    <string name="library_edit_discard_title">Supprimer les modifications non envoyées ?</string>
+    <string name="library_edit_discard_body">Vos modifications de « %1$s » sont uniquement sur ce téléphone.</string>
+    <string name="library_edit_discard_keep">Garder</string>
+    <string name="library_edit_arrived">« %1$s » a été modifié par une personne avec qui vous l’avez partagé.</string>
+    <string name="library_edit_undone">Modification annulée pour tout le monde</string>
+    <string name="library_edit_own">Contient les modifications de personnes avec qui vous l’avez partagé. Le fichier sur %1$s n’a pas changé.</string>
+    <string name="library_edit_own_conflict">Le fichier sur %1$s et une personne avec qui vous l’avez partagé ont modifié les mêmes lignes.</string>
+    <string name="library_edit_computers">Utiliser le fichier de l’ordinateur</string>
+    <string name="library_edit_computers_now">Tout le monde a maintenant le fichier de l’ordinateur.</string>
+    <string name="library_edit_computers_here">C’est maintenant le fichier de l’ordinateur.</string>
+    <string name="library_edit_edits_back">Leurs modifications sont de retour.</string>
+    <string name="library_share_they_can">Ces personnes peuvent</string>
+    <string name="library_share_view">Consulter</string>
+    <string name="library_share_edit">Modifier</string>
+    <string name="library_share_link_edit_line">Pour modifier, il faut l’app et un compte</string>
+</resources>

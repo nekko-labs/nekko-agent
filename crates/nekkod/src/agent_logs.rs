@@ -169,14 +169,19 @@ fn read_tail(path: &Path, max: usize) -> Result<Option<String>, String> {
 }
 
 impl AgentLogs {
-    pub fn new(data_dir: &Path, store: Arc<SessionStore>, settings: ReadSettings, hub: Hub) -> Arc<Self> {
+    pub fn new(
+        scope: &crate::profiles::ProfileScope,
+        store: Arc<SessionStore>,
+        settings: ReadSettings,
+        hub: Hub,
+    ) -> Arc<Self> {
         let (tx, rx) = mpsc::channel();
         std::thread::Builder::new()
             .name("nekkod-agent-logs".into())
             .spawn(move || writer_thread(rx))
             .expect("the command log writer starts");
         Arc::new(Self {
-            sessions_dir: data_dir.join("sessions"),
+            sessions_dir: scope.join("sessions"),
             store,
             settings,
             hub,
@@ -484,7 +489,12 @@ mod tests {
     use super::*;
 
     fn logs(dir: &Path) -> Arc<AgentLogs> {
-        AgentLogs::new(dir, Arc::new(SessionStore::new(dir)), Arc::new(|| json!({})), Hub::new())
+        AgentLogs::new(
+            &crate::profiles::ProfileScope::flat(dir),
+            Arc::new(SessionStore::new(dir)),
+            Arc::new(|| json!({})),
+            Hub::new(),
+        )
     }
 
     fn temp(tag: &str) -> PathBuf {

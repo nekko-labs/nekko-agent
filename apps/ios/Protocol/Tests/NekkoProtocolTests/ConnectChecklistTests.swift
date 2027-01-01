@@ -27,8 +27,7 @@ final class ConnectChecklistTests: XCTestCase {
 
     func testAfterTheFirstMessageTheNoteShowsOnlyWhileNothingIsConnected() {
         XCTAssertEqual(ConnectChecklist.shown(computer: nil, folder: nil, git: nil, tasks: nil, sentBefore: true, closed: false), .note)
-        // A task tool alone gives Nekko no files or tools to use.
-        XCTAssertEqual(ConnectChecklist.shown(computer: nil, folder: nil, git: nil, tasks: "Linear", sentBefore: true, closed: false), .note)
+        XCTAssertEqual(ConnectChecklist.shown(computer: nil, folder: nil, git: nil, tasks: "Linear", sentBefore: true, closed: false), .nothing)
         XCTAssertEqual(ConnectChecklist.shown(computer: "gomi", folder: nil, git: nil, tasks: nil, sentBefore: true, closed: false), .nothing)
         XCTAssertEqual(ConnectChecklist.shown(computer: nil, folder: nil, git: "GitHub", tasks: nil, sentBefore: true, closed: false), .nothing)
     }

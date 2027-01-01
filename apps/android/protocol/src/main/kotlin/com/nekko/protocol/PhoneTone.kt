@@ -1,10 +1,11 @@
 package com.nekko.protocol
 
 /**
- * How models running on the phone talk (Customize → Phone-hosted chats, the iPhone's `PhoneTone`,
- * #2426): a communication preference added to their system prompt, not a permission or another
- * identity. Chats on a computer keep that computer's tone and standing instructions. The
- * instructions stay English: they are read by the model, not shown.
+ * How agents talk (Customize → Tone, the iPhone's `PhoneTone`, #2426): a communication preference,
+ * not a permission or another identity. For models running on the phone it is added to their system
+ * prompt; a connected computer takes only its name ([PcSettings.agentTone]) and keeps its own
+ * standing instructions, which never reach the phone. The instructions stay English: they are read
+ * by the model, not shown.
  */
 enum class PhoneTone(val wire: String, val instructions: String) {
     STANDARD("Default", ""),

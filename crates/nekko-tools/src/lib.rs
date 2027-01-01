@@ -17,44 +17,66 @@
 //! surrogate pair).
 
 mod allowlist;
+pub mod app_control;
 mod bash;
 mod changes;
 mod context;
 pub mod delete_guard;
+mod deny;
 mod edit_batch;
+mod edit_miss;
 mod exec;
+pub mod git_safe;
 pub mod gitguard;
 mod guardrails;
 pub mod hooks;
 mod js;
 pub mod jsre;
 pub mod nodefs;
+pub mod os_sandbox;
 pub mod owners;
 pub mod path;
+pub mod procenv;
 pub mod process;
 mod sandbox;
 mod search;
 pub mod secrets;
+pub mod secure_run;
+mod shell_cwd;
+mod shell_outcome;
 mod spec;
 
 pub use allowlist::Dialect;
-pub use bash::{BashLimits, CommandRunner, Failure, RunOutcome, RunRequest, ShellRunner, platform_env, shell};
+pub use bash::{
+    BashLimits, CommandRunner, Failure, POSIX_HELPERS, RunOutcome, RunRequest, ShellRunner, host_shell_note,
+    platform_env, posix_helpers, shell,
+};
 pub use changes::{ChangeTracker, FileChange};
 pub use context::{
-    Approver, BoxFuture, Cancel, ChatMode, CommandLog, SandboxMode, ToolCall, ToolContext, ToolResult, Workspace,
-    agent_terminal_id, approver_fn,
+    Approver, BoxFuture, Cancel, ChatMode, CommandLog, LaunchPolicy, ManagedLaunch, OtherProfile, SandboxMode,
+    SyntaxCheck, ToolCall, ToolContext, ToolResult, Workspace, agent_terminal_id, approver_fn, plain_env_command,
 };
 pub use delete_guard::{DeleteScope, UNSAFE_DELETE, delete_roots};
-pub use exec::{approve_new_file, execute, gate_folders, sanitize_for_terminal, save_new_file};
+pub use deny::{DenyHit, DenySet, filesystem_file_id};
+pub use exec::{approve_new_file, execute, gate_folders, runs_without_asking, sanitize_for_terminal, save_new_file};
 pub use guardrails::{
     Action, GuardrailDecision, GuardrailMatch, GuardrailRule, NOT_READ_ONLY, SHELL_SYNTAX, Severity, classify_command,
     classify_command_in, classify_command_scoped, default_guardrails,
 };
 pub use nodefs::code_name as node_error_code;
 pub use process::{Processes, describe_process};
+pub use sandbox::os::{
+    Confinement, ManagedShell, Support as ConfinementSupport, bwrap_args, seatbelt_profile,
+    support as confinement_support,
+};
 pub use sandbox::{
-    Access, Blocked, ChatAccess, SharedChatAccess, assert_in_jail, assert_readable, assert_writable, command_paths,
-    command_paths_in, drive_path, grant_folders, real_location, resolve_path, strip_doubled_workspace_prefix,
+    Access, Blocked, ChatAccess, SharedChatAccess, assert_command_not_denied, assert_in_jail, assert_not_denied,
+    assert_readable, assert_writable, command_paths, command_paths_in, drive_path, grant_folders, real_location,
+    resolve_path, strip_doubled_workspace_prefix,
+};
+pub use search::{
+    DEFAULT_HEAD_LIMIT, GLOB_LIMIT, GrepRequest, MAX_FILE_BYTES, SEARCH_BUDGET, SKIP as SEARCH_SKIP, SNIFF_BYTES, Stop,
+    TreeFile, glob_tree, grep_tree, parse_grep,
 };
 pub use secrets::Secrets;
 pub use spec::{NOT_PORTED, PORTED_TOOLS, ToolSpec, builtin_tools, is_ported};

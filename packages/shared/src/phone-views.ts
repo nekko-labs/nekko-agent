@@ -12,6 +12,7 @@
 
 import { limitsKeyFor, type SubscriptionLimits } from './limits.js';
 import { claudeCreditsAvailable } from './claude-plan-models.js';
+import { automationShape, automationWhy } from './workflows.js';
 
 /** The limits of these views. */
 export const PHONE_VIEWS = {
@@ -25,6 +26,16 @@ export const PHONE_VIEWS = {
 
 /** A saved prompt as a phone receives it with the settings: its name and text. */
 export const PHONE_PROMPT_VIEW = ['body', 'id', 'name'] as const;
+
+/**
+ * The computer's MCP servers as a phone receives them with the settings, for a
+ * chat's Configurations > MCP servers: which there are and whether each is on
+ * for every chat. Never the command, URL, arguments, headers or environment.
+ */
+export const PHONE_MCP_SERVER_VIEW = ['enabled', 'id', 'name'] as const;
+
+/** The computer's connectors, for Configurations > Connectors: the connected ones by kind, never an account or token. */
+export const PHONE_CONNECTOR_VIEW = ['connected', 'kind'] as const;
 
 /** A task (`tasks:list`): its schedule and how it last went, never its instruction or folder. */
 export const PHONE_TASK_VIEW = [
@@ -41,6 +52,7 @@ export const PHONE_TASK_VIEW = [
   'runCount',
   'status',
   'title',
+  'waitingSince',
 ] as const;
 
 /** A workflow (`workflows:list`): its name and state, never its steps, triggers' settings or folder. */
@@ -149,6 +161,22 @@ export function phonePromptsView(prompts: unknown): Obj[] {
     .map((p) => pickKeys(p, PHONE_PROMPT_VIEW));
 }
 
+/** The MCP servers in a settings view: those with a string id and name, as `PHONE_MCP_SERVER_VIEW`. */
+export function phoneMcpServersView(servers: unknown): Obj[] {
+  if (!Array.isArray(servers)) return [];
+  return servers
+    .filter((m) => isObj(m) && typeof m.id === 'string' && typeof m.name === 'string')
+    .map((m) => pickKeys(m, PHONE_MCP_SERVER_VIEW));
+}
+
+/** The connected connectors in a settings view, as `PHONE_CONNECTOR_VIEW`. */
+export function phoneConnectorsView(connectors: unknown): Obj[] {
+  if (!Array.isArray(connectors)) return [];
+  return connectors
+    .filter((c) => isObj(c) && typeof c.kind === 'string' && c.connected === true)
+    .map((c) => pickKeys(c, PHONE_CONNECTOR_VIEW));
+}
+
 /**
  * A chat's queue as a phone receives it: each prompt's text and skill, with
  * its photos as `''` (the phone shows how many, the computer keeps them).
@@ -158,7 +186,7 @@ export function phoneQueueView(queue: unknown): unknown[] {
   return queue.map((q) => {
     if (!isObj(q)) return q;
     const out: Obj = { text: typeof q.text === 'string' ? q.text : '' };
-    if (isObj(q.skill)) out.skill = pickKeys(q.skill, ['input', 'name']);
+    if (isObj(q.skill)) out.skill = pickKeys(q.skill, ['input', 'name', 'names']);
     const photos = (Array.isArray(q.images) ? q.images.length : 0) + (Array.isArray(q.videos) ? q.videos.length : 0);
     if (photos) out.images = Array.from({ length: photos }, () => '');
     return out;
@@ -174,13 +202,21 @@ export function phoneTasksView(tasks: unknown): Obj[] {
   });
 }
 
-/** `workflows:list` (definitions and runs) as the phone's list of workflows. */
-export function phoneWorkflowsView(snapshot: unknown): Obj[] {
+/**
+ * `workflows:list` (definitions and runs) as the phone's list of workflows.
+ * The ones made in a chat are left out unless asked for: phones from before the
+ * one list (#5803) also read `tasks:list`, which has them.
+ */
+export function phoneWorkflowsView(snapshot: unknown, includeChats = false): Obj[] {
   const list = isObj(snapshot) && Array.isArray(snapshot.workflows) ? snapshot.workflows : [];
-  return list.filter(isObj).map((w) => {
+  const runs = isObj(snapshot) && Array.isArray(snapshot.runs) ? snapshot.runs.filter(isObj) : [];
+  return list.filter((w): w is Obj => isObj(w) && (includeChats || !isObj(w.chat))).map((w) => {
     const out = pickKeys(w, PHONE_WORKFLOW_VIEW);
     cutField(out, 'description');
     out.stepCount = Array.isArray(w.steps) ? w.steps.length : 0;
+    out.shape = automationShape(w);
+    const why = automationWhy(w, runs);
+    if (why.length) out.why = why;
     return out;
   });
 }
@@ -190,9 +226,10 @@ export function phoneWorkflowsView(snapshot: unknown): Obj[] {
  * what each watches, when it wakes and how that went, so the phone's rows
  * can show the same live chip as the desktop. The continuation prompt is not
  * a field of the view (the desktop channel never returns it either; the
- * transcript holds it in the arming call). `lastError` is cut to `textChars`.
+ * transcript holds it in the arming call). `lastError` and a background
+ * watcher's `name` are cut to `textChars`.
  */
-export const PHONE_WATCH_VIEW = ['id', 'kind', 'url', 'status', 'deadlineAt', 'nextPollAt', 'pending', 'failures', 'lastError', 'clipStage'] as const;
+export const PHONE_WATCH_VIEW = ['id', 'kind', 'url', 'status', 'deadlineAt', 'nextPollAt', 'pending', 'failures', 'lastError', 'clipStage', 'name', 'startedAt', 'auto', 'checks'] as const;
 
 /**
  * `machine:summary` for a phone (2026-10-24): the computer's version and
@@ -221,6 +258,7 @@ export function phoneWatchesView(result: unknown): Obj[] {
   return result.filter(isObj).map((w) => {
     const view = pickKeys(w, PHONE_WATCH_VIEW);
     cutField(view, 'lastError');
+    cutField(view, 'name');
     return view;
   });
 }
@@ -259,7 +297,15 @@ export function phoneUsageView(usage: unknown): Obj | null {
   const name = (r: Obj) => r.model as string;
   models.sort((a, b) => tokens(b) - tokens(a) || (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0));
   const days = Array.isArray(usage.daily) ? usage.daily.filter((d) => isObj(d) && typeof d.date === 'string') : [];
+  const m = isObj(usage.spending) ? usage.spending : null;
+  const spending: Obj | null = m && typeof m.month === 'string' && /^[0-9-]{7}$/.test(m.month) ? { month: m.month } : null;
+  if (m && spending) {
+    for (const key of ['peerUsd','reportedUsd','estimatedUsd','cacheNetUsd','codeModeNetUsd','gpuElectricityUsd','unpricedRecords','alertPercent','limitUsd']) {
+      if (typeof m[key] === 'number' && Number.isFinite(m[key])) spending[key] = m[key];
+    }
+  }
   return {
+    ...(spending ? { spending } : {}),
     totalInput: num(usage.totalInput),
     totalOutput: num(usage.totalOutput),
     totalCost: num(usage.totalCost),
@@ -447,7 +493,8 @@ export function phoneMonitorView(sources: PhoneMonitorSources, now: number): Obj
 
   const needsYou: Obj[] = [];
   for (const [id, p] of Object.entries(pending)) {
-    if (!isObj(p)) continue;
+    // A chat another program started is not on the phone's list.
+    if (!isObj(p) || p.apiCreated === true) continue;
     const a = p.approval;
     if (isObj(a) && isObj(a.call) && typeof a.call.id === 'string') {
       const sev = a.severity === 'low' || a.severity === 'medium' || a.severity === 'high' ? a.severity : 'medium';
@@ -483,7 +530,8 @@ export function phoneMonitorView(sources: PhoneMonitorSources, now: number): Obj
   const wf = sources['workflows:list'];
   const workflows = isObj(wf) && Array.isArray(wf.workflows) ? wf.workflows : [];
   for (const w of workflows) {
-    if (isObj(w) && w.enabled !== false && typeof w.id === 'string' && finite(w.nextRunAt)) {
+    // One made in a chat is among the tasks already.
+    if (isObj(w) && !isObj(w.chat) && w.enabled !== false && typeof w.id === 'string' && finite(w.nextRunAt)) {
       automations.push({ kind: 'workflow', id: w.id, name: label(w.name), nextRunAt: w.nextRunAt });
     }
   }

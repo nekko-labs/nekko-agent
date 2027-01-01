@@ -17,7 +17,7 @@ class ChatListLayoutTest {
     private fun chats(json: String) = SessionSummary.visible(Json.parseToJsonElement(json))
     private val folders = listOf(WorkspaceFolder("w1", "App"), WorkspaceFolder("w2", "Empty"))
 
-    @Test fun `the default view is the list as it was`() {
+    @Test fun `the default view is by project, most recently updated first, ignoring an old drag order`() {
         val list = chats(
             """[{"id":"a","title":"A","updatedAt":5},
                {"id":"b","title":"B","updatedAt":9,"workspaceId":"w1","order":2},
@@ -26,7 +26,7 @@ class ChatListLayoutTest {
         )
         val s = ChatSections.make(list, folders, ChatListView.STANDARD, emptyMap(), now = now, zone = utc)
         assertEquals(listOf("General", "App"), s.map { it.name })
-        assertEquals("active in dragged order, then completed", listOf("c", "b", "e"), s[1].chats.map { it.id })
+        assertEquals("active newest first, whatever was dragged, then completed", listOf("b", "c", "e"), s[1].chats.map { it.id })
         assertEquals(2, s[1].activeCount)
         assertEquals(1, s[1].doneCount)
     }
@@ -103,10 +103,20 @@ class ChatListLayoutTest {
         assertEquals(v, ChatListView.parse(v.encoded()))
         val partial = ChatListView.parse("""{"groupBy":"status","sortBy":"created","showCompleted":false}""")
         assertEquals(ChatListView.GroupBy.STATUS, partial.groupBy)
-        assertEquals("an unknown sort falls back", ChatListView.SortBy.MANUAL, partial.sortBy)
+        assertEquals("an unknown sort falls back", ChatListView.SortBy.UPDATED, partial.sortBy)
         assertFalse(partial.showArchived)
         assertEquals(ChatListView.STANDARD, ChatListView.parse("nope"))
         assertEquals(ChatListView.STANDARD, ChatListView.parse(null))
+    }
+
+    @Test fun `a view saved on the old Manual sort reads as Last updated, newest first`() {
+        for (ascending in listOf(true, false)) {
+            val v = ChatListView.parse("""{"groupBy":"date","sortBy":"manual","ascending":$ascending}""")
+            assertEquals(ChatListView.SortBy.UPDATED, v.sortBy)
+            assertFalse(v.ascending)
+            assertEquals(ChatListView.GroupBy.DATE, v.groupBy)
+        }
+        assertEquals(listOf(ChatListView.SortBy.UPDATED, ChatListView.SortBy.NAME), ChatListView.SortBy.entries)
     }
 
     @Test fun `names compare as people read them`() {
@@ -122,6 +132,7 @@ class ChatListLayoutTest {
                {"id":"ship","title":"S","updatedAt":$now,"activeRun":{"id":"r2"},"phase":"shipping"},
                {"id":"draft","title":"D","updatedAt":$now,"exchangeCount":0},
                {"id":"watch","title":"W","updatedAt":$now,"exchangeCount":3,"activeWatchCount":2},
+               {"id":"background","title":"B","updatedAt":$now,"exchangeCount":3,"backgroundWatchCount":1},
                {"id":"done","title":"F","updatedAt":$now,"exchangeCount":3},
                {"id":"ask","title":"A","updatedAt":$now,"activeRun":{"id":"r3"}}]""",
         )
@@ -132,14 +143,14 @@ class ChatListLayoutTest {
         assertEquals(listOf("draft"), groups["status:draft"])
         assertEquals(listOf("run"), groups["status:building"])
         assertEquals(listOf("ver", "ship").sorted(), groups["status:verifying"]?.sorted())
-        assertEquals(listOf("watch"), groups["status:watching"])
+        assertEquals(listOf("background", "watch"), groups["status:watching"]?.sorted())
         assertEquals(listOf("done"), groups["status:done"])
 
         val sections = ChatSections.make(list, emptyList(), v, activity, now = now, zone = utc).associateBy { it.key }
         assertTrue(sections.getValue("status:building").live(activity))
         assertFalse("Verifying runs on the computer, but the phone saw no event: not live", sections.getValue("status:verifying").live(activity))
         assertTrue(sections.getValue("status:watching").live(activity))
-        assertEquals(2L, sections.getValue("status:watching").watchingCount)
+        assertEquals(3L, sections.getValue("status:watching").watchingCount)
         assertFalse(sections.getValue("status:done").live(activity))
         assertEquals(Activity.NEEDS_YOU, sections.getValue("status:input").headerActivity(activity))
     }

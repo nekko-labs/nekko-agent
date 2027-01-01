@@ -30,6 +30,7 @@
 ## Install and use
 
 - [Download](https://nekkoagent.com/#download): Windows, Apple-silicon macOS and Linux desktop builds. Intel Macs are not supported for local execution.
+- [Install from npm](https://nekkoagent.com/docs/npm): the [nekko-agent](https://www.npmjs.com/package/nekko-agent) package is the CLI and MCP server, `npm install --global nekko-agent`. The [nekko-agent-local-web-ui](https://www.npmjs.com/package/nekko-agent-local-web-ui) package is the browser app.
 - [Getting started](https://nekkoagent.com/docs): install, choose a model and add a project folder.
 - [Walkthrough](https://nekkoagent.com/docs/walkthrough): a picture-by-picture tour.
 - The Local Web UI and Docker edition provide self-hosted access. Local inference can operate without internet after model/runtime downloads; online accounts, tools and remote services need connectivity.
@@ -39,7 +40,7 @@
 - [Website](https://nekkoagent.com/)
 - [Source repository](https://github.com/nekko-labs/nekko-agent)
 - [Feature specifications](https://github.com/nekko-labs/nekko-agent/tree/main/spec): implementation and verification details, including planned work; not a substitute for release notes.
-- [Design system](https://nekkoagent.com/design-system): quiet surfaces, the design system behind Nekko Agent, in two colourways (Light Nekko and Dusk). MIT licensed. Read it as [Markdown](https://nekkoagent.com/design-system.md) (rules, checklist and every token) or take the tokens as [JSON](https://nekkoagent.com/design-system.json) when building an interface in this style.
+- [Design system](https://nekkoagent.com/design-system): the Agent theme, the design system behind Nekko Agent, in two colourways (Light Nekko and Dusk). MIT licensed. Read it as [Markdown](https://nekkoagent.com/design-system.md) (rules, checklist and every token) or take the tokens as [JSON](https://nekkoagent.com/design-system.json) when building an interface in this style.
 - [Privacy policy](https://nekkoagent.com/privacy)
 - [Nekko Labs](https://nekkolabs.com/)
 
@@ -53,6 +54,7 @@ Full docs in one file: https://nekkoagent.com/llms-full.txt. Each page is also a
 ### Introduction
 
 - [Getting started](https://nekkoagent.com/docs/index.md): What Nekko Agent is, who makes it, and how to install it or run it from source.
+- [Install from npm](https://nekkoagent.com/docs/npm.md): Install the nekko-agent npm package: the Nekko Agent CLI and MCP server for Claude Code, Codex and Cursor, plus the browser app package.
 - [Features by task](https://nekkoagent.com/docs/features.md): Find Nekko Agent features for local AI coding, file recovery, batch edits, memory, approvals, automation and MCP, with setup guides and limits.
 - [Walkthrough](https://nekkoagent.com/docs/walkthrough.md): A picture-by-picture tour of the app.
 - [What's new](https://nekkoagent.com/docs/whats-new.md): Where to find the highlights of each Nekko Agent release and the full release notes.
@@ -63,12 +65,17 @@ Full docs in one file: https://nekkoagent.com/llms-full.txt. Each page is also a
 - [File recovery and batch edits](https://nekkoagent.com/docs/file-recovery.md): Review and undo native AI file edits, keep saved-chat originals across restart, and validate ordered batch replacements. Availability, privacy and limits.
 - [Context, memory and safety](https://nekkoagent.com/docs/context-memory-safety.md): Control AI agent context and persistent memory, understand approvals and sandbox boundaries, and recover from tool loops or interrupted work.
 - [Import chats](https://nekkoagent.com/docs/import-chats.md): Bring your chat history and Claude's saved memory in from a Grok, ChatGPT or Claude data export, as read-only chats kept on this computer, with undo.
+- [Replies](https://nekkoagent.com/docs/replies.md): How a reply looks while Nekko writes it, and the sources it read.
 - [Verification and PR progress](https://nekkoagent.com/docs/chat-progress.md): Follow verification checklists, device activity, CI checks and resolved or unresolved review threads in chat.
-- [What shows](https://nekkoagent.com/docs/simple-and-expert.md): Turn each piece of a chat on or off beside a sample chat, and what the phones keep of Simple and Detailed.
+- [What shows](https://nekkoagent.com/docs/simple-and-expert.md): Turn each piece of a chat on or off beside a sample chat, and what the phones keep of Simple and Advanced.
+- [Plugins](https://nekkoagent.com/docs/plugins.md): Add themes, panels, skills, connectors and layouts to the desktop app: what the Style, Mod and Full access levels mean, and how to install, move and remove a plugin.
 - [Fonts and text](https://nekkoagent.com/docs/fonts-and-text.md): Text size, the interface and code fonts, and adding your own fonts.
+- [Accessibility](https://nekkoagent.com/docs/accessibility.md): Reduce motion in Nekko on its own, on the desktop and the iPhone.
 - [Browser automation](https://nekkoagent.com/docs/browser-automation.md): Chat-owned browser actions, security boundaries and native driver migration status.
 - [Simulators in use](https://nekkoagent.com/docs/simulators.md): See which chat is using each booted iOS simulator or Android emulator, what it costs in CPU, watch its screen, and shut it down.
 - [Connections](https://nekkoagent.com/docs/connections.md): Switch off every network connection at once or one by one, and see how often each one is used.
+- [Projects and dependencies](https://nekkoagent.com/docs/projects-and-dependencies.md): Group repositories, understand what stays private, and see how managed worktrees prepare, reuse and clean up dependencies.
+- [Git panel](https://nekkoagent.com/docs/git-panel.md): See every open pull request and merge request you made across GitHub and GitLab, with checks and comments. Merge, reply, and clean up merged branches and idle worktrees.
 - [Usage and crash reports](https://nekkoagent.com/docs/usage-reports.md): Opt in to anonymous usage and crash reports, what they contain, and how to see each send.
 - [Storage](https://nekkoagent.com/docs/storage.md): See where Nekko Agent's disk space goes on your computer and in Nekko Cloud, and free it safely: idle worktrees, old CI runner images, caches and chat history.
 - [Voice](https://nekkoagent.com/docs/voice.md): Tap the mic once and talk: dictation that stays on, "Nekko" commands, and speech that never leaves your computer.
@@ -78,11 +85,11 @@ Full docs in one file: https://nekkoagent.com/llms-full.txt. Each page is also a
 - [Engines](https://nekkoagent.com/docs/engines.md): Compare the engines Nekko Agent manages for local models: llama.cpp, MLX-LM and AirLLM, what each runs, where, and the tradeoffs.
 - [Drafters](https://nekkoagent.com/docs/drafters.md): What a drafter is and how it speeds up replies: MTP, DFlash 2, DSpine and Basalt packs, the engine each one needs, our measured numbers and the risks of each.
 - [Use Nekko with OpenClaw](https://nekkoagent.com/docs/openclaw.md): Run OpenClaw on the models in Nekko's Model Server, or add your OpenClaw gateway to Nekko as a provider. Shows the config change first, backs it up and can undo it.
-- [Agent apps](https://nekkoagent.com/docs/agent-apps.md): Find, install and open Claude Code, Codex, OpenClaw, OpenCode, Hermes and other coding agents from Nekko Agent, and point them at Nekko's local models.
 - [Fusion routing and model tiers](https://nekkoagent.com/docs/fusion-routing.md): Keep Auto on one provider, opt into Fusion strategies, classify model capabilities and target Small or Medium local subagents.
 - [Chat with other agent apps](https://nekkoagent.com/docs/agent-app-chats.md): Run OpenCode, Hermes, Qwen Code, Codex CLI and other ACP agent apps inside a Nekko chat, with approvals, plan sheet, Stop and resume. What it shows and what it does not.
 - [Subscription sign-in](https://nekkoagent.com/docs/subscriptions.md): Use your ChatGPT subscription instead of a metered API key, and how Claude works in Nekko Agent.
 - [Accounts and switching](https://nekkoagent.com/docs/accounts.md): Several accounts for any provider in one window, switching a chat between them, and what Anthropic allows with several Claude accounts.
+- [Your Nekko account](https://nekkoagent.com/docs/account.md): Free trial, Pro plans, invoices, annual renewal reminders, data export, closing your account, and what syncs across your devices.
 - [Usage limits and prices](https://nekkoagent.com/docs/usage-limits.md): Where the usage numbers and price estimates come from, and what they mean.
 - [Phone remote control](https://nekkoagent.com/docs/remote.md): Drive the agent on your computer from your phone, end-to-end encrypted.
 - [Nekko Cloud machines](https://nekkoagent.com/docs/cloud-machines.md): A sandboxed computer in the cloud your phone pairs with, seeing only what you put in its scope.
@@ -91,6 +98,7 @@ Full docs in one file: https://nekkoagent.com/llms-full.txt. Each page is also a
 - [Nekko Agent in CarPlay](https://nekkoagent.com/docs/carplay.md): Hear what your agents are doing and tell them what to do by voice from your car's screen.
 - [Encrypted sync](https://nekkoagent.com/docs/sync-encryption.md): The design of chat sync on Pro and Enterprise, and its status.
 - [CLI and MCP](https://nekkoagent.com/docs/cli.md): Use Nekko Agent from the terminal, or as an MCP server inside Claude Code, Codex and Cursor.
+- [Build a plugin](https://nekkoagent.com/docs/build-a-plugin.md): Make a Nekko Agent plugin from a working template: the nekko.json manifest, the sandboxed pages and their bridge, permissions, checking and sharing.
 - [Automations](https://nekkoagent.com/docs/automations.md): Ready-made automations, run results and notifications, and pausing them all.
 - [Scheduled task runs](https://nekkoagent.com/docs/workflows.md): Pick a scheduled task's model, keep it on local models, and control what its unattended runs may do.
 - [Local CI runner](https://nekkoagent.com/docs/local-ci-runner.md): Run a GitHub or GitLab repo's builds and tests on your own machine.
@@ -118,4 +126,12 @@ Full docs in one file: https://nekkoagent.com/llms-full.txt. Each page is also a
 
 - [Nekko Agent vs Ollama](https://nekkoagent.com/docs/nekko-agent-vs-ollama.md): Use Ollama with a project agent, compare local engines, and rerun the code edit with Nekko Bench.
 - [Nekko Agent vs LM Studio](https://nekkoagent.com/docs/nekko-agent-vs-lm-studio.md): Compare project workflows, keep your LM Studio models, and test both local engines with Nekko Bench.
+- [Local Claude Code alternative](https://nekkoagent.com/docs/claude-code-alternative.md): Compare hosted Claude Code, Claude Code with Ollama, and Nekko Agent with a local model on one small coding task.
+- [Claude alternative with chat import](https://nekkoagent.com/docs/claude-alternative.md): Preview a Claude export, import one conversation, and decide what to carry into a new local chat.
+- [Private, offline ChatGPT alternative](https://nekkoagent.com/docs/private-chatgpt-alternative.md): Try a text task without a hosted model after setup, and check storage and tool boundaries separately.
+- [Private AI for business](https://nekkoagent.com/docs/private-ai-for-business.md): Use a synthetic memo to check an offline workflow before introducing real business documents.
+- [Grok chat alternative](https://nekkoagent.com/docs/grok-alternative.md): Decide whether to keep Grok for current information or use a local model with a document you select.
+- [Grok Imagine alternative](https://nekkoagent.com/docs/grok-imagine-alternative.md): Try local still-image generation and understand how it differs from hosted image and video services.
+- [Cursor alternative for file edits](https://nekkoagent.com/docs/cursor-alternative.md): Compare editor-first coding with a local project agent that can review an edit in a diff.
+- [GitHub Copilot alternative for local coding](https://nekkoagent.com/docs/github-copilot-alternative.md): Compare editor suggestions with a local coding chat that explains a test you select.
 <!-- docs:end -->

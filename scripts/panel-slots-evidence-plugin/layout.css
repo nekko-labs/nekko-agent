@@ -1,0 +1,13 @@
+html, body { height: 100%; }
+.desk { display: grid; grid-template-columns: 260px 1fr; height: 100%; }
+nav { padding: 20px; border-right: 1px solid var(--line, #ddd); }
+ul, ol { list-style: none; margin: 0; padding: 0; }
+#list li { padding: 8px 10px; border-radius: 8px; background: var(--surface-2, #eee); font-size: 14px; }
+main { padding: 20px 28px; display: flex; flex-direction: column; gap: 16px; }
+h2 { margin: 0; font-size: 18px; }
+#said li { margin-bottom: 10px; font-size: 14px; }
+#said .user { color: var(--accent, #5a2352); }
+.gauges { display: flex; gap: 12px; margin-top: auto; }
+.gauges div { flex: 1; padding: 12px 14px; border: 1px solid var(--line, #ddd); border-radius: 10px; background: var(--surface, #f7f7f7); }
+.gauges span { display: block; color: var(--ink-soft, #555); font-size: 12px; }
+.gauges b { font-size: 20px; font-variant-numeric: tabular-nums; }

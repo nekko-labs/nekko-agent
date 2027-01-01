@@ -7,7 +7,7 @@ area: phone
 
 **Status `[implemented 2026-12-02 on iPhone; built and UI-tested on the iOS 27.0 simulator with in-memory fixtures; not yet on a physical phone. Android is a separate change.]`**
 
-Design: [phone-chat-like-desktop-design.html](../../nekko-designs/phone-chat-like-desktop-design.html). It follows [Phone composer matches the desktop's](phone-composer-matches-the-desktop.md) and replaces its "model, effort, context: the box's last row" line on iPhone.
+Design: [phone-chat-like-desktop-design.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/phone-chat-like-desktop-design.html). It follows [Phone composer matches the desktop's](phone-composer-matches-the-desktop.md) and replaces its "model, effort, context: the box's last row" line on iPhone.
 
 Philip asked (2026-12-02): the context ring must show in a **new chat** too; tapping it opens the desktop's breakdown (the coloured segmented bar, the line saying where the numbers come from, a row per source, Free space and Total in use); and the composer controls are in the desktop's order, the same in New chat and in a chat.
 

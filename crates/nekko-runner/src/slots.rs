@@ -143,11 +143,11 @@ pub fn cpus_per_vm(s: &RunnerSettings, host: &HostFacts) -> u8 {
     want.min(ceiling).max(2)
 }
 
-/// VMs kept booted while idle so a job starts at once: the owner's count, or the mode's.
+/// VMs kept booted while idle so a job starts at once: the owner's count, or the mode's. Balanced
+/// keeps none: a job starts from a saved VM within seconds, and one kept booted holds its memory all day.
 pub fn warm_slots(s: &RunnerSettings, available: u8) -> u8 {
     let want = s.ready_vms.unwrap_or(match s.priority {
-        Priority::DoNotDisturb => 0,
-        Priority::Balanced => 1,
+        Priority::DoNotDisturb | Priority::Balanced => 0,
         Priority::RunnerFirst => MAX_MACOS_VMS,
     });
     want.min(available)

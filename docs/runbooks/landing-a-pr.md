@@ -47,12 +47,16 @@ Put the requester's prompt, screenshots or other chat context in the issue only 
 
 ## Title a PR by its initiative
 
+Honor a requested title or format first. Otherwise describe the outcome in plain
+language, not the implementation. For example, say what gets easier for a reader
+instead of saying "batch row renders". Only claim a speedup if measured.
+
 A PR title starts with the initiative or goal the change serves, so the PR list
 groups itself by body of work (#3581):
 
 ```
-<Initiative>: <what changed>
-Optimizations: Android: write saved chats off the main thread
+<Initiative>: <outcome>
+Optimizations: Chat: scroll long chats with fewer dropped frames
 CI Runners: Setup: record the final check
 Nekko Cloud: Sync: each chat belongs to the computer that started it
 ```
@@ -75,6 +79,7 @@ Nekko Cloud: Sync: each chat belongs to the computer that started it
 | CI Runners | The CI runner product: setup, images, VMs, jobs, the runner picker |
 | Nekko Cloud | Cloud API, accounts and sign-in, sync, Relay, the Cloud console, plans and billing |
 | Nekko App | The `nekko-agent` GitHub App, `@nekko-agent` mentions and their replies, and the chat-app surfaces (Slack, Teams, Discord) |
+| Connectors | The Connectors page, connector accounts and their sign-ins, what each connector reads |
 | Optimizations | Speed, memory, CPU, GPU and load work, the perf harness and perf-history |
 | CI | This repo's CI and test health: failing or flaky tests, lint on `main`, workflows |
 | Releases | Versioning, release and packaging pipelines, nightly and TestFlight distribution |
@@ -89,22 +94,26 @@ Nekko Cloud: Sync: each chat belongs to the computer that started it
 | Composer | The message box and its controls |
 | Plan Sheet | The agent's plan sheet |
 | Subagents | Sub-agent chats and their display |
+| Web Tasks | The agent working in a browser for you: tasks, their sites, stops, kept sign-ins, downloads, screen control |
 | PR Workflow | PR and issue chips, PR watches, the PR lifecycle in chat |
 | Connectors | Connectors and repositories in a chat's environment |
 | Library | The Library, designs, the design canvas and board |
-| Design System | Tokens, themes, icons, brand, quiet surfaces |
+| Design System | Tokens, themes, icons, brand, Agent theme |
 | Monitors | The Monitors panel and dock, simulators |
+| Next Up | The Next up panel: your brief, what is waiting on you, to-dos and notes, What I did |
 | Live Activity | iPhone Live Activities |
 | Voice | Dictation, hands-free voice, CarPlay |
 | Photo | Photo and Video mode |
 | Usage & Limits | Usage, plan limits, continuing at a limit reset |
-| Telemetry | Analytics, consent, error reports, feedback |
+| Telemetry | Analytics, consent, error reports |
+| Feedback | Hearing from people in the app: Send feedback, "Like this feature?" ratings, Request a connector |
 | Setup | First-run setup and page introductions |
 | Chat Import | Bringing chats and memory in from another assistant's data export |
 | Localization | Languages and translations |
 | Profiles | App profiles |
 | Orchestrate | Mode → Orchestrate, delegating to local and hosted workers |
 | Automations | Scheduled Tasks and the Automations panel |
+| Kitt | The Kitt page: the always-on chat with Kitt, its Agents panel, To do, and the Kitt character |
 | Website | nekkoagent.com |
 | Docs | README, product docs, the spec as docs |
 | Dev Tooling | The development runtime, dev builds and local signing |
@@ -127,25 +136,28 @@ git add -A   # or a scoped add; never commit .shots/ or other evidence dirs
 git commit -m "..."
 git push -u origin <branch>
 gh pr create --title "..." --body "..."    # ready, not --draft
-gh pr merge --auto --squash                 # it merges itself when `gate` is green
 ```
 
-`main` requires one check, `gate`, a PR, one approving review, and resolved review
-threads. `team-auto-approve.yml` approves a ready PR whose author is an active member
-of the nekkolabs-devs team, so the team's PRs still merge with nobody watching; a PR
-from anyone else (outside collaborators, and the runtime-updates App) waits for a
-person with write access to approve it, then auto-merges
-([decision 0087](../decisions/0087-team-prs-merge-on-gate-others-need-a-review.md)).
-If a team PR shows "Review required", run `gh workflow run team-auto-approve.yml`;
-the job log says why it skipped. There is no
-merge queue (removed 2026-11-06, [decision 0056](../decisions/0056-no-merge-queue-speed-contract-and-itests-run-nightly.md)):
+`main` requires a PR, the `gate` check and resolved review threads. No approving
+review is required, regardless of team membership. This supersedes decision 0087
+([#4012](https://github.com/nekko-labs/nekko-agent/issues/4012)).
+[Automated code review on the team fleet](https://github.com/nekko-labs/nekko-agent/issues/6134)
+is planned as a separate check, not an approval.
+
+There is no
+merge queue (removed 2026-11-06, [decision 0056](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0056-no-merge-queue-speed-contract-and-itests-run-nightly.md)):
 a PR merges itself through GitHub's native auto-merge (squash) as soon as `gate`
 passes. With no queue, `gate` on the PR is the last check before `main`, so it
 also waits for the speed contract (`perf`, when the PR touches what it measures:
 the renderer, the Local Web UI, `packages/`, the Rust crates or `scripts/perf/`;
 `ci:perf` forces it) and the loopback itests (every PR that needs `build`)
-([decision 0059](../decisions/0059-speed-contract-and-itests-run-on-every-pr.md)).
-Both also run nightly. Until #712 is fixed, `perf` misses the cold-chat paint
+([decision 0059](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0059-speed-contract-and-itests-run-on-every-pr.md)),
+and the Linux `daemon` job (clippy and every crate's tests) when the PR touches
+`crates/`, the Cargo or Rust toolchain files, `packages/shared/`, or another
+file the crates read (`plugins/`, the runner images, the iPhone's golden copies;
+`DAEMON` in `scripts/ci-scope.mjs` is the list, and its test fails when one is missing)
+([decision 0199](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0199-the-linux-daemon-job-runs-on-every-pr-that-touches-it.md)).
+All three also run nightly. Until #712 is fixed, `perf` misses the cold-chat paint
 budget on unchanged code about half the time; see
 [failing checks](failing-checks.md). Do not merge with `--admin`: it skips `gate`.
 
@@ -157,9 +169,11 @@ common generated footers and session links; it does not rewrite messages or
 scan history. Read back the final PR description after editing or uploading
 evidence. Legitimate provider mentions and human trailers are welcome.
 
-The auto-merge workflow arms auto-merge on every ready PR into main, so `gh pr
-merge --auto --squash` is a belt to its braces. It also runs on every push, so a
-fix to a red PR merges itself once `gate` goes green. Every 15 minutes
+The auto-merge workflow arms auto-merge on every ready PR into main, so you need
+not run `gh pr merge --auto --squash`. It first waits up to 30 minutes for the
+review from `nekko-agent[bot]`, and turns off auto-merge armed by hand meanwhile
+([Review every PR](review-every-pr.md#the-merge-waits-for-the-review)). It also
+runs on every push, so a fix to a red PR merges itself once `gate` goes green. Every 15 minutes
 `queue-sweeper.yml` arms auto-merge on a ready PR whose `gate` is green but which
 has no auto-merge request, re-runs a red `gate`'s failed jobs once, and closes
 the still-open linked issues of any PR merged in the last day (GitHub skips
@@ -169,7 +183,7 @@ the still-open linked issues of any PR merged in the last day (GitHub skips
 or a `gate` still red after the re-run to Nekko Agent: a brief comment from
 `nekko-agent[bot]` and the `needs-agent` label, which a machine running Nekko
 picks up ([Fix PR](nekko-fix-pr.md)). If Nekko
-does not push a fix within an hour, the PR gets the `needs-human` label; your next push clears it. (Both files keep their queue-era
+does not push a fix within an hour of starting (or start within six), the PR gets the `needs-human` label; your next push clears it. (Both files keep their queue-era
 names.) To keep a ready PR from merging, mark it draft or label it `hold`: the
 auto-merge workflow turns auto-merge off for either, and back on when you mark it
 ready or remove `hold`.
@@ -180,17 +194,20 @@ a batch that never comes. Marking the PR ready or removing `hold` re-runs the
 head's red CI (auto-merge.yml's `rerun-gate`; ci.yml has no trigger for either),
 and the re-run `gate` waits for the next batch.
 
-Platform builds run nightly, not per change. With a `deploy:linux`, `deploy:windows`,
+Every platform build but the Linux daemon job runs nightly, not per change. With a `deploy:windows`,
 `deploy:macos`, `deploy:ios` or `deploy:android` label, `gate` on the PR waits for the
 runs the label turns on (ci.yml's per-OS daemon and capture, Native iOS, Native Android,
 Installers, Dev identity, CodeQL's Swift pass, Decision models' CoreML job, nekkod-npm's
 darwin build) and fails if any of them fails, so the PR does not merge until they are
 green. macOS runners queue, so that can take an hour or more. Adding the label re-runs CI.
+`deploy:linux` turns on no job any more.
 
 Native iOS is the exception: `gate` waits for it on every PR that touches iOS, with or
 without `deploy:ios`, so no iOS change reaches main untested ([decision
-0109](../decisions/0109-every-ios-change-runs-native-ios.md)). It also runs on `main` after
-each merge that touches iOS, one run at a time; a red one comments on the PR that merged.
+0109](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0109-every-ios-change-runs-native-ios.md)). On `main` the
+must-pass tests run every four hours when iOS changed there, and everything runs at
+night; a red run opens or updates the `ios-nightly` issue and links what landed since
+the run before it.
 
 Native iOS runs in batches, not on every push: about a minute after a push, one run
 on `ci/ios-batch` takes every open, ready PR that touches iOS and merges
@@ -205,7 +222,7 @@ saying so, and that run decides `gate` (re-run it with
 `gh workflow run ios-native.yml --ref <branch>`). A red batch
 marks every PR in it red: run `gh workflow run ios-native.yml --ref <branch>` on your
 branch to see whether the failure is yours (a green run on the PR beats a red batch).
-A head with a green batch is left out of later ones, so main moving can't turn it
+A head with a green batch, or a red one from a batch run, is left out of later ones (push a new head, or dispatch Native iOS on its branch, to try again; a batch that never reported runs again, #4673), so main moving can't turn it
 pending and hold its `gate`; a new push gets a new batch. Main moving
 re-runs the same heads only when it changes a file Native iOS tests (a desktop-only
 merge leaves the last result standing), and that new batch cancels the older run.
@@ -215,40 +232,62 @@ On a PR, Native iOS checks dark mode only when the change touches colours
 (`scripts/ios-theme-scope.mjs`); add `ci:theme` to force light and dark for theme work
 the script cannot see. The nightly run always checks both.
 
+### What Native iOS runs, and when
+
+| When | Suite | Macs |
+| --- | --- | --- |
+| A PR (in a batch) and a merge to `main` | **must-pass**: the unit tests, one screen test per main flow (`MUST_PASS` in `scripts/ios-suite-shards.mjs`), and a real pairing with a computer | 2 |
+| Nightly on `main` | **full**: every regression test, light and dark. A failure opens the `ios-nightly` issue, or comments on it, naming the tests | 6 |
+| `gh workflow run ios-native.yml --ref <branch>` | **full**; add `-f suite=must-pass` for what a PR runs | 6 or 2 |
+
+Run the full suite on your branch before merging a change many screens share (navigation,
+the message box, the theme). A new test is a unit test by default (`apps/ios/Protocol`,
+no simulator); write a screen test only for what needs a real screen, and it runs nightly.
+A test joins `MUST_PASS` only when its flow breaking would stop people using the app and it
+passes first time every time; keep the list under 12 minutes.
+
+The full suite excludes the individual `CAPTURE_ONLY` methods in `scripts/ios-suite-shards.mjs`.
+These are local screenshot recipes, not quarantined tests. Run them with
+`node scripts/ios-evidence-local.mjs --preset mode --baseline <sha> --source <sha> --test-file apps/ios/UITests/<Class>.swift --only-testing NekkoNativeUITests/<Class>/<method>`.
+Before adding a method, move any unique checks to a retained test. Update the selector test and
+verify the remaining methods in that class still run. Never exclude a must-pass method.
+
 ### Native iOS suite shards (#2035)
 
 Implemented in source, locally regression-tested; hosted Xcode execution and
-per-shard duration remain unverified. The required `protocol-and-build` matrix
-has four isolated jobs, each keeping the existing 85-minute timeout:
+per-shard duration remain unverified. In the full suite the `protocol-and-build` matrix
+has seven isolated jobs, each keeping the existing 85-minute timeout:
 
-- **fixtures:** every unit/fixture UI suite except `LiveRelayTests` and the
-  `HEAVY` classes, selected by broad exclusion so future non-live suites are
-  included automatically.
-- **fixtures-heavy:** the `HEAVY` classes listed in `ios-native.yml`, the slowest
-  fixture suites by measured time (#1165: serial on a hosted 3-vCPU Mac, all
-  fixtures together took 71 of 85 minutes). Move a class into `HEAVY` when the
-  `fixtures` leg grows toward its timeout again.
+- **fixtures-flows, fixtures-heavy, fixtures-chat, fixtures-pages:** the UI test classes listed for each
+  in `FIXTURE_LEGS` (`scripts/ios-suite-shards.mjs`), split by measured time.
+- **fixtures:** the unit tests and every other UI test class except `LiveRelayTests`,
+  so a new suite runs without a CI edit. When a leg passes 75 minutes, move a class to a
+  shorter one. A leg that reaches 85 is cancelled, and the classes later in the
+  alphabet never run: that hid half of this leg until December 2026.
 - **pairing:** the pair/stream/approval journey for every scoped appearance, with
-  both fresh-stack attempts preserved.
-- **journeys:** the remaining seven live journeys, serial against fresh stacks.
+  both fresh-stack attempts preserved, and the relay test.
+- **journeys:** the remaining seven live journeys, serial against fresh stacks. The shortest leg,
+  so the protocol and app-state unit tests run here, once. (On a PR, `must-pass` runs them.)
 
-All legs retain the protocol/relay checks, build and bundle audits. Repeating setup
-costs more runner time but avoids transferring simulator builds between hosts.
+Every leg builds the app and audits its bundle: repeating that costs about 4 minutes but
+avoids transferring simulator builds between hosts. Only the two live legs build the relay
+and nekkod, which saves each fixture leg about 7 minutes.
 `fail-fast: false` lets the other legs finish and retain their diagnostics if
 one fails. Screenshot export remains unconditional, with distinct artifacts:
-`native-ios-evidence-fixtures`, `native-ios-evidence-fixtures-heavy`, `native-ios-evidence-pairing` and
-`native-ios-evidence-journeys`. Failed live stacks still print their logs.
+one `native-ios-evidence-<leg>` per leg. Failed live stacks still print their logs.
 
 Only the dependent `report-batch` job reports `Native iOS (batch)` after the
 whole matrix finishes, never an individual leg. Only aggregate success passes;
 failure, cancellation, skipped, missing or unknown results block. A superseded
-cancelled batch leaves the newer batch's statuses alone. If reporting itself
+cancelled batch leaves the newer batch's statuses alone, and a superseded
+batch's failure (for example a re-run of an old run) never replaces a newer
+batch's success on a head. If reporting itself
 cannot run or the status API fails, no fallback success is posted. A green fixture
 or pairing leg alone is not a passing batch. The label gate and theme scope are
 unchanged.
 
 Before calling the timeout repair hosted-verified, inspect a full macOS run:
-all three legs and their durations under 85 minutes, the scoped appearances,
+all six legs and their durations under 85 minutes, the scoped appearances,
 all screenshot artifacts, and the aggregate status on the batch's PR heads.
 Local regression command (Node built-ins only, no workspace build required):
 
@@ -284,11 +323,22 @@ below). "CI is still running" is never a reason to stay draft.
 - **Typecheck fails on a new import after merging `main`**: your worktree's
   `node_modules` is stale. Run `npm ci --ignore-scripts` before believing it.
 
-### Big features: stack them
+### Splitting a feature: by value or risk, not size
 
-When a feature is more than one reviewable change (roughly: several hundred lines,
-or a part that can land before the rest), split it into a stack with GitHub's
-stacked-PR CLI instead of one large PR or a chain of drafts:
+Line count alone is never a reason to split. A large PR that delivers one coherent
+thing (a feature with its tests, fixtures, spec and docs) lands as one PR. Split
+only when:
+
+- **A part delivers value on its own**: users get something from it before the
+  rest lands, or other work is waiting on it.
+- **A part carries technical risk** that deserves its own review, CI run and
+  rollback: a settings or data migration, a wire protocol or file format, a
+  security or privacy boundary, a change on a hot path the speed contract measures,
+  or a shared refactor many features sit on.
+
+Do not split a feature into layers that only make sense together (state with no
+UI, a UI with nothing behind it). When you do split, use a stack with GitHub's
+stacked-PR CLI instead of a chain of drafts:
 
 ```
 gh extension install github/gh-stack     # once per machine

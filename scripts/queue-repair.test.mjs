@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { BASELINE_WINDOW_MS, AGENT_BUDGET, AGENT_WAIT_MS, RETRY_BUDGET, baselineJobs, agentPrompt, decide, latestCiRuns, marker, mergeMain, onlyBaseline, readMarkers, retryBaseline, ruleFor } from './queue-repair.mjs';
+import { BASELINE_WINDOW_MS, AGENT_BUDGET, AGENT_PICKUP_MS, AGENT_WAIT_MS, RETRY_BUDGET, baselineJobs, agentNotice, decide, latestCiRuns, marker, mergeMain, onlyBaseline, readMarkers, retryBaseline, ruleFor } from './queue-repair.mjs';
 
 const HEAD = 'a'.repeat(40);
 const OLD = 'b'.repeat(40);
@@ -58,12 +58,17 @@ test('old merge-queue markers no longer hand a green PR to Nekko', () => {
   for (const markers of [[mark('sweeper-enqueued')], [mark('baseline-queue')]]) assert.equal(decide(pr({ markers })).action, 'skip', JSON.stringify(markers));
 });
 
-test('Nekko gets an hour per request, then a person is asked', () => {
-  const now = 10 * AGENT_WAIT_MS;
+test('Nekko gets an hour from when it starts, and six to start, then a person is asked', () => {
+  const now = 10 * AGENT_PICKUP_MS;
   const waiting = pr({ mergeable: 'CONFLICTING', markers: [mark('agent-conflict', HEAD, now - 1000)] });
   assert.equal(decide(waiting, now).why, 'waiting for Nekko');
-  const stale = pr({ markers: [mark('agent-conflict', HEAD, now - AGENT_WAIT_MS - 1)] });
-  assert.equal(decide(stale, now).action, 'needs-human');
+  const asked = mark('agent-conflict', HEAD, now - AGENT_WAIT_MS * 3);
+  const after = (...markers) => decide(pr({ markers }), now);
+  assert.equal(after(asked).why, 'waiting for Nekko', 'still in the queue');
+  assert.equal(after(asked, mark('fix-started', HEAD, now - 1000)).why, 'waiting for Nekko');
+  assert.match(after(asked, mark('fix-started', HEAD, now - AGENT_WAIT_MS - 1)).why, /pushed nothing/);
+  assert.match(after(mark('agent-conflict', HEAD, now - AGENT_PICKUP_MS - 1)).why, /no machine started/);
+  assert.equal(readMarkers([{ body: `x <!-- nekko-fix:started:${HEAD} -->`, createdAt: '2027-01-01T00:00:00Z' }])[0].kind, 'fix-started');
 });
 
 test('a PR given to a person stays with them until a new push', () => {
@@ -76,15 +81,13 @@ test('Nekko is asked at most AGENT_BUDGET times per PR', () => {
   assert.equal(decide(pr({ gate: 'FAILURE', gateAttempt: 2, markers: spent })).action, 'needs-human');
 });
 
-test('the Nekko request names the work and the house rules', () => {
-  const conflict = agentPrompt('conflict', { branch: 'feat/x', head: HEAD, files: ['apps/a.ts'] });
-  assert.match(conflict, /^Nekko: merge `main`/);
-  assert.match(conflict, /- `apps\/a\.ts`/);
-  assert.match(conflict, /no AI attribution/);
-  assert.match(conflict, /`feat\/x`/);
-  const ci = agentPrompt('ci', { branch: 'feat/x', head: HEAD, jobs: [{ name: 'daemon (windows)', url: 'https://x/1' }] });
-  assert.match(ci, /\[daemon \(windows\)\]\(https:\/\/x\/1\)/);
-  assert.match(ci, /Never weaken a test/);
+test('public hand-offs consist only of fixed status text and an exact-head marker', () => {
+  assert.equal(agentNotice('ci', HEAD),
+    `Nekko: Checks are still failing after a rerun. Repair requested at aaaaaaaa.\n\n${marker('agent-ci', HEAD)}`);
+  assert.equal(agentNotice('conflict', OLD),
+    `Nekko: This PR has merge conflicts. Repair requested at bbbbbbbb.\n\n${marker('agent-conflict', OLD)}`);
+  assert.throws(() => agentNotice('PRIVATE_INSTRUCTIONS', HEAD), /Invalid repair hand-off/);
+  assert.throws(() => agentNotice('ci', 'PRIVATE_INSTRUCTIONS'), /Invalid repair hand-off/);
 });
 
 /* A real repository: main and a PR branch that both touched the hot files. */

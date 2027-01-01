@@ -63,6 +63,32 @@ fn sign_in_message(app: &str) -> String {
     format!("{app} needs you to sign in. Open it in a terminal, sign in there, then send your message again.")
 }
 
+/// Whether an app is signed in, as it answers `session/new` itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignIn {
+    SignedIn,
+    /// The app answered `auth_required`.
+    SignedOut,
+    /// It did not get that far: not installed, crashed, timed out.
+    Failed(String),
+}
+
+/// Ask an app whether it is signed in, the only way ACP offers: start it and
+/// open a session (`auth_required` means signed out), then end it. Nekko never
+/// reads the app's login. The session is opened in `launch.cwd`, so use a
+/// folder of Nekko's own, not a project: some apps list sessions per folder.
+pub async fn sign_in_state(app: &str, launch: Launch) -> SignIn {
+    match Agent::start(app, launch, ClientCaps { fs: false, terminal: false }, None).await {
+        Ok(mut agent) => {
+            agent.kill();
+            SignIn::SignedIn
+        }
+        // The message may carry the app's stderr after it.
+        Err(e) if e.starts_with(&sign_in_message(app)) => SignIn::SignedOut,
+        Err(e) => SignIn::Failed(e),
+    }
+}
+
 /// Send a request and wait for its answer, setting aside what arrives
 /// meanwhile: updates (a session replay) are dropped, and requests the app
 /// makes before there is a turn to answer them in are declined.

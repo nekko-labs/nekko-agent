@@ -1,8 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { homedir } from 'node:os';
 import { createInterface } from 'node:readline';
+import type { EngineCrash } from '@nekko-agent/shared';
+import { windowsDevDaemonPath } from './windowsDevFirewall.js';
 
 /**
  * The engine, from the window's side: start it, know where it listens, keep it
@@ -59,10 +62,52 @@ export interface EngineOptions {
   readyTimeoutMs?: number;
   /**
    * Told once the engine answers again after it exited on its own (a crash,
-   * not a requested stop), with how it exited (`exitName`). Main reports it:
+   * not a requested stop), with how it exited and what it last said. Main reports it:
    * the windows only see the calls that were in flight fail, one report each.
    */
-  onRecovered?: (exit: string) => void;
+  onRecovered?: (crash: EngineCrash) => void;
+  /**
+   * Told when nekkod refuses the data folder because a newer version set it
+   * up (`NEWER_LAYOUT_EXIT`), with what to say. Main says it and quits rather
+   * than leave an empty app open; nothing restarts the daemon meanwhile.
+   */
+  onNewerLayout?: (reason: string) => void;
+}
+
+/** How many of a daemon's last stderr lines are kept, to say what went wrong if it stops. */
+const STDERR_TAIL = 80;
+/** The longest `lastError` a crash carries: a panic message, not a log. */
+const LAST_ERROR_MAX = 600;
+
+/**
+ * The last error a daemon printed before it stopped, from its final stderr
+ * lines: a Rust panic (its place, and the message on the line after it in
+ * Rust's current format), an abort (`fatal runtime error`, a stack
+ * overflow, a failed allocation), or else its last ERROR log line. Colour
+ * codes are dropped and the home folder reads as `~`, so the note a person
+ * reviews before sending names no account. Undefined when it printed none.
+ */
+export function lastEngineError(lines: readonly string[], home = homedir()): string | undefined {
+  const clean = lines.map(l => l.replace(/\x1b\[[0-9;]*m/g, '').trim());
+  let found: string | undefined;
+  for (let i = clean.length - 1; i >= 0 && !found; i--) {
+    const line = clean[i]!;
+    if (/panicked at /.test(line)) {
+      // `panicked at src/x.rs:1:2:` then the message on its own line.
+      const next = clean[i + 1];
+      found = line.endsWith(':') && next && !/^note: /.test(next) ? `${line} ${next}` : line;
+    } else if (/fatal runtime error|has overflowed its stack|memory allocation of .* failed/.test(line)) {
+      found = line;
+    }
+  }
+  found ??= [...clean].reverse().find(l => /\bERROR\b/.test(l));
+  if (!found) return undefined;
+  if (home) {
+    // Either slash, any case: Windows paths arrive both ways.
+    const pattern = home.split(/[\\/]/).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\\\/]');
+    found = found.replace(new RegExp(pattern, 'gi'), '~');
+  }
+  return found.length > LAST_ERROR_MAX ? `${found.slice(0, LAST_ERROR_MAX - 1)}…` : found;
 }
 
 /**
@@ -94,6 +139,23 @@ const KILL_AFTER_TERM_MS = 3000;
 /** nekkod's exit code when another daemon holds the data directory (crates/nekkod/src/datalock.rs). */
 export const LOCKED_EXIT = 3;
 const LOCKED_REASON = 'Another Nekko engine is already running on this data folder (the nekko-agent CLI, the Local Web UI, or another copy of the app). Quit it, then restart Nekko service from the tray.';
+/** nekkod's exit code when the data folder's layout is newer than it knows (crates/nekkod/src/layout.rs). */
+export const NEWER_LAYOUT_EXIT = 4;
+/** What the person is told then; apps/cli/src/engine.ts says the same. */
+export const NEWER_LAYOUT_REASON = 'This data folder was set up by a newer version of Nekko Agent. Update the app to open it.';
+/**
+ * nekkod's exit code when the data folder's move into a folder per profile
+ * stopped part way (crates/nekkod/src/profiles/migrate.rs `STOPPED_EXIT`),
+ * usually a file another app holds open. Restarting at once meets the same file.
+ */
+export const MOVE_STOPPED_EXIT = 5;
+
+/** What the person is told when the move stopped: what held it up (nekkod's last word on it), and what to do. */
+export function moveStoppedReason(tail: readonly string[]): string {
+  const line = [...tail].reverse().map(l => l.trim()).find(l => l.includes('move into profiles stopped part way'));
+  const why = line?.replace(/^nekkod:\s*/, '').replace(/^the data folder's move into profiles stopped part way:\s*/, '').replace(/; it resumes at the next start$/, '');
+  return `Nekko Agent could not finish moving your data into a folder per profile${why ? ` (${why})` : ''}. Another app probably has a file in the data folder open (an editor, a backup or sync tool, an antivirus scan): close it, then restart Nekko service from the tray. The move picks up where it stopped.`;
+}
 
 /**
  * The daemon binary: packaged resources, an explicit override, or a local cargo
@@ -124,6 +186,39 @@ export function findDaemon(opts: Pick<EngineOptions, 'app'>): string | null {
   // Newest first; on a tie, release (listed first) stays ahead.
   builds.sort((a, b) => b.mtime - a.mtime);
   return builds[0]?.p ?? null;
+}
+
+/** A running Windows executable cannot be replaced. Leave Cargo's output free
+ * for the next build, but stay in the checkout for daemon-side Git discovery.
+ * Electron's single-instance lock gives this profile one writer. */
+export function copyWindowsDevDaemon(build: string, path: string): { path: string; dispose: () => void } {
+  const profile = dirname(build);
+  const runtime = dirname(path);
+  // A forced quit can leave a copy behind. If its EXE is still running, fail
+  // before touching its DLLs rather than switching to a new firewall identity.
+  rmSync(path, { force: true });
+  rmSync(runtime, { force: true, recursive: true });
+  mkdirSync(runtime, { recursive: true });
+  const dispose = () => {
+    try {
+      rmSync(runtime, { recursive: true, force: true, maxRetries: 2 });
+    } catch (err) {
+      console.warn('engine: could not remove the Windows dev daemon copy:', err);
+    }
+  };
+  try {
+    copyFileSync(build, path);
+    // Preserve app-local runtime DLLs. Don't copy Cargo's deps or build caches.
+    for (const entry of readdirSync(profile, { withFileTypes: true })) {
+      if (entry.isFile() && /\.dll$/i.test(entry.name)) {
+        copyFileSync(join(profile, entry.name), join(runtime, entry.name));
+      }
+    }
+    return { path, dispose };
+  } catch (err) {
+    dispose();
+    throw err;
+  }
 }
 
 /**
@@ -167,8 +262,12 @@ export class EngineProcess {
   private failure: string | null = null;
   /** What the starting daemon says it is waiting on (`NEKKOD_WAITING`), if anything. */
   private waitingOn: string | null = null;
-  /** How the last daemon exited on its own, until its successor is ready (`onRecovered`). */
-  private crashed: string | null = null;
+  /**
+   * How the last daemon exited on its own, until its successor is ready
+   * (`onRecovered`), with its final stderr lines: read then, not at exit,
+   * so the lines it wrote just before dying have arrived.
+   */
+  private crashed: { exit: string; ranForMs: number; tail: string[] } | null = null;
   private readonly token = randomBytes(24).toString('base64url');
 
   constructor(private readonly opts: EngineOptions) {}
@@ -213,6 +312,15 @@ export class EngineProcess {
         : 'nekkod is not built. Run `npm run build:dev` (or `cargo build -p nekkod`), then restart Nekko service from the tray.');
       return;
     }
+    let runtime: ReturnType<typeof copyWindowsDevDaemon> | undefined;
+    if (process.platform === 'win32' && !this.opts.app.isPackaged && !process.env.NEKKOD_PATH) {
+      try {
+        runtime = copyWindowsDevDaemon(daemon, windowsDevDaemonPath(this.opts.app.appPath, this.opts.app.userData));
+      } catch (err) {
+        this.fail(`Could not prepare nekkod for this Windows development build (${String(err)}). Check the Cargo target directory, then restart Nekko service from the tray.`);
+        return;
+      }
+    }
     const marker = DAEMON_READY;
     // The daemon runs the browser and capture tools itself and reaches the
     // in-app browser through the same bridge (in its config, not its env).
@@ -225,11 +333,18 @@ export class EngineProcess {
     // environment: a process's initial environment is readable by any
     // process of the same user (`ps eww`), the agent's commands included.
     // Stdin then stays open; closing it is the shutdown signal.
-    const child = spawn(daemon, ['--config-stdin'], {
+    const child = spawn(runtime?.path ?? daemon, ['--config-stdin'], {
       env: process.env,
-      stdio: ['pipe', 'pipe', 'inherit'],
+      // stderr is piped rather than inherited only to keep its last lines
+      // (`lastEngineError`); every line is passed on to ours unchanged.
+      stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
+    if (runtime) {
+      child.once('exit', runtime.dispose);
+      // A spawn failure has no exit event.
+      child.once('error', () => { if (child.pid === undefined) runtime.dispose(); });
+    }
     this.child = child;
     child.stdin?.on('error', () => {});
     child.stdin?.write(`${JSON.stringify(config)}\n`);
@@ -250,6 +365,15 @@ export class EngineProcess {
       }, readyMs);
     };
     armReady();
+
+    const tail: string[] = [];
+    if (child.stderr) {
+      createInterface({ input: child.stderr }).on('line', (line) => {
+        console.error(line);
+        tail.push(line);
+        if (tail.length > STDERR_TAIL) tail.shift();
+      });
+    }
 
     const lines = createInterface({ input: child.stdout! });
     lines.on('line', (line) => {
@@ -285,7 +409,10 @@ export class EngineProcess {
         waiting.forEach(w => { clearTimeout(w.timer); w.resolve(this.current!); });
         const crashed = this.crashed;
         this.crashed = null;
-        if (crashed) this.opts.onRecovered?.(crashed);
+        if (crashed) {
+          const lastError = lastEngineError(crashed.tail);
+          this.opts.onRecovered?.({ exit: crashed.exit, ranForMs: crashed.ranForMs, ...(lastError ? { lastError } : {}) });
+        }
       } catch {
         console.error(`engine: unreadable ready line: ${line}`);
       }
@@ -320,8 +447,17 @@ export class EngineProcess {
         this.fail(LOCKED_REASON);
         return;
       }
+      if (code === MOVE_STOPPED_EXIT) {
+        this.fail(moveStoppedReason(tail));
+        return;
+      }
+      if (code === NEWER_LAYOUT_EXIT) {
+        this.fail(NEWER_LAYOUT_REASON);
+        this.opts.onNewerLayout?.(NEWER_LAYOUT_REASON);
+        return;
+      }
       // The first exit of a run of restarts is the one worth reporting.
-      this.crashed ??= exitName(code, signal);
+      this.crashed ??= { exit: exitName(code, signal), ranForMs: Date.now() - startedAt, tail };
       console.error(`engine: nekkod exited (${signal ?? code}); restarting in ${this.backoff}ms`);
       this.restartTimer = setTimeout(() => { if (this.requested && !this.stopping) this.start(); }, this.backoff);
       this.backoff = Math.min(Math.max(this.backoff * 2, 500), MAX_BACKOFF_MS);
@@ -376,12 +512,17 @@ export class EngineProcess {
 
   /** One call on the engine's HTTP route, for the few things main still asks it. */
   async call<T>(channel: string, ...args: unknown[]): Promise<T> {
+    return this.callWithin<T>(15000, channel, ...args);
+  }
+
+  /** `call` with its own time limit, for the few that take minutes (an update's download). */
+  async callWithin<T>(timeoutMs: number, channel: string, ...args: unknown[]): Promise<T> {
     const { url, token } = await this.endpoint();
     const res = await fetch(`${url}/api/${channel}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ args }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const text = await res.text();
     const body = text ? JSON.parse(text) : null;

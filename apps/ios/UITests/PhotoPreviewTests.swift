@@ -15,7 +15,13 @@ final class PhotoPreviewTests: XCTestCase {
         var visible = false
         for page in 0..<3 {
             let icons = home.icons.matching(identifier: "Nekko Agent")
-            visible = icons.allElementsBoundByIndex.contains { $0.isHittable && $0.frame.height > 80 && home.frame.contains($0.frame) }
+            // The app is still shrinking into its icon, or the page still sliding, on the first
+            // look; swiping on then leaves the icon's page for the App Library.
+            let deadline = Date().addingTimeInterval(4)
+            repeat {
+                visible = icons.allElementsBoundByIndex.contains { $0.isHittable && $0.frame.height > 80 && home.frame.contains($0.frame) }
+                if !visible { RunLoop.current.run(until: Date().addingTimeInterval(0.3)) }
+            } while !visible && Date() < deadline
             if visible { break }
             if page < 2 { home.swipeLeft() }
         }

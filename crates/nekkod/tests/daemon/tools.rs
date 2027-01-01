@@ -63,7 +63,7 @@ async fn http_mcp() -> (u16, tokio::task::JoinHandle<()>, std::sync::Arc<std::sy
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_turn_syncs_and_calls_its_mcp_servers_itself() {
     let session = json!({
-        "id": "s_turn_m", "title": "Named", "mode": "ask", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
+        "id": "s_turn_m", "title": "Named", "mode": "ask", "toolApproach": "list", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
     });
     let rig = turn_rig("mcp", session);
     let (mcp_port, mcp_server, mcp_calls) = http_mcp().await;
@@ -166,6 +166,10 @@ async fn a_code_mode_turn_runs_the_models_script_and_asks_for_each_call_it_makes
     };
     assert!(output("c_find").as_str().unwrap().contains("tools.mcp__srv__echo(input?: Record<string, any>)"));
     assert_eq!(output("c_code"), "echo: one|echo: two");
+    // Only this result is kept, so it says that a call inside it read outside text.
+    let kept = |id: &str| messages.iter().find(|m| m["toolResult"]["toolCallId"] == id).unwrap()["toolResult"].clone();
+    assert_eq!(kept("c_code")["untrusted"], true);
+    assert!(kept("c_find").get("untrusted").is_none());
     let stats = messages.iter().rev().find(|m| m["role"] == "assistant").unwrap()["turnStats"]["codeMode"].clone();
     assert_eq!((stats["runs"].clone(), stats["toolCalls"].clone()), (json!(1), json!(2)), "{stats}");
     assert!(stats["toolsWrapped"].as_u64().unwrap() > 5, "{stats}");
@@ -223,6 +227,55 @@ async fn hypergate_is_found_and_connected_by_the_daemon() {
     let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let (status, none) = post(d.port, "mcp:hypergate", json!([free]), Some(TOKEN)).await;
     assert_eq!((status, none), (200, Value::Null));
+    drop(d);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// A sign-in the chat card asks for goes to the paired Hypergate as this
+/// install's agent, at the saved gateway's own address.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_is_filed_with_the_paired_hypergate() {
+    use axum::routing::{get, post as route_post};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, Value)>::new()));
+    let log = seen.clone();
+    let gate = axum::Router::new()
+        .route("/health", get(|| async { axum::Json(json!({ "service": "hypergated", "version": "9.9" })) }))
+        .route(
+            "/api/gateway",
+            get(move || async move { axum::Json(json!({ "url": format!("http://127.0.0.1:{port}/mcp") })) }),
+        )
+        .route("/api/clients/resolve", route_post(|| async { axum::Json(json!({ "token": "agent" })) }))
+        .route(
+            "/api/login-requests",
+            route_post(move |headers: axum::http::HeaderMap, axum::Json(body): axum::Json<Value>| {
+                let log = log.clone();
+                async move {
+                    let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+                    log.lock().unwrap().push((auth, body));
+                    axum::Json(json!({ "filed": true, "allowed": false, "shown": "window", "message": "open" }))
+                }
+            }),
+        );
+    let server = tokio::spawn(async move { axum::serve(listener, gate).await.unwrap() });
+    let data = std::env::temp_dir().join(format!("nekkod-hypergate-login-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).unwrap();
+    let d = start_with(&data);
+    let (status, refused) = post(d.port, "mcp:hypergate:login", json!(["npm"]), Some(TOKEN)).await;
+    assert_ne!(status, 200, "not paired yet: {refused}");
+    let (_, connected) = post(d.port, "mcp:hypergate:connect", json!([port]), Some(TOKEN)).await;
+    assert_eq!(connected["token"], "agent");
+    let (status, filed) = post(d.port, "mcp:hypergate:login", json!(["npm", "first publish"]), Some(TOKEN)).await;
+    assert_eq!((status, filed["filed"].clone(), filed["shown"].clone()), (200, json!(true), json!("window")));
+    let (status, _) = post(d.port, "mcp:hypergate:login", json!(["fly"]), Some(TOKEN)).await;
+    assert_ne!(status, 200, "Hypergate runs only its own sign-ins");
+    assert_eq!(
+        seen.lock().unwrap().clone(),
+        vec![("Bearer agent".to_string(), json!({ "service": "npm", "reason": "first publish" }))]
+    );
+    server.abort();
     drop(d);
     let _ = std::fs::remove_dir_all(&data);
 }
@@ -700,6 +753,67 @@ async fn orchestrate_projects_exact_inferred_and_neutral_books_only_for_the_sele
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn swarm_lead_only_coordinates_and_child_can_write() {
+    for (approach, opt_in, chat_mode) in [("code", false, None), ("list", true, None), ("list", false, Some("swarm"))] {
+        let rig = turn_rig(
+            approach,
+            json!({"id":"s_swarm", "title":"Named", "workspaceId":"w1", "messages":[],
+                "createdAt":1,"updatedAt":1,"orchestrate":opt_in,"toolApproach":approach,"orchestrationMode":chat_mode}),
+        );
+        let forbidden = rig.workspace.join("lead.txt");
+        let delegated = rig.workspace.join("worker.txt");
+        let model = scripted_model(vec![
+            call_tool("lead_write", "write_file", json!({"path":forbidden,"content":"wrong"})),
+            call_tool("assign", "spawn_agent", json!({"task":"Write the note"})),
+            call_tool("worker_write", "write_file", json!({"path":delegated,"content":"done"})),
+            say_text("Worker done"),
+            say_text("Reported"),
+        ])
+        .await;
+        let mut settings = scripted_settings(&rig, &model);
+        let default = if chat_mode.is_some() { "balanced" } else { "swarm" };
+        settings["orchestration"] = json!({"strategy":default, "maxParallel":2,"maxDepth":2});
+        write_settings(&rig, settings).await;
+        let (status, body) = post(
+            rig.d.port,
+            "chat:send",
+            json!([{
+                "sessionId":"s_swarm", "providerId":"p1", "modelId":"synthetic", "text":"Write a note"
+            }]),
+            Some(TOKEN),
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+        assert!(!forbidden.exists());
+        let requests = model.requests.lock().unwrap();
+        let lead = &requests[0];
+        let names: Vec<_> =
+            lead["tools"].as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap()).collect();
+        assert!(names.contains(&"spawn_agent"), "{names:?}");
+        assert!(
+            names.iter().all(|n| matches!(
+                *n,
+                "spawn_agent"
+                    | "delegation_targets"
+                    | "update_plan"
+                    | "ask_user"
+                    | "set_chat_title"
+                    | "complete_session"
+            )),
+            "{names:?}"
+        );
+        assert!(lead["messages"][0]["content"].as_str().unwrap().contains("Only coordinate"));
+        assert_eq!(
+            std::fs::read_to_string(delegated).as_deref().ok(),
+            Some("done"),
+            "{approach}: {} requests",
+            requests.len()
+        );
+        assert!(!requests[2]["messages"][0]["content"].as_str().unwrap().contains("Only coordinate"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn orchestrate_uses_direct_tools_for_simple_turns_and_saves_actual_strategy() {
     let rig = turn_rig(
         "orchestrate-selective",
@@ -755,6 +869,8 @@ async fn orchestrate_omits_roles_when_restricted_or_worker_fact_is_caller_suppli
         ("off", json!({"orchestrate": false}), json!({}), false),
         ("invalid-opt-in", json!({"orchestrate": "true"}), json!({}), false),
         ("solo", json!({}), json!({"strategy": "solo"}), false),
+        ("chat-solo", json!({"orchestrationMode":"solo"}), json!({"strategy":"swarm"}), false),
+        ("app-solo", json!({"orchestrationMode":"swarm"}), json!({"strategy":"solo"}), false),
         ("disabled", json!({"disabledTools": ["spawn_agent"]}), json!({}), false),
         ("no-tools", json!({}), json!({}), true),
         ("shielded", json!({"privacy": {"mode": "redact"}}), json!({}), false),
@@ -791,6 +907,10 @@ async fn orchestrate_omits_roles_when_restricted_or_worker_fact_is_caller_suppli
         let reqs = model.requests.lock().unwrap();
         assert_eq!(reqs.len(), 1, "{name}");
         assert!(role_data(&reqs[0]).is_empty(), "{name}");
+        if matches!(name, "chat-solo" | "app-solo") {
+            assert!(!reqs[0]["tools"].to_string().contains("spawn_agent"));
+            assert!(!reqs[0]["messages"][0]["content"].as_str().unwrap().contains("Only coordinate"));
+        }
         let system = reqs[0]["messages"][0]["content"].as_str().unwrap();
         assert!(!system.contains("Orchestrate coordinator:") && !system.contains("Orchestrate worker:"), "{name}");
         assert!(!system.contains("Built-in model playbook"), "{name}");

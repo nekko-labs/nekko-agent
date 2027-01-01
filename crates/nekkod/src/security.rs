@@ -81,6 +81,10 @@ fn sentence(code: &str) -> &'static str {
     }
 }
 
+/// What an API token hears for a guarded call while step-up is on.
+pub const UNATTENDED: &str =
+    "This needs a confirmation with a security key or a code, so it can only be done in the app.";
+
 /// A refusal the page reads: `Step-up needed (code) [action]: sentence`.
 pub fn refusal(code: &str, action: &str, why: Option<&str>) -> String {
     let text = match why {
@@ -245,6 +249,16 @@ impl Security {
         let fresh =
             books.covered.get(&(surface.as_str(), action.clone())).is_some_and(|at| now - at < limits().cover_ms);
         if fresh { Ok(()) } else { Err(refusal("step-up-required", &action, None)) }
+    }
+
+    /// The check for a caller with no person at it to confirm (an API token):
+    /// while step-up is on, a guarded call is done in the app instead.
+    pub fn refuse_unattended(&self, channel: &str) -> Result<(), String> {
+        if action_of(channel).is_none() {
+            return Ok(());
+        }
+        let on = self.store.as_ref().and_then(|s| s.load()).is_some_and(|state| step_up::enabled(&state));
+        if on { Err(UNATTENDED.into()) } else { Ok(()) }
     }
 
     pub fn route(&self, surface: Surface, channel: &str, args: &[Value]) -> Result<Value, String> {
@@ -1115,11 +1129,14 @@ mod tests {
             "remote:pairComputer",
             "remote:rotate",
             "remote:setAccess",
+            "remote:allowAutomations",
             "providers:save",
         ] {
             assert!(action_of(c).is_some(), "{c}");
         }
-        for c in ["remote:disable", "remote:status", "app:quit", "remote:stop", "device:signOut"] {
+        for c in
+            ["remote:disable", "remote:stopAutomations", "remote:status", "app:quit", "remote:stop", "device:signOut"]
+        {
             assert_eq!(action_of(c), None, "{c}: never guarded");
         }
     }

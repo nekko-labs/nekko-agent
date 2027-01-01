@@ -130,8 +130,40 @@ pub struct EngineRouter {
     running: Mutex<Option<Running>>,
 }
 
+// One flight per listener, after auth. The policy has no per-request input here.
+// Only waiters own the result; neither a success nor a failure survives for the next poll.
+type CatalogRead = tokio::sync::OnceCell<Result<Bytes, String>>;
+
+#[derive(Clone, Default)]
+struct Catalog(Arc<Mutex<std::sync::Weak<CatalogRead>>>);
+
+impl Catalog {
+    async fn read(&self, policy: &dyn Policy) -> Result<Bytes, String> {
+        let flight = {
+            let mut slot = self.0.lock().unwrap();
+            match slot.upgrade().filter(|read| !read.initialized()) {
+                Some(read) => read,
+                None => {
+                    let read = Arc::new(CatalogRead::new());
+                    *slot = Arc::downgrade(&read);
+                    read
+                }
+            }
+        };
+        // OnceCell lets another waiter take over if the initiating request is cancelled.
+        flight
+            .get_or_init(|| async {
+                let models = policy.models().await?;
+                serde_json::to_vec(&models).map(Bytes::from).map_err(|err| err.to_string())
+            })
+            .await
+            .clone()
+    }
+}
+
 #[derive(Clone)]
 struct Shared {
+    catalog: Catalog,
     supervisor: Arc<Supervisor>,
     policy: Arc<dyn Policy>,
     decisions: Option<Arc<dyn Decisions>>,
@@ -193,6 +225,7 @@ impl EngineRouter {
         let mut config = config;
         config.port = listener.local_addr().map_err(|e| e.to_string())?.port();
         let shared = Shared {
+            catalog: Catalog::default(),
             supervisor: self.supervisor.clone(),
             policy: self.policy.clone(),
             decisions: self.decisions.clone(),
@@ -258,6 +291,51 @@ fn authorized(headers: &HeaderMap, key: &str) -> bool {
     bearer.is_some_and(eq) || api_key.is_some_and(eq)
 }
 
+/// Whether a browser could be sending this for a web page the user has open.
+/// Without a key the server answers whoever reaches the port, and a page
+/// reaches it two ways: under a name of its own that it points at this
+/// computer (`Host`), or by posting to it directly (`Origin`). Programs send
+/// no `Origin`, and installed apps and extensions have their own schemes.
+fn from_a_web_page(headers: &HeaderMap, config: &ServeConfig) -> bool {
+    let text = |name| headers.get(name).map(|v: &HeaderValue| v.to_str().unwrap_or("null").to_ascii_lowercase());
+    if text(header::HOST).is_some_and(|h| !local_name(&h) && !is_address(&h)) {
+        return true;
+    }
+    let Some(origin) = text(header::ORIGIN) else { return false };
+    if config.cors_origins.iter().any(|o| o == "*" || o.eq_ignore_ascii_case(&origin)) {
+        return false;
+    }
+    match origin.split_once("://") {
+        Some(("http" | "https", host)) => !local_name(host),
+        Some(_) => false,
+        None => true,
+    }
+}
+
+/// `host[:port]` without its port.
+fn host_name(host: &str) -> &str {
+    match host.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or_default(),
+        None => host.split(':').next().unwrap_or_default(),
+    }
+}
+
+/// A name that is this computer: loopback, or what a container calls its host.
+fn local_name(host: &str) -> bool {
+    let name = host_name(host);
+    name == "localhost"
+        || name.ends_with(".localhost")
+        || name == "host.docker.internal"
+        || name.parse::<std::net::IpAddr>().is_ok_and(|a| a.is_loopback())
+}
+
+/// An address is what was dialed: only a name can be pointed elsewhere.
+fn is_address(host: &str) -> bool {
+    host_name(host).parse::<std::net::IpAddr>().is_ok()
+}
+
+const WEB_PAGE: &str = "This request came from a web page the model server does not know. Add its address to the allowed origins, or set an API key.";
+
 const INFERENCE: &[&str] = &["chat/completions", "completions", "embeddings", "rerank", "infill", "images/generations"];
 
 async fn handle(State(s): State<Shared>, req: Request) -> Response {
@@ -280,7 +358,11 @@ async fn route(s: Shared, req: Request) -> Response {
         return axum::Json(json!({ "status": "ok", "service": "nekko-agent-engine", "models": s.supervisor.len() }))
             .into_response();
     }
-    if let Some(key) = s.config.api_key.as_deref().filter(|k| !k.is_empty())
+    let key = s.config.api_key.as_deref().filter(|k| !k.is_empty());
+    if key.is_none() && from_a_web_page(req.headers(), &s.config) {
+        return error(StatusCode::FORBIDDEN, WEB_PAGE);
+    }
+    if let Some(key) = key
         && !authorized(req.headers(), key)
     {
         // The compat routes answer in their own API's error shape, which is what its SDK reads.
@@ -302,8 +384,8 @@ async fn route(s: Shared, req: Request) -> Response {
         return decide(&s, req).await;
     }
     if bare == "/models" {
-        return match s.policy.models().await {
-            Ok(v) => axum::Json(v).into_response(),
+        return match s.catalog.read(s.policy.as_ref()).await {
+            Ok(bytes) => ([(header::CONTENT_TYPE, "application/json")], bytes).into_response(),
             Err(e) => error(StatusCode::SERVICE_UNAVAILABLE, e),
         };
     }
@@ -667,6 +749,54 @@ fn percent_decode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(Default)]
+    struct CountReads(std::sync::atomic::AtomicUsize);
+
+    impl Policy for CountReads {
+        fn models(&self) -> BoxFuture<Result<Value, String>> {
+            let n = self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Box::pin(async move {
+                tokio::task::yield_now().await;
+                if n == 0 { Err("busy".into()) } else { Ok(json!({"revision": n})) }
+            })
+        }
+        fn model(&self, _: String) -> BoxFuture<Result<Option<Value>, String>> {
+            unreachable!()
+        }
+        fn load(&self, _: String, _: bool) -> BoxFuture<Result<(), (u16, String)>> {
+            unreachable!()
+        }
+    }
+
+    #[tokio::test]
+    async fn only_overlapping_catalog_reads_on_the_same_listener_share_results() {
+        let (a, b, policy) = (Catalog::default(), Catalog::default(), CountReads::default());
+        let (x, y) = tokio::join!(a.read(&policy), a.read(&policy));
+        assert_eq!(x, Err("busy".into()));
+        assert_eq!(x, y);
+        let (x, y, z) = tokio::join!(a.read(&policy), a.read(&policy), b.read(&policy));
+        let first = x.unwrap();
+        assert_eq!(first, y.unwrap());
+        assert_ne!(first, z.unwrap());
+        assert_ne!(first, a.read(&policy).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn cancelled_read_hands_off_to_waiter() {
+        let (catalog, policy) = (Catalog::default(), CountReads::default());
+        let mut leader = Box::pin(catalog.read(&policy));
+        let mut waiter = Box::pin(catalog.read(&policy));
+        std::future::poll_fn(|cx| {
+            assert!(leader.as_mut().poll(cx).is_pending());
+            assert!(waiter.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        drop(leader);
+        let reply = tokio::time::timeout(std::time::Duration::from_secs(2), waiter).await.unwrap().unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&reply).unwrap(), json!({"revision":1}));
+    }
 
     #[test]
     fn mlx_lm_uses_the_launch_directory_for_external_library_ids() {

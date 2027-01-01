@@ -1,11 +1,11 @@
-import type { PendingInput, PrInfo, SessionSummary } from '@nekko-agent/shared';
-import { LANE_META, sessionLane } from '@nekko-agent/shared';
+import type { PendingInput, PrInfo, Session, SessionSummary } from '@nekko-agent/shared';
+import { LANE_META, VOICE_LIMITS, sessionLane, type Interpret, type InterpretLanguage, type VoiceCommand } from '@nekko-agent/shared';
 import { searchChats } from './views/chatFinder.js';
 import { useStore } from './store.js';
 import { describeRun, getLiveRun } from './liveRuns.js';
 import { displaysBridge } from './displays.js';
 import { runPrAction } from './components/PrCard.js';
-import { spellNekko, splitVoiceSegments, splitWakeTail, type VoiceIntent } from './voiceCommands.js';
+import { applyVoiceEdit, commandPhrase, spellNekko, splitVoiceSegments, splitWakeTail, type VoiceEdit, type VoiceIntent } from './voiceCommands.js';
 import { startVoiceCapture } from './voiceCapture.js';
 import { createSegmentQueue } from './voiceSegments.js';
 import { loadDraft, saveDraft } from './composerDrafts.js';
@@ -37,9 +37,15 @@ export function statusLine(input: { title: string; running: boolean; pending?: P
 
 /**
  * The composer a voice segment lands in. `sentence` starts the text as its own
- * sentence; `onErase` says whether anything was removed and `onSend` whether it sent.
+ * sentence; `onErase` and `onEdit` say whether anything changed and `onSend` whether it sent.
  */
-export interface VoiceTarget { sessionId: string; onText(text: string, sentence?: boolean): void; onErase(): boolean; onClear(): void; onSend(): Promise<boolean> }
+export interface VoiceTarget { sessionId: string; onText(text: string, sentence?: boolean): void; onErase(): boolean; onEdit(edit: VoiceEdit): boolean; onClear(): void; onSend(): Promise<boolean>;
+  /** What "this" is in "add a command for this": the draft, else the last message sent. */
+  lastWords?(): string;
+  /** The two languages this chat translates between, so speech is heard in either. */
+  interpret?: Interpret | null;
+  /** The chat as saved after a voice command changed one of its options. */
+  onSession?(session: Session): void }
 
 /**
  * The composer side of voice: tracks the last dictated piece so "erase that"
@@ -50,8 +56,10 @@ export interface VoiceTarget { sessionId: string; onText(text: string, sentence?
  * has begun: the host's send settles only when the turn ends, and voice must not
  * wait that long. A failure after admission is the chat's own error, not a refusal.
  */
-export function voiceComposer(draft: { get(): string; set(text: string): void; send(text: string, admitted: () => void): Promise<unknown>; sent(): void }): Omit<VoiceTarget, 'sessionId'> {
+export function voiceComposer(draft: { get(): string; set(text: string): void; send(text: string, admitted: () => void): Promise<unknown>; sent(): void; lastSent?(): string }): Omit<VoiceTarget, 'sessionId'> {
   let last = '';
+  /** The draft around the last spoken edit, erase or clear, so "put it back" undoes exactly it and nothing typed since. */
+  let edited: { before: string; after: string } | null = null;
   return {
     onText(text, sentence) {
       const current = sentence ? draft.get().trimEnd() : draft.get();
@@ -61,11 +69,30 @@ export function voiceComposer(draft: { get(): string; set(text: string): void; s
     onErase() {
       const current = draft.get();
       const removed = !!last && current.endsWith(last);
-      if (removed) draft.set(current.slice(0, -last.length));
+      if (removed) {
+        edited = { before: current, after: current.slice(0, -last.length) };
+        draft.set(edited.after);
+      }
       last = '';
       return removed;
     },
-    onClear() { last = ''; draft.set(''); },
+    onEdit(edit) {
+      const before = draft.get();
+      if (edit.op === 'restore') {
+        if (edited?.after !== before) return false;
+        draft.set(edited.before);
+        edited = null;
+        return true;
+      }
+      const after = applyVoiceEdit(before, edit);
+      if (after === null) return false;
+      last = '';
+      edited = { before, after };
+      draft.set(after);
+      return true;
+    },
+    lastWords: () => draft.get().trim() || draft.lastSent?.() || '',
+    onClear() { last = ''; edited = { before: draft.get(), after: '' }; draft.set(''); },
     async onSend() {
       const text = draft.get();
       if (!text.trim()) return false;
@@ -82,14 +109,50 @@ export function voiceComposer(draft: { get(): string; set(text: string): void; s
 }
 
 /** A command waiting on "Nekko, yes" / "no" or a tap, or a list waiting on "Nekko, the first one" or a tap. */
-export type VoicePending = { kind: 'confirm'; message: string; run: () => Promise<void> } | { kind: 'choose'; message: string; options: Array<{ label: string; run: () => Promise<void> | void }> };
+export type VoicePending = { kind: 'confirm'; message: string; run: () => Promise<void> } | { kind: 'choose'; message: string; options: Array<{ label: string; run: () => Promise<void> | void }> }
+  /** The next words said are the answer, not dictation. */
+  | { kind: 'ask'; message: string; answer: (said: string) => VoicePending };
 
 const SAY_YES = "Say 'Nekko, yes' or tap Confirm.";
 const GO_AHEAD = 'Go ahead and build it.';
 const prLabel = (pr: PrInfo) => `${pr.owner}/${pr.repo}#${pr.number}`;
 /** Commands about one chat: they act only on the focused chat, never on a fallback. */
-const CHAT_COMMANDS = new Set<VoiceIntent['kind']>(['erase', 'clear', 'send', 'ship', 'status', 'archive-session']);
+const CHAT_COMMANDS = new Set<VoiceIntent['kind']>(['erase', 'edit', 'clear', 'send', 'ship', 'status', 'archive-session', 'add-command', 'custom', 'translate', 'stop-translating']);
 const goLabel = (t: Extract<VoiceIntent, { kind: 'go' }>['target']) => 'n' in t ? `${t.kind} ${t.n}` : `the ${t.step > 0 ? 'next' : 'previous'} ${t.kind}`;
+
+/** Quoted inside a sentence, so without its own full stop. */
+const quote = (s: string) => `“${s.length > 80 ? `${s.slice(0, 79).trimEnd()}…` : s.replace(/\.$/, '')}”`;
+
+/** Everything a new command needs, asked for one step at a time; nothing is saved before a yes. */
+function newCommand(text: string, said: string | undefined, toast: (message: string) => void): VoicePending {
+  const ask = (message: string): VoicePending => ({ kind: 'ask', message, answer: words => newCommand(text, words, toast) });
+  if (said === undefined) return ask(`What do you want to say for ${quote(text)}?`);
+  const say = commandPhrase(said);
+  if (!say) return ask(`${quote(said)} is taken or too long. What else do you want to say?`);
+  const saved = () => useStore.getState().settings?.voice?.commands ?? [];
+  const old = saved().find(c => c.say === say);
+  return {
+    kind: 'confirm',
+    message: old ? `Replace “Nekko, ${say}”? It will send ${quote(text)}. ${SAY_YES}` : `“Nekko, ${say}” will send ${quote(text)}. ${SAY_YES}`,
+    run: async () => {
+      const others = saved().filter(c => c.say !== say);
+      if (others.length >= VOICE_LIMITS.commands) throw new Error(`You have ${VOICE_LIMITS.commands} voice commands. Remove one in Settings > Dictation first.`);
+      const command: VoiceCommand = { id: old?.id ?? crypto.randomUUID(), say, text: [...text].slice(0, VOICE_LIMITS.text).join('') };
+      const voice = useStore.getState().settings?.voice;
+      useStore.setState({ settings: await window.nekko.updateSettings({ voice: { ...voice, commands: [...others, command] } }) });
+      toast(`Saved. Say “Nekko, ${say}”`);
+    },
+  };
+}
+
+/** The language someone speaks when they only name the other one. */
+const spokenLanguage = (): string => {
+  const set = useStore.getState().settings?.voice?.language;
+  return (set && set !== 'auto' ? set : navigator.language).slice(0, 2).toLowerCase();
+};
+const languageName = (code: string) => new Intl.DisplayNames(['en'], { type: 'language' }).of(code) ?? code;
+/** "English ⇄ Japanese" */
+export const interpretLabel = (pair: Interpret): string => `${languageName(pair.a)} ⇄ ${languageName(pair.b)}`;
 
 /**
  * Runs one intent and returns what is pending afterwards. `target` is null when
@@ -103,7 +166,10 @@ export async function runVoiceIntent(intent: VoiceIntent, target: VoiceTarget | 
   const openChat = (sessionId: string) => { store.openChatPane(sessionId); toast(`Opened ${titleOf(sessionId)}`); };
   if (CHAT_COMMANDS.has(intent.kind) && !target) { store.pushToast('error', 'Open a chat first'); return pending; }
   switch (intent.kind) {
-    case 'dictation': case 'unknown': type(intent.text); return pending;
+    case 'dictation': case 'unknown':
+      if (pending?.kind === 'ask') return pending.answer(intent.text);
+      type(intent.text);
+      return pending;
     case 'new-session': await store.newChat(); toast('New chat'); return pending;
     case 'navigate': store.setView(intent.view); toast(`Opened ${translate('en', 'nav.' + intent.view)}`); return pending;
     case 'go': {
@@ -141,6 +207,38 @@ export async function runVoiceIntent(intent: VoiceIntent, target: VoiceTarget | 
   const title = titleOf(id);
   switch (intent.kind) {
     case 'erase': if (t.onErase()) toast('Erased'); return pending;
+    case 'edit':
+      if (t.onEdit(intent)) toast(intent.op === 'restore' ? 'Put back' : intent.op === 'delete' || !intent.to ? 'Deleted' : 'Changed');
+      // A phrase the box does not hold: it may not have been a command at all.
+      else if (intent.op === 'replace') type(intent.text);
+      return pending;
+    case 'add-command': {
+      const text = (intent.text ?? t.lastWords?.() ?? '').trim();
+      if (!text) { store.pushToast('info', 'Write what it should send first, then add the command.'); return pending; }
+      return newCommand(text, intent.say, toast);
+    }
+    case 'custom': {
+      const command = store.settings?.voice?.commands?.find(c => c.id === intent.id);
+      if (!command) return pending;
+      t.onText(command.text, true);
+      if (current() && await t.onSend()) toast(`Sent “${command.say}”`);
+      return pending;
+    }
+    case 'translate': {
+      const from = intent.from ?? spokenLanguage();
+      if (from === intent.to) { store.pushToast('info', "Name both languages, like 'Nekko, translate Japanese to English'."); return pending; }
+      const pair = { a: from as InterpretLanguage, b: intent.to };
+      const saved = await window.nekko.setSessionOptions(id, { interpret: pair });
+      if (saved) t.onSession?.(saved);
+      toast(`Translating ${interpretLabel(pair)}`);
+      return pending;
+    }
+    case 'stop-translating': {
+      const saved = await window.nekko.setSessionOptions(id, { interpret: null });
+      if (saved) t.onSession?.(saved);
+      toast('Stopped translating');
+      return pending;
+    }
     case 'clear': t.onClear(); toast('Cleared'); return pending;
     case 'send': if (await t.onSend()) toast('Sent'); return pending;
     case 'status': {
@@ -274,7 +372,9 @@ async function applyText(transcript: string, epoch: number): Promise<void> {
   // A wake word left alone at the end waits for the next segment; carried too late, it is dropped (it holds no words).
   const { rest, wake } = splitWakeTail(carry + text);
   carried = wake ? { wake, at: Date.now() } : null;
-  for (const intent of splitVoiceSegments(rest)) {
+  // The whole answer to "what do you want to say", even when it sounds like a command.
+  if (snap.pending?.kind === 'ask' && rest && splitVoiceSegments(rest)[0]?.kind !== 'no') { await act({ kind: 'dictation', text: rest }, epoch); return; }
+  for (const intent of splitVoiceSegments(rest, voice.commands)) {
     if (epoch !== generation) return;
     await act(intent, epoch);
   }
@@ -284,7 +384,11 @@ async function applyText(transcript: string, epoch: number): Promise<void> {
 let transcribing: Promise<unknown> = Promise.resolve();
 function segmentQueue(epoch: number) {
   return createSegmentQueue(wav => {
-    const result = transcribing.then(() => epoch === generation ? window.nekko.voiceTranscribe(wav) : '');
+    const result = transcribing.then(() => {
+      if (epoch !== generation) return '';
+      const pair = textTarget()?.().interpret;
+      return pair ? window.nekko.voiceTranscribe(wav, pair) : window.nekko.voiceTranscribe(wav);
+    });
     transcribing = result.catch(() => {});
     return result;
   }, text => {

@@ -7,6 +7,7 @@ import './ComposerEditingTools.css';
 import { ContextAction, ContextMenu } from '../ContextMenu.js';
 import type { MarkdownEdit, MarkdownEditorElement } from './MarkdownEditor.js';
 import { clipboardMarkdown, formatMarkdown, markdownActive, markdownControls, type MarkdownAction } from './composerFormatting.js';
+import { tx } from '../../texts.js';
 
 /** A name for a clipboard blob, from its type: `clipboard.png`, `clipboard.pdf`. */
 export function clipboardFileName(type: string): string {
@@ -143,9 +144,9 @@ export function ComposerEditingTools({ editor, disabled, value, apply, onPaste, 
         apply(el, { text: original.slice(0, selection[0]) + text + original.slice(selection[1]), start: selection[0] + text.length, end: selection[0] + text.length });
       }
       setMenu(null);
-    } catch { setError('Clipboard access failed. Use the keyboard shortcut or allow clipboard access.'); }
+    } catch { setError(tx('Clipboard access failed. Use the keyboard shortcut or allow clipboard access.')); }
   };
-  const controls = <div role="toolbar" aria-label="Markdown formatting" className={`composer-format-controls${menu ? ' composer-format-controls--menu' : ''}`}>
+  const controls = <div role="toolbar" aria-label={tx('Markdown formatting')} className={`composer-format-controls${menu ? ' composer-format-controls--menu' : ''}`}>
     {markdownControls.map(([action, label, icon]) => <button key={action} type="button" title={label} aria-label={label}
       aria-pressed={markdownActive(value, ...saved.current, action)} disabled={disabled}
       className="composer-format-control" data-format={action}
@@ -154,15 +155,15 @@ export function ComposerEditingTools({ editor, disabled, value, apply, onPaste, 
   return <>
     {menu && !disabled && <ContextMenu x={menu.x} y={menu.y} onClose={() => { setMenu(null); restore(); }}>
       {menu.spelling && <div role="group" aria-labelledby={spellingHeadingId} className="mb-2">
-        <div id={spellingHeadingId} className="px-3 pt-1 text-xs font-medium text-ink-soft">Spelling</div>
+        <div id={spellingHeadingId} className="px-3 pt-1 text-xs font-medium text-ink-soft">{tx('Spelling')}</div>
         {menu.spelling.suggestions.map(suggestion =>
           <ContextAction key={suggestion} onClick={() => correct(suggestion)}>{suggestion}</ContextAction>)}
       </div>}
       {controls}<hr className="my-1 opacity-20" />
-      <ContextAction disabled={saved.current[0] === saved.current[1]} onClick={() => { void clipboard('copy'); }}>Copy</ContextAction>
-      <ContextAction onClick={() => { void clipboard('paste'); }}>Paste</ContextAction>
-      <ContextAction onClick={() => { void clipboard('markdown'); }}>Paste as Markdown</ContextAction>
-      <ContextAction onClick={() => { void clipboard('plain'); }}>Paste without formatting</ContextAction>
+      <ContextAction disabled={saved.current[0] === saved.current[1]} onClick={() => { void clipboard('copy'); }}>{tx('Copy')}</ContextAction>
+      <ContextAction onClick={() => { void clipboard('paste'); }}>{tx('Paste')}</ContextAction>
+      <ContextAction onClick={() => { void clipboard('markdown'); }}>{tx('Paste as Markdown')}</ContextAction>
+      <ContextAction onClick={() => { void clipboard('plain'); }}>{tx('Paste without formatting')}</ContextAction>
       {error && <p role="alert" className="px-2 text-xs">{error}</p>}
     </ContextMenu>}
     {toolbar && !menu && !disabled && createPortal(<div ref={tools} data-composer-toolbar className="composer-selection-toolbar" data-side={placement?.side} style={{ left: placement?.x ?? 0, top: placement?.y ?? 0, visibility: placement ? undefined : 'hidden', '--selection-pointer': `${placement?.pointer ?? 14}px` } as React.CSSProperties}>{controls}</div>, document.body)}

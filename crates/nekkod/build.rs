@@ -10,13 +10,22 @@ fn main() {
         println!("cargo:rustc-link-arg=/DELAYLOAD:DirectML.dll");
         println!("cargo:rustc-link-arg=delayimp.lib");
     }
+    // A build linked to a shared ONNX Runtime (the npm packages' Linux engine, #6019)
+    // loads it from beside the binary.
+    let shared = std::env::var("ORT_PREFER_DYNAMIC_LINK").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+    println!("cargo:rerun-if-env-changed=ORT_PREFER_DYNAMIC_LINK");
+    if shared && target.contains("-linux-") {
+        println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN");
+    }
     // The name and icon Task Manager shows ("Nekko Agent Service"), so users can tell
     // the daemon belongs to Nekko Agent.
     #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         println!("cargo:rerun-if-changed=windows/nekkod.rc");
         println!("cargo:rerun-if-changed=../../apps/desktop/build/icon.ico");
-        let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
+        println!("cargo:rerun-if-env-changed=NEKKO_BUILD_VERSION");
+        let version =
+            std::env::var("NEKKO_BUILD_VERSION").or_else(|_| std::env::var("CARGO_PKG_VERSION")).unwrap_or_default();
         let mut parts: Vec<u32> = version.split(['.', '-', '+']).filter_map(|p| p.parse().ok()).take(3).collect();
         parts.resize(4, 0);
         let numeric = format!("NEKKOD_VERSION={}", parts.iter().map(u32::to_string).collect::<Vec<_>>().join(","));

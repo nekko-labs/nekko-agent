@@ -25,7 +25,7 @@ app.whenReady().then(async () => {
       win.setContentSize(width, height);
       for (const view of ['settings', 'modelserver']) {
         await run(`window.__fixture.show('${view}');window.__fixture.theme('${theme}')`); await sleep(350);
-        await check(`document.body.textContent.includes('${view === 'settings' ? 'Appearance' : 'Model server'}')`, `Fresh ${view} renders ${theme}/${size}`);
+        await check(`document.body.textContent.includes('${view === 'settings' ? 'Look and layout' : 'Model server'}')`, `Fresh ${view} renders ${theme}/${size}`);
         await check(`document.documentElement.dataset.theme==='${theme}'`, 'Requested theme survives settings refresh');
         await check(`document.querySelector('.titlebar h1').textContent==='${view === 'settings' ? 'Settings' : 'Models'}'`, 'Header names destination');
         await capture(`${view}-${theme}-${size}`);
@@ -37,7 +37,7 @@ app.whenReady().then(async () => {
         await check("document.body.textContent.includes('Could not load')", `${view} failure has recovery UI`);
         await capture(`${view}-failure`);
         await run("window.__fixture.recover();[...document.querySelectorAll('button')].find(b=>b.textContent==='Try again').click()"); await sleep(350);
-        await check(`document.body.textContent.includes('${view === 'settings' ? 'Appearance' : 'Model server'}')`, `${view} retry recovers`);
+        await check(`document.body.textContent.includes('${view === 'settings' ? 'Look and layout' : 'Model server'}')`, `${view} retry recovers`);
       } else await capture(`${view}-failure`);
     }
     if (!base) {
@@ -47,7 +47,7 @@ app.whenReady().then(async () => {
       await run("window.__fixture.recover();[...document.querySelectorAll('button')].find(b=>b.textContent==='Try again').click()"); await sleep(200);
       await check("document.body.textContent.includes('Recovered section')", 'Render retry remounts section');
       await run("document.querySelector('#nav-settings').click()"); await sleep(200);
-      await check("document.body.textContent.includes('Appearance')", 'Navigation works after render failure');
+      await check("document.body.textContent.includes('Look and layout')", 'Navigation works after render failure');
     }
     report.background = { visible: win.isVisible(), focused: win.isFocused() };
   } catch(e) { report.errors.push(String(e)); }

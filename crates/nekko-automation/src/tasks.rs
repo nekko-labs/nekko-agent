@@ -43,8 +43,9 @@ pub trait TaskHost: Send + Sync + 'static {
     ) -> BoxFut<'_, Result<String, String>>;
     fn get_session(&self, id: &str) -> Option<Value>;
     fn delete_session(&self, id: &str) -> BoxFut<'_, ()>;
-    /// `sendChat(opts)`: resolves when the turn (and its queue) is over.
-    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<(), String>>;
+    /// `sendChat(opts)`: resolves when the turn (and its queue) is over, with
+    /// the turn's own failure when it had one. `Err` is a refusal of the call.
+    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<Option<String>, String>>;
     /// The task list changed (`tasks:updated`, with the list as saved).
     fn notify(&self, tasks: &Value);
     /// Whether someone is using the computer (`activity:state`), judged
@@ -52,6 +53,11 @@ pub trait TaskHost: Send + Sync + 'static {
     fn activity(&self, idle_after_secs: f64) -> BoxFut<'_, Option<Value>> {
         let _ = idle_after_secs;
         Box::pin(async { None })
+    }
+    /// Every chat's summary, as the chat list holds them, for a task that
+    /// digests a period (`digestMs`). Empty when the host keeps no chats.
+    fn chat_summaries(&self) -> BoxFut<'_, Vec<Value>> {
+        Box::pin(async { Vec::new() })
     }
 }
 
@@ -122,16 +128,30 @@ pub fn task_prompt(task: &Value) -> String {
     prompt
 }
 
+/// When a repeating task fires again after a run that ended at `now`.
+fn next_after(task: &Value, now: f64) -> Value {
+    let n = match task.get("intervalMs") {
+        Some(v) if !v.is_null() => nekko_js::to_number(Some(v)),
+        _ => DEFAULT_BG_INTERVAL,
+    };
+    num(now + json::js_max(60_000.0, n))
+}
+
+/// What a fire whose turn failed writes back: why, in place of a result. One
+/// failure does not end a repeating task; it tries again at its next time.
+fn failed_run_patch(task: &Value, error: &str, now: f64) -> Vec<(&'static str, Option<Value>)> {
+    let said = format!("Run failed: {error}");
+    let next = match task.get("kind").and_then(Value::as_str) {
+        Some("scheduled") => ("status", Some(json!("error"))),
+        _ => ("nextRunAt", Some(next_after(task, now))),
+    };
+    vec![("lastResult", Some(json!(cut16(&said, 400)))), next]
+}
+
 /// What a finished fire writes back (`taskRunPatch`).
 pub fn task_run_patch(task: &Value, result: &str, now: f64) -> Vec<(&'static str, Option<Value>)> {
     let mut patch: Vec<(&'static str, Option<Value>)> = vec![("lastResult", Some(json!(cut16(result, 400))))];
-    let interval = || {
-        let n = match task.get("intervalMs") {
-            Some(v) if !v.is_null() => nekko_js::to_number(Some(v)),
-            _ => DEFAULT_BG_INTERVAL,
-        };
-        num(now + json::js_max(60_000.0, n))
-    };
+    let interval = || next_after(task, now);
     match task.get("kind").and_then(Value::as_str) {
         Some("scheduled") => patch.push(("status", Some(json!("done")))),
         Some("recurring") => patch.push(("nextRunAt", Some(interval()))),
@@ -211,8 +231,15 @@ impl Tasks {
         tasks
     }
 
-    /// `createTask(input)`.
-    pub async fn create(&self, input: &Value) -> Result<Vec<Value>, String> {
+    /// The list without the file's lock, for a caller that may hold another
+    /// one. A write replaces the file whole, so this reads all or nothing.
+    pub fn peek(&self) -> Vec<Value> {
+        self.load()
+    }
+
+    /// The task `input` asks for, with its chat made. Not saved.
+    pub async fn build(&self, input: &Value) -> Result<Value, String> {
+        crate::draft::check_task(input)?;
         let title =
             input.get("title").and_then(Value::as_str).ok_or("Cannot read properties of undefined (reading 'trim')")?;
         let title = match nekko_js::trim(title) {
@@ -225,6 +252,11 @@ impl Tasks {
         let provider = nullish_or(input.get("providerId"), settings.get("defaultProviderId")).cloned();
         let model = nullish_or(input.get("modelId"), settings.get("defaultModelId")).cloned();
         let mut fields: Vec<(&'static str, Value)> = vec![("title", json!(title)), ("taskId", json!(id))];
+        // The task runs in its creator's profile, whichever is active when it fires.
+        let profile = crate::json::creator_profile(input, &settings);
+        if let Some(p) = &profile {
+            fields.push(("profileId", p.clone()));
+        }
         if let Some(p) = provider.filter(|p| nekko_js::truthy(Some(p))) {
             fields.push(("providerId", p));
         }
@@ -251,6 +283,10 @@ impl Tasks {
         put("keepAlive", field("keepAlive"));
         put("condition", field("condition"));
         put("runPolicy", field("runPolicy"));
+        // Made by the app for the person, not by them (the System automations list).
+        put("system", field("system").filter(Value::is_string));
+        put("digestMs", field("digestMs").filter(Value::is_number));
+        put("profileId", profile);
         put("status", Some(json!("active")));
         put("createdAt", Some(num(now)));
         put("runCount", Some(json!(0)));
@@ -262,10 +298,16 @@ impl Tasks {
             num(now)
         };
         put("nextRunAt", Some(next));
+        Ok(Value::Object(task))
+    }
+
+    /// `createTask(input)`.
+    pub async fn create(&self, input: &Value) -> Result<Vec<Value>, String> {
+        let task = self.build(input).await?;
         {
             let _io = lock(&self.io);
             let mut tasks = self.load();
-            tasks.push(Value::Object(task));
+            tasks.push(task);
             self.save(&tasks)?;
         }
         Ok(self.list())
@@ -415,7 +457,8 @@ impl Tasks {
             }
         }
         Some(match self.drive(id, &task, provider, model, ran).await {
-            Ok(answer) => task_run_patch(&task, &answer, (self.clock)()),
+            Ok(Ok(answer)) => task_run_patch(&task, &answer, (self.clock)()),
+            Ok(Err(failed)) => failed_run_patch(&task, &failed, (self.clock)()),
             Err(e) => vec![("status", Some(json!("error"))), ("lastResult", Some(json!(format!("Run failed: {e}"))))],
         })
     }
@@ -431,26 +474,69 @@ impl Tasks {
     }
 
     /// The fire's turn; the last answer, or why it failed.
-    async fn drive(&self, id: &str, task: &Value, provider: Value, model: Value, ran: RunAs) -> Result<String, String> {
+    async fn drive(
+        &self,
+        id: &str,
+        task: &Value,
+        provider: Value,
+        model: Value,
+        ran: RunAs,
+    ) -> Result<Result<String, String>, String> {
+        // A digest of a period: what happened in it, appended to the prompt.
+        let digest_ms = task.get("digestMs").and_then(Value::as_f64).filter(|ms| *ms > 0.0);
         // Reuse the task's chat across fires so background agents keep context.
+        // A digest starts a fresh chat each run instead: every summary stays
+        // its own chat, and the chat does not grow by a period's activity a run.
         let existing = task
             .get("lastSessionId")
             .filter(|v| nekko_js::truthy(Some(v)))
             .map(nekko_js::display)
-            .filter(|sid| self.host.get_session(sid).is_some());
+            .filter(|sid| self.host.get_session(sid).is_some())
+            .filter(|sid| {
+                digest_ms.is_none()
+                    || self
+                        .host
+                        .get_session(sid)
+                        .and_then(|s| s.get("messages").and_then(Value::as_array).map(Vec::is_empty))
+                        == Some(true)
+            });
         let sid = match existing {
             Some(sid) => sid,
             None => {
-                let fields = vec![
-                    ("title", task.get("title").cloned().unwrap_or(Value::Null)),
+                let title = match (digest_ms, task.get("title").and_then(Value::as_str)) {
+                    (Some(_), Some(t)) => {
+                        json!(format!("{t} · {}", crate::digest::local_time((self.clock)(), "%b %-d")))
+                    }
+                    _ => task.get("title").cloned().unwrap_or(Value::Null),
+                };
+                let mut fields = vec![
+                    ("title", title),
                     ("taskId", task.get("id").cloned().unwrap_or(Value::Null)),
                     ("providerId", provider.clone()),
                     ("modelId", model.clone()),
                 ];
+                if let Some(p) = task.get("profileId").filter(|p| p.is_string()) {
+                    fields.push(("profileId", p.clone()));
+                }
                 self.host.create_session(task.get("workspaceId").cloned(), fields).await?
             }
         };
-        let prompt = task_prompt(task);
+        let mut prompt = task_prompt(task);
+        if let Some(ms) = digest_ms {
+            let now = (self.clock)();
+            let skip: Vec<String> = {
+                let _io = lock(&self.io);
+                self.load()
+                    .iter()
+                    .filter(|t| nekko_js::truthy(t.get("system")))
+                    .filter_map(id_of)
+                    .map(String::from)
+                    .collect()
+            };
+            let digest = crate::digest::period_digest(&self.host.chat_summaries().await, now - ms, now, &skip);
+            prompt.push_str("\n\n");
+            prompt.push_str(if digest.is_empty() { "(No activity in this period.)" } else { &digest });
+        }
         let runs = nekko_js::to_number(task.get("runCount")) + 1.0;
         self.persist(
             id,
@@ -470,7 +556,10 @@ impl Tasks {
         if let Some(mode) = ran.background {
             opts["background"] = json!(mode);
         }
-        self.host.send_chat(opts).await?;
+        // The chat may hold an earlier run's answer, which is not this run's.
+        if let Some(failed) = self.host.send_chat(opts).await? {
+            return Ok(Err(failed));
+        }
         let done = self.host.get_session(&sid);
         let messages = done.as_ref().and_then(|s| s.get("messages")).and_then(Value::as_array);
         let last = messages.and_then(|m| {
@@ -479,7 +568,7 @@ impl Tasks {
                     && !nekko_js::trim(m.get("content").and_then(Value::as_str).unwrap_or("")).is_empty()
             })
         });
-        Ok(last.and_then(|m| m.get("content")).and_then(Value::as_str).unwrap_or("").to_string())
+        Ok(Ok(last.and_then(|m| m.get("content")).and_then(Value::as_str).unwrap_or("").to_string()))
     }
 
     /// The tasks due now, in file order (`nextRunAt <= now`, active, not firing).

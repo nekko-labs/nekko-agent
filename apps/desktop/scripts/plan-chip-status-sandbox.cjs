@@ -5,11 +5,10 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through layout-evidence-integration.cjs');
-app.setPath('userData', path.join(out, 'profile'));
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir();
+useProfile(app, out);
 app.disableHardwareAcceleration();
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const before = !!process.env.NEKKO_TEST_SOURCE;
 const report = { checks: [], captures: [], errors: [] };
 const SEED = `(() => {
@@ -41,8 +40,7 @@ const SEED = `(() => {
   f.store.setState({ prsBySession: { ...f.store.getState().prsBySession, a: [pr] } });
 })()`;
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 1440, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -10000, y: -10000, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   const run = code => win.webContents.executeJavaScript(code, true);
   const shot = async (name, rect) => { await sleep(100); const file = path.join(out, name + '.png'); fs.writeFileSync(file, (await win.capturePage(rect, { stayHidden: true })).toPNG()); report.captures.push(file); };

@@ -2,20 +2,18 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch with ci-runners-integration.cjs');
+const { outputDir, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Launch with ci-runners-integration.cjs');
 const dir = path.join(out, 'after');
 fs.mkdirSync(dir, { recursive: true });
 const profile = fs.mkdtempSync(path.join(dir, 'profile-'));
 app.setPath('userData', profile);
 app.setPath('sessionData', profile);
 const baseline = process.env.NEKKO_CI_BASELINE === '1';
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const js = v => JSON.stringify(v).replace(/[<>\/\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 app.whenReady().then(async () => {
   const report = { baseline, checks: [], errors: [], captures: [] };
-  session.defaultSession.webRequest.onBeforeRequest((r, done) => done({ cancel: !/^(file:|data:|blob:)/.test(r.url) }));
-  session.defaultSession.setPermissionRequestHandler((_c, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 1280, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, title: 'Isolated CI save verification', webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false } });
   win.on('focus', () => report.errors.push('Window took focus'));
   win.on('show', () => report.errors.push('Window was shown'));

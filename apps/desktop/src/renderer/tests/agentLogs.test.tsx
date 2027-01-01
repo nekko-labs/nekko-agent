@@ -39,7 +39,7 @@ it('opens the log as a wall drawer, not an overlay inside the chat', async () =>
   expect(html).not.toContain('data-agent-logs');
   expect(html).not.toContain('agent-logs-drawer');
   // The wall draws it, beside the window, with the agent's terminal in it.
-  const wall = (await loadWall()).render({ root: { id: 'a', kind: 'chat', refId: chat.id } as never, layout: { mode: 'grid', cols: 1, rows: 1 } }, { sessions: [summary(chat.id)] });
+  const wall = (await loadWall()).render({ root: { id: 'a', kind: 'chat', refId: chat.id } as never, layout: { mode: 'grid' } }, { sessions: [summary(chat.id)] });
   expect(wall).toMatch(/<div class="agent-logs-drawer" role="dialog" aria-label="Command log for Chat [^"]+"/);
   expect(wall).toContain(`data-terminal="agent_${chat.id}"`);
 });
@@ -131,7 +131,7 @@ it('keeps the drawer open over a narrow wall rather than closing it', async () =
   // An unmeasured wall is narrower than NARROW_WIDTH: the drawer sits over its window.
   const chat = chatSession();
   useWallLogs.getState().toggle(chat.id);
-  const wall = (await loadWall()).render({ root: { id: 'a', kind: 'chat', refId: chat.id } as never, layout: { mode: 'grid', cols: 1, rows: 1 } }, { sessions: [summary(chat.id)] });
+  const wall = (await loadWall()).render({ root: { id: 'a', kind: 'chat', refId: chat.id } as never, layout: { mode: 'grid' } }, { sessions: [summary(chat.id)] });
   expect(wall).toMatch(/class="agent-logs-drawer"[^>]*data-overlay="true"/);
   expect(useWallLogs.getState().sessionId).toBe(chat.id);
 });

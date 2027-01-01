@@ -35,6 +35,8 @@ import com.nekko.android.data.PrefStore
 import com.nekko.android.data.Remote
 import com.nekko.android.data.SecureStore
 import com.nekko.android.monitors.EXPERT_MODE
+import com.nekko.android.monitors.WORKING_STEPS
+import com.nekko.protocol.WorkingSteps
 import com.nekko.android.ui.chat.ModeTags
 import com.nekko.android.ui.simple.PILL_TAB_TAG
 import com.nekko.android.ui.simple.PILL_TAG
@@ -45,8 +47,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.swipeDown
@@ -89,7 +89,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-private const val EXPERT_DESCRIPTION = "Detailed: every control"
+private const val EXPERT_DESCRIPTION = "Advanced: every control"
 
 /**
  * Simple and Expert modes in the real chat screen (spec/phone/iphone-simple-and-expert-modes.md):
@@ -123,33 +123,32 @@ class ChatModesTest {
         override fun putString(name: String, value: String?) { if (value == null) map.remove(name) else map[name] = value }
     })
 
+    /** Advanced's Orchestration mode (#5707): the desktop's three choices, each sent as the chat's `orchestrationMode`. */
     @Test fun orchestrateRunSetting() {
         prefs.set(EXPERT_MODE, true)
         computer.toolStyle = "code"
         show()
         compose.onAllNodesWithTag(ModeTags.MODEL_EFFORT).onFirst().performClick()
         settle()
-        val toggle = compose.onNodeWithContentDescription("Orchestrate")
+        val row = compose.onNodeWithTag("mode.adv.orchestration")
         if (InstrumentationRegistry.getArguments().getString("nekkoOrchestrateBaseline") == "true") {
-            toggle.assertDoesNotExist()
+            row.assertDoesNotExist()
             compose.onNodeWithTag("run.disabledTools").performScrollTo()
             settle()
             shot("run-settings")
             return
         }
-        toggle.performScrollTo().assertIsOff()
-        compose.onNodeWithTag("run.disabledTools").performScrollTo()
+        row.performScrollTo()
+        compose.onNodeWithTag("mode.adv.orchestration.balanced").assertIsSelected()
         settle()
         shot("run-settings")
-        for (enabled in listOf(true, false)) {
-            toggle.performClick()
-            compose.waitUntil(5_000) { computer.orchestratePatches.size == if (enabled) 1 else 2 }
-            assertEquals(mapOf("orchestrate" to JsonPrimitive(enabled)), computer.orchestratePatches.last())
+        for ((n, choice) in listOf("swarm", "solo").withIndex()) {
+            compose.onNodeWithTag("mode.adv.orchestration.$choice").performClick()
+            compose.waitUntil(5_000) { computer.orchestratePatches.size == n + 1 }
+            assertEquals(mapOf("orchestrationMode" to JsonPrimitive(choice)), computer.orchestratePatches.last())
             settle()
-            if (enabled) {
-                toggle.assertIsOn()
-                shot("orchestrate-on")
-            } else toggle.assertIsOff()
+            compose.onNodeWithTag("mode.adv.orchestration.$choice").assertIsSelected()
+            shot("orchestrate-$choice")
         }
     }
 
@@ -217,7 +216,7 @@ class ChatModesTest {
 
     /**
      * The chats list in Simple with no local model: no gauges, so no pill at all (#2117); Simple /
-     * Detailed is the first section of the view menu, a check on the current mode.
+     * Advanced is the first section of the view menu, a check on the current mode.
      */
     @Test fun chatsListInSimple() {
         computer.resident = false
@@ -248,22 +247,24 @@ class ChatModesTest {
     }
 
     /**
-     * A chat in Simple: the turn's steps on one line that opens in place, then a local model
+     * A chat in Simple with its steps folded: one line that opens in place, without the reasoning
+     * Simple leaves out, then a local model
      * loading brings the minimal monitor into the pill, and it opens the details. The monitor and
-     * the menu's Detailed take touches over 48 dp.
+     * the menu's Advanced take touches over 48 dp.
      */
     @Test fun simpleChatStepsAndLocalModel() {
         computer.resident = false
+        prefs.set(WORKING_STEPS, WorkingSteps.FOLD)
         show()
         assertEquals(0, compose.onAllNodesWithTag(ModeTags.MONITOR).fetchSemanticsNodes().size)
-        assertTrue(compose.onAllNodes(hasText("Took 3 steps · 14s")).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodes(hasText("Took 2 steps · 14s")).fetchSemanticsNodes().isNotEmpty())
         assertEquals(0, compose.onAllNodes(hasText("Show reasoning")).fetchSemanticsNodes().size)
         shot("chat-simple-steps-folded")
 
         compose.onAllNodes(hasText("Show steps")).onFirst().performClick()
         settle()
         shot("chat-simple-steps-shown")
-        assertTrue(compose.onAllNodes(hasText("Show reasoning")).fetchSemanticsNodes().isNotEmpty())
+        assertEquals(0, compose.onAllNodes(hasText("Show reasoning")).fetchSemanticsNodes().size)
         assertTrue(compose.onAllNodes(hasText("Hide steps")).fetchSemanticsNodes().isNotEmpty())
         compose.onAllNodes(hasText("Hide steps")).onFirst().performClick()
         settle()
@@ -285,7 +286,7 @@ class ChatModesTest {
         settle()
         assertEquals(0, compose.onAllNodesWithTag(ModeTags.MONITOR_SHEET).fetchSemanticsNodes().size)
 
-        // The pill holds only the gauges now: Detailed is in the chat's ⋮ menu, a 48 dp row.
+        // The pill holds only the gauges now: Advanced is in the chat's ⋮ menu, a 48 dp row.
         assertEquals(0, compose.onAllNodesWithContentDescription(expertDescription).fetchSemanticsNodes().size)
         compose.onAllNodesWithTag("chat.more").onFirst().performClick()
         settle()
@@ -295,9 +296,24 @@ class ChatModesTest {
         assertTrue(prefs.get(EXPERT_MODE))
     }
 
+    /** #6212: Working steps decides the fold, whichever view: folded, then open the moment it is set to show. */
+    @Test fun workingStepsFoldTheChat() {
+        computer.resident = false
+        prefs.set(EXPERT_MODE, true)
+        prefs.set(WORKING_STEPS, WorkingSteps.FOLD)
+        show()
+        assertTrue(compose.onAllNodes(hasText("Took 3 steps · 14s")).fetchSemanticsNodes().isNotEmpty())
+        shot("working-steps-fold")
+        prefs.set(WORKING_STEPS, WorkingSteps.SHOW)
+        settle()
+        assertEquals(0, compose.onAllNodes(hasText("Took 3 steps · 14s")).fetchSemanticsNodes().size)
+        assertTrue(compose.onAllNodes(hasText("Show reasoning")).fetchSemanticsNodes().isNotEmpty())
+        shot("working-steps-show")
+    }
+
     /**
      * #2112: a finished reply's metrics under it, with the check for a turn that completed, and its
-     * breakdown on a tap, in Simple (steps folded) and Detailed.
+     * breakdown on a tap, in Simple (steps folded) and Advanced.
      */
     @Test fun turnMetricsAndDetails() {
         computer.resident = false
@@ -319,7 +335,7 @@ class ChatModesTest {
         footer.performClick()
         settle()
         assertEquals(0, compose.onAllNodesWithTag("turn.breakdown", useUnmergedTree = true).fetchSemanticsNodes().size)
-        // Detailed shows the same line, once.
+        // Advanced shows the same line, once.
         chooseMode(expert = true)
         assertEquals(1, compose.onAllNodesWithTag("turn.details.s1-a").fetchSemanticsNodes().size)
         computer.turnStats = false
@@ -351,23 +367,30 @@ class ChatModesTest {
         compose.runOnIdle { actions.single { it.label == "Refresh" }.action() }
         compose.waitUntil(10_000) { computer.calls.count { it == Channels.SESSION_GET } > again }
 
-        // Evidence: the finger held past the end shows the spinner rising; let go, it turns while the chat reloads.
+        // Evidence: held past the end the page lifts and Nekko pops up; let go, he waits with the spinner, then
+        // pulls the page down over himself. The test drives the clock, as his spinner never lets it go idle.
         computer.slowGet = 2_500
+        compose.mainClock.autoAdvance = false
         compose.onRoot().performTouchInput {
             down(Offset(centerX, height * 0.7f))
-            repeat(20) { moveBy(Offset(0f, -30f)); advanceEventTime(16) }
+            repeat(25) { moveBy(Offset(0f, -44f)); advanceEventTime(16) }
         }
-        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(400)
         compose.onNodeWithTag("chat.pullUpRefresh").assertExists()
         shot("chat-pulling-up")
         compose.onRoot().performTouchInput { up() }
-        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(600)
         compose.onNodeWithTag("chat.pullUpRefresh").assertExists()
         shot("chat-refreshing")
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("chat.pullUpRefresh").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(30_000) {
+            compose.mainClock.advanceTimeBy(64)
+            compose.onAllNodesWithTag("chat.pullUpRefresh").fetchSemanticsNodes().isEmpty()
+        }
+        compose.mainClock.autoAdvance = true
+        compose.onAllNodesWithTag("chat.mascot").onFirst().assert(androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Idle"))
         computer.slowGet = 0
 
-        // Simple / Detailed is the ⋮ menu's first section.
+        // Simple / Advanced is the ⋮ menu's first section.
         compose.onAllNodesWithTag("chat.more").onFirst().performClick()
         settle()
         compose.onNodeWithTag("menu.mode.simple").assertIsSelected()
@@ -394,8 +417,9 @@ class ChatModesTest {
         settle()
         compose.onAllNodesWithTag("chats.menu").onFirst().performClick()
         settle()
-        assertTrue(compose.onAllNodes(hasText("Sign out or disconnect")).fetchSemanticsNodes().isNotEmpty())
-        assertEquals(0, compose.onAllNodes(hasText("Pair another computer")).fetchSemanticsNodes().size)
+        // The side panel (#4274): the safety exits left the menu, Search and the destinations are in it.
+        assertTrue(compose.onAllNodesWithTag("panel.chats").fetchSemanticsNodes().isNotEmpty())
+        assertEquals(0, compose.onAllNodes(hasText("Sign out or disconnect")).fetchSemanticsNodes().size)
         shot("chats-menu")
 
         compose.onAllNodesWithTag("chats.menu.search").onFirst().performClick()
@@ -646,7 +670,7 @@ class ChatModesTest {
         settle()
     }
 
-    /** Simple or Detailed from a chat's ⋮ menu, where the mode is now (#2117). */
+    /** Simple or Advanced from a chat's ⋮ menu, where the mode is now (#2117). */
     private fun chooseMode(expert: Boolean) {
         compose.onAllNodesWithTag("chat.more").onFirst().performClick()
         settle()
@@ -714,7 +738,7 @@ class ChatModesTest {
             put("modelId", "claude-opus-4-7")
             efforts[id]?.let { put("effort", it) }
             toolStyle?.let { put("toolApproach", it) }
-            orchestrate[id]?.let { put("orchestrate", it) }
+            orchestrate[id]?.let { put("orchestrationMode", it) }
             put("updatedAt", 1)
             put("queue", JsonArray(emptyList()))
             put(
@@ -724,7 +748,7 @@ class ChatModesTest {
                         add(buildJsonObject { put("id", "$id-m$i"); put("role", if (i % 2 == 0) "user" else "assistant"); put("createdAt", T0 - 100_000 + i); put("content", "Earlier message $i about the release notes.") })
                     }
                     add(buildJsonObject { put("id", "$id-u"); put("role", "user"); put("createdAt", T0); put("content", "Group the release notes by area and drop the duplicates.") })
-                    // The turn's steps: a thought and two tool calls, which Simple folds into one line.
+                    // The turn's steps: a thought and two tool calls, which fold into one line.
                     add(
                         buildJsonObject {
                             put("id", "$id-a0"); put("role", "assistant"); put("createdAt", T0 + 2_000); put("content", "")
@@ -768,7 +792,7 @@ class ChatModesTest {
                 Channels.SESSION_SET_OPTIONS -> {
                     args.getOrNull(1)?.jsonObject?.get("effort")?.let { efforts[args.first().jsonPrimitive.content] = it.jsonPrimitive.content }
                     args.getOrNull(1)?.jsonObject?.let { patch ->
-                        patch["orchestrate"]?.let { value ->
+                        patch["orchestrationMode"]?.let { value ->
                             orchestratePatches += patch
                             orchestrate[args.first().jsonPrimitive.content] = value
                         }

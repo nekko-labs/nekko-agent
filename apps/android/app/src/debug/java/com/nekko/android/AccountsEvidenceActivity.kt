@@ -7,22 +7,20 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import com.nekko.android.data.ComputersState
 import com.nekko.android.data.ModelGroup
 import com.nekko.android.data.ModelPick
-import com.nekko.android.ui.components.NCard
-import com.nekko.android.ui.screens.ModelList
+import com.nekko.android.ui.chat.ModelPickerPage
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.android.ui.theme.NekkoTheme
+import com.nekko.protocol.RemoteDefaults
+import com.nekko.protocol.Effort
 import com.nekko.protocol.ModelInfo
 import com.nekko.protocol.ProviderAccount
 import com.nekko.protocol.PublicProvider
@@ -45,23 +43,18 @@ class AccountsEvidenceActivity : ComponentActivity() {
         val acme = PublicProvider("acme", "claude-code", "Claude subscription · account-2", true, account("organization", "Acme Inc", "team"))
         val models = { id: String -> listOf(ModelInfo("opus", id, "Claude Opus", false), ModelInfo("sonnet", id, "Claude Sonnet", false)) }
         val groups = listOf(ModelGroup(personal, models("personal")), ModelGroup(acme, models("acme")))
+        val computers = ComputersState(
+            providers = groups.map { it.provider },
+            models = groups.associate { it.provider.id to it.models.orEmpty() },
+            defaults = RemoteDefaults(favoriteModels = listOf("acme::opus")),
+            limits = mapOf("personal" to LIMITS, "acme" to LIMITS.copy(planType = "team", windows = LIMITS.windows.map { it.copy(usedPercent = it.usedPercent / 4) })),
+        )
         setContent {
             NekkoTheme(dark = false) {
                 var pick by remember { mutableStateOf<ModelPick?>(ModelPick("personal", "opus")) }
-                var query by remember { mutableStateOf("") }
-                Column(Modifier.fillMaxSize().background(Nekko.palette.paper).systemBarsPadding().padding(16.dp)) {
-                    Text("New chat", style = MaterialTheme.typography.titleLarge, color = Nekko.palette.ink, modifier = Modifier.padding(bottom = 16.dp))
-                    NCard {
-                        ModelList(
-                            groups = groups,
-                            favorites = listOf("acme::opus"),
-                            query = query,
-                            onQuery = { query = it },
-                            selected = pick,
-                            onPick = { pick = it },
-                            onRetry = {},
-                        )
-                    }
+                var effort by remember { mutableStateOf<Effort?>(Effort.HIGH) }
+                Column(Modifier.fillMaxSize().background(Nekko.palette.paper).systemBarsPadding()) {
+                    ModelPickerPage(computers, pick, effort, onPick = { pick = it }, onEffort = { effort = it }, onLoad = {}, onDone = {})
                 }
             }
         }

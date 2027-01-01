@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useState } from 'react';
 import { NekkoAvatar } from './Mascot.js';
+import { tx, useTexts } from '../texts.js';
 
 // Lazy so jsQR is code-split out of the main bundle (only fetched when scanning).
 const QrScanner = lazy(() => import('./QrScanner.js').then((m) => ({ default: m.QrScanner })));
@@ -41,11 +42,11 @@ function deniedReason(): string {
   const r = sessionStorage.getItem('op_relay_denied');
   switch (r) {
     case 'revoked':
-      return 'This device was revoked on your computer. Pair it again with a fresh QR.';
+      return tx('This device was revoked on your computer. Pair it again with a fresh QR.');
     case 'bad-code':
-      return 'That pairing code expired or was already used. Generate a new QR on your computer.';
+      return tx('That pairing code expired or was already used. Generate a new QR on your computer.');
     case 'unknown-device':
-      return 'This device isn’t paired yet. Use a pairing QR (Settings → Remote access → Pair a device).';
+      return tx('This device isn’t paired yet. Use a pairing QR (Settings → Remote access → Pair a device).');
     default:
       return '';
   }
@@ -59,6 +60,7 @@ function deniedReason(): string {
  * running inside the Capacitor shell and not yet paired.
  */
 export function RelayPairing() {
+  useTexts();
   const [show] = useState(() => isNativeApp() && !alreadyPaired());
   const [input, setInput] = useState('');
   const [error, setError] = useState(() => deniedReason());
@@ -69,7 +71,7 @@ export function RelayPairing() {
   const commit = (raw: string): boolean => {
     const creds = parsePairing(raw.trim());
     if (!creds) {
-      setError('That doesn’t look like a pairing link. Copy it from Settings → Remote access on your computer.');
+      setError(tx('That doesn’t look like a pairing link. Copy it from Settings → Remote access on your computer.'));
       return false;
     }
     sessionStorage.removeItem('op_relay_denied');
@@ -87,7 +89,7 @@ export function RelayPairing() {
           onClose={() => setScanning(false)}
           onResult={(text) => {
             setScanning(false);
-            if (!commit(text)) setError('That QR isn’t a Nekko Agent pairing code.');
+            if (!commit(text)) setError(tx('That QR isn’t a Nekko Agent pairing code.'));
           }}
         />
       </Suspense>
@@ -97,24 +99,24 @@ export function RelayPairing() {
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-center p-6" style={{ background: 'var(--paper)' }}>
       <div className="mb-5 grid h-16 w-16 place-items-center rounded-2xl" style={{ background: 'var(--accent-soft)' }}><NekkoAvatar size={40} /></div>
-      <h1 className="text-xl font-semibold">Pair with your computer</h1>
+      <h1 className="text-xl font-semibold">{tx('Pair with your computer')}</h1>
       <p className="mt-2 max-w-sm text-center text-sm text-ink-faint">
         Nekko Agent on your desktop → <span className="font-medium text-ink-soft">Settings → Remote access</span>, pick Tailscale or Nekko Cloud, then paste the pairing link here. Your phone drives the model on your computer, end-to-end encrypted.
       </p>
       <textarea
         className="input mt-5 max-w-sm"
         rows={3}
-        placeholder="Paste the pairing link (…/?relay=…&room=…&key=…)"
+        placeholder={tx('Paste the pairing link (…/?relay=…&room=…&key=…)')}
         value={input}
         onChange={(e) => setInput(e.target.value)}
       />
       {error && <p className="mt-2 max-w-sm text-center text-xs" style={{ color: 'var(--danger)' }}>{error}</p>}
-      <button className="btn btn-primary mt-4 w-full max-w-sm" onClick={pair} disabled={!input.trim()}>Pair</button>
+      <button className="btn btn-primary mt-4 w-full max-w-sm" onClick={pair} disabled={!input.trim()}>{tx('Pair')}</button>
       <div className="my-3 flex w-full max-w-sm items-center gap-3 text-2xs text-ink-faint">
-        <span className="h-px flex-1" style={{ background: 'var(--line)' }} /> or <span className="h-px flex-1" style={{ background: 'var(--line)' }} />
+        <span className="h-px flex-1" style={{ background: 'var(--line)' }} /> {tx('or')} <span className="h-px flex-1" style={{ background: 'var(--line)' }} />
       </div>
       <button className="btn btn-outline w-full max-w-sm" onClick={() => { setError(''); setScanning(true); }}>
-        📷 Scan QR code
+        {tx('📷 Scan QR code')}
       </button>
     </div>
   );

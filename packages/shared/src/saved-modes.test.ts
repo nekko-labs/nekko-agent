@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STARTER_MODES, chatModelScope, defaultSavedMode, matchSavedMode, modePatchSkips, newSavedModeId, savedModes, sessionModeOptions, sessionPatchForMode, savedModeSummary, savedModeSummaryParts } from './saved-modes.js';
+import { STARTER_MODES, sameModeOptions, chatModelScope, defaultSavedMode, matchSavedMode, modePatchSkips, newSavedModeId, savedModes, sessionModeOptions, sessionPatchForMode, savedModeSummary, savedModeSummaryParts } from './saved-modes.js';
 
 const starter = (id: string) => STARTER_MODES.find((m) => m.id === id)!;
 
@@ -14,7 +14,7 @@ describe('saved modes', () => {
 
   it('reads a chat the way the engine runs it', () => {
     expect(sessionModeOptions({ executionMode: 'sandbox', mode: 'yolo' })).toMatchObject({ executionMode: 'sandbox', mode: 'ask' });
-    expect(sessionModeOptions({}, { defaultChatMode: 'yolo' })).toMatchObject({ executionMode: 'worktree', mode: 'yolo', workMode: 'default', offline: false, incognito: false });
+    expect(sessionModeOptions({}, { defaultChatMode: 'yolo' })).toMatchObject({ executionMode: 'worktree', mode: 'yolo', approachSkills: [], offline: false, incognito: false });
     expect(sessionModeOptions({ disabledTools: ['grep', 'bash'] }).disabledTools).toEqual(['bash', 'grep']);
   });
 
@@ -25,7 +25,6 @@ describe('saved modes', () => {
     expect(matchSavedMode(STARTER_MODES, plain)).toBeUndefined();
     expect(matchSavedMode(STARTER_MODES, sessionModeOptions({ executionMode: 'worktree', mode: 'guardrails', cloudOnly: true }))?.id).toBe('cloud');
     expect(matchSavedMode(STARTER_MODES, sessionModeOptions({ executionMode: 'worktree', mode: 'guardrails', autoModel: true, autoProviderSwitch: true }))?.id).toBe('fusion');
-    expect(matchSavedMode(STARTER_MODES, sessionModeOptions({ executionMode: 'worktree', mode: 'guardrails', offline: true, toolApproach: 'code' }))?.id).toBe('local');
     expect(matchSavedMode(STARTER_MODES, sessionModeOptions({ executionMode: 'worktree', mode: 'ask', cloudOnly: true }))).toBeUndefined();
     // Effort pinned by a mode must match.
     const pinned = { id: 'p', name: 'P', icon: 'dial' as const, options: { ...starter('cloud').options, effort: 'high' as const } };
@@ -34,17 +33,27 @@ describe('saved modes', () => {
     expect(matchSavedMode([pinned], { ...cloud, effort: 'high' })?.id).toBe('p');
   });
 
-  it('runs Local only in code mode, and a mode that sets no approach leaves the chat\'s', () => {
-    expect(starter('local').options.toolApproach).toBe('code');
-    expect(STARTER_MODES.filter((m) => m.options.toolApproach).map((m) => m.id)).toEqual(['local']);
-    expect(sessionModeOptions({}).toolApproach).toBe('list');
-    // An offline chat that still lists its tools has been changed from Local only.
-    expect(matchSavedMode(STARTER_MODES, sessionModeOptions({ executionMode: 'worktree', mode: 'guardrails', offline: true }))).toBeUndefined();
-    expect(sessionPatchForMode(starter('local').options, { cloudModel: false })).toMatchObject({ toolApproach: 'code', offline: true });
-    expect(sessionPatchForMode(starter('cloud').options)).not.toHaveProperty('toolApproach');
-    // Cloud only sets no approach, so a cloud chat in code mode is still in it.
+  it('leaves the tool approach to the chat or model in the starter modes', () => {
+    for (const { options } of STARTER_MODES) {
+      expect(options).not.toHaveProperty('toolApproach');
+      expect(sessionPatchForMode(options)).not.toHaveProperty('toolApproach');
+    }
+    for (const toolApproach of [undefined, 'list', 'code'] as const) {
+      const chat = sessionModeOptions({ executionMode: 'worktree', mode: 'guardrails', offline: true, toolApproach });
+      expect(matchSavedMode(STARTER_MODES, chat)?.id).toBe('local');
+    }
     expect(matchSavedMode(STARTER_MODES, sessionModeOptions({ executionMode: 'worktree', mode: 'guardrails', cloudOnly: true, toolApproach: 'code' }))?.id).toBe('cloud');
-    expect(savedModeSummary(starter('local').options)).toBe('worktree · local models · code mode');
+  });
+
+  it('keeps explicit tool choices in saved modes, including a previously saved Local only', () => {
+    expect(sessionModeOptions({})).not.toHaveProperty('toolApproach');
+    for (const toolApproach of ['list', 'code'] as const) {
+      const options = sessionModeOptions({ offline: true, toolApproach });
+      const saved = { ...starter('local'), options };
+      expect(defaultSavedMode({ savedModes: [saved], defaultSavedModeId: 'local' })).toBe(saved);
+      expect(sessionPatchForMode(saved.options, { cloudModel: false })).toMatchObject({ toolApproach, offline: true });
+    }
+    expect(savedModeSummary({ ...starter('local').options, toolApproach: 'code' })).toBe('worktree · local models · code mode');
   });
 
   it('reads where a chat\'s models run', () => {
@@ -126,9 +135,25 @@ describe('saved modes', () => {
   });
 
   it('summarizes and names modes', () => {
-    expect(STARTER_MODES.map((m) => savedModeSummary(m.options))).toEqual(['worktree · cloud models', 'worktree · local + cloud', 'worktree · local models · code mode', 'sandbox · always ask · no network']);
+    expect(STARTER_MODES.map((m) => savedModeSummary(m.options))).toEqual(['worktree · cloud models', 'worktree · local + cloud', 'worktree · local models', 'sandbox · always ask · no network']);
     expect(savedModeSummary({ ...starter('cloud').options, models: undefined, mode: 'yolo', offline: true, effort: 'high' })).toBe('worktree · no restrictions · offline · high');
     expect(newSavedModeId('Fusion', STARTER_MODES)).toBe('fusion-2');
     expect(newSavedModeId('  !!  ', [])).toBe('mode');
+  });
+});
+
+describe('retired work modes in saved modes', () => {
+  it('are not written by saved modes, and a mode without skills matches any', () => {
+    expect(JSON.stringify(STARTER_MODES)).not.toContain('workMode');
+    const chat = sessionModeOptions({ approachSkills: ['plan'] });
+    expect(chat).not.toHaveProperty('workMode');
+    expect(chat.approachSkills).toEqual(['plan']);
+    const starter = STARTER_MODES[0].options;
+    expect(sameModeOptions({ ...starter, approachSkills: undefined }, { ...chat, ...starter, approachSkills: ['plan'] })).toBe(true);
+    expect(sameModeOptions({ ...chat, approachSkills: ['a', 'b'] }, { ...chat, approachSkills: ['b', 'a'] })).toBe(true);
+    expect(sameModeOptions({ ...chat, approachSkills: ['a'] }, { ...chat, approachSkills: ['b'] })).toBe(false);
+    expect(sessionPatchForMode({ ...starter, approachSkills: ['a'] })).toMatchObject({ approachSkills: ['a'] });
+    expect(sessionPatchForMode(starter)).not.toHaveProperty('approachSkills');
+    expect(sessionPatchForMode(starter)).not.toHaveProperty('workMode');
   });
 });

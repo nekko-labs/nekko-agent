@@ -51,6 +51,23 @@ class NekkoApp : Application() {
     /** Nekko Cloud on this phone (#2835): sign-in, sync, and the account's computers (decision 0128). */
     lateinit var cloud: com.nekko.protocol.CloudSync
         private set
+    /** The Library files synced through Nekko Cloud (#4388), in the no-backup folder. */
+    lateinit var libraryFiles: com.nekko.android.data.LibraryFileStore
+        private set
+    /** Files opened from a Nekko Cloud share link (#4729), one copy per share, listed in Library as Shared with you. */
+    lateinit var sharedCopies: com.nekko.android.data.SharedCopyStore
+        private set
+    /** Changing shared files with Can edit, and hearing of others' changes (#5727). Used on [cloudScope]. */
+    lateinit var sharedEdits: com.nekko.protocol.SharedEdits
+        private set
+    /** Sharing a Library file, and joining one (#5711). */
+    lateinit var librarySharing: com.nekko.android.ui.library.LibrarySharing
+        private set
+    /** A share link on its way into Library: the loader card's state. */
+    lateinit var sharedLinks: com.nekko.android.data.SharedLinkOpener
+        private set
+    /** Nekko Cloud's saved sign-in is read (after the first unlock): a share link waits for it, so it is fetched as the account. */
+    private val cloudReady = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** Every Nekko Cloud call runs here, on the main thread: [com.nekko.protocol.CloudSync] takes one caller at a time. */
     val cloudScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     /** The browser sign-in on its way back to `nekko-agent://cloud-callback`. */
@@ -58,6 +75,8 @@ class NekkoApp : Application() {
     var cloudOAuth: com.nekko.protocol.CloudSync.OAuthStart? = null
     /** What went wrong finishing a browser sign-in, for Settings → Nekko Cloud to show. */
     val cloudSignInError = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    val browserSignIn = com.nekko.android.ui.screens.BrowserSignIn(cloudSignInError) { cloudOAuth = it }
 
     /** The browser came back to `nekko-agent://cloud-callback`: trade its code for this phone's sign-in. */
     fun finishCloudSignIn(callback: String) {
@@ -95,6 +114,9 @@ class NekkoApp : Application() {
     lateinit var haptics: AndroidHaptics
         private set
     private lateinit var chatLists: ChatListFiles
+    /** What each other computer last listed of its automations, for the Automations map; removed with the computer. */
+    lateinit var automationLists: com.nekko.android.data.AutomationListFiles
+        private set
     /** Saved chats and chat lists are encoded and written here, not on the main thread (#3413). */
     private val saveQueue = com.nekko.protocol.BackgroundIO("nekko-saved-copies")
     /** The fingerprint or screen lock for Change actions, through whichever activity is on screen. */
@@ -115,7 +137,10 @@ class NekkoApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        phoneChats = com.nekko.android.phone.PhoneChats(AndroidSecureStore(this), com.nekko.android.phone.DirectPhoneHTTP(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+        com.nekko.android.feedback.CrashReports.install(this)
+        phoneChats = com.nekko.android.phone.PhoneChats(AndroidSecureStore(this), com.nekko.android.phone.DirectPhoneHTTP(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) { chat, message ->
+            haptics.onPhoneCompletion(chat, message)
+        }
         // This phone's own connectors (#2109): tokens sealed here, sent only to their service.
         connectors = com.nekko.android.data.Connectors(AndroidSecureStore(this), com.nekko.android.data.DirectConnectorHTTP())
         pullRequests = com.nekko.android.data.PullRequests(connectors, AndroidSecureStore(this))
@@ -126,14 +151,32 @@ class NekkoApp : Application() {
         com.nekko.android.connection.Notices.migrate(phonePrefs)
         newChatDefaults = NewChatDefaults(phonePrefs)
         paneLayouts = PaneLayouts(phonePrefs)
+        sharedCopies = com.nekko.android.data.SharedCopyStore(this)
+        libraryFiles = com.nekko.android.data.LibraryFileStore(this, onForget = sharedCopies::removeOwn)
         cloud = com.nekko.protocol.CloudSync(
             api = com.nekko.android.data.NEKKO_CLOUD_API,
             http = com.nekko.android.data.DirectCloudHTTP(),
             secrets = AndroidSecureStore(this).asCloudSecrets(),
             files = com.nekko.android.data.CloudFileStore(this),
             deviceLabel = deviceName(),
+            library = libraryFiles,
             key = com.nekko.android.data.CloudDeviceKey(AndroidSecureStore(this))::get,
         )
+        sharedEdits = com.nekko.protocol.SharedEdits(cloud, sharedCopies, cloudScope)
+        sharedLinks = com.nekko.android.data.SharedLinkOpener(cloudScope, fetch = { link ->
+            cloudReady.first { it }
+            cloud.fetchShare(link.id, link.ticket)
+        }, keep = { link, revision, file, role ->
+            sharedCopies.keep(link, revision, file, role = role).also { sharedEdits.fetched(link.id) }
+        }, here = { link ->
+            cloudReady.first { it }
+            librarySharing.shares.entryOf(link.id) ?: com.nekko.protocol.SharedLinks.entryKey(link.id).takeIf { sharedEdits.isUnsent(link.id) }
+        })
+        librarySharing = com.nekko.android.ui.library.LibrarySharing(
+            cloud, com.nekko.protocol.CloudShares(cloud, sharedEdits) { libraryFiles.fileOrNull(it.key) }, cloudScope, browserSignIn, reopen = sharedLinks::open,
+            live = com.nekko.protocol.OkHttpTransport(),
+        )
+        appScope.launch { runCatching { sharedCopies.load() } }
         // Launch (after unlock), each foreground, and every 3 minutes while open.
         cloudLoop = com.nekko.protocol.AccountSyncLoop(cloudScope, cloud)
         computers = ComputersRepository(
@@ -151,18 +194,31 @@ class NekkoApp : Application() {
             onForget = { id ->
                 newChatDefaults.forget(id)
                 paneLayouts.forget(id)
+                automationLists.remove(id)
             },
             // The account's computers connect with no pairing (decision 0128).
             accountReach = cloud.view.map { it.reach }.stateIn(appScope, SharingStarted.Eagerly, emptyList()),
             accountIdentity = { withContext(Dispatchers.Main) { cloud.accountIdentity() } },
             refreshAccount = { withContext(Dispatchers.Main) { cloud.syncQuietly() } },
+            // A file the computer can't give right now opens from the copy Nekko Cloud synced here.
+            syncedFile = { id, name, path ->
+                com.nekko.protocol.ChatArtifacts.ownCopy(cloud.view.value.library, path, id, name)?.let { entry ->
+                    withContext(Dispatchers.IO) { runCatching { libraryFiles.fileOrNull(entry.key)?.readBytes() }.getOrNull() }
+                }
+            },
         )
         chatLists = ChatListFiles(this, saveQueue)
+        automationLists = com.nekko.android.data.AutomationListFiles(this, saveQueue)
         if (phonePrefs.get(ChatListFiles.ENABLED)) computers.chatListCache = chatLists
         if (phonePrefs.get(OfflineFileStore.KEEP_TRANSCRIPTS)) computers.setKeepTranscripts(true)
         appLock = AppLock(enabled = phonePrefs.get(AppLock.ENABLED), persist = { phonePrefs.set(AppLock.ENABLED, it) })
         connection = ConnectionKeeper(this, computers, phonePrefs, appLock, appScope)
         connection.start()
+        // A waiting chat whose settings need the fingerprint asks only while someone is looking, and again once unlocked.
+        computers.outbox.canAsk = { !appLock.locked && ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) }
+        appScope.launch {
+            appLock.status.collect { if (!it.locked && computers.outbox.state.value.unconfirmed.isNotEmpty()) computers.outbox.flushSoon() }
+        }
         // Nothing reaches the computer until the user has unlocked once: no
         // relay connection, no chat list, no approvals behind the lock screen.
         appScope.launch {
@@ -173,6 +229,8 @@ class NekkoApp : Application() {
             withContext(Dispatchers.Main) {
                 cloud.load()
                 cloudLoaded = true
+                cloudReady.value = true
+                sendShared()
                 cloudLoop.start()
             }
             computers.load(preferredId = newChatDefaults.computerId())
@@ -201,7 +259,10 @@ class NekkoApp : Application() {
                 // App came to the foreground: reconnect now rather than after the backoff.
                 computers.nudge()
                 // Read the account's computers now, then every few minutes while open.
-                if (cloudLoaded) cloudLoop.start()
+                if (cloudLoaded) {
+                    cloudLoop.start()
+                    sendShared()
+                }
             }
 
             // Fires ~700 ms after the last activity stops, so rotations do not lock.
@@ -218,6 +279,9 @@ class NekkoApp : Application() {
             }
         })
     }
+
+    /** Sends edits to shared files that an earlier run could not: made offline, or cut short (#5727). */
+    private fun sendShared() = cloudScope.launch { runCatching { sharedEdits.sendUnsent() } }
 
     /** The name the computer shows for this phone (Settings → Remote access). */
     private fun deviceName(): String {

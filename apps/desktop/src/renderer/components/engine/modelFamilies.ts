@@ -1,4 +1,6 @@
 import { cannotLoadReason, modelModality, needsNewerEngine, type CatalogModel, type EngineMemory, type GpuFit, type ImageRecommendedOption, type LocalModel, type Recommendations } from '@nekko-agent/shared';
+import { draftStem, stemMatches } from './draftModels.js';
+import { tx, msg } from '../../texts.js';
 
 export type LibraryModel = LocalModel & { loaded: boolean; gpuFit?: GpuFit; gpuFitIdle?: GpuFit };
 export interface ModelFamily {
@@ -11,9 +13,9 @@ export interface ModelFamily {
 export type ModelSort = 'recent' | 'name' | 'size';
 
 export const MODEL_SORT_LABELS: Record<ModelSort, string> = {
-  recent: 'Recent',
-  name: 'Name',
-  size: 'Size',
+  recent: msg('Recent'),
+  name: msg('Name'),
+  size: msg('Size'),
 };
 
 /** The timestamp of the newest installed variant in a family. */
@@ -62,10 +64,12 @@ export function groupModelFamilies(local: LibraryModel[], catalog: CatalogModel[
     if (!group) { group = { key, name: label, local: [], catalog: [] }; groups.set(key, group); }
     return group;
   };
-  for (const m of catalog) get(m.baseModel || m.name || m.id).catalog.push(m);
+  // A draft often names its target as baseModel. It is not another quant of that target.
+  const sourceName = (m: CatalogModel) => isDraftRepo(m) ? m.id : m.baseModel || m.name || m.id;
+  for (const m of catalog) get(sourceName(m)).catalog.push(m);
   for (const m of local) {
     const repo = catalog.find(c => c.id === m.sourceRepo);
-    get(repo?.baseModel || m.sourceRepo || m.name).local.push(m);
+    get(repo ? sourceName(repo) : m.sourceRepo || m.name).local.push(m);
   }
   return [...groups.values()].sort((a, b) => Number(b.local.length > 0) - Number(a.local.length > 0) || a.name.localeCompare(b.name));
 }
@@ -84,32 +88,59 @@ export function smallestVariant(local: LibraryModel[]): LibraryModel | undefined
 
 export function gpuGuidance(sizeBytes: number | undefined, memory?: EngineMemory, model?: LibraryModel): string {
   // The engine will not load it, so no GPU or CPU split applies.
-  if (model?.loadCheck?.level === 'blocked') return needsNewerEngine(model) ? 'Needs a newer engine' : "Can't run here";
-  if (model?.gpuFit === 'cpu' || memory?.kind === 'ram') return 'CPU only';
-  if (model?.gpuFit === 'wont') return 'Too big';
+  if (model?.loadCheck?.level === 'blocked') return needsNewerEngine(model) ? tx('Needs a newer engine') : tx("Can't run here");
+  if (model?.gpuFit === 'cpu' || memory?.kind === 'ram') return tx('CPU only');
+  if (model?.gpuFit === 'wont') return tx('Too big');
   if (model?.gpuFit === 'partial') {
     // The planner measures against what is free now, so "partial" also means
     // a GPU that other models or apps are holding: that is not "too big".
     // `gpuFitIdle` re-plans the same context on the card less the desktop reserve.
     const layers = model.layers ?? 0;
     const capped = model.preset?.gpuLayers != null && layers > 0 && model.preset.gpuLayers < layers;
-    if (capped) return 'Part on CPU by its settings';
-    if (model.gpuFitIdle === 'full') return 'Fits when the GPU is free';
-    if (model.gpuFitIdle === 'partial' || model.gpuFitIdle === 'wont') return 'Part on CPU at this context size';
-    return 'Not enough free GPU memory';
+    if (capped) return tx('Part on CPU by its settings');
+    if (model.gpuFitIdle === 'full') return tx('Fits when the GPU is free');
+    if (model.gpuFitIdle === 'partial' || model.gpuFitIdle === 'wont') return tx('Part on CPU at this context size');
+    return tx('Not enough free GPU memory');
   }
   if (model?.gpuFit === 'full') {
     return model.maxContext && model.preset?.contextTokens && model.preset.contextTokens < model.maxContext
-      ? 'Fits on GPU, but limited context size' : 'Fits on GPU';
+      ? tx('Fits on GPU, but limited context size') : tx('Fits on GPU');
   }
-  if (!sizeBytes || !memory?.budgetBytes) return 'GPU fit unknown';
-  if (sizeBytes * 1.2 <= memory.budgetBytes * 0.55) return 'Fits on GPU';
-  if (sizeBytes * 1.2 <= memory.budgetBytes * 0.85) return 'Fits on GPU, but limited context size';
-  return 'Too big';
+  if (!sizeBytes || !memory?.budgetBytes) return tx('GPU fit unknown');
+  if (sizeBytes * 1.2 <= memory.budgetBytes * 0.55) return tx('Fits on GPU');
+  if (sizeBytes * 1.2 <= memory.budgetBytes * 0.85) return tx('Fits on GPU, but limited context size');
+  return tx('Too big');
 }
 
-/** What a family makes: text (chat, code, vision, embeddings), pictures, or video. */
-export type FamilyKind = 'chat' | 'image' | 'video';
+/** What a family makes: text (chat, code, vision, embeddings), pictures, or video; or a draft that speeds a chat model up. */
+export type FamilyKind = 'chat' | 'image' | 'video' | 'draft';
+
+/** A speculative-decoding draft by its name: DFlash heads and `-draft` models. */
+const DRAFT_NAME = /dflash|(?:^|[ /_.-])draft(?:er)?(?:[ /_.-]|$)/i;
+
+function isDraftRepo(m: CatalogModel): boolean {
+  return DRAFT_NAME.test(m.id) || (m.quants.length > 0 && m.quants.every(q => q.companion?.kind === 'draft'));
+}
+
+/** Only fold a catalog draft when its base is visible in this search. */
+export function groupDraftDownloads(families: ModelFamily[], matching: ModelFamily[]) {
+  const drafts = families.flatMap(f => f.catalog.filter(isDraftRepo)).map(repo => ({
+    repo, stem: draftStem(repo.quants.find(q => q.companion?.baseRepo)?.companion?.baseRepo || repo.baseModel || repo.id),
+  }));
+  const byFamily = new Map<string, CatalogModel[]>();
+  const nested = new Set<string>();
+  for (const base of matching) {
+    if (!drafts.length || familyKind(base) !== 'chat') continue;
+    const names = [base.name, ...base.catalog.map(m => m.id), ...base.local.flatMap(m => [m.sourceRepo, m.name])];
+    const addons = drafts.filter(({ stem }) => names.some(n => n && stemMatches(stem, n))).map(d => d.repo);
+    if (addons.length) {
+      byFamily.set(base.key, addons);
+      for (const d of addons) nested.add(d.id);
+    }
+  }
+  const rows = matching.filter(f => f.local.length || !f.catalog.every(m => nested.has(m.id)));
+  return { rows, byFamily };
+}
 
 /** Video diffusion families (sd.cpp runs Wan, LTX and HunyuanVideo). */
 const VIDEO_NAME = /(?:^|[ /_.-])(?:wan[-_ ]?\d|ltx[-_ ]?(?:v|video|\d)|hunyuan[-_ ]?video|cogvideo|mochi[-_ ]?\d|text-to-video|image-to-video)/i;
@@ -122,7 +153,8 @@ const IMAGE_TASK = /^(?:text|image|image-text)-to-image$/;
  * Video is checked first: a Wan file on disk is classified `image` (the engine
  * runs it on its picture runtime), but what it makes is video.
  */
-function kindOf(names: string[], tags: string[], tasks: string[], imageOnDisk: boolean): FamilyKind {
+function kindOf(names: string[], tags: string[], tasks: string[], imageOnDisk: boolean, draft = false): FamilyKind {
+  if (draft) return 'draft';
   if (tags.includes('video') || tasks.some(t => VIDEO_TASK.test(t)) || names.some(n => VIDEO_NAME.test(n))) return 'video';
   if (tags.includes('image') || tasks.some(t => IMAGE_TASK.test(t)) || imageOnDisk || names.some(n => modelModality({ name: n }) === 'image')) return 'image';
   return 'chat';
@@ -135,12 +167,15 @@ export function familyKind(f: ModelFamily): FamilyKind {
     f.catalog.flatMap(m => m.tags),
     f.catalog.map(m => m.pipelineTag ?? ''),
     f.local.some(m => m.modality === 'image'),
+    // A family is a draft by what is on disk, else by its own name: a drafter repo a search
+    // groups under a base (`…-DFlash2-GGUF` beside `Qwen4-35B-A3B`) must not turn the base into one.
+    f.local.length ? f.local.every(m => m.modality === 'draft' || /dflash/i.test(m.architecture ?? '')) : DRAFT_NAME.test(f.name) || (f.catalog.length > 0 && f.catalog.every(isDraftRepo)),
   );
 }
 
 /** What one repository makes, before it is grouped into a family. */
 export function catalogKind(m: CatalogModel): FamilyKind {
-  return kindOf([m.id, m.name, m.baseModel ?? ''], m.tags, [m.pipelineTag ?? ''], false);
+  return kindOf([m.id, m.name, m.baseModel ?? ''], m.tags, [m.pipelineTag ?? ''], false, isDraftRepo(m));
 }
 
 /**
@@ -192,7 +227,7 @@ export function shelveCatalog(
   const more: CatalogModel[] = [];
   for (const m of catalog) {
     if (setUp.has(m.id)) continue;
-    if (catalogKind(m) === 'chat' || onDisk.has(m.id)) listed.push(m);
+    if (catalogKind(m) === 'chat' || catalogKind(m) === 'draft' || onDisk.has(m.id)) listed.push(m);
     else if (MORE_PUBLISHERS.has(m.id.split('/')[0].toLowerCase()) && (m.downloads ?? 0) >= MORE_MIN_DOWNLOADS) more.push(m);
   }
   return { listed, more };

@@ -17,7 +17,9 @@ const MARKS: Partial<Record<ProviderSetupKind, { icon: string; color: string }>>
   openclaw: { icon: 'openclaw', color: '#b8433c' },
 };
 
-export function providerMarkKind(provider: Pick<ProviderConfig, 'kind' | 'baseUrl'> & { customModelId?: string }): ProviderSetupKind {
+export function providerMarkKind(provider: Pick<ProviderConfig, 'kind' | 'baseUrl' | 'acpAgent'> & { customModelId?: string }): ProviderSetupKind {
+  // Antigravity CLI runs a Google AI plan: it wears Google's mark, like a Gemini key.
+  if (provider.kind === 'acp-agent' && provider.acpAgent?.appId === 'antigravity') return 'gemini';
   if (provider.kind === 'openai-compat') {
     // The OpenClaw gateway preset pins the agent `openclaw/default`.
     if (provider.customModelId?.startsWith('openclaw')) return 'openclaw';

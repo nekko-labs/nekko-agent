@@ -105,7 +105,7 @@ object ChatCard {
      * pressure left, so its card leaves the gauge off.
      */
     fun showsContext(s: SessionSummary, activity: Activity?): Boolean =
-        !s.archived && (activity != null || s.activeWatchCount > 0)
+        !s.archived && (activity != null || s.watching > 0)
 
     /** "4.5k" / "312k" / "1M": the desktop card's `compactTokens`. */
     fun compactTokens(n: Long): String {

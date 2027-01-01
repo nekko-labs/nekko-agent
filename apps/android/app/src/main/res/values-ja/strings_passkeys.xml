@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Account passkeys on the phone (#4649, decision 0176). -->
+<resources>
+    <string name="passkey_offer_title">パスキーを追加</string>
+    <string name="passkey_offer_body">急速に進化するハッカーからデータを守るため、パスキーの利用を強くおすすめします。ボタン1つで追加でき、指紋または顔で使えます。</string>
+    <string name="passkey_create">パスキーを作成</string>
+    <string name="passkey_not_now">今はしない</string>
+    <string name="passkey_waiting">デバイスを待っています</string>
+    <string name="passkey_try_again">もう一度試す</string>
+    <string name="passkey_saved_title">パスキーを保存しました</string>
+    <string name="passkey_saved_body">次回は指紋または顔でサインインできます。</string>
+    <string name="passkey_cancelled">パスキーは作成されませんでした。アカウントでいつでも追加できます。</string>
+    <string name="passkey_sign_in">パスキーでサインイン</string>
+    <string name="passkey_sign_in_cancelled">パスキーは使われませんでした。メールアドレスはこのすぐ下です。</string>
+    <string name="passkey_default_name">Android スマートフォンのパスキー</string>
+    <string name="passkey_section">サインイン</string>
+    <string name="passkey_loading">パスキーを読み込み中…</string>
+    <string name="passkey_unavailable">現在パスキーは利用できません。</string>
+    <string name="passkey_list_empty">パスキーはまだありません。追加すると、メールのコードが不要になります。</string>
+    <string name="passkey_add">パスキーを追加</string>
+    <string name="passkey_later">あとで</string>
+    <string name="passkey_added_on">%1$s に追加</string>
+    <string name="passkey_used_on">%1$s に使用</string>
+    <string name="passkey_synced">同期済み</string>
+    <string name="passkey_remove">削除</string>
+    <string name="passkey_remove_title">%1$s を削除しますか？</string>
+    <string name="passkey_remove_body">メールのコードでサインインすることはできます。</string>
+    <string name="passkey_footer">メールのコードは常に使えるので、締め出されることはありません。</string>
+    <string name="passkey_err_none">このスマートフォンには Nekko Cloud のパスキーが保存されていません。代わりにメールのコードを使ってください。</string>
+    <string name="passkey_err_unsupported">このスマートフォンでは現在パスキーを作成できません。Google Play 開発者サービスが最新で、画面ロックが設定されているか確認してください。</string>
+    <string name="passkey_err_not_associated">このバージョンのアプリではまだパスキーを利用できません。代わりにメールのコードを使ってください。</string>
+    <string name="passkey_err_unreadable">そのパスキーを読み取れませんでした。もう一度お試しください。</string>
+    <string name="passkey_err_other">パスキーが機能しませんでした。もう一度試すか、メールのコードを使ってください。</string>
+</resources>

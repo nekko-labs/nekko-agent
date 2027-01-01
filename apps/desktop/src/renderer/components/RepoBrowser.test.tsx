@@ -8,7 +8,7 @@ vi.mock('../store.js', async (original) => {
 });
 import type { RemoteRepo } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
-import { RepoBrowser, RepoFolderStep, filterRepos, savedClone } from './RepoBrowser.js';
+import { RepoBrowser, RepoFolderStep, filterRepos, needsServerSearch, savedClone } from './RepoBrowser.js';
 
 const repo = (fullName: string, description = '', provider: RemoteRepo['provider'] = 'github'): RemoteRepo => ({
   provider, id: fullName, fullName, cloneUrl: `https://github.com/${fullName}.git`, webUrl: '', defaultBranch: 'main', private: false, description, updatedAt: '',
@@ -48,7 +48,16 @@ describe('repository browser (#2404)', () => {
       const out = renderToStaticMarkup(<RepoBrowser onPick={async () => {}} onConnect={() => {}} />);
       expect(out).toContain('aria-label="Search repositories"');
       expect(out).toContain('Loading repositories…');
+      // A spinner says the list is on its way.
+      expect(out).toMatch(/role="status"[^>]*><span class="chat-finder-spinner"/);
     } finally { useStore.setState({ settings: prev.settings }); }
+  });
+
+  it('asks the server again on typing only when GitLab is connected', () => {
+    // GitHub's list is one page filtered here; GitLab searches its own side.
+    expect(needsServerSearch('github', 'app')).toBe(false);
+    expect(needsServerSearch('github,gitlab', 'app')).toBe(true);
+    expect(needsServerSearch('gitlab', '  ')).toBe(false);
   });
 
   it('offers the suggested repositories folder, another folder, or cancel (#2561)', () => {

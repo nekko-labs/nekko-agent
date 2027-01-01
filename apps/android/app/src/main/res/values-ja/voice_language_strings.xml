@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voicechat_lang_from_text">テキストに合わせる</string>
+    <string name="voicechat_lang_same_video">動画と同じ</string>
+    <string name="voicechat_translate_to">翻訳先</string>
+    <string name="voicechat_video_speaks">動画の言語</string>
+    <string name="voicechat_detect">自動検出</string>
+    <string name="voicechat_runs_long">長すぎるとき</string>
+    <string name="voicechat_runs_ask">確認する</string>
+    <string name="voicechat_runs_speed">速くする</string>
+    <string name="voicechat_runs_trim">短くする</string>
+    <string name="voicechat_runs_over">はみ出してよい</string>
+    <string name="voicechat_voices_own_only">Kokoro の音声は英語のみなので、このコンピュータ自身の%1$s音声を表示しています。</string>
+    <string name="voicechat_voices_none">このコンピュータには%1$s音声がありません。Kokoro の音声は英語のみなので、システムの音声設定で%1$s音声を追加してください。</string>
+    <string name="voicechat_voices_no_english">このコンピュータには英語の音声がありません。</string>
+    <string name="voicechat_misfit_cut">%1$d行目（%2$s）は動画の終わりを過ぎるため、途中で切れます。</string>
+    <string name="voicechat_misfit_over">%1$d行目（%2$s）は枠を%3$s秒超えます。</string>
+    <string name="voicechat_fit_trim">短くする</string>
+    <string name="voicechat_fit_speed">速くする</string>
+    <string name="voicechat_fit_over">はみ出してよい</string>
+    <string name="voicechat_fit_trim_all">すべて短くする</string>
+    <string name="voicechat_fit_speed_all">すべて速くする</string>
+    <string name="voicechat_fit_over_all">すべてはみ出してよい</string>
+    <string name="voicechat_fit_working">ボイスオーバーを更新中…</string>
+    <string name="voicechat_voice_computers">このコンピュータの%1$s音声</string>
+</resources>

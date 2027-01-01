@@ -26,6 +26,8 @@ class MiscTest {
         // A CI runner alert's tap opens that computer's page.
         assertEquals(DeepLink.Computer("c1"), DeepLink.from("nekko-agent://computer/c1", "nekko-agent", "computer", listOf("c1")))
         assertEquals(null, DeepLink.from("nekko-agent://computer", "nekko-agent", "computer", emptyList()))
+        assertEquals(DeepLink.Automation("c1", "r1"), DeepLink.from("nekko-agent://automation/c1/r1", "nekko-agent", "automation", listOf("c1", "r1")))
+        assertEquals(null, DeepLink.from("nekko-agent://automation/c1", "nekko-agent", "automation", listOf("c1")))
         assertEquals(DeepLink.Chat("s1", alwaysAllow = "call_1"), DeepLink.from("nekko-agent://chat/s1?alwaysAllow=call_1", "nekko-agent", "chat", listOf("s1"), "call_1"))
         // An empty call id is a plain chat link.
         assertEquals(DeepLink.Chat("s1"), DeepLink.from("nekko-agent://chat/s1?alwaysAllow=", "nekko-agent", "chat", listOf("s1"), ""))
@@ -35,6 +37,18 @@ class MiscTest {
         // A Nekko Cloud browser sign-in coming back (#2835).
         assertEquals(DeepLink.CloudCallback("nekko-agent://cloud-callback?code=c1"), DeepLink.from("nekko-agent://cloud-callback?code=c1", "nekko-agent", "cloud-callback", emptyList()))
         assertNull(DeepLink.from("https://example.com", "https", "example.com", emptyList()))
+    }
+
+    @Test
+    fun `a Nekko Cloud share link opens in Library, and a malformed one is not understood`() {
+        val id = "AbCdEfGhIjKlMnOpQrSt_-"
+        val key = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+        val raw = "nekko-agent://library/shared?id=$id&k=$key"
+        assertEquals(DeepLink.Shared(com.nekko.protocol.SharedLink(id, key)), DeepLink.from(raw, "nekko-agent", "library", listOf("shared")))
+        assertNull(DeepLink.from("nekko-agent://library/shared?id=$id", "nekko-agent", "library", listOf("shared")))
+        assertNull(DeepLink.from("nekko-agent://library/shared?id=$id&k=${key}x", "nekko-agent", "library", listOf("shared")))
+        // Never mistaken for a pairing link, whatever its query holds.
+        assertNull(DeepLink.from("nekko-agent://library/shared?id=$id&k=$key&relay=wss://r", "nekko-agent", "library", listOf("shared"))?.takeIf { it is DeepLink.Pair })
     }
 
     @Test

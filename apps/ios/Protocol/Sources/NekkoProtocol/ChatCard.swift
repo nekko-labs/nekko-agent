@@ -115,7 +115,7 @@ public enum ChatCard {
     /// stopped on an error, or idle with a watch armed. A finished or archived
     /// chat has no context pressure left, so its card leaves the gauge off.
     public static func showsContext(_ s: SessionSummary, activity: Activity?) -> Bool {
-        !s.archived && (activity != nil || s.running || s.activeWatchCount > 0)
+        !s.archived && (activity != nil || s.running || s.watching > 0)
     }
 
     /// "4.5k" / "312k" / "1M": the desktop card's `compactTokens`.

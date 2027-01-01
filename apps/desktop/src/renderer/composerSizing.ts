@@ -49,12 +49,19 @@ export function observeWallComposer(panel: HTMLElement, preferred: number | null
     const rows = [...composer.querySelectorAll<HTMLElement>('*')].filter((row) =>
       row.parentElement && (row.parentElement === composer || row.parentElement.classList.contains('composer-editing-body') || row.parentElement.classList.contains('composer-editor-wrap')) &&
       row !== editor && !row.contains(editor) && getComputedStyle(row).position !== 'absolute');
+    // The drawer tucked under the card (the bottom row and the chat's details) is chrome too.
+    const sibling = composer.nextElementSibling as HTMLElement | null | undefined;
+    const drawer = sibling?.classList?.contains('composer-drawer') ? sibling : null;
+    if (drawer) rows.push(drawer);
     if (rows.length !== observed.length || rows.some((row, i) => row !== observed[i])) {
       observed.forEach((row) => ro?.unobserve(row));
       rows.forEach((row) => ro?.observe(row));
       observed = rows;
     }
-    const chrome = Math.max(0, composer.getBoundingClientRect().height - editor.getBoundingClientRect().height);
+    const box = composer.getBoundingClientRect();
+    // Only the part of the drawer below the card: its top is tucked behind the card's edge.
+    const below = drawer ? Math.max(0, drawer.getBoundingClientRect().bottom - box.bottom) : 0;
+    const chrome = Math.max(0, box.height + below - editor.getBoundingClientRect().height);
     const extras = [...composer.querySelectorAll<HTMLElement>('[data-composer-attachments], [data-composer-skill], .collapse-wrap')];
     const extra = extras.reduce((sum, row) => sum + row.getBoundingClientRect().height, 0);
     const viewport = Math.min(window.innerHeight, column?.clientHeight || window.innerHeight);

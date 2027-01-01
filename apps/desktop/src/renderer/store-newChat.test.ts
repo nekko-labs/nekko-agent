@@ -43,11 +43,52 @@ describe('new-chat first frame', () => {
   });
 });
 
-it('routes an unconfigured first agent to setup without creating an empty session', async () => {
-  window.nekko = { listProviders: vi.fn().mockResolvedValue([{ id: 'nekko-engine', kind: 'llamacpp', enabled: true }]), listModels: vi.fn().mockResolvedValue([]), createSession: vi.fn() } as unknown as typeof window.nekko;
+for (const inside of ['.composer', '.composer-drawer']) it(`lets go of the old message box (${inside}) before the new chat replaces it`, () => {
+  const blur = vi.fn();
+  class FakeElement { closest(selector: string) { return selector.split(',').map((s) => s.trim()).includes(inside) ? this : null; } blur() { blur(); } }
+  vi.stubGlobal('HTMLElement', FakeElement);
+  vi.stubGlobal('document', { activeElement: new FakeElement() });
+  try {
+    useStore.getState().showNewChat(created.id);
+    expect(blur).toHaveBeenCalledOnce();
+    expect(useStore.getState().activeSessionId).toBe(created.id);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('keeps an unchanged provider list, so nothing re-renders for it', async () => {
+  const providers = [{ id: 'p', kind: 'chatgpt', enabled: true }];
+  window.nekko = { listProviders: vi.fn().mockResolvedValue(structuredClone(providers)), listModels: vi.fn().mockResolvedValue([]) } as unknown as typeof window.nekko;
+  useStore.setState({ providers: providers as any, models: [{ id: 'm' }] as any });
+  await useStore.getState().refreshProviders();
+  expect(useStore.getState().providers).toBe(providers);
+  window.nekko.listProviders = vi.fn().mockResolvedValue([{ ...providers[0], enabled: false }]);
+  await useStore.getState().refreshProviders();
+  expect(useStore.getState().providers).not.toBe(providers);
+  expect(useStore.getState().providers[0].enabled).toBe(false);
+});
+
+it('opens at once on a known provider while the provider list is still loading', async () => {
+  const listProviders = vi.fn(() => new Promise(() => {}));
+  window.nekko = { listProviders, createSession: vi.fn().mockResolvedValue(created) } as unknown as typeof window.nekko;
+  useStore.setState({ providersLoaded: true, providers: [{ id: 'p', kind: 'chatgpt', enabled: true }] as any, activeSessionId: null });
   await useStore.getState().newChat();
-  expect(useStore.getState().view).toBe('models');
-  expect(window.nekko.createSession).not.toHaveBeenCalled();
+  expect(useStore.getState().activeSessionId).toBe(created.id);
+  expect(listProviders).toHaveBeenCalledOnce();
+});
+
+it.each(['empty', 'slow', 'failed'])('opens an editable chat while provider discovery is %s', async (catalog) => {
+  const noModel = { ...created, providerId: undefined, modelId: undefined };
+  const listProviders = vi.fn(async () => {
+    if (catalog === 'slow') return new Promise(() => {});
+    if (catalog === 'failed') throw new Error('Provider unavailable');
+    return [];
+  });
+  window.nekko = { listProviders, createSession: vi.fn().mockResolvedValue(noModel) } as unknown as typeof window.nekko;
+  await useStore.getState().newChat();
+  expect(useStore.getState().view).toBe('command');
+  expect(useStore.getState().activeSessionId).toBe(noModel.id);
+  expect(getCachedSession(noModel.id)).toBe(noModel);
+  expect(window.nekko.createSession).toHaveBeenCalledOnce();
 });
 
 it('opens a new chat on a connected provider when startup made the engine active', async () => {
@@ -114,5 +155,19 @@ it('creates an unconfigured media session without inventing a model id', async (
   expect(window.nekko.setSessionOptions).toHaveBeenCalledWith(created.id, expect.objectContaining({ chatType: 'image' }));
   const options = vi.mocked(window.nekko.setSessionOptions).mock.calls[0][1];
   expect(options.imageParams).not.toHaveProperty('modelId');
+  expect(useStore.getState().view).toBe('command');
+});
+
+it('connects every starred folder and repository, and never fails on a folder that is gone (#5848)', async () => {
+  const setSessionSupportingWorkspaces = vi.fn().mockResolvedValue({ ...created, workspaceId: 'a', supportingWorkspaceIds: ['repo'] });
+  const createSession = vi.fn(async (id?: string) => { if (id === 'gone') throw new Error('Workspace not found'); return created; });
+  window.nekko = { createSession, setSessionSupportingWorkspaces, listProviders: vi.fn().mockResolvedValue([]), listModels: vi.fn().mockResolvedValue([]) } as unknown as typeof window.nekko;
+  useStore.setState({ settingsLoaded: true, activeProjectId: 'gone', settings: { workspaces: [{ id: 'a' }, { id: 'repo' }], defaultWorkspaceIds: ['a', 'repo'] } as any });
+  await useStore.getState().newChat();
+  expect(createSession).toHaveBeenLastCalledWith('a');
+  expect(setSessionSupportingWorkspaces).toHaveBeenCalledWith(created.id, ['repo']);
+  useStore.setState({ settings: { workspaces: [] } as any });
+  await useStore.getState().newChat();
+  expect(createSession).toHaveBeenLastCalledWith(undefined);
   expect(useStore.getState().view).toBe('command');
 });

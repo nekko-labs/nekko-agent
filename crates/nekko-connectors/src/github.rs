@@ -376,8 +376,15 @@ fn can_ask(association: &str) -> bool {
 /// editing a request does not ask again, and arming skips the backlog because
 /// the cursor starts at the time the trigger was turned on. Bots are ignored,
 /// so the App's own replies never start a loop.
+///
+/// Only comments whose author is the GitHub account the token belongs to fire
+/// an event (decision 0168). The account identity is fetched once from
+/// `GET /user` and cached in `pollState.owner`; if it cannot be fetched no
+/// events fire (fail closed).
 async fn poll_mentions(http: &dyn Http, token: &str, settings: &Value, cursor: f64) -> Result<Value, String> {
     let repo = trigger_repo(settings, MENTION)?;
+
+    // 1. Fetch comments first so errors like 404 propagate before anything else.
     // Whole seconds: `since` is inclusive, so rounding down only re-reads a little.
     let since = js::iso_string((cursor / 1000.0).floor() * 1000.0).ok_or("Invalid time value")?;
     let url = format!(
@@ -393,6 +400,20 @@ async fn poll_mentions(http: &dyn Http, token: &str, settings: &Value, cursor: f
     // Every comment read moves the cursor on, requests or not, so a busy repo
     // never leaves the poll stuck on its first page.
     let next = page.iter().map(|c| date_ms(c.get("updated_at"))).filter(|t| !t.is_nan()).fold(cursor, f64::max);
+
+    // 2. Fetch and cache the connector's own GitHub identity (after the comments
+    //    listing, so comment-endpoint errors like 404 propagate before this call).
+    let owner = fetch_owner(http, token, settings).await;
+    let owner = match owner {
+        Some(o) => o,
+        // Cannot determine whose mentions to answer; advance cursor, fire nothing.
+        None => {
+            let next_state = settings.get("pollState").cloned().filter(|v| !v.is_null());
+            return Ok(result(Vec::new(), next, next_state));
+        }
+    };
+
+    // 3. Process each comment for @nekko-agent mentions.
     let mut events = Vec::new();
     for c in page.iter() {
         let created = date_ms(c.get("created_at"));
@@ -404,6 +425,10 @@ async fn poll_mentions(http: &dyn Http, token: &str, settings: &Value, cursor: f
         }
         let association = or_empty(c.get("author_association"));
         if !can_ask(&association) {
+            continue;
+        }
+        // Only fire for comments authored by this connector's own GitHub account.
+        if !is_own_comment(&owner, c) {
             continue;
         }
         let Some(req) = parse_mention(&or_empty(c.get("body"))) else { continue };
@@ -443,7 +468,52 @@ async fn poll_mentions(http: &dyn Http, token: &str, settings: &Value, cursor: f
             ("actor", author.filter(|a| a.as_str().is_some_and(|s| !s.is_empty()))),
         ]));
     }
-    Ok(result(events, next, None))
+    Ok(result(events, next, Some(json!({ "owner": owner }))))
+}
+
+/// Whether `comment` was authored by the account identified in `owner`.
+/// Matches by numeric id (stable) first, then by login (may change but is a
+/// strong hint when the id is unavailable). Unknown author never matches.
+fn is_own_comment(owner: &Value, comment: &Value) -> bool {
+    let owner_id = owner.get("id").and_then(Value::as_i64);
+    let comment_id = at(comment, &["user", "id"]).and_then(Value::as_i64);
+    if let (Some(oid), Some(cid)) = (owner_id, comment_id) {
+        return oid == cid;
+    }
+    // Fall back to login comparison.
+    let owner_login = owner.get("login").and_then(Value::as_str).unwrap_or("");
+    let comment_login = at(comment, &["user", "login"]).and_then(Value::as_str).unwrap_or("");
+    !owner_login.is_empty() && !comment_login.is_empty() && owner_login.eq_ignore_ascii_case(comment_login)
+}
+
+/// Fetch this token's GitHub identity, cached in `pollState.owner`.
+/// Returns `None` when the fetch fails so the caller can fail closed.
+async fn fetch_owner(http: &dyn Http, token: &str, settings: &Value) -> Option<Value> {
+    // The cached owner, while it belongs to this same token: reconnecting
+    // GitHub as another account must not keep answering the old one's mentions.
+    let tag = token_tag(token);
+    if let Some(o) = settings.pointer("/pollState/owner").filter(|v| v.is_object())
+        && o.get("tokenTag").and_then(Value::as_str) == Some(tag.as_str())
+    {
+        return Some(o.clone());
+    }
+    let res = http.send(get("https://api.github.com/user".into(), token)).await.ok()?;
+    if !res.ok() {
+        return None;
+    }
+    let data = js::parse_json(&res.body).ok()?;
+    let login = data.get("login").and_then(Value::as_str).filter(|s| !s.is_empty())?;
+    let id = data.get("id").cloned()?;
+    Some(json!({ "login": login, "id": id, "tokenTag": tag }))
+}
+
+/// A short, non-secret tag for a token, to tell when the connector's token
+/// changed. Not a hash anyone could reverse into the token.
+fn token_tag(token: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    token.hash(&mut h);
+    format!("{:08x}", h.finish() & 0xffff_ffff)
 }
 
 /// What a request on a PR needs to know about the PR itself: whether its head

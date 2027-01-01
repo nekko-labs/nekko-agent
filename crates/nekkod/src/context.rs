@@ -134,7 +134,7 @@ pub fn preview(
         if crate::hypergate::enabled(settings)
             && session.is_none_or(|s| crate::worktrees::execution_mode(s) != "sandbox")
         {
-            nekko_turn::plan::HYPERGATE_GITHUB.to_owned()
+            format!("{}\n\n{}", nekko_turn::plan::HYPERGATE_GITHUB, nekko_turn::plan::HYPERGATE_LOGINS)
         } else {
             String::new()
         },
@@ -151,7 +151,8 @@ pub fn preview(
     let kind = provider.and_then(|p| p.get("kind")).and_then(Value::as_str).unwrap_or_default();
     let window = preview_window(session, provider);
     let model_name = session.and_then(|s| s.get("modelId")).and_then(Value::as_str).unwrap_or_default();
-    let profile = crate::prompt_profile::resolve(settings, provider_id, kind, model_name, Some(window as f64));
+    let profile = crate::prompt_profile::resolve(settings, provider_id, kind, model_name, Some(window as f64))
+        .for_sandbox(session.is_some_and(|s| crate::worktrees::execution_mode(s) == "sandbox"));
     let system_text = nekko_context::build_system_prompt(&nekko_context::PromptContext {
         workspaces: &folders,
         system_instructions: Some(&system_instructions),
@@ -165,6 +166,7 @@ pub fn preview(
         context_block: "",
         platform,
         profile: profile.profile,
+        optimized: profile.optimized,
         ..Default::default()
     });
     let mut attached = strings(session.and_then(|s| s.get("attachedPaths")));
@@ -236,7 +238,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, 
             json!({ "small": text(nekko_context::PromptProfile::Small), "medium": text(nekko_context::PromptProfile::Medium), "large": text(nekko_context::PromptProfile::Large) }),
         );
     }
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(args.first().and_then(Value::as_str).unwrap_or_default());
     let sid = args.first().and_then(Value::as_str).unwrap_or_default().to_string();
     if channel == "context:setPrefs" {
         let prefs = args.get(1).cloned().unwrap_or(Value::Null);
@@ -253,18 +255,10 @@ pub async fn route(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, 
     if session.as_ref().is_some_and(|s| crate::worktrees::execution_mode(s) == "sandbox") {
         return Err(format!("{channel} is unsupported for sandbox sessions"));
     }
-    let settings = crate::settings::current(ctx).await;
-    let connected = settings
-        .get("connectors")
-        .and_then(Value::as_array)
-        .is_some_and(|cs| cs.iter().any(|c| nekko_js::truthy(c.get("connected")) && nekko_js::truthy(c.get("token"))));
-    let offline = session.as_ref().is_some_and(|s| nekko_js::truthy(s.get("offline")));
-    let connector = if session.is_none() || offline || !connected {
-        Vec::new()
-    } else {
-        crate::connectors::snippets(ctx, None, session.as_ref().unwrap_or(&Value::Null)).await
-    };
-    let data_dir: PathBuf = store.dir().parent().map(PathBuf::from).unwrap_or_default();
+    let settings = crate::settings::of_chat(ctx, &sid).await;
+    let connector = crate::connectors::chat_defaults(&settings, session.as_ref().unwrap_or(&Value::Null));
+    // The chat's profile's saved notes and skills, never another's.
+    let data_dir: PathBuf = ctx.profiles.stores_of(&sid).scope.dir().to_path_buf();
     tokio::task::spawn_blocking(move || {
         Ok(preview(&data_dir, session.as_ref(), &settings, &attached, &connector, crate::admission::platform()))
     })
@@ -315,7 +309,9 @@ mod tests {
         }
         let data = root_dir.join("data");
         let settings = nekko_settings::merge(&nekko_settings::defaults(), &fill(&fx["settings"])).unwrap();
-        let settings = Value::Object(settings);
+        // Frozen TS cases measured the explicit full text. Check the new default separately below.
+        let mut settings = Value::Object(settings);
+        settings["promptProfiles"]["auto"] = json!(false);
         let sessions: Vec<Value> = fx["sessions"].as_array().unwrap().iter().map(fill).collect();
         for (i, c) in fx["cases"].as_array().unwrap().iter().enumerate() {
             let session = c["session"].as_str().and_then(|id| sessions.iter().find(|s| s["id"] == id));
@@ -385,8 +381,16 @@ mod tests {
         assert_eq!(scoped.1, base.1);
         assert_eq!(item(&settings, "local", "m-v2", "unified"), base);
         assert_eq!(item(&settings, "other", "m", "unified"), base);
-        assert_eq!(item(&settings, "local", "m", "sandbox"), base);
-        assert_eq!(item(&settings, "cc", "m", "unified"), base);
+        let sandbox = item(&settings, "local", "m", "sandbox");
+        let external = item(&settings, "cc", "m", "unified");
+        assert_eq!(base.1["optimized"], true);
+        assert_eq!(sandbox.1["optimized"], false);
+        assert_eq!(external.1["optimized"], false);
+        settings["promptProfiles"]["auto"] = json!(false);
+        let full = item(&settings, "other", "m", "unified");
+        assert!(full.0 > base.0);
+        assert_eq!(sandbox.0, full.0);
+        assert_eq!(external.0, full.0);
     }
 
     #[test]

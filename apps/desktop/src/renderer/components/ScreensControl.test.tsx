@@ -32,7 +32,7 @@ describe('Screens dropdown', () => {
     expect(renderToStaticMarkup(<OpenNewAgentsSettings />)).toBe('');
     const options = renderToStaticMarkup(<OpenNewAgentsOptions state={state} onPlacement={() => {}} onSpacesMode={() => {}} />);
     expect(options).toContain('Prioritize main screen first');
-    expect(options).toMatch(/checked=""[^>]*\/><span><strong>Balanced/);
+    expect(options).toMatch(/aria-checked="true"[^>]*>(?:<span[^>]*>)+Balanced/);
   });
 
   it('reveals details for an already active secondary screen', () => {
@@ -94,7 +94,7 @@ describe('Screens dropdown', () => {
     expect(chosen.indexOf('Across screens')).toBeLessThan(chosen.indexOf('Balanced'));
     expect(chosen.indexOf('Balanced')).toBeLessThan(chosen.indexOf('On another desktop'));
     expect(chosen.indexOf('On another desktop')).toBeLessThan(chosen.indexOf('Switch me there'));
-    expect(chosen).toContain('class="screens-group"');
+    expect(chosen).toContain('data-spaces-group');
     // Not yet chosen (or no desktops), there is one group and no labels.
     expect(renderToStaticMarkup(<OpenNewAgentsOptions state={one} onPlacement={() => {}} onSpacesMode={() => {}} />)).not.toContain('Across screens');
     expect(renderToStaticMarkup(<OpenNewAgentsOptions state={state} onPlacement={() => {}} onSpacesMode={() => {}} />)).not.toContain('On another desktop');

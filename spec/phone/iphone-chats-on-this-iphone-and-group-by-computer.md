@@ -5,7 +5,7 @@ area: phone
 
 # iPhone: chats on this iPhone, where each chat runs, and group by computer (2026-11-04)
 
-`[implemented 2026-11-04, iPhone only: the providers, requests, streaming and chat store are tested in NekkoKit (Linux Swift container), the list's Group by → Computer in NekkoProtocol; the screens build on macOS CI and are driven by the live UI test testChatsOnTheComputerAndOnThisIPhoneInOneList with a fixture provider. Not yet tried against a real provider from a device. Android direct text cloud parity is tracked in #2414]` Decision: [0048](../../docs/decisions/0050-the-iphone-runs-chats-on-its-own-cloud-providers.md). Builds on [every computer at once](iphone-every-computer-at-once.md).
+`[implemented 2026-11-04, iPhone only: the providers, requests, streaming and chat store are tested in NekkoKit (Linux Swift container), the list's Group by → Computer in NekkoProtocol; the screens build on macOS CI and are driven by the live UI test testChatsOnTheComputerAndOnThisIPhoneInOneList with a fixture provider. Not yet tried against a real provider from a device. Android direct text cloud parity is tracked in #2414]` Decision: [0048](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0050-the-iphone-runs-chats-on-its-own-cloud-providers.md). Builds on [every computer at once](iphone-every-computer-at-once.md).
 
 ## User intent
 
@@ -39,7 +39,7 @@ Philip asked (2026-11-04):
 
 ## Privacy and security
 
-- A phone provider's key is sent only to that provider, over https (an `http://` address is refused), from an ephemeral URL session with no cache. It is never sent to a computer, the relay, Nekko Cloud, a log or a diagnostics report, and the phone still never holds a computer's key ([0016](../../docs/decisions/0016-a-phone-carries-a-sealed-provider-key-and-never-holds-one.md)).
+- A phone provider's key is sent only to that provider, over https (an `http://` address is refused), from an ephemeral URL session with no cache. It is never sent to a computer, the relay, Nekko Cloud, a log or a diagnostics report, and the phone still never holds a computer's key ([0016](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0016-a-phone-carries-a-sealed-provider-key-and-never-holds-one.md)).
 - The phone's chats are not synced and not sent to a computer.
 - Settings → Forget everything on this iPhone removes the phone's providers, keys and chats.
 

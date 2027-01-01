@@ -1,3 +1,4 @@
+import NekkoProtocol
 import SwiftUI
 
 /// Settings > Simple mode: per control, whether it shows in both modes when it
@@ -7,7 +8,7 @@ import SwiftUI
 struct SimpleModeSettingsView: View {
     @Environment(Prefs.self) private var prefs
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var previewExpert = false
     /// The control just touched, outlined in the preview for a moment.
     @State private var flash: String?
@@ -19,10 +20,27 @@ struct SimpleModeSettingsView: View {
                     .foregroundStyle(palette.inkSoft)
                 Picker("Preview", selection: $previewExpert) {
                     Text("Simple").tag(false)
-                    Text("Detailed").tag(true)
+                    Text("Advanced").tag(true)
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("simpleMode.preview")
+            }
+            // How much of a reply's work is open (spec chat/smart-working-steps), as on the desktop.
+            Section {
+                Picker("Working steps", selection: Binding(get: { prefs.workingSteps }, set: { prefs.workingSteps = $0 })) {
+                    ForEach(WorkingSteps.allCases, id: \.self) { s in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(Self.label(s)).foregroundStyle(palette.ink)
+                            Text(Self.detail(s)).font(.footnote).foregroundStyle(palette.inkSoft)
+                        }
+                        .tag(s)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                .accessibilityIdentifier("simpleMode.workingSteps")
+            } header: {
+                Text("Working steps").font(.subheadline.weight(.semibold)).foregroundStyle(palette.ink).textCase(nil)
             }
             ForEach(SimpleMode.areas, id: \.area) { group in
                 Section {
@@ -42,6 +60,23 @@ struct SimpleModeSettingsView: View {
         .appBackground()
         .navigationTitle("Simple mode")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// The desktop's words (`WORKING_STEPS`, packages/shared/src/working-steps.ts).
+    static func label(_ s: WorkingSteps) -> String {
+        switch s {
+        case .smart: String(localized: "Smart")
+        case .show: String(localized: "Always show")
+        case .fold: String(localized: "Always fold")
+        }
+    }
+
+    static func detail(_ s: WorkingSteps) -> String {
+        switch s {
+        case .smart: String(localized: "Show steps for coding requests. Fold them for other conversations.")
+        case .show: String(localized: "Every chat shows its steps.")
+        case .fold: String(localized: "Every chat folds its steps behind one summary line. Open it to see them.")
+        }
     }
 
     private func row(_ item: SimpleItem) -> some View {
@@ -241,7 +276,7 @@ private struct SimpleAreaPreview: View {
     private var summary: String {
         let on = items.filter { shown($0.id) }.map(\.label)
         let off = items.filter { !shown($0.id) }.map(\.label)
-        let mode = expert ? String(localized: "Detailed") : String(localized: "Simple")
+        let mode = expert ? String(localized: "Advanced") : String(localized: "Simple")
         return [String(localized: "Preview in \(mode)"),
                 on.isEmpty ? nil : String(localized: "Shown: \(on.joined(separator: ", "))"),
                 off.isEmpty ? nil : String(localized: "Hidden: \(off.joined(separator: ", "))")]

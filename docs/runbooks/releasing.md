@@ -1,6 +1,6 @@
 # Versions and releases
 
-Every build is `MAJOR.MINOR.BUILD` ([spec](../../spec/product/version-numbers.md), [decision 0055](../decisions/0055-versions-are-major-minor-and-a-per-platform-nightly-build.md)), fixed width `x.xx.xxxx` from the 0.10 line on ([decision 0080](../decisions/0080-versions-are-fixed-width-from-the-0.10-line.md)): MINOR 10-99, BUILD 1000-9999, the release at `.1000`. MAJOR.MINOR come from the newest release tag; BUILD is counted per platform by the nightlies. Do not bump a `package.json`, `Cargo.toml`, `project.yml` or `build.gradle.kts` version in a PR unless Philip asks: nothing reads them for a release, they are only what local and PR builds report (all 0.10.1004 since 2026-11-19, the then-latest release).
+Every build is `MAJOR.MINOR.BUILD` ([spec](../../spec/product/version-numbers.md), [decision 0055](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0055-versions-are-major-minor-and-a-per-platform-nightly-build.md)), fixed width `x.xx.xxxx` from the 0.10 line on ([decision 0080](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0080-versions-are-fixed-width-from-the-0.10-line.md)): MINOR 10-99, BUILD 1000-9999, the release at `.1000`. MAJOR.MINOR come from the newest release tag; BUILD is counted per platform by the nightlies. Do not bump a `package.json`, `Cargo.toml`, `project.yml` or `build.gradle.kts` version in a PR unless Philip asks: nothing reads them for a release, they are only what local and PR builds report (all 0.10.1004 since 2026-11-19, the then-latest release).
 
 ## Start a new MAJOR.MINOR (a release)
 
@@ -10,7 +10,7 @@ Only on Philip's say-so. First the line's What's new entry, since the app bundle
 gh workflow run whats-new-draft.yml -f line=0.10
 ```
 
-`node scripts/draft-whats-new.mjs --line 0.10 --write` does the same locally (with `GH_TOKEN` set) and adds the entry to `docs/hub/whats-new.json`. The site build fails until the intro and highlights are written.
+`node scripts/draft-whats-new.mjs --line 0.10 --write` does the same locally (with `GH_TOKEN` set) and adds the entry to `docs/hub/whats-new.json`. The site build fails until the intro and highlights are written. Give up to three headliners a `scene`: people on older versions see it acted out when Nekko asks them to update ([fields](../../spec/desktop/update-prompts.md#where-the-content-comes-from)).
 
 Then tag an up-to-date `main`:
 
@@ -26,9 +26,29 @@ The short form `v0.10` also works: `version-release.yml` adds `v0.10.1000` on th
 
 From the next night on, every platform counts from 1001: desktop 0.10.1001, iOS 0.10.1001 (build 101001), Android 0.10.1001 (versionCode 101001).
 
-## Release a desktop nightly
+## Highlight a performance upgrade
 
-A nightly desktop build that should go to users as it is: tag its commit with its own version. Find both from the counter tag:
+For a measured improvement, put the user-visible result in the PR title and a **Performance upgrades** table in its description. Include before and after values, the workload and platform, a link to the benchmark and any trade-offs. Label the PR `release:performance`. GitHub uses the title and label, not the description, to list it under **Performance upgrades** in [generated notes](../../.github/release.yml). Nightly and stable each include only the PRs in their own release range. This does not edit a published release or the app's separate What's new sheet.
+
+## The nightly and stable channels
+
+[Decision 0188](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0188-daily-desktop-releases.md). Both channels advance automatically:
+
+- `nightly-release.yml` (04:47 JST) tags each night with new commits `v<version>` and dispatches `release.yml -f channel=nightly`, which publishes a signed **prerelease**. Installs on the Nightly channel update to it.
+- `promote-stable.yml` (daily 10:00 JST) makes the newest complete nightly at least 24 hours old the latest release, without rebuilding. Stable, the default, updates to it. Monday's run also dispatches the npm-only Release and Docker workflows at the current stable tag, even if nothing was promoted. Manual promotion is desktop only.
+- Inspect https://nekkoagent.com/release.json after publication (five-minute CDN cache). Downloads use its stable version. [/whatsnew](https://nekkoagent.com/whatsnew) lists up to seven recent builds with notes and links from GitHub, separate from the hand-written line highlights.
+
+Promote a particular nightly now (a fix that should not wait a day):
+
+```sh
+gh workflow run promote-stable.yml -f tag=v0.11.1012
+```
+
+Re-run a night by hand with `gh workflow run nightly-release.yml`. It does nothing if `main`'s head is already released. A nightly whose build failed stays a draft release, and both channels ignore it. Delete the draft (never the tag) if it gets in the way.
+
+## Release a desktop nightly by hand
+
+An older nightly that predates the channels (no `v` tag yet) can still be released by tagging its commit with its own version. Find both from the counter tag:
 
 ```sh
 git fetch origin --tags
@@ -37,7 +57,7 @@ git tag -a v0.10.1004 -m v0.10.1004 nightly/desktop/v0.10.1004^{commit}
 git push origin v0.10.1004
 ```
 
-The next desktop nightly counts on above it (0.10.1005).
+A hand-pushed full tag releases straight to stable. The next desktop nightly counts on above it (0.10.1005).
 
 ## Check what the next nightly will be
 

@@ -31,7 +31,7 @@ Now each sub-agent is an ordinary child chat, made from what Claude Code prints:
 
 Old chats keep the `Agent` rows they were saved with.
 
-Decision: [0042](../../docs/decisions/0042-claude-code-sub-agents-are-child-chats.md).
+Decision: [0042](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0042-claude-code-sub-agents-are-child-chats.md).
 
 ## When a stopped sub-agent is woken again
 

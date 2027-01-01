@@ -14,7 +14,7 @@ ed25519-dalek = "2"
 futures-util.workspace = true
 nekko-net = { path = "../nekko-net" }
 raw-window-handle = "0.6"
-reqwest = { workspace = true, features = ["native-tls", "stream"] }
+reqwest = { workspace = true, features = ["stream"] }
 # Only the XDG portal on Linux (parented by X11 window id); no Wayland or GTK libraries to link.
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 opener = { version = "0.9", default-features = false }
@@ -28,10 +28,12 @@ yaml-rust2 = { version = "0.13", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # The microphone's privacy setting, read the way Electron reads it (Windows.Devices.Enumeration).
-windows = { version = "0.62", features = ["Devices_Enumeration", "Foundation"] }
+windows = { version = "0.62", features = ["Devices_Enumeration", "Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem"] }
+# `windows::core::implement` names it in what it generates.
+windows-core = "0.62"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 objc2 = "0.6"
 objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "AVCaptureDevice", "AVMediaFormat"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] }

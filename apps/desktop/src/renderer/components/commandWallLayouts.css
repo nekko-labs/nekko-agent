@@ -12,8 +12,9 @@
 .command-wall-stage { position: relative; min-height: 304px; }
 /* Windows stop one gap short of a composer docked below them. */
 .wall-column:has(> .wall-composer-row:last-child) > .command-wall-layout { padding-bottom: var(--pane-gap); }
-/* Keep in step with WALL_PUSH_MS and WALL_PUSH_EASE in wallMotion.ts. */
-.command-wall-layout { --wall-push-ms: 220ms; --wall-push-ease: cubic-bezier(.23, 1, .32, 1); }
+/* Keep in step with WALL_PUSH_MS and WALL_PUSH_EASE in wallMotion.ts. On the
+   whole board, so the panels beside the wall move on the same curve (#4928). */
+.wall-workspace, .command-wall-layout { --wall-push-ms: 220ms; --wall-push-ease: cubic-bezier(.23, 1, .32, 1); }
 /* A closing window's last picture folds away here, under the live windows. */
 .command-wall-leaving { position: absolute; inset: 0; pointer-events: none; }
 .command-wall-leaving > .command-wall-window { transition: none; }
@@ -192,8 +193,6 @@ body:has(.wall-drag-shield) { user-select: none; }
 .command-wall-deck-scroll { position:absolute; left:0; right:0; height:20px; overflow-x:auto; overflow-y:hidden; }
 .command-wall-deck-scroll:focus-visible { outline:2px solid var(--accent); }
 
-.command-wall-notice { position:sticky; top:0; z-index:30; padding:8px 12px; background:var(--surface); border:1px solid var(--line); border-radius:10px; font-size: var(--text-xs); }
-.command-wall-notice button { margin-left:12px; color:var(--accent); }
 .numbered-chat-icon { position: relative; display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; flex-shrink: 0; color: var(--ink-faint); }
 .numbered-chat-icon > span { position: absolute; top: 5px; left: 5px; right: 4px; text-align: center; font-size: var(--text-2xs); font-weight: 700; line-height: 13px; color: var(--ink); }
 [data-wall-selected] .numbered-chat-icon, [aria-pressed="true"] .numbered-chat-icon { color: var(--accent); }
@@ -281,6 +280,11 @@ body.wall-resizing .command-wall-content[data-focus-chat] .command-wall-primary,
 .hover-tip[data-instant] { animation: none; }
 /* A rich tip (a PR or issue): a little more room, still one surface. */
 .hover-tip.hover-tip-rich { padding: 10px 12px; border-radius: 12px; white-space: normal; max-width: min(340px, calc(100vw - 16px)); }
+/* A reply's measurements on hover: one row each, an icon leading, 8px between rows. */
+.turn-stats-detail { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+.turn-stats-detail > li { display: grid; grid-template-columns: 14px 1fr; column-gap: 8px; align-items: start; line-height: 1.4; }
+.turn-stats-detail__icon { width: 14px; height: 14px; margin-top: 1px; color: var(--ink-faint); }
+.turn-stats-detail ul { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 0; padding: 0; list-style: none; color: var(--ink-soft); }
 /* A tip with a control in it (the project avatar's) takes the pointer. */
 .hover-tip[data-interactive] { pointer-events: auto; }
 /* Collapsed: the controls hold the panel's corner so the way back is where it was.
@@ -298,11 +302,6 @@ body.wall-resizing .command-wall-content[data-focus-chat] .command-wall-primary,
   .hover-tip { --tip-dx: 0px; --tip-dy: 0px; }
   @keyframes hover-tip-in { from { opacity: 0; } }
 }
-/* The window-type switcher under the panel's header: one segment per kind of
-   window (Agents, Terminals, Photos and videos, Browsers, Files), sharing the
-   panel's width. */
-.agent-panel-shows { display: flex; width: 100%; }
-.agent-panel-shows.slide-toggle-icons button { flex: 1 1 0; width: auto; min-width: 0; }
 /* A closed group hides its cards completely: no card stays clickable under the header. */
 [data-agent-panel] .collapse-wrap.collapsed { visibility: hidden; pointer-events: none; }
 [data-agent-panel] .collapse-wrap.collapsed > div { padding-block: 0; }
@@ -357,6 +356,37 @@ body.wall-resizing .command-wall-content[data-focus-chat] .command-wall-primary,
   @starting-style { .wall-agents-presence[data-panel-open='true'] { transform: none; } }
 }
 @media (prefers-reduced-motion: reduce) { .wall-agents-presence { transition: none; transform: none; } }
+
+/* A side window taking the screen or giving it back (#4928): CommandCenterView
+   sets [data-takeover] for one push. The panels move on transforms only and
+   the wall takes its new size in one frame; their width and flex-basis
+   transitions laid the agent's window out again on every frame of the slide.
+   A leaving panel steps out of the layout and slides away over the wall; a
+   returning one takes its room at once and slides into it. Clipped to the
+   board, so nothing slides over the app's own rail. */
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .wall-workspace[data-takeover], .wall-workspace[data-takeover] > .wall-agent-workspace { position: relative; overflow: clip; }
+  .wall-workspace[data-takeover] .wall-agents-presence { transition: transform 220ms var(--wall-push-ease); }
+  .wall-workspace[data-takeover] .wall-agents-presence[data-panel-open='false'] { position: absolute; z-index: 6; inset-block: 0; left: 0; width: max-content; margin-inline-end: 0; }
+  .wall-workspace[data-takeover] .agent-panel-collapsed, .wall-workspace[data-takeover] .monitors-dock-collapsed { transition: opacity 220ms ease-out; }
+  .wall-workspace[data-takeover] .monitors-dock { transition: transform 220ms var(--wall-push-ease); }
+  .wall-workspace[data-takeover] .monitors-dock[data-panel-open='false'] { position: absolute; z-index: 6; margin: 0; }
+  .wall-workspace[data-takeover] .monitors-dock[data-panel-open='false']:is([data-dock-side='left'], [data-dock-side='right']) { inset-block: 0; }
+  .wall-workspace[data-takeover] .monitors-dock[data-panel-open='false'][data-dock-side='right'] { right: 0; }
+  .wall-workspace[data-takeover] .monitors-dock[data-panel-open='false'][data-dock-side='left'] { left: 0; }
+  .wall-workspace[data-takeover] .monitors-dock[data-panel-open='false']:is([data-dock-side='top'], [data-dock-side='bottom']) { inset-inline: 0; height: auto; }
+  .wall-workspace[data-takeover] .monitors-dock[data-panel-open='false'][data-dock-side='top'] { top: 0; }
+  .wall-workspace[data-takeover] .monitors-dock[data-panel-open='false'][data-dock-side='bottom'] { bottom: 0; }
+  /* The side column beside the agent in front takes its room at once and slides in. */
+  .wall-workspace[data-takeover] .command-wall-content[data-focus-chat] .command-wall-primary { transition: none; }
+  .wall-workspace[data-takeover] .command-wall-content[data-focus-chat] .command-wall-companions { transition: transform 220ms var(--wall-push-ease), opacity 160ms ease-out; }
+  @starting-style {
+    .wall-workspace[data-takeover] .command-wall-content[data-focus-chat][data-companions-visible] .command-wall-companions { transform: translateX(32px); opacity: 0; }
+  }
+  /* A page in the side window (a design, the browser) is drawn once the push
+     has ended: rastered mid-slide at its full size, it held a frame for 60 ms+. */
+  .wall-workspace[data-takeover] .command-wall-companion-body :is(iframe, webview) { visibility: hidden; }
+}
 
 /* Give sections breathing room without changing card density or drop padding.
    The rule lives in the gap, not on the rounded group/drop-target surface. */
@@ -537,3 +567,30 @@ body.wall-resizing .command-wall-content[data-focus-chat] .command-wall-primary,
 .wall-zone-new-chat__box[aria-busy] { cursor: progress; }
 .wall-zone-new-chat__where { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--ink-faint); font-size: var(--text-2xs); }
 @media (prefers-reduced-motion: reduce) { .wall-zone-new-chat__box { transition: none; } }
+
+/* Open chats as tabs (#4957): a strip above the one chat that fills the page. */
+.chat-tabs { display: flex; flex: none; align-items: center; gap: var(--q-inline); padding: 0 var(--q-inline) var(--q-inline); overflow-x: auto; scrollbar-width: none; }
+.chat-tabs::-webkit-scrollbar { display: none; }
+.chat-tab { position: relative; display: flex; flex: 0 1 220px; min-width: 96px; align-items: center; border-radius: 8px; transition: background var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out); }
+.chat-tab:has([aria-selected='true']) { background: var(--q-wash-strong); }
+.chat-tab[data-over]::before { content: ''; position: absolute; left: -5px; top: 4px; bottom: 4px; width: 2px; border-radius: 1px; background: var(--accent); }
+.chat-tab__label { display: flex; min-width: 0; flex: 1; align-items: center; gap: var(--q-inline); padding: 4px 0 4px var(--q-inline); border-radius: 8px; font-size: 12px; font-weight: 500; color: var(--ink-soft); text-align: left; transition: color var(--dur-fast) var(--ease-out); }
+.chat-tab__label[aria-selected='true'] { color: var(--ink); }
+.chat-tab__label:focus-visible, .chat-tab__close:focus-visible, .chat-tabs__new:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.chat-tab__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-tab__close { display: grid; flex: none; place-items: center; width: 20px; height: 20px; margin: 0 4px; border-radius: 6px; color: var(--ink-faint); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.chat-tab:has([aria-selected='true']) .chat-tab__close, .chat-tab__close:focus-visible { opacity: 1; }
+@media (hover: hover) {
+  .chat-tab:hover { background: var(--q-wash); }
+  .chat-tab:has([aria-selected='true']):hover { background: var(--q-wash-strong); }
+  .chat-tab:hover .chat-tab__close { opacity: 1; }
+  .chat-tab__close:hover, .chat-tabs__new:hover { color: var(--ink); }
+}
+@media (hover: none) { .chat-tab__close { opacity: 1; } }
+.chat-tabs__new { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--ink-soft); transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out); }
+@media (hover: hover) { .chat-tabs__new:hover { background: var(--q-wash); } }
+@media (prefers-reduced-motion: reduce) { .chat-tab, .chat-tab__label, .chat-tab__close, .chat-tabs__new { transition: none; } }
+
+/* Keep the model card beside the hovered row, even in a narrow picker. */
+.hover-tip.hover-tip-details:has([data-model-details]) { width: min(320px, calc(100vw - 16px)); }
+.hover-tip-content:has([data-model-details]) { padding: 8px; border: 0; background: transparent; }

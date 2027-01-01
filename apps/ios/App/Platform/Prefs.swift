@@ -4,14 +4,27 @@ import NekkoProtocol
 import Observation
 
 enum PlanDisplay: String, CaseIterable, Identifiable {
-    case full, balanced, one, hidden
+    case full, balanced, hidden
     var id: Self { self }
     var label: String {
         switch self {
-        case .full: String(localized: "Show full plan")
-        case .balanced: String(localized: "Balanced · 3 rows (default)")
-        case .one: String(localized: "Show 1 row")
+        case .full: String(localized: "Unfolded")
+        case .balanced: String(localized: "Folded (default)")
         case .hidden: String(localized: "Hide entirely")
+        }
+    }
+}
+
+/// Settings → Accessibility → Reduce motion. `system` follows the iPhone's own
+/// Reduce Motion; `always` keeps Nekko still even when it is off. There is no
+/// "never": the app does not undo an iPhone that asked for less motion.
+enum ReduceMotionChoice: String, CaseIterable, Identifiable {
+    case system, always
+    var id: Self { self }
+    var label: String {
+        switch self {
+        case .system: String(localized: "Match iPhone")
+        case .always: String(localized: "Always")
         }
     }
 }
@@ -33,6 +46,7 @@ final class Prefs {
 
     /// `matchComputer` or a desktop preset id (`system` follows this iPhone).
     var planDisplay: PlanDisplay { didSet { d.set(planDisplay.rawValue, forKey: "planDisplay") } }
+    var reduceMotion: ReduceMotionChoice { didSet { d.set(reduceMotion.rawValue, forKey: "reduceMotion") } }
     var theme: String { didSet { d.set(theme, forKey: "theme") } }
     /// Face ID / passcode on every open and every return. On by default.
     var appLock: Bool { didSet { d.set(appLock, forKey: "appLock") } }
@@ -57,8 +71,9 @@ final class Prefs {
     var dictationOnComputer: Bool { didSet { d.set(dictationOnComputer, forKey: "dictationOnComputer") } }
     /// Dictation: hold the microphone to talk and let go to stop (IO-28), instead of tap to start and tap to stop.
     var dictationHold: Bool { didSet { d.set(dictationHold, forKey: "dictationHold") } }
-    /// The first-open video for always-on dictation was closed, any way (IO-28); the mic's first tap shows it until then.
-    var voiceIntroSeen: Bool { didSet { d.set(voiceIntroSeen, forKey: "voiceIntroSeen") } }
+    /// The first-use sheet for voice was closed, any way; a mic's first tap opens it until then.
+    /// Its own key: people who saw the video that came before it get the sheet once.
+    var voiceIntroSeen: Bool { didSet { d.set(voiceIntroSeen, forKey: "voiceSheetSeen") } }
     /// "Send your first prompt" was closed, any way; it opens once over the first ever new chat until then.
     var firstPromptIntroSeen: Bool { didSet { d.set(firstPromptIntroSeen, forKey: "firstPromptIntroSeen") } }
     /// A first message was seen sent, so New chat's connect checklist gives way to the note for good (#2921).
@@ -83,6 +98,8 @@ final class Prefs {
     /// Settings > Simple mode: per control, Show, Expert only or Hide, where it
     /// differs from the default. Saved as JSON on this device only.
     var simpleChoices: [String: SimpleVisibility] { didSet { d.set(SimpleMode.encode(simpleChoices), forKey: "simpleChoices") } }
+    /// Settings > Working steps: Smart (the default), Always show or Always fold, as on the desktop. This device only.
+    var workingSteps: WorkingSteps { didSet { d.set(workingSteps.rawValue, forKey: "workingSteps") } }
     /// Where the floating pill sits: across the top (the default) or wherever it was
     /// dragged, or docked at a side. Saved on this device only.
     var pillPlacement: PillPlacement { didSet { d.set(pillPlacement.encoded, forKey: "pillPlacement") } }
@@ -91,6 +108,7 @@ final class Prefs {
     /// Per computer, the last model chosen for a new chat: `providerId::modelId`.
     var lastModel: [String: String] { didSet { d.set(lastModel, forKey: "lastModel") } }
     /// Per computer, concrete last-used choices, never a recommendation marker.
+    var modelEfforts: [String: [String: String]] { didSet { d.set(modelEfforts, forKey: "modelEfforts") } }
     var lastEffort: [String: String] { didSet { d.set(lastEffort, forKey: "lastEffort") } }
     var lastTools: [String: String] { didSet { d.set(lastTools, forKey: "lastTools") } }
     /// Per computer, the last folder selected for a new chat. No entry means No folder.
@@ -118,6 +136,7 @@ final class Prefs {
     init(defaults: UserDefaults = .standard) {
         d = defaults
         planDisplay = defaults.string(forKey: "planDisplay").flatMap(PlanDisplay.init(rawValue:)) ?? .balanced
+        reduceMotion = defaults.string(forKey: "reduceMotion").flatMap(ReduceMotionChoice.init(rawValue:)) ?? .system
         // bool(forKey:) also reads `-key YES|NO` launch arguments (UI tests).
         func flag(_ k: String, _ fallback: Bool) -> Bool { defaults.object(forKey: k) == nil ? fallback : defaults.bool(forKey: k) }
         theme = d.string(forKey: "theme").flatMap { $0 == Self.matchComputer || ThemePreset.find($0) != nil ? $0 : nil } ?? Self.matchComputer
@@ -143,7 +162,7 @@ final class Prefs {
         chatsFilter = d.string(forKey: "chatsFilter")
         dictationOnComputer = flag("dictationOnComputer", true)
         dictationHold = flag("dictationHold", false)
-        voiceIntroSeen = flag("voiceIntroSeen", false)
+        voiceIntroSeen = flag("voiceSheetSeen", false)
         // UI test runs start with it seen, so it never covers a test's new chat; a test opts in with `-firstPromptIntroSeen NO`.
         firstPromptIntroSeen = flag("firstPromptIntroSeen", ProcessInfo.processInfo.arguments.contains("-uiTestReset"))
         firstMessageSent = flag("firstMessageSent", false)
@@ -159,9 +178,11 @@ final class Prefs {
         onboarded = flag("onboarded", false)
         expertMode = flag("expertMode", false)
         simpleChoices = SimpleMode.parse(d.string(forKey: "simpleChoices"))
+        workingSteps = WorkingSteps.parse(d.string(forKey: "workingSteps"))
         pillPlacement = PillPlacement.parse(d.string(forKey: "pillPlacement"))
         longChatDismissed = d.stringArray(forKey: "longChatDismissed") ?? []
         lastModel = d.dictionary(forKey: "lastModel") as? [String: String] ?? [:]
+        modelEfforts = d.dictionary(forKey: "modelEfforts") as? [String: [String: String]] ?? [:]
         lastEffort = d.dictionary(forKey: "lastEffort") as? [String: String] ?? [:]
         lastTools = d.dictionary(forKey: "lastTools") as? [String: String] ?? [:]
         lastFolder = d.dictionary(forKey: "lastFolder") as? [String: String] ?? [:]
@@ -206,7 +227,9 @@ final class Prefs {
     }
 
     func newChatEffort(computer: String?, model: String, settings: PcSettings) -> Effort {
-        Effort.effective(computer.flatMap { lastEffort[$0] }.flatMap(Effort.init(rawValue:)) ?? settings.effort, for: model)
+        let saved = computer.flatMap { modelEfforts[$0]?[model] }.flatMap(Effort.init(rawValue:))
+        let legacy = computer.flatMap { lastEffort[$0] }.flatMap(Effort.init(rawValue:))
+        return Effort.effective(saved ?? legacy ?? settings.effort, for: model)
     }
 
     func newChatTools(computer: String?, settings: PcSettings) -> PcSettings.ChatMode {

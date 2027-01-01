@@ -20,7 +20,7 @@ Supersedes the bounded-texture paragraph of [Quiet empty-agent decoration](../br
 
 ## Loading skeletons
 
-`[Revised 2026-12-04: hairline outlines that type in replace the pixel dissolve.]` User intent: the pixel dissolve read as static noise fighting the text it stood in for. Philip picked option "7 + 8d" from [the options canvas](../../nekko-designs/skeleton-loaders-design-v2.html): outlines that type in, each lighting up in the accent as it starts. The earlier page-level cover on rail-view switches is still gone: each view mounts directly, and any panel still waiting for its data shows its own skeleton where that data will go.
+`[Revised 2026-12-04: hairline outlines that type in replace the pixel dissolve.]` User intent: the pixel dissolve read as static noise fighting the text it stood in for. Philip picked option "7 + 8d" from [the options canvas](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/skeleton-loaders-design-v2.html): outlines that type in, each lighting up in the accent as it starts. The earlier page-level cover on rail-view switches is still gone: each view mounts directly, and any panel still waiting for its data shows its own skeleton where that data will go.
 
 - Every loading placeholder is a 1px outline in the shape of what is loading (the bubbles and lines of a chat, rows of a list, lines of a file), in the ink colour at 14%, so it is faint on every theme.
 - Each piece types in left to right, flashes the theme accent as it starts, settles back to the hairline, holds, then clears and goes again on a 3.2s cycle. The pieces of one skeleton start 120ms apart in reading order, so a chat types in question, then reply, then the next exchange.

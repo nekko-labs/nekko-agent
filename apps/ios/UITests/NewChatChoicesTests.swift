@@ -3,59 +3,133 @@ import XCTest
 /// No paired computer, network or user data: the real New chat with a seeded draft.
 @MainActor
 final class NewChatChoicesTests: XCTestCase {
-    /// Overlaid unchanged on base and head by native-mode-evidence.yml. Select by wire ID, never renamed text.
     func testPermissionChoiceEvidence() {
         let app = launch()
-        let picker = app.buttons["newChat.tools"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        let chip = app.buttons["newChat.configurations"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 10))
         attach(app, "permission-new-chat")
+        app.openNewChatConfigurations()
+        app.buttons["configurations.detail.simple"].tap()
         for raw in ["ask", "guardrails", "yolo"] {
-            picker.tap()
-            for choice in ["ask", "guardrails", "yolo"] {
-                XCTAssertTrue(app.buttons["tools.\(choice)"].waitForExistence(timeout: 3))
-            }
-            attach(app, "permission-choices-\(raw)")
-            app.buttons["tools.\(raw)"].tap()
-            // The same harness runs on cdd7340d4, which has no warning sheet.
-            let confirm = app.buttons["yoloWarning.confirm"]
-            if raw == "yolo", confirm.waitForExistence(timeout: 5) {
+            app.buttons["configurations.approvals.\(raw)"].tap()
+            if raw == "yolo" {
+                let confirm = app.buttons["yoloWarning.confirm"]
+                XCTAssertTrue(confirm.waitForExistence(timeout: 5))
                 attach(app, "permission-no-restrictions-warning")
                 confirm.tap()
                 expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: confirm)
                 waitForExpectations(timeout: 5)
             }
-            XCTAssertFalse((picker.value as? String ?? "").isEmpty)
+            XCTAssertTrue(app.buttons["configurations.approvals.\(raw)"].isSelected)
             attach(app, "permission-selected-\(raw)")
         }
+        app.buttons["Done"].tap()
+        XCTAssertEqual(chip.value as? String, "No restrictions")
+    }
+
+    func testMessageActionsAboveWorkspaceSettings() {
+        let app = launch()
+        let add = app.buttons["newChat.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        for id in ["newChat.mode", "composer.voiceConversation", "newChat.start"] {
+            let control = app.buttons[id]
+            XCTAssertTrue(control.exists, id)
+            XCTAssertEqual(control.frame.midY, add.frame.midY, accuracy: 1, id)
+        }
+        // The shelf under the box: Configurations, the model and the context count. Nothing else (#5567).
+        let configurations = app.buttons["newChat.configurations"]
+        XCTAssertGreaterThanOrEqual(configurations.frame.minY, add.frame.maxY - 1)
+        for id in ["newChat.model", "chat.context"] { XCTAssertEqual(app.buttons[id].frame.midY, configurations.frame.midY, accuracy: 1, id) }
+        for id in ["newChat.computer", "newChat.folder"] { XCTAssertFalse(app.buttons[id].exists, id) }
+        app.openNewChatConfigurations()
+        app.buttons["configurations.detail.simple"].tap()
+        let folders = app.buttons["configurations.folders"]
+        XCTAssertTrue(folders.waitForExistence(timeout: 5))
+        attach(app, "new-chat-configurations")
+        XCTAssertLessThan(app.buttons["newChat.computer"].frame.minY, folders.frame.minY)
+        folders.tap()
+        XCTAssertTrue(app.buttons["folders.add"].waitForExistence(timeout: 3))
+    }
+
+    /// The chip fills in without the picker, says how much of the limit is spent, and the picker spells it out (#5568, #5571, #5572).
+    func testUsageLimitsOnTheChipAndInThePicker() {
+        for (theme, spent) in [("dark", "42"), ("light", "83"), ("dark", "100")] {
+            let app = launch(["-uiTestLimits", spent], theme: theme)
+            let model = app.buttons["newChat.model"]
+            XCTAssertTrue(model.waitForExistence(timeout: 10))
+            XCTAssertEqual(model.value as? String, "Computer default, Session limit \(spent)% used")
+            attach(app, "usage-chip-\(spent)")
+            model.tap()
+            let limits = app.descendants(matching: .any)["modelPicker.limits"].firstMatch
+            XCTAssertTrue(limits.waitForExistence(timeout: 5))
+            XCTAssertGreaterThan(limits.frame.minY, app.descendants(matching: .any)["modelEffort.slider"].firstMatch.frame.maxY, "under effort")
+            attach(app, "usage-picker-\(spent)")
+            app.terminate()
+        }
+    }
+
+    /// Shots come before the assertions, so the base revision still yields its "before" pictures.
+    /// Just above the middle since 2026-12-24 (Philip's screenshot): the prompt line near 45% of the page.
+    func testComposerRestsJustAboveTheMiddle() {
+        let app = launch()
+        let prompt = app.textViews["newChat.prompt"]
+        let add = app.buttons["newChat.add"]
+        let model = app.buttons["newChat.model"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 10))
+        attach(app, "iphone-new-chat-position")
+        let page = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(prompt.frame.midY, page.minY + page.height * 0.38)
+        XCTAssertLessThan(prompt.frame.midY, page.minY + page.height * 0.53)
+        XCTAssertLessThan(model.frame.maxY, page.minY + page.height * 0.7)
+
+        add.tap()
+        let photos = app.buttons["newChat.photos"]
+        XCTAssertTrue(photos.waitForExistence(timeout: 5))
+        attach(app, "iphone-new-chat-position-add")
+        XCTAssertLessThan(photos.frame.maxY, add.frame.minY)
+        photos.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 0, dy: -200)).tap()
+        XCTAssertTrue(photos.waitForNonExistence(timeout: 5))
+
+        prompt.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        attach(app, "iphone-new-chat-position-keyboard")
+        XCTAssertLessThanOrEqual(model.frame.maxY, keyboard.frame.minY)
+        prompt.typeText(Array(repeating: "A long draft keeps its place on the page.", count: 14).joined(separator: " "))
+        attach(app, "iphone-new-chat-position-long-draft")
+        XCTAssertTrue(prompt.isHittable)
     }
 
     func testConcreteChoicesAndIndependentRecommendations() {
         let app = launch()
-        let effort = app.buttons["newChat.effort"]
+        // The effort rides on the model chip (#5122): its value is the level, and the model sheet holds the slider.
+        let effort = app.buttons["newChat.model"]
         XCTAssertTrue(effort.waitForExistence(timeout: 10))
-        // Label "Effort", value the level: the word can shrink to its gauge on a narrow phone.
-        XCTAssertEqual(effort.value as? String, "Medium")
+        // Nothing chosen yet: the computer's default, with the model's own recommendation in the sheet.
+        XCTAssertEqual(effort.value as? String, "Computer default")
         attach(app, "iphone-new-chat-after")
         effort.tap()
+        let recommended = app.staticTexts["Medium (Recommended)"]
+        XCTAssertTrue(recommended.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Computer default"].exists)
-        XCTAssertTrue(app.buttons["Medium (Recommended)"].waitForExistence(timeout: 3))
         attach(app, "iphone-effort-after")
-        option("Low", in: app).tap()
+        let slider = app.descendants(matching: .any)["modelEffort.slider"].firstMatch
+        XCTAssertTrue(slider.isHittable)
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(
+            forDuration: 0.15, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)))
+        XCTAssertEqual(slider.value as? String, "Low")
+        XCTAssertTrue(recommended.exists, "Saving Low must not move Recommended or dismiss the slider")
+        app.buttons["Done"].tap()
         XCTAssertEqual(effort.value as? String, "Low")
-        effort.tap()
-        XCTAssertTrue(app.buttons["Medium (Recommended)"].exists, "Saving Low must not move Recommended")
-        option("Low", in: app).tap()
-        app.buttons["newChat.tools"].tap()
-        XCTAssertFalse(app.buttons["Computer default"].exists)
+        app.openNewChatConfigurations()
+        app.buttons["configurations.detail.simple"].tap()
         attach(app, "iphone-tools-after")
-        app.buttons["tools.yolo"].tap()
+        app.buttons["configurations.approvals.yolo"].tap()
         // Turning No restrictions on warns first (decision 0054).
         XCTAssertTrue(app.buttons["yoloWarning.confirm"].waitForExistence(timeout: 5))
         app.buttons["yoloWarning.confirm"].tap()
-        XCTAssertEqual(app.buttons["newChat.tools"].value as? String, "No restrictions")
-        app.buttons["newChat.tools"].tap()
-        XCTAssertTrue(app.buttons["tools.guardrails"].exists)
-        app.buttons["tools.yolo"].tap()
+        app.buttons["Done"].tap()
+        XCTAssertEqual(app.buttons["newChat.configurations"].value as? String, "No restrictions")
     }
 
     func testMascotLaughRestartsAndReturnsToIdle() { checkLaugh(reduced: false) }
@@ -78,8 +152,9 @@ final class NewChatChoicesTests: XCTestCase {
     /// The same fixture and assertions are overlaid on the unchanged base for evidence.
     func testAutomaticRoutingAndManualOverride() {
         let app = launch(["-uiTestAutomatic"])
+        XCTAssertTrue(app.staticTexts["newChat.auto"].waitForExistence(timeout: 10))
+        app.openNewChatConfigurations()
         let computer = app.buttons["newChat.computer"]
-        XCTAssertTrue(computer.waitForExistence(timeout: 10))
         if ProcessInfo.processInfo.environment["NEKKO_AUTOMATIC_BASELINE"] != "1" {
             let picked = NSPredicate(format: "label CONTAINS %@", "Auto · Studio Mac")
             expectation(for: picked, evaluatedWith: computer)
@@ -111,8 +186,9 @@ final class NewChatChoicesTests: XCTestCase {
 
     func testAutomaticAllBusyFallback() {
         let app = launch(["-uiTestAutomatic", "-uiTestAllBusy"])
+        XCTAssertTrue(app.staticTexts["newChat.auto"].waitForExistence(timeout: 10))
+        app.openNewChatConfigurations()
         let computer = app.buttons["newChat.computer"]
-        XCTAssertTrue(computer.waitForExistence(timeout: 10))
         if ProcessInfo.processInfo.environment["NEKKO_AUTOMATIC_BASELINE"] != "1" {
             let line = app.staticTexts["newChat.auto"]
             let fallback = NSPredicate(format: "label CONTAINS %@", "Every computer is busy")
@@ -140,10 +216,10 @@ final class NewChatChoicesTests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label == %@ AND NOT identifier BEGINSWITH %@", title, "newChat.")).firstMatch
     }
 
-    private func launch(_ extra: [String] = []) -> XCUIApplication {
+    private func launch(_ extra: [String] = [], theme: String = "computer") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES",
-                               "-theme", "computer", "-AppleLanguages", "(en)", "-uiTestNewChat", "-expertMode", "YES",
+                               "-theme", theme, "-AppleLanguages", "(en)", "-uiTestNewChat", "-expertMode", "YES",
                                "-skipYoloWarning", "NO"] + extra
         app.launch()
         return app
@@ -154,5 +230,15 @@ final class NewChatChoicesTests: XCTestCase {
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
+    }
+}
+
+extension XCUIApplication {
+    /// New chat's Configurations sheet, which holds the computer and the folder.
+    func openNewChatConfigurations(file: StaticString = #filePath, line: UInt = #line) {
+        let chip = buttons["newChat.configurations"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 10), file: file, line: line)
+        chip.tap()
+        XCTAssertTrue(buttons["newChat.computer"].firstMatch.waitForExistence(timeout: 5), file: file, line: line)
     }
 }

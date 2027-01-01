@@ -7,7 +7,7 @@ vi.mock('node:child_process', () => ({ spawn: mocked.spawn }));
 import { EngineProcess } from './engine-process.js';
 
 function child() {
-  return Object.assign(new EventEmitter(), { stdout: new PassThrough(), stdin: new PassThrough(), kill: vi.fn(), exitCode: null });
+  return Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), kill: vi.fn(), exitCode: null });
 }
 const options = { dataDir: '/data', app: { isPackaged: false, appPath: '/missing', userData: '/u', version: '0' }, origins: ['null'], mainDir: '/main' };
 // Any file that exists stands in for the daemon binary; spawn is mocked.
@@ -83,6 +83,26 @@ describe('service lifecycle', () => {
     const final = engine.stop(); first.emit('exit', 0, null); await final;
   });
 
+  it('tells main how a crashed daemon stopped, with its last error, once its successor is ready', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const first = child(); const next = child();
+    mocked.spawn.mockReturnValueOnce(first).mockReturnValueOnce(next);
+    const onRecovered = vi.fn();
+    const engine = new EngineProcess({ ...options, onRecovered });
+    engine.start();
+    first.stdout.write('NEKKOD_READY {"port":4242}\n');
+    await vi.advanceTimersByTimeAsync(5_000);
+    first.stderr.write("thread 'main' panicked at crates/nekkod/src/chat.rs:1:2:\nboom\n");
+    await vi.advanceTimersByTimeAsync(0);
+    first.emit('exit', 101, null);
+    expect(onRecovered).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(500);
+    next.stdout.write('NEKKOD_READY {"port":4243}\n');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onRecovered).toHaveBeenCalledWith({ exit: '101', ranForMs: 5_000, lastError: "thread 'main' panicked at crates/nekkod/src/chat.rs:1:2: boom" });
+    const final = engine.stop(); next.emit('exit', 0, null); await final;
+  });
   it('manual stop cancels an already scheduled crash restart', async () => {
     vi.useFakeTimers();
     const first = child(); mocked.spawn.mockReturnValue(first);
@@ -303,6 +323,41 @@ describe('a daemon that never comes up', () => {
     await waiting;
     await vi.advanceTimersByTimeAsync(10_000);
     expect(mocked.spawn).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the file that stopped the move into profile folders and waits for the tray restart', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const first = child(); mocked.spawn.mockReturnValue(first);
+    const engine = new EngineProcess(options);
+    engine.start();
+    first.stderr.write("nekkod: the data folder's move into profiles stopped part way: could not move /d/sessions/s_1.json to /d/profiles/p_work/sessions/s_1.json: Access is denied. (os error 5); it resumes at the next start\n");
+    await vi.advanceTimersByTimeAsync(0);
+    const waiting = expect(engine.endpoint()).rejects.toThrow(/could not finish moving your data.*\(could not move \/d\/sessions\/s_1\.json to .*os error 5\)\)\. Another app/);
+    first.emit('exit', 5, null);
+    await waiting;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mocked.spawn).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a newer version set the data folder up, tells main once, and never restarts into it', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const first = child(); mocked.spawn.mockReturnValue(first);
+    const onNewerLayout = vi.fn();
+    const onRecovered = vi.fn();
+    const engine = new EngineProcess({ ...options, onNewerLayout, onRecovered });
+    engine.start();
+    const message = 'This data folder was set up by a newer version of Nekko Agent. Update the app to open it.';
+    const waiting = expect(engine.endpoint()).rejects.toThrow(message);
+    first.emit('exit', 4, null);
+    await waiting;
+    expect(onNewerLayout).toHaveBeenCalledTimes(1);
+    expect(onNewerLayout).toHaveBeenCalledWith(message);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mocked.spawn).toHaveBeenCalledTimes(1);
+    await expect(engine.endpoint()).rejects.toThrow(message);
+    expect(onRecovered).not.toHaveBeenCalled();
   });
 
   it('stops with stdin, then SIGTERM, then SIGKILL, and resolves only once it exited', async () => {

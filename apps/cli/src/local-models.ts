@@ -60,6 +60,9 @@ export function pickQuant(model: CatalogModel, requested?: string): CatalogQuant
 const GB = 1024 ** 3;
 export const gb = (bytes?: number) => (typeof bytes === 'number' ? Math.round((bytes / GB) * 10) / 10 : undefined);
 
+/** `1.2 GB`, or `84 MB` for something smaller than a gigabyte. */
+export const sizeText = (bytes: number) => (bytes < GB ? `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB` : `${gb(bytes)} GB`);
+
 /** One download as an agent needs it: what, how far, and whether it is over. */
 export function summarizeDownload(job: DownloadJob) {
   const pct = job.totalBytes ? Math.round((job.receivedBytes / job.totalBytes) * 1000) / 10 : undefined;
@@ -243,7 +246,7 @@ export async function waitForDownload(
     const group = main.group ? jobs.filter((j) => j.group === main.group) : [main];
     const failed = group.find((j) => j.state === 'failed' || j.state === 'cancelled');
     const s = summarizeDownload(main);
-    onProgress?.(`${s.label}: ${s.state}${s.percent !== undefined ? ` ${s.percent}%` : ''}${s.totalGB !== undefined ? ` of ${s.totalGB} GB` : ''}${s.etaSeconds !== undefined ? `, ~${s.etaSeconds}s left` : ''}   `);
+    onProgress?.(`${s.label}: ${s.state}${s.percent !== undefined ? ` ${s.percent}%` : ''}${main.totalBytes ? ` of ${sizeText(main.totalBytes)}` : ''}${s.etaSeconds !== undefined ? `, ~${s.etaSeconds}s left` : ''}   `);
     if (failed) return summarizeDownload(failed);
     if (group.every((j) => over.includes(j.state))) return s;
     await new Promise((r) => setTimeout(r, intervalMs));

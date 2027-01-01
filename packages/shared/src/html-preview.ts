@@ -10,9 +10,15 @@
 export const HTML_PREVIEW_CHANNELS = {
   serve: 'htmlPreview:serve',
   release: 'htmlPreview:release',
+  /** Whether a served page is still in the server's set (it keeps a bounded one). */
+  alive: 'htmlPreview:alive',
+  /** Whether something on this machine answers at a loopback address a reply linked to. */
+  probe: 'htmlPreview:probe',
 } as const;
 
 export interface HtmlPreviewOptions {
+  /** With an empty path, serve only these already-authorized HTML bytes. Never a folder or internet access. */
+  source?: string;
   /** Let the page load from the internet (https and wss only). Off by default. */
   internet: boolean;
   /**
@@ -61,6 +67,13 @@ export interface PreviewWheel {
   x: number;
   y: number;
   zoom: boolean;
+}
+
+/** A middle-button press in the preview, in the frame's own CSS pixels. */
+export interface PreviewPan {
+  nekkoPreview: 'pan';
+  x: number;
+  y: number;
 }
 
 /**

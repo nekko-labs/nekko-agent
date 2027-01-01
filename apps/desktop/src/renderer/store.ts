@@ -1,20 +1,33 @@
+import { filePaneRef } from './remoteArtifact.js';
+import { reviewMigration } from './replyReview.js';
 import { resolveThemeAppearance } from './themeMode.js';
 import { confirmDeletion } from './components/DeleteConfirmation.js';
 import { showSubagentsWorking } from './components/SubagentsWorkingDialog.js';
 import { needsProviderSetup } from './components/providers/providerSetup.js';
 import { create } from 'zustand';
 import { rememberSplashColours } from './splash.js';
-import type { AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, SkillDef, PrInfo, HypergateInfo } from '@nekko-agent/shared';
-import { computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, withSubagents, workingSubagents } from '@nekko-agent/shared';
+import type { ThemePreset, ThemeShape, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, PluginCategory, PluginPrompt, SkillDef, PrInfo, HypergateInfo, SurfaceEntry, SharedCopy } from '@nekko-agent/shared';
+import { findThemePreset, isPluginThemeId, themePresetOf, piecesFromPlugins, promptsFromPlugins, setPluginThemePresets, THEME_SHAPE_CHOICES, themePresetFromPlugin, computerIdOf, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, defaultStartPatch, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSessionWithReplyFollowUps, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
+import { setPluginPieces } from './pluginPieces.js';
+import { setArrangement } from './arrangement.js';
+import { clearThemeSnapshot, lookOf, PLUGIN_THEME_TOKENS, readThemeSnapshot, themeSnapshotStorage, writeThemeSnapshot, type ThemeLook } from './themeSnapshot.js';
 import type { MascotMood } from './components/Mascot.js';
+import type { SharedOpening } from './sharedLinkOpen.js';
 import { setPageZoom, syncTitleBarOverlay } from './chrome.js';
 import { isScreenWindow } from './displays.js';
 import { closedChatIds, emptyChatsToDelete, EMPTY_CHAT_SETTLE_MS } from './emptyChats.js';
 import { draftSessionIds } from './composerDrafts.js';
+import type { ModelChoices } from './computerChoices.js';
 import { ENGINE_PROVIDER_ID } from './components/engine/localModelShortcuts.js';
+import { replayPatch } from './components/onboarding/onboardingReplay.js';
 import { putCachedSession } from './sessionCache.js';
+import { startWithSetup } from './lastSetup.js';
+import { createChat, terminalFolder } from './newChatFolders.js';
 import { clearDraft, loadDraft } from './composerDrafts.js';
 import { autoDismisses, overflowToasts, TOAST_EXIT_MS, TOAST_MS } from './toastQueue.js';
+import { applyReduceMotion } from './motion.js';
+import { hasLanguagePacks, takeLanguagePacks } from './languagePacks.js';
+import { tx } from './texts.js';
 import { loadLayout, maxIdSeq, pruneLayout, saveLayout } from './workspacePersist.js';
 import {
   allPanes,
@@ -49,14 +62,18 @@ export function isDraftChat(sessions: SessionSummary[], sessionId: string): bool
   return !!s && s.messageCount === 0 && !s.archivedAt && !s.parentSessionId && !s.taskId && !s.trainingRunId;
 }
 
-export type View = 'command' | 'artifacts' | 'models' | 'modelserver' | 'connectors' | 'memory' | 'settings' | 'design' | 'skills' | 'training' | 'workflows';
+/** The Skills page's tabs: the skills you have, the marketplace, and your saved prompts. */
+export type SkillsTab = 'library' | 'market' | 'prompts';
+/** The Plugins page's sections: everything, or one group of plugins. */
+export type PluginSection = 'all' | PluginCategory;
+export type View = 'command' | 'artifacts' | 'models' | 'modelserver' | 'connectors' | 'memory' | 'settings' | 'design' | 'skills' | 'training' | 'workflows' | 'git' | 'fleet' | 'plugins';
 
 /**
- * Nav destinations that live behind a Settings → Experimental toggle. The flag
- * names deliberately match the view ids so `settings.experimental[v]` reads
- * directly.
+ * Nav destinations that live behind a Settings → Developer → Experimental
+ * toggle. The flag names deliberately match the view ids so
+ * `settings.experimental[v]` reads directly.
  */
-export const EXPERIMENTAL_VIEWS = ['training', 'design', 'memory'] as const;
+export const EXPERIMENTAL_VIEWS = ['training', 'design', 'memory', 'fleet'] as const;
 export type ExperimentalView = (typeof EXPERIMENTAL_VIEWS)[number];
 
 /**
@@ -83,14 +100,26 @@ export function chatFolderPath(s: { sessions: SessionSummary[]; settings: AppSet
   return '';
 }
 
+const HAS_FLEET_KEY = 'nekko.hasFleet';
+function readHasFleet(): boolean {
+  try { return globalThis.localStorage?.getItem(HAS_FLEET_KEY) === '1'; } catch { return false; }
+}
+/** Record whether the account has a fleet, and remember it so the next launch draws the rail right. */
+export function setHasFleet(on: boolean): void {
+  if (useStore.getState().hasFleet !== on) useStore.setState({ hasFleet: on });
+  try { globalThis.localStorage?.setItem(HAS_FLEET_KEY, on ? '1' : '0'); } catch { /* storage blocked: asked again next launch */ }
+}
+
 /**
  * Whether a nav destination is reachable. Experimental views need their flag
- * on; everything else is always available.
+ * on; everything else is always available. Fleet is also on by itself while
+ * the account has a fleet (`hasFleet`, kept by `useHasFleet` in fleet.ts).
  * Settings that haven't loaded yet
  * count as all-flags-off.
  */
 export function viewEnabled(view: View, settings: AppSettings | null | undefined): boolean {
   if (!(EXPERIMENTAL_VIEWS as readonly string[]).includes(view)) return true;
+  if (view === 'fleet' && useStore.getState().hasFleet) return true;
   return settings?.experimental?.[view as ExperimentalView] === true;
 }
 
@@ -102,13 +131,21 @@ export function viewEnabled(view: View, settings: AppSettings | null | undefined
  * full-screen takeover on upgrade. A configured provider is the strongest
  * "setup already happened" signal we have, so the wizard auto-opens only on a
  * genuinely fresh install; everyone else can reach it from Settings → Replay
- * setup. The built-in engine's entry doesn't count: nekkod saves it at every
+ * setup. Setup that was started and quit part way (`onboarding.step` is saved
+ * as it goes, and cleared when it finishes) opens again on the same page, even
+ * once a provider has been connected on the way. The built-in engine's entry doesn't count: nekkod saves it at every
  * launch, before this first read, so a fresh install always has it.
  */
 export function shouldAutoOpenOnboarding(settings: AppSettings | null | undefined): boolean {
   if (!settings || settings.onboarding?.completedAt) return false;
+  if (settings.onboarding?.step) return true;
   return !settings.providers?.some((p) => p.id !== ENGINE_PROVIDER_ID);
 }
+
+/** A hard-to-reach screen Settings > Developer can show: someone's first chat, or a computer with no local model yet. */
+export type DevState = 'firstChat' | 'firstLocalModel'
+  // Settings > Account > Plan and billing with a pretend account (components/cloud/fakeBilling.ts).
+  | 'billingFree' | 'billingTrial' | 'billingActive' | 'billingFailed' | 'billingEnding' | 'billingEnded';
 
 /** A message routed into a chat's composer from another surface (editor comment, design note). */
 export interface ComposerInbox {
@@ -118,10 +155,17 @@ export interface ComposerInbox {
   run: boolean;
 }
 
+export interface ToastContext {
+  at: number;
+  providerId?: string;
+  label?: string;
+}
+
 export interface Toast {
   id: string;
   kind: 'info' | 'error' | 'success';
   message: string;
+  context?: ToastContext;
   /** How many times this same message arrived while it showed (absent means once). */
   count?: number;
   /** Dismissed and playing its exit; removed once that ends. */
@@ -134,6 +178,8 @@ export interface Toast {
 export type ToastEnd = 'action' | 'timeout' | 'dismissed' | 'overflow';
 
 export interface ToastOptions {
+  /** Optional metadata, kept separate from the message and refreshed on a repeat. */
+  context?: ToastContext;
   /** A button on the toast. Pressing it runs `run`, then the toast leaves with reason `action`. */
   action?: { label: string; run: () => void };
   /**
@@ -214,11 +260,14 @@ const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** Each action toast's handlers, by id; they do not belong in the store's state. */
 const toastHandlers = new Map<string, ToastOptions>();
 
-interface UiState {
+export interface UiState {
   archiveTipSessionId: string | null;
+  /** Open the Automations page on System automations (Next up's What I did asks). */
+  systemAutomationsFocus: boolean;
   /** A workflow run to show when the Workflows view opens (a notification click). */
   ciRunnersFocus: boolean;
-  workflowFocus: { workflowId: string; runId: string } | null;
+  programQuestionsFocus: boolean;
+  workflowFocus: { workflowId: string; runId: string; edit?: boolean } | null;
   /** A memory note's title to open when the Memory view shows (a chat's memory card). */
   memoryFocus: string | null;
   settings: AppSettings | null;
@@ -230,8 +279,6 @@ interface UiState {
   sessions: SessionSummary[];
   /** The chat list has arrived at least once: until then an empty list means "not here yet", not "none". */
   sessionsLoaded: boolean;
-  sessionCtxEstimate: Record<string, number>;
-  setSessionCtxEstimate: (sessionId: string, tokens: number | null) => void;
   activeSessionId: string | null;
   providers: ProviderConfig[];
   models: ModelInfo[];
@@ -244,8 +291,14 @@ interface UiState {
   planRailOpenBySession: Record<string, boolean>;
   /** Whether the first-run setup wizard is showing over the app. */
   onboardingOpen: boolean;
+  /** Bumped by each replay, so setup remounts at the chosen page even when it is already open. */
+  onboardingRun: number;
+  /** A state Settings > Developer is showing. Never saved; Restore or a reload ends it. */
+  devState: DevState | null;
   /** True after the first settings load has finished. */
   settingsLoaded: boolean;
+  /** The signed-in account owns or belongs to a fleet (an organization). Remembered between launches. */
+  hasFleet: boolean;
   /** True once the first load can say whether a provider is set up. Until then an empty `providers` means unknown, not none. */
   providersLoaded: boolean;
   settingsError: string | null;
@@ -327,9 +380,24 @@ interface UiState {
   externalSkillDefs: SkillDef[];
   refreshSkills: () => Promise<void>;
 
-  /** The skill armed in each chat's composer (highlighted pill, runs on send). */
-  activeSkillBySession: Record<string, SkillDef | null>;
-  setActiveSkill: (sessionId: string, skill: SkillDef | null) => void;
+  /** The skills armed in each chat's composer (highlighted pills, all run on send), in the order added. */
+  activeSkillsBySession: Record<string, SkillDef[]>;
+  /** Replace a chat's armed skills; none clears them. */
+  setActiveSkills: (sessionId: string, skills: SkillDef[]) => void;
+  /** Arm one more skill; one already armed (same name) stays where it is. */
+  addActiveSkill: (sessionId: string, skill: SkillDef) => void;
+  removeActiveSkill: (sessionId: string, name: string) => void;
+  /** The tab the Skills page opens on (Saved prompts live there, beside the skills). */
+  skillsTab: SkillsTab;
+  /** Which section the Plugins page shows (#5461): a group of plugins, or everything. */
+  pluginSection: PluginSection;
+  setPluginSection: (section: PluginSection) => void;
+  /** Go to the Plugins page, on one section; `installed` opens All on what is installed. Works with Plugins off the side bar too. */
+  openPlugins: (section?: PluginSection | 'installed') => void;
+  /** All opens on what is installed: set by `openPlugins`, until another section is picked. */
+  pluginsInstalled: boolean;
+  /** Go to the Skills page, on one of its tabs. */
+  openSkillsPage: (tab?: SkillsTab) => void;
 
   /**
    * What's typed but unsent in each chat's composer. The pane owns the text;
@@ -353,12 +421,24 @@ interface UiState {
   newImageChat: (modelId?: string, defaults?: { steps: number; cfgScale: number }) => Promise<void>;
   setMascotMood: (m: MascotMood) => void;
   setView: (v: View) => void;
+  /** A plugin's page open in the main area instead of a view (`main` slot, #4336); null: the view. */
+  pluginPage: string | null;
+  setPluginPage: (id: string | null) => void;
   setOnboardingOpen: (open: boolean) => void;
+  /** Open setup again at `step`, keeping the theme and the accepted Terms. */
+  replayOnboarding: (step?: string) => Promise<void>;
+  setDevState: (state: DevState | null) => void;
   refreshSettings: (autoOpenOnboarding?: boolean) => Promise<void>;
   refreshSessions: () => Promise<void>;
   /** Computers this one is connected to. Empty for almost everyone: nothing below reads it then. */
   computers: ComputerStatus[];
   computerCatalogs: Record<string, ComputerCatalog>;
+  /** The favorites and default model of each computer on this account, as its own settings have them. */
+  computerChoices: Record<string, ModelChoices>;
+  /** The computer the Models page shows in its local section; null is this one. */
+  modelsComputer: string | null;
+  /** Open the Models page on a connected computer's models. */
+  openComputerModels: (id: string) => void;
   refreshComputers: () => Promise<void>;
   setActiveSession: (id: string | null) => void;
   refreshProviders: () => Promise<void>;
@@ -370,6 +450,27 @@ interface UiState {
   toggleContextPanel: () => void;
   setPlanRail: (sessionId: string, open: boolean) => void;
   applyTheme: () => void;
+  /** Themes from the Style plugins that are on (#4327), re-read from the engine; bumps `pluginThemes`. */
+  loadPluginThemes: () => Promise<void>;
+  /** The saved prompts the plugins that are on bring, for the composer's menus (#5463). */
+  pluginPrompts: PluginPrompt[];
+  /** How many times the plugin themes were loaded, so the picker re-renders. */
+  pluginThemes: number;
+  /** Whether the engine has answered `pluginContributions` at least once this session (#5015). */
+  pluginThemesReady: boolean;
+  /** Plugins' panels, monitors and commands from the surface registry (`plugins:surfaces`, #4332). */
+  pluginSurfaces: SurfaceEntry[];
+  /** Rises when a language's texts arrive, so the pages that show them draw again (`texts.ts`). */
+  textsVersion: number;
+  /** Rises when the plugins' languages change (`languagePacks.ts`, #5467). */
+  packsVersion: number;
+  /** Reads the languages the plugins that are on bring. */
+  loadLanguagePacks: () => Promise<void>;
+  /** Each plugin's content hash, so its open panels load again when it changes (`plugin dev`, #4342). */
+  pluginContent: Record<string, string>;
+  /** The permissions each plugin that is on was granted at install, by plugin id (#4333). */
+  pluginGrants: Record<string, string[]>;
+  loadPluginSurfaces: () => Promise<void>;
   /** The preset whose colours `applyTheme` applied: System resolves to Nekko Dark or Lilac. */
   resolvedPreset: string | undefined;
   /** Settings > Style: the user's fonts folder and the families loaded from it. */
@@ -383,9 +484,10 @@ interface UiState {
   claudePlanSheet: boolean;
   setClaudePlanSheet: (open: boolean) => void;
   /** A provider kind the Models page should open Add provider on (a notice's action), consumed once. */
-  addProviderKind: ProviderKind | null;
-  openAddProvider: (kind: ProviderKind) => void;
-  /** A section of the Models page to scroll to once it shows (the Agent apps page, #3775), consumed once. */
+  /** `gemini`: the Gemini card (a Google AI plan or an AI Studio key), which has no provider kind of its own. */
+  addProviderKind: ProviderKind | 'gemini' | null;
+  openAddProvider: (kind: ProviderKind | 'gemini') => void;
+  /** A section of the Models page to scroll to once it shows, consumed once. */
   modelsJump: string | null;
   openModelsSection: (section: string) => void;
   clearModelsJump: () => void;
@@ -402,7 +504,8 @@ interface UiState {
   openFilePane: (path: string, sessionId?: string) => void;
   openBrowserPane: (url?: string) => void;
   /** Open (or focus) the Hypergate manager as a tab in this window. */
-  openHypergatePane: () => void;
+  /** Open (or focus) the Hypergate manager; `hash` points it at a section, e.g. `#credentials/npm`. */
+  openHypergatePane: (hash?: string) => void;
   /** Route text to a chat's composer, Add to prompt (run=false) or Run now (run=true). */
   sendToChat: (text: string, run: boolean) => Promise<void>;
   /**
@@ -433,7 +536,7 @@ interface UiState {
    */
   archiveWorkspace: (id: string) => Promise<void>;
   /** Archive one chat by id (and close any workspace showing it). A draft chat is deleted instead. */
-  archiveChat: (sessionId: string) => Promise<void>;
+  archiveChat: (sessionId: string, onlyIfIdle?: boolean) => Promise<void>;
   /**
    * Delete a draft chat: without asking when its composer is empty too, since
    * nothing is lost, and with the usual confirmation when unsent text is waiting.
@@ -458,12 +561,16 @@ interface UiState {
    * A chat the Agents wall should show in its Focused layout the next time it
    * mounts (the Artifacts tab's "Open chat"). Consumed once by the wall.
    */
-  focusRequest: { sessionId: string; keepLayout?: boolean } | null;
+  focusRequest: { sessionId: string; keepLayout?: boolean; replaces?: string } | null;
   /**
    * Go to the Agents wall with this chat as the selected window: Focused, or
    * with `keepLayout` added to the current layout (a chat just created).
    */
-  focusChatOnWall: (sessionId: string, opts?: { keepLayout?: boolean }) => void;
+  /** `replaces`: the chat whose window this one takes over in place. */
+  focusChatOnWall: (sessionId: string, opts?: { keepLayout?: boolean; replaces?: string }) => void;
+  /** Next up the Agents wall should open on, once (a reminder's notification opens To-dos). */
+  nextUpRequest: { tab: 'todos' } | null;
+  openNextUp: (tab: 'todos') => void;
   /**
    * A file a chat asked Library to open full screen (a design card's "Open in
    * Library"), with the chat it came from. Consumed once by Library.
@@ -471,6 +578,12 @@ interface UiState {
   libraryRequest: { path: string; sessionId?: string } | null;
   /** Go to Library with this file open full screen. */
   openInLibrary: (path: string, sessionId?: string) => void;
+  /** A share link being opened in Library (#4720): what the loader card over Library shows. */
+  sharedOpening: SharedOpening | null;
+  /** The copies kept of files shared with you, Library's Shared with you files (#4728). */
+  sharedCopies: SharedCopy[];
+  /** Read the kept copies again: after a link opens, a newer version is kept, or one is removed. */
+  loadSharedCopies: () => Promise<void>;
   /** Bring a chat just created into focus: its Chat tab, or its window on the wall. */
   showNewChat: (sessionId: string) => void;
   /**
@@ -642,20 +755,11 @@ function updateWorkspace(s: UiState, id: string, fn: (w: Workspace) => Workspace
   };
 }
 
-function defaultChatFolder(state: UiState): string | undefined {
-  // A saved default folder wins; supporting defaults are applied where a new
-  // agent is configured (the wall), this path takes only the primary.
-  const saved = state.settings?.defaultWorkspaceIds?.find((d) => state.settings?.workspaces.some((w) => w.id === d));
-  if (saved) return saved;
-  const id = state.activeProjectId;
-  return id && (!state.settingsLoaded || state.settings?.workspaces.some((w) => w.id === id)) ? id : undefined;
-}
-
 /** Target the active chat, creating one if there isn't a usable session, and show it. */
 async function openUsableChat(get: () => UiState, set: (p: Partial<UiState>) => void): Promise<string> {
   let sid = get().activeSessionId;
   if (!sid || !get().sessions.some((s) => s.id === sid)) {
-    const s = await window.nekko.createSession(defaultChatFolder(get()));
+    const s = await createChat(get());
     await get().refreshSessions();
     sid = s.id;
     set({ activeSessionId: sid });
@@ -673,10 +777,25 @@ async function openUsableChat(get: () => UiState, set: (p: Partial<UiState>) => 
 let sessionListSeq = 0;
 const createdAtSeq = new Map<string, number>();
 
+/**
+ * Let go of the message box before a new chat replaces the one it belongs to.
+ * Removing the focused box made the browser move focus and re-lay out the
+ * whole window in the middle of that change: about a quarter of the pause when
+ * a new chat opened from the keyboard. The new chat's box takes focus once it
+ * shows.
+ */
+function releaseComposerFocus(): void {
+  if (typeof document === 'undefined' || typeof HTMLElement !== 'function') return;
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active.closest('.composer, .composer-drawer')) active.blur();
+}
+
+const sameJson = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
 /** Put a chat the host just created at the top of the list, safe from a stale in-flight refresh. */
 export function addCreatedSession(s: Session): void {
   createdAtSeq.set(s.id, sessionListSeq);
-  useStore.setState((state) => ({ sessions: [summarizeSession(s), ...state.sessions.filter((x) => x.id !== s.id)] }));
+  useStore.setState((state) => ({ sessions: [summarizeSessionWithReplyFollowUps(s), ...state.sessions.filter((x) => x.id !== s.id)] }));
 }
 
 /** Every chat shown in a window or pane of the layout. */
@@ -726,31 +845,36 @@ function shallowSame(a: SessionSummary, b: SessionSummary): boolean {
   return ak.every((k) => a[k] === b[k] || JSON.stringify(a[k]) === JSON.stringify(b[k]));
 }
 
+/** First-load retry for settings while the Nekko service starts (see refreshSettings). */
+let settingsRetry: ReturnType<typeof setTimeout> | null = null;
+let settingsRetries = 0;
+
+/**
+ * Another computer's provider as its list gives it out has no `auth` or token
+ * reference. ChatGPT is always a plan, so it says so here, its id standing in
+ * for the reference (limits read by it, see `limitsKeyFor`).
+ */
+const asSubscription = (p: ProviderConfig): ProviderConfig =>
+  p.kind === 'chatgpt' && !p.tokenKey ? { ...p, auth: 'subscription', tokenKey: p.id } : p;
+
 export const useStore = create<UiState>((set, get) => ({
   archiveTipSessionId: null,
   ciRunnersFocus: false,
+  systemAutomationsFocus: false,
+  programQuestionsFocus: false,
   workflowFocus: null,
   memoryFocus: null,
   settings: null,
   view: 'command',
   sessions: [],
   sessionsLoaded: false,
-  sessionCtxEstimate: {},
-  setSessionCtxEstimate: (sessionId, tokens) => set((state) => {
-    if (tokens == null) {
-      if (!(sessionId in state.sessionCtxEstimate)) return state;
-      const next = { ...state.sessionCtxEstimate };
-      delete next[sessionId];
-      return { sessionCtxEstimate: next };
-    }
-    return state.sessionCtxEstimate[sessionId] === tokens
-      ? state
-      : { sessionCtxEstimate: { ...state.sessionCtxEstimate, [sessionId]: tokens } };
-  }),
   activeSessionId: null,
   providers: [],
   computers: [],
   computerCatalogs: {},
+  computerChoices: {},
+  modelsComputer: null,
+  openComputerModels: (id) => set((s) => (viewEnabled('modelserver', s.settings) ? { view: 'modelserver', modelsComputer: id } : {})),
   models: [],
   activeProviderId: null,
   activeModelId: null,
@@ -759,7 +883,10 @@ export const useStore = create<UiState>((set, get) => ({
   planRailOpen: readPlanRailOpen(),
   planRailOpenBySession: readPlanRailSessions(),
   onboardingOpen: false,
+  onboardingRun: 0,
+  devState: null,
   settingsLoaded: false,
+  hasFleet: readHasFleet(),
   providersLoaded: false,
   settingsError: null,
   mascotMood: 'waving',
@@ -780,10 +907,19 @@ export const useStore = create<UiState>((set, get) => ({
   composerSeed: null,
   findSeed: null,
 
-  focusChatOnWall: (sessionId, opts) => set({ focusRequest: { sessionId, keepLayout: opts?.keepLayout }, view: 'command' }),
+  focusChatOnWall: (sessionId, opts) => set({ focusRequest: { sessionId, keepLayout: opts?.keepLayout, replaces: opts?.replaces }, view: 'command' }),
+  nextUpRequest: null,
+  openNextUp: (tab) => set({ nextUpRequest: { tab }, view: 'command' }),
   libraryRequest: null,
+  sharedOpening: null,
+  sharedCopies: [],
+  loadSharedCopies: async () => {
+    const list = await window.nekko?.listSharedCopies?.().catch(() => null);
+    if (list) set({ sharedCopies: list });
+  },
   openInLibrary: (path, sessionId) => set({ libraryRequest: { path, sessionId }, view: 'artifacts' }),
   showNewChat: (sessionId) => {
+    releaseComposerFocus();
     // The wall is where chats live: a new chat must be the selected window
     // there, not one auto-added behind the current one.
     set({ activeSessionId: sessionId });
@@ -799,9 +935,17 @@ export const useStore = create<UiState>((set, get) => ({
     // the newest spot with a count instead of stacking a copy. A toast with its
     // own action or end handler stands alone: each one undoes its own change.
     const own = !!(options?.action || options?.onEnd);
-    const same = own ? undefined : get().toasts.find((t) => t.kind === kind && t.message === message && !t.leaving && !toastHandlers.has(t.id));
+    const context = options?.context;
+    const same = own ? undefined : get().toasts.find((t) =>
+      t.kind === kind && t.message === message && !t.leaving && !toastHandlers.has(t.id)
+      && !!t.context === !!context && t.context?.providerId === context?.providerId);
     const id = same?.id ?? `t_${Date.now().toString(36)}_${(toastSeq++).toString(36)}`;
-    const toast: Toast = same ? { ...same, count: (same.count ?? 1) + 1 } : { id, kind, message, ...(options?.action ? { action: options.action.label } : {}) };
+    const toast: Toast = {
+      id, kind, message,
+      ...(context ? { context } : {}),
+      ...(same ? { count: (same.count ?? 1) + 1 } : {}),
+      ...(options?.action ? { action: options.action.label } : {}),
+    };
     if (own) toastHandlers.set(id, options!);
     set((s) => ({ toasts: [...s.toasts.filter((t) => t.id !== id), toast] }));
     // At most a few on screen: older ones leave as a new one arrives.
@@ -847,12 +991,10 @@ export const useStore = create<UiState>((set, get) => ({
   clearLocalModelFocus: () => set({ localModelFocus: null }),
   chatFinderOpen: false,
   newChat: async (workspaceId) => {
-    await get().refreshProviders();
-    if (needsProviderSetup(get().providers, get().activeModelId ?? get().models[0]?.id)) {
-      get().setView('models');
-      return;
-    }
-    const s = await window.nekko.createSession(workspaceId ?? defaultChatFolder(get()));
+    // A provider can be slow or unavailable. Opening an editable chat never
+    // needs its catalog; refresh it independently for the model picker.
+    void get().refreshProviders().catch(() => {});
+    const s = workspaceId ? await createChat(get(), workspaceId) : await startWithSetup(get());
     // The host already returned the full record: seed before opening the pane
     // so its first frame has the session and brain, without a round-trip.
     putCachedSession(s);
@@ -864,13 +1006,13 @@ export const useStore = create<UiState>((set, get) => ({
     putCachedSession(s);
     addCreatedSession(s);
     get().showNewChat(s.id);
-    get().pushToast('success', 'New chat starts from this PR in its own worktree.');
+    get().pushToast('success', tx('New chat starts from this PR in its own worktree.'));
   },
   newImageChat: async (modelId, defaults) => {
-    const created = await window.nekko.createSession(defaultChatFolder(get()));
+    const created = await createChat(get());
     const s = (await window.nekko.setSessionOptions(created.id, {
       chatType: 'image',
-      imageParams: { ...DEFAULT_IMAGE_CHAT_PARAMS, ...(modelId ? { modelId } : {}), ...(defaults ?? {}) },
+      imageParams: { ...DEFAULT_IMAGE_CHAT_PARAMS, ...(defaultStartPatch(get().settings, 'image').imageParams ?? {}), ...(modelId ? { modelId } : {}), ...(defaults ?? {}) },
     })) ?? created;
     putCachedSession(s);
     addCreatedSession(s);
@@ -879,8 +1021,22 @@ export const useStore = create<UiState>((set, get) => ({
   setMascotMood: (m) => set({ mascotMood: m }),
   // A destination that's been hidden can't be navigated to: land on the
   // Agent board instead of a dead end.
-  setView: (v) => set((s) => ({ view: viewEnabled(v, s.settings) ? v : 'command' })),
+  // Any way into a page but `openSkillsPage` opens Skills on Installed: the tab a jump asked for is used once.
+  // Skills and Connectors are sections of Plugins (#5461, #5464): going to one opens that page there.
+  setView: (v) => set((s) => {
+    const section: PluginSection = v === 'skills' || v === 'connectors' ? v : 'all';
+    return { view: section !== 'all' ? 'plugins' : viewEnabled(v, s.settings) ? v : 'command', pluginPage: null, pluginSection: section, pluginsInstalled: false, skillsTab: 'library' };
+  }),
+  pluginPage: null,
+  setPluginPage: (id) => set({ pluginPage: id }),
   setOnboardingOpen: (open) => set({ onboardingOpen: open }),
+  setDevState: (devState) => set({ devState }),
+  replayOnboarding: async (step) => {
+    try {
+      const settings = await window.nekko.updateSettings(replayPatch(get().settings?.onboarding, step));
+      set((s) => ({ settings, settingsError: null, onboardingOpen: true, onboardingRun: s.onboardingRun + 1 }));
+    } catch (e) { get().pushToast('error', (e as Error).message); }
+  },
 
   refreshSettings: async (autoOpenOnboarding = true) => {
     set({ settingsError: null });
@@ -888,11 +1044,16 @@ export const useStore = create<UiState>((set, get) => ({
       const settings = await window.nekko.getSettings();
       if (!settings) throw new Error('Nekko service returned no settings.');
       // A second screen's window never opens the setup wizard; the main window does.
-      const onboardingOpen = autoOpenOnboarding && !isScreenWindow ? shouldAutoOpenOnboarding(settings) : get().onboardingOpen;
+      // Only the first load decides: a later refresh after a saved step must not reopen setup mid-session.
+      const firstLoad = !get().settings;
+      const onboardingOpen = autoOpenOnboarding && firstLoad && !isScreenWindow ? shouldAutoOpenOnboarding(settings) : get().onboardingOpen;
       set({ settings, onboardingOpen, settingsLoaded: true, settingsError: null });
+      settingsRetries = 0;
       for (const t of get().toasts) if (t.message.startsWith(SETTINGS_ERROR)) get().dismissToast(t.id);
       get().applyTheme();
       void get().loadCustomFonts();
+      void get().loadPluginThemes();
+      void get().loadPluginSurfaces();
       if (!get().activeProviderId && settings.defaultProviderId) {
         set({ activeProviderId: settings.defaultProviderId, activeModelId: settings.defaultModelId ?? null });
       }
@@ -905,6 +1066,17 @@ export const useStore = create<UiState>((set, get) => ({
       const message = `${SETTINGS_ERROR}${settingsError}`;
       if (!get().toasts.some((t) => t.message === message && !t.leaving)) get().pushToast('error', message);
       get().applyTheme();
+      // Nothing loaded yet (a first launch whose service is still starting):
+      // keep trying, so setup still opens once the service answers instead of
+      // leaving a new user in an empty app.
+      if (!get().settings && !settingsRetry) {
+        const wait = Math.min(1000 * 2 ** settingsRetries, 15_000);
+        settingsRetries += 1;
+        settingsRetry = setTimeout(() => {
+          settingsRetry = null;
+          void get().refreshSettings(autoOpenOnboarding);
+        }, wait);
+      }
     }
   },
 
@@ -915,13 +1087,13 @@ export const useStore = create<UiState>((set, get) => ({
     for (const c of computers) {
       if (get().computerCatalogs[c.id]) continue;
       const catalog = await window.nekko.computerCatalog(c.id);
-      if (catalog) set((s) => ({ computerCatalogs: { ...s.computerCatalogs, [c.id]: catalog } }));
+      if (catalog) set((s) => ({ computerCatalogs: { ...s.computerCatalogs, [c.id]: { ...catalog, providers: catalog.providers.map(asSubscription) } } }));
     }
   },
 
   refreshSessions: async () => {
     const asked = ++sessionListSeq;
-    const listed = await window.nekko.listSessionSummaries();
+    const listed = await window.nekko.listSessionSummaries(reviewMigration());
     // A chat created while this list was in flight may be missing from it (it
     // was read before the chat was written). Keep those, or the new window
     // vanishes until the next refresh brings it back.
@@ -962,17 +1134,31 @@ export const useStore = create<UiState>((set, get) => ({
     const installedSkills = installed.status === 'fulfilled' ? installed.value : get().installedSkills;
     const externalSkillDefs = external.status === 'fulfilled' ? external.value : get().externalSkillDefs;
     const marketDefs = installedSkills
-      .filter((r) => normalizeInstallTarget(r.target) === 'nekko-agent')
-      // Vaizer (non-catalog) installs carry their own snapshot on the record.
+      // One installed as a plugin comes with the external skills, while it is on (#5462).
+      .filter((r) => normalizeInstallTarget(r.target) === 'nekko-agent' && !r.plugin)
+      // Installs from outside the built-in catalog carry their own snapshot on the record.
       .map((r) => r.skill ?? getMarketSkill(r.skillId))
       .filter((m): m is NonNullable<typeof m> => !!m)
       .map(marketToSkillDef);
     set({ installedSkills, externalSkillDefs, installedSkillDefs: [...marketDefs, ...externalSkillDefs] });
   },
 
-  activeSkillBySession: {},
-  setActiveSkill: (sessionId, skill) =>
-    set((s) => ({ activeSkillBySession: { ...s.activeSkillBySession, [sessionId]: skill } })),
+  activeSkillsBySession: {},
+  setActiveSkills: (sessionId, skills) =>
+    set((s) => ({ activeSkillsBySession: { ...s.activeSkillsBySession, [sessionId]: uniqueSkills(skills) } })),
+  addActiveSkill: (sessionId, skill) =>
+    set((s) => ({ activeSkillsBySession: { ...s.activeSkillsBySession, [sessionId]: uniqueSkills([...(s.activeSkillsBySession[sessionId] ?? []), skill]) } })),
+  removeActiveSkill: (sessionId, name) =>
+    set((s) => ({ activeSkillsBySession: { ...s.activeSkillsBySession, [sessionId]: (s.activeSkillsBySession[sessionId] ?? []).filter((k) => k.name !== name) } })),
+  skillsTab: 'library',
+  pluginSection: 'all',
+  pluginsInstalled: false,
+  setPluginSection: (pluginSection) => set({ pluginSection, pluginsInstalled: false, skillsTab: 'library' }),
+  openPlugins: (to = 'all') => set({ view: 'plugins', pluginPage: null, pluginSection: to === 'installed' ? 'all' : to, pluginsInstalled: to === 'installed', skillsTab: 'library' }),
+  openSkillsPage: (tab = 'library') => {
+    get().setView('skills');
+    set({ skillsTab: tab });
+  },
 
   draftBySession: {},
   setSessionDraft: (sessionId, text) =>
@@ -983,8 +1169,11 @@ export const useStore = create<UiState>((set, get) => ({
 
   refreshProviders: async () => {
     try {
-      const providers = await window.nekko.listProviders();
-      set({ providers });
+      const listed = await window.nekko.listProviders();
+      // An unchanged list keeps its identity: every new chat asks for it, and a
+      // fresh copy re-rendered the whole window just before the chat opened.
+      const providers = sameJson(listed, get().providers) ? get().providers : listed;
+      if (providers !== get().providers) set({ providers });
       // Known as soon as the list is, because the model list below can be a
       // network call to the provider. Only a local setup needs it to tell.
       if (!needsProviderSetup(providers, get().activeModelId)) set({ providersLoaded: true });
@@ -1054,16 +1243,86 @@ export const useStore = create<UiState>((set, get) => ({
       return { planRailOpenBySession };
     }),
 
+  pluginThemes: 0,
+  pluginThemesReady: false,
+  pluginSurfaces: [],
+  textsVersion: 0,
+  pluginContent: {},
+  pluginGrants: {},
+  loadPluginSurfaces: async () => {
+    try {
+      const [registry, plugins] = await Promise.all([window.nekko.pluginSurfaces(), window.nekko.listPlugins()]);
+      const grants: Record<string, string[]> = {};
+      const content: Record<string, string> = {};
+      for (const p of plugins) {
+        if (p.enabled && !registry.safeMode) grants[p.id] = [...p.permissions];
+        content[p.id] = p.contentHash;
+      }
+      set({ pluginSurfaces: registry.items.filter((i) => i.from), pluginGrants: grants, pluginContent: content });
+    } catch {
+      // An engine without the registry (an older one) has no plugin surfaces.
+      set({ pluginSurfaces: [], pluginGrants: {} });
+    }
+  },
+  pluginPrompts: [],
+  packsVersion: 0,
+  loadLanguagePacks: async () => takeLanguagePacks((await window.nekko.pluginLanguages?.()) ?? []),
+  loadPluginThemes: async () => {
+    try {
+      const { items } = await window.nekko.pluginContributions();
+      // Their texts are read only when a plugin brings a language, or the last one is gone.
+      if (items.some((i) => i.kind === 'language') || hasLanguagePacks()) await get().loadLanguagePacks();
+      setPluginThemePresets(items.map(themePresetFromPlugin).filter((p): p is ThemePreset => !!p));
+      // A Style plugin's choices of what shows, under the person's own (#4335).
+      setPluginPieces(piecesFromPlugins(items));
+      set({ pluginPrompts: promptsFromPlugins(items) });
+    } catch {
+      // An engine without plugins (an older one, a remote one) has no plugin themes.
+      setPluginThemePresets([]);
+      setPluginPieces({});
+      set({ pluginPrompts: [] });
+    }
+    set((s) => ({ pluginThemes: s.pluginThemes + 1, pluginThemesReady: true }));
+    get().applyTheme();
+  },
+
   resolvedPreset: undefined,
   applyTheme: () => {
-    const settings = get().settings;
+    const { settings, pluginThemesReady } = get();
     const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const { mode: resolved, presetId, preset, accent, accent2 } = resolveThemeAppearance(settings, prefersDark);
-    const root = document.documentElement;
-    root.setAttribute('data-theme', resolved);
+    const storage = themeSnapshotStorage();
+    const picked = themePresetOf(settings);
+    // A plugin theme is not known until the engine's list arrives (#5015): until then the saved look stands.
+    const awaitingPlugins = !pluginThemesReady && isPluginThemeId(picked) && !findThemePreset(picked);
+    // A plugin theme the engine no longer lists: the default applies and the saved look is forgotten.
+    const gone = pluginThemesReady && !!settings && isPluginThemeId(picked) && !findThemePreset(picked);
+    const snapshot = !settings || awaitingPlugins ? readThemeSnapshot(storage) : undefined;
+    const fromSnapshot = !!snapshot && (!settings || snapshot.presetId === picked);
+    const resolved = fromSnapshot ? undefined : resolveThemeAppearance(settings, prefersDark);
+    const look: ThemeLook = resolved ? lookOf(resolved) : snapshot!;
+    // The person's own density beats the theme's; unset follows it.
+    if (settings?.density) look.shape.density = settings.density;
+    if (gone) clearThemeSnapshot(storage);
+    else if (settings && !awaitingPlugins) writeThemeSnapshot(look, storage);
 
-    if (presetId) root.setAttribute('data-preset', presetId);
+    const root = document.documentElement;
+    root.setAttribute('data-theme', look.mode);
+    if (look.presetId) root.setAttribute('data-preset', look.presetId);
     else root.removeAttribute('data-preset');
+    // A plugin theme's surfaces come inline; the built-in ones are in styles.css.
+    for (const [key, cssVar] of PLUGIN_THEME_TOKENS) {
+      const value = look.tokens[key];
+      if (value) root.style.setProperty(cssVar, value);
+      else root.style.removeProperty(cssVar);
+    }
+    // Its shape (font, corners, density, panes) is fixed choices read by styles.css, only while it is chosen.
+    for (const key of Object.keys(THEME_SHAPE_CHOICES)) {
+      const value = look.shape[key];
+      if (value) root.setAttribute(`data-theme-${key}`, value);
+      else root.removeAttribute(`data-theme-${key}`);
+    }
+    // The arrangement it names (#4960) is read, not saved: the person's own choices stay as they are.
+    setArrangement(look.arrangement);
     // A phone's status bar (and an installed PWA's title bar) takes the app's
     // own paper, light or dark, whichever theme is on rather than the OS's.
     const metas = typeof document.querySelectorAll === 'function' ? document.querySelectorAll('meta[name="theme-color"]') : [];
@@ -1071,10 +1330,10 @@ export const useStore = create<UiState>((set, get) => ({
       const paper = getComputedStyle(root).getPropertyValue('--paper').trim();
       if (paper) metas.forEach((m) => { m.setAttribute('content', paper); m.removeAttribute('media'); });
     }
-    if (get().resolvedPreset !== presetId) set({ resolvedPreset: presetId });
+    if (get().resolvedPreset !== look.presetId) set({ resolvedPreset: look.presetId });
 
-    root.style.setProperty('--accent', accent);
-    root.style.setProperty('--accent-2', accent2);
+    root.style.setProperty('--accent', look.accent);
+    root.style.setProperty('--accent-2', look.accent2);
 
     // Settings > Style. A chosen family falls back to the bundled one.
     const family = (name: string | undefined, fallback: string) =>
@@ -1088,14 +1347,17 @@ export const useStore = create<UiState>((set, get) => ({
     const scale = textScaleOf(settings?.textScale);
     // A browser tab has no page zoom to set, so it falls back to CSS zoom.
     root.style.zoom = setPageZoom(scale / 100) || scale === 100 ? '' : `${scale}%`;
+    // Settings > Accessibility > Reduce motion.
+    applyReduceMotion(settings?.reduceMotion);
 
     // The native window buttons sit in our title bar, so they have to follow
     // the theme with everything else.
     syncTitleBarOverlay();
     // The next launch's splash shows before settings load, so it reads these.
-    if (get().settingsLoaded) {
-      const splashPreset = accent && preset && accent.toLowerCase() !== preset.accent.toLowerCase() ? 'custom' : presetId;
-      rememberSplashColours([accent ?? preset?.accent, ...(preset?.swatch ?? [])], splashPreset);
+    if (resolved && get().settingsLoaded) {
+      const preset = resolved.preset;
+      const splashPreset = resolved.accent && preset && resolved.accent.toLowerCase() !== preset.accent.toLowerCase() ? 'custom' : resolved.presetId;
+      rememberSplashColours([resolved.accent ?? preset?.accent, ...(preset?.swatch ?? [])], splashPreset);
     }
   },
 
@@ -1147,7 +1409,7 @@ export const useStore = create<UiState>((set, get) => ({
   },
 
   newTerminalWorkspace: async (workspaceId, shell) => {
-    const t = await window.nekko.createTerminal({ workspaceId: workspaceId ?? get().activeProjectId ?? undefined, shell });
+    const t = await window.nekko.createTerminal({ workspaceId: terminalFolder(get(), workspaceId), shell });
     await get().refreshTerminals();
     set((s) => ({ ...addWorkspace(s, { id: newPaneId(), kind: 'terminal', refId: t.id }), view: 'command' }));
   },
@@ -1168,7 +1430,7 @@ export const useStore = create<UiState>((set, get) => ({
   openClaudeCodeSignIn: async (account) => {
     try {
       const t = await window.nekko.createTerminal({
-        workspaceId: get().activeProjectId ?? undefined,
+        workspaceId: terminalFolder(get()),
         title: account ? `Claude Code sign-in (${account})` : 'Claude Code sign-in',
         ...(account ? { claudeAccount: account } : {}),
       });
@@ -1177,27 +1439,26 @@ export const useStore = create<UiState>((set, get) => ({
       get().openTerminalPane(t.id);
       await window.nekko.runInTerminal(t.id, 'claude');
     } catch (e) {
-      get().pushToast('error', `Could not open Claude Code: ${String(e)}`);
+      get().pushToast('error', tx('Could not open Claude Code: {error}', { error: String(e) }));
     }
   },
 
   runInNekkoTerminal: async ({ title, command, workspaceId, cwd, agentEnv }) => {
     try {
-      const t = await window.nekko.createTerminal({ title, workspaceId: workspaceId ?? (cwd ? undefined : get().activeProjectId ?? undefined), cwd, agentEnv });
+      const t = await window.nekko.createTerminal({ title, workspaceId: cwd ? workspaceId : terminalFolder(get(), workspaceId), cwd, agentEnv });
       await get().refreshTerminals();
       set({ view: 'command' });
       get().openTerminalPane(t.id);
       await window.nekko.runInTerminal(t.id, command);
       return true;
     } catch (e) {
-      get().pushToast('error', `Could not open a terminal: ${String(e).replace(/^Error: /, '')}`);
+      get().pushToast('error', tx('Could not open a terminal: {error}', { error: String(e).replace(/^Error: /, '') }));
       return false;
     }
   },
 
   newTerminal: async (workspaceId, shell) => {
-    const wid = workspaceId ?? get().activeProjectId ?? undefined;
-    const t = await window.nekko.createTerminal({ workspaceId: wid, shell });
+    const t = await window.nekko.createTerminal({ workspaceId: terminalFolder(get(), workspaceId), shell });
     await get().refreshTerminals();
     set({ view: 'command' });
     get().openTerminalPane(t.id);
@@ -1228,6 +1489,7 @@ export const useStore = create<UiState>((set, get) => ({
   },
 
   openFilePane: (path, sessionId) => {
+    path = filePaneRef(path, sessionId, !!get().sessions.find((c) => c.id === sessionId)?.home);
     set((s) => {
       if (sessionId !== undefined) {
         // A file opened from a chat belongs there, even when another chat has
@@ -1263,9 +1525,9 @@ export const useStore = create<UiState>((set, get) => ({
     });
   },
 
-  openHypergatePane: () => {
+  openHypergatePane: (hash) => {
     set((s) => {
-      const url = s.hypergate?.uiUrl ?? `http://localhost:${s.hypergate?.port ?? 7777}/`;
+      const url = (s.hypergate?.uiUrl ?? `http://localhost:${s.hypergate?.port ?? 7777}/`).replace(/#.*$/, '') + (hash ?? '');
       // One manager, so one window: any existing Hypergate pane is *the* pane,
       // whatever URL it was opened with (the port can change between runs), and
       // it is re-pointed at the current one rather than duplicated.
@@ -1305,7 +1567,7 @@ export const useStore = create<UiState>((set, get) => ({
     try {
       const info = await window.nekko.connectHypergate(port);
       if (!info) {
-        get().pushToast('error', `Hypergate isn't running on port ${port ?? 7777}. Start it, then connect again.`);
+        get().pushToast('error', tx("Hypergate isn't running on port {port}. Start it, then connect again.", { port: port ?? 7777 }));
         set({ hypergate: null });
         return false;
       }
@@ -1316,11 +1578,13 @@ export const useStore = create<UiState>((set, get) => ({
       get().openHypergatePane();
       get().pushToast(
         'success',
-        `Hypergate connected: ${info.servers} server${info.servers === 1 ? '' : 's'}, tools now in every chat.`,
+        info.servers === 1
+          ? tx('Hypergate connected: 1 server, tools now in every chat.')
+          : tx('Hypergate connected: {n} servers, tools now in every chat.', { n: info.servers }),
       );
       return true;
     } catch (e) {
-      get().pushToast('error', `Could not connect Hypergate: ${(e as Error).message}`);
+      get().pushToast('error', tx('Could not connect Hypergate: {error}', { error: (e as Error).message }));
       return false;
     }
   },
@@ -1333,7 +1597,7 @@ export const useStore = create<UiState>((set, get) => ({
   attachSkillToChat: async (skill) => {
     if (skill.kind === 'goal') return get().sendToChat(skill.template, false);
     const sid = await openUsableChat(get, set);
-    get().setActiveSkill(sid, skill);
+    get().addActiveSkill(sid, skill);
   },
 
   refreshSessionPrs: async (sessionId, force = false) => {
@@ -1447,8 +1711,11 @@ export const useStore = create<UiState>((set, get) => ({
     });
   },
 
-  archiveChat: async (sessionId) => {
-    if (isDraftChat(get().sessions, sessionId)) return get().discardDraftChat(sessionId);
+  archiveChat: async (sessionId, onlyIfIdle) => {
+    if (isDraftChat(get().sessions, sessionId)) {
+      if (onlyIfIdle) return;
+      return get().discardDraftChat(sessionId);
+    }
     // Archiving takes the sub-agents with it and stops them, so one still
     // working blocks it. Checked before the abort below, which stops them too.
     const [running, pending] = await Promise.all([
@@ -1456,10 +1723,14 @@ export const useStore = create<UiState>((set, get) => ({
       window.nekko.pendingInput().catch(() => null),
     ]);
     if (!running || !pending) {
-      get().pushToast('error', 'Could not archive the chat: could not check whether its sub-agents are still working. Try again.');
+      get().pushToast('error', tx('Could not archive the chat: could not check whether its sub-agents are still working. Try again.'));
       return;
     }
     const busy = new Set([...running, ...Object.keys(pending)]);
+    if (onlyIfIdle && busy.has(sessionId)) {
+      get().pushToast('error', tx('This chat is active again. Open it to review the latest turn.'));
+      return;
+    }
     const working = workingSubagents(sessionId, get().sessions, (id) => busy.has(id));
     if (working.length) {
       const openId = await showSubagentsWorking(working);
@@ -1505,9 +1776,9 @@ export const useStore = create<UiState>((set, get) => ({
         } catch { /* Leave the tip eligible if its seen state could not be saved. */ }
         finally { archiveTipPending = false; }
       }
-      get().pushToast('success', 'Chat archived. Find it under Show archived in the left panel until you delete it.');
+      get().pushToast('success', tx('Chat archived. Find it under Show archived in the left panel until you delete it.'));
     } catch (e) {
-      get().pushToast('error', `Could not archive the chat: ${(e as Error).message}`);
+      get().pushToast('error', tx('Could not archive the chat: {error}', { error: (e as Error).message }));
     }
     await get().refreshSessions();
   },
@@ -1555,8 +1826,10 @@ export const useStore = create<UiState>((set, get) => ({
         activeSessionId: s.activeSessionId && gone.has(s.activeSessionId) ? null : s.activeSessionId,
       };
     });
-    const label = AUTO_ARCHIVE_CHOICES.find((c) => c.days === days)?.label ?? `${days} days`;
-    get().pushToast('info', `Archived ${done.length} agent${done.length === 1 ? '' : 's'} idle for over ${label}. Find ${done.length === 1 ? 'it' : 'them'} under Show archived.`);
+    const time = { 7: tx('1 week'), 14: tx('2 weeks'), 30: tx('1 month'), 90: tx('3 months') }[days] ?? tx('{n} days', { n: days });
+    get().pushToast('info', done.length === 1
+      ? tx('Archived 1 agent idle for over {time}. Find it under Show archived.', { time })
+      : tx('Archived {n} agents idle for over {time}. Find them under Show archived.', { n: done.length, time }));
     await get().refreshSessions();
     return done.length;
   },
@@ -1578,7 +1851,7 @@ export const useStore = create<UiState>((set, get) => ({
     let deleted = 0;
     for (const id of ids) {
       try {
-        await window.nekko.deleteSession(id);
+        await window.nekko.deleteSession(id, { onlyIfNoComposerDraft: true });
         deleted++;
       } catch { /* left for the next sweep */ }
     }
@@ -1601,7 +1874,7 @@ export const useStore = create<UiState>((set, get) => ({
     try {
       await window.nekko.setSessionOptions(sessionId, { archivedAt: null });
     } catch (e) {
-      get().pushToast('error', `Could not restore the chat: ${(e as Error).message}`);
+      get().pushToast('error', tx('Could not restore the chat: {error}', { error: (e as Error).message }));
       return;
     }
     await get().refreshSessions();
@@ -1622,7 +1895,7 @@ export const useStore = create<UiState>((set, get) => ({
     try {
       await window.nekko.deleteSession(sessionId);
     } catch (e) {
-      get().pushToast('error', `Could not delete the chat: ${(e as Error).message}`);
+      get().pushToast('error', tx('Could not delete the chat: {error}', { error: (e as Error).message }));
       return;
     }
     // Remove open views only after the host confirms permanent deletion.
@@ -1650,7 +1923,7 @@ export const useStore = create<UiState>((set, get) => ({
     const msg = source?.messages.find((m) => m.id === beforeMessageId);
     const fork = await window.nekko.forkSession(sessionId, beforeMessageId).catch(() => null);
     if (!fork) {
-      get().pushToast('error', 'Could not split this conversation.');
+      get().pushToast('error', tx('Could not split this conversation.'));
       return;
     }
     await get().refreshSessions();
@@ -1680,14 +1953,13 @@ export const useStore = create<UiState>((set, get) => ({
   // split rather than the global one: a second agent added to a project's
   // workspace belongs to that project.
   newChatInPane: async (paneId, dir) => {
-    const project = projectOfPane(get(), paneId) ?? get().activeProjectId ?? undefined;
-    const session = await window.nekko.createSession(project);
+    const session = await createChat(get(), projectOfPane(get(), paneId));
     await get().refreshSessions();
     get().splitPane(paneId, dir, 'chat', session.id);
   },
 
   newTerminalInPane: async (paneId, dir) => {
-    const project = projectOfPane(get(), paneId) ?? get().activeProjectId ?? undefined;
+    const project = terminalFolder(get(), projectOfPane(get(), paneId));
     const term = await window.nekko.createTerminal({ workspaceId: project, sessionId: chatOfPane(get(), paneId) });
     await get().refreshTerminals();
     get().splitPane(paneId, dir, 'terminal', term.id);

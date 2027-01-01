@@ -1,9 +1,10 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { PrInfo } from '@nekko-agent/shared';
+import type { PrInfo, SessionSummary } from '@nekko-agent/shared';
 import { GfIcon, type GfIconName } from '../gentleface-icons.js';
 import { HoverTip } from './HoverTip.js';
 import { LinkTip } from './LinkTip.js';
+import { tx } from '../texts.js';
 
 /**
  * The PR a chat is about, as a chip at the bottom right of its sidebar card:
@@ -84,6 +85,27 @@ export function primaryPr(prs: PrInfo[]): PrInfo | undefined {
     }
   }
   return best;
+}
+
+/**
+ * The PRs a card shows for a chat, by URL, the branch's own first, so one PR is
+ * never counted twice. The PR of the branch the chat's folder is on counts
+ * only for a chat that worked on that branch: one that committed or pushed
+ * (`gitWrites`) or runs in a worktree of its own. Every chat started in a
+ * shared checkout would otherwise wear that branch's PR, drafts included.
+ * A terminal's card (no chat) keeps its branch's PR.
+ */
+export function chatPrs(
+  session: Pick<SessionSummary, 'gitWrites' | 'gitWorktrees' | 'workspaceId'> | null | undefined,
+  branchPr: PrInfo | undefined,
+  created: PrInfo[] | undefined,
+): PrInfo[] {
+  const ownWorktree = !!session?.workspaceId && !!session.gitWorktrees?.[session.workspaceId];
+  const worked = !session || !!session.gitWrites || ownWorktree;
+  const out = new Map<string, PrInfo>();
+  if (branchPr && worked) out.set(branchPr.url, branchPr);
+  for (const p of created ?? []) if (!out.has(p.url)) out.set(p.url, p);
+  return [...out.values()];
 }
 
 function prTitle(pr: PrInfo): string {
@@ -178,7 +200,7 @@ function PrOverflow({ prs, more }: { prs: PrInfo[]; more: number }) {
         className="shrink-0 rounded-sm tabular-nums text-ink-faint hover:text-ink"
         aria-haspopup="true"
         aria-expanded={open}
-        aria-label={`${prs.length} pull requests from this chat`}
+        aria-label={tx('{n} pull requests from this chat', { n: prs.length })}
         onMouseEnter={enter}
         onMouseLeave={leave}
         onFocus={enter}
@@ -196,7 +218,7 @@ function PrOverflow({ prs, more }: { prs: PrInfo[]; more: number }) {
           <div
             ref={popover}
             role="menu"
-            aria-label="Pull requests from this chat"
+            aria-label={tx('Pull requests from this chat')}
             className="fade-in fixed z-50 w-[260px] rounded-lg border border-line bg-paper p-1 text-2xs shadow-(--shadow-float)"
             style={{ left: pos.left, top: pos.top }}
             onMouseEnter={enter}

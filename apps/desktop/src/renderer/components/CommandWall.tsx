@@ -1,5 +1,7 @@
 import { terminalPresentation } from './terminalActivity.js';
-import { computerIdOf } from '@nekko-agent/shared';
+import { computerIdOf, isPluginSurfaceId, officialSurface } from '@nekko-agent/shared';
+import { MissingSurface } from './MissingSurface.js';
+import { ModFrame } from '../mods/ModFrame.js';
 import { ComputerChip } from './ComputerChip.js';
 import { syncedComputer } from '../syncedComputers.js';
 import { terminalExcerpt } from './terminalExcerpt.js';
@@ -8,6 +10,7 @@ import { HOME, applyWallDrop, heldSize, sameTarget, wallDropTargetAt, type Rect,
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import type { PendingInput, SessionSummary, TerminalInfo, WorkspaceFolder } from '@nekko-agent/shared';
+import { windowKey } from '../windowKeys.js';
 import { BLOCKED_META, LANE_META, sessionLane } from '@nekko-agent/shared';
 import {
   allPanes,
@@ -43,12 +46,18 @@ import {
   wallPane,
   zoneTints,
   ZONE_TINTS,
+  profileViewTree,
   type CommandWallState,
   type ZoneSpot,
+  autoShape,
 } from '../commandWall.js';
+import { ProfileMark, profileColor } from './profiles/ProfileMark.js';
+import { moveChatsToProfile, profileOfChat, profilesEnabled, profilesOf } from '../profiles.js';
+import type { Profile } from '@nekko-agent/shared';
 import { AGENT_DRAG_TYPE, isAgentDrag, useAgentDrag, type AgentDrag } from '../agentDrag.js';
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { useStore, type Workspace } from '../store.js';
+import { filePanePath } from '../remoteArtifact.js';
 import { foldWindow, growWindow, mostOverlapping, outerSide, slideWindow, type Box } from '../wallMotion.js';
 import { ChatPane } from './ChatPane.js';
 import { WallZoneNewChat } from './WallZoneNewChat.js';
@@ -104,7 +113,7 @@ export function TerminalExcerpt({ terminalId }: { terminalId: string }) {
         read: () => window.nekko.terminalSnapshot(terminalId, { maxBytes: EXCERPT_BYTES }).then((snap) => {
           if (!disposed) setText(terminalExcerpt(snap?.buffer ?? ''));
           return !snap || snap.info.running === false;
-        }, () => { if (!disposed) setText('Terminal output unavailable'); return false; }),
+        }, () => { if (!disposed) setText(tx('Terminal output unavailable')); return false; }),
         onExit: (exited) => window.nekko.onTerminalEvent((e) => { if (e.type === 'exit' && e.terminalId === terminalId) exited(); }),
       });
       return () => { disposed = true; stop(); };
@@ -145,12 +154,12 @@ function CompanionResizer({ sessionId }: { sessionId: string }) {
       className="command-wall-companion-resizer"
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize companions"
+      aria-label={tx('Resize companions')}
       aria-valuemin={20}
       aria-valuemax={75}
       aria-valuenow={Math.round(share * 100)}
       tabIndex={0}
-      title="Drag to resize · double-click to reset"
+      title={tx('Drag to resize · double-click to reset')}
       onPointerDown={onPointerDown}
       onDoubleClick={() => commit(COMPANION_DEFAULT)}
       onKeyDown={(e) => {
@@ -159,6 +168,12 @@ function CompanionResizer({ sessionId }: { sessionId: string }) {
       }}
     />
   );
+}
+
+/** A plugin's panel on the wall: its sandboxed frame while the plugin is on, else the placeholder (#4333). */
+function PluginPane({ id }: { id: string }) {
+  const surface = useStore((s) => s.pluginSurfaces.find((p) => p.id === id && p.slots.includes('board.pane')));
+  return surface ? <ModFrame surface={surface} /> : <MissingSurface id={id} compact />;
 }
 
 function CompanionBody({ pane }: { pane: WbPane }) {
@@ -179,11 +194,14 @@ import { CREATE_OPTIONS } from './CreateMenu.js';
 import type { AgentWindowSelection } from './AgentWindowPicker.js';
 import { AgentLogsDrawer } from './AgentLogsDrawer.js';
 import { layoutWithLogsDrawer, overlayLogsDrawer, useWallLogs } from '../wallLogs.js';
-import { BoltIcon, ChatIcon, CloseIcon, ExternalIcon, FileIcon, FolderIcon, GlobeIcon, LayoutIcon, PlusIcon, TerminalIcon } from '../icons.js';
+import { ChatIcon, CloseIcon, ExternalIcon, FileIcon, FolderIcon, GlobeIcon, LayoutIcon, PlusIcon, TerminalIcon } from '../icons.js';
+import { AutomationsIcon } from '../automationsIcon.js';
 import { COMPANION_DEFAULT, clampCompanion, readCompanionWidth, saveCompanionWidth, shareFromPointer } from './companionWidth.js';
 import './commandWallLayouts.css';
 import { PaneVisibleContext } from '../paneVisibility.js';
 import { Shown } from './ModeViews.js';
+import { reducedMotionQuery } from '../motion.js';
+import { tx, useTexts } from '../texts.js';
 
 /** Length of the span button at the end of each add-zone rail. */
 
@@ -274,22 +292,26 @@ export function commandWallGeometry(state: CommandWallState, width: number, heig
   if (state.layout.mode === 'focus') {
     if (hero) panes.set(hero, { x: 0, y: 0, width, height: stageHeight });
   } else if (wallArrangement(state.layout) === 'fixed' || width < NARROW_WIDTH) {
-    const cols = width < NARROW_WIDTH ? 1 : state.layout.cols;
-    const rowHeight = width < NARROW_WIDTH ? NARROW_ROW_H : Math.max(160, (stageHeight - gap * (state.layout.rows - 1)) / state.layout.rows);
-    const cellWidth = Math.max(0, (width - gap * (cols - 1)) / cols);
-    // Fixed overflow adds rows rather than hiding live windows beyond capacity.
     const slots = active.length + (preview ? 1 : 0);
+    // Chats read better in tall columns, so a landscape wall squeezed by its side
+    // panels still counts as a wide one; only a portrait wall stacks two.
+    const aspect = width / Math.max(1, stageHeight);
+    const shape = autoShape(slots, aspect < 1 ? aspect : Math.max(aspect, DEFAULT_ASPECT));
+    const cols = width < NARROW_WIDTH ? 1 : shape.cols;
+    const rowHeight = width < NARROW_WIDTH ? NARROW_ROW_H : Math.max(160, (stageHeight - gap * (shape.rows - 1)) / shape.rows);
+    const cellWidth = Math.max(0, (width - gap * (cols - 1)) / cols);
+    // Rows too short to use scroll rather than hiding live windows.
     contentHeight = Math.max(stageHeight, Math.ceil(slots / cols) * (rowHeight + gap) - gap);
     active.forEach((p, i) => panes.set(p.id, { x: (i % cols) * (cellWidth + gap), y: Math.floor(i / cols) * (rowHeight + gap), width: cellWidth, height: rowHeight }));
     const i = active.length;
     const add = { x: (i % cols) * (cellWidth + gap), y: Math.floor(i / cols) * (rowHeight + gap), width: cellWidth, height: rowHeight };
     if (!preview) Object.assign(add, { x: width, y: contentHeight, width: 0, height: rail });
     deckPanes.forEach((p, i) => panes.set(p.id, { x: i * 248, y: contentHeight + gap, width: 240, height: 160 }));
-    // Every cell of the chosen grid (and the rest of an overflow row) that no
-    // window or Add slot takes. A one-column phone stack has no empty squares.
+    // The cells of the last row that no window or Add slot takes. A one-column
+    // phone stack has no empty squares.
     const empty: WallGeometry['empty'] = [];
     if (width >= NARROW_WIDTH) {
-      const cells = Math.max(cols * state.layout.rows, Math.ceil(slots / cols) * cols);
+      const cells = Math.ceil(slots / cols) * cols;
       for (let c = slots; c < cells; c++) empty.push({ x: (c % cols) * (cellWidth + gap), y: Math.floor(c / cols) * (rowHeight + gap), width: cellWidth, height: rowHeight });
     }
     return { panes, deck, hero, height: contentHeight + (deck.size ? 168 + gap : 0), add, addGrid: grid, grid, stageHeight, empty };
@@ -341,6 +363,7 @@ export function CommandWall({
   onAddWindow,
   addContent,
   loading = false,
+  takeover = false,
 }: {
   /** The chat and terminal lists have not arrived yet: an empty wall is not known to be empty. */
   loading?: boolean;
@@ -366,11 +389,21 @@ export function CommandWall({
   onNewTerminal: () => Promise<string>;
   onAddWindow: () => void;
   addContent?: React.ReactNode;
+  /**
+   * A side window is taking the screen or giving it back (#4928): the panels
+   * beside the stage moved out of, or into, the layout in one frame, so the
+   * stage changed size once, not every frame. Windows slide on screen as usual.
+   */
+  takeover?: boolean;
 }) {
+  useTexts();
   const workspaces = useStore((s) => s.workspaces);
   const computers = useStore((s) => s.computers);
+  const pluginSurfaces = useStore((s) => s.pluginSurfaces) ?? [];
   const wrapRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  // Where the wall was last seen on screen (measured with its size), for a takeover's slides.
+  const wallOrigin = useRef<{ left: number; top: number } | null>(null);
   // The window picked up off the board, and where it would land right now.
   const [lift, setLift] = useState<{ paneId: string; target: WallDropTarget } | null>(null);
   const createRef = useRef<HTMLDivElement>(null);
@@ -402,6 +435,8 @@ export function CommandWall({
     // Hidden behind another view the wall measures nothing; keep the last real
     // size so its windows stay mounted and warm until it is shown again.
     if (width === 0 || height === 0) return;
+    const at = el.getBoundingClientRect();
+    wallOrigin.current = { left: at.left, top: at.top };
     onAspect(Math.max(1, width) / Math.max(1, height));
     setSize((s) => (s.width === width && s.height === height ? s : { width, height }));
   }, [onAspect]);
@@ -438,12 +473,27 @@ export function CommandWall({
     if (!flash) return;
     const el = wrapRef.current?.querySelector<HTMLElement>(`[data-wall-pane="${flash.paneId}"]`);
     if (!el) return;
-    el.scrollIntoView({ block: 'nearest', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    el.scrollIntoView({ block: 'nearest', behavior: reducedMotionQuery().matches ? 'auto' : 'smooth' });
     const input = el.querySelector<HTMLElement>('[contenteditable]:not([contenteditable="false"]), textarea');
     input?.focus({ preventScroll: true });
   }, [flash]);
 
   const sessionById = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
+  // Profiles, slice 2: with more than one profile, each window says whose it
+  // is, and the view mixes, groups or filters the windows by profile.
+  const appSettings = useStore((s) => s.settings);
+  const profiles = useMemo(() => (profilesEnabled(appSettings) ? profilesOf(appSettings) : []), [appSettings]);
+  const multiProfile = profiles.length > 1;
+  const profileView = multiProfile && (state.profileView === 'grouped' || profiles.some((p) => p.id === state.profileView)) ? state.profileView! : 'all';
+  const profileOfPane = useCallback((p: WbPane): Profile | null => {
+    if (!multiProfile || p.kind !== 'chat') return null;
+    const s = sessionById.get(p.refId);
+    return s ? profileOfChat(profiles, s.profileId) : null;
+  }, [multiProfile, profiles, sessionById]);
+  const showProfiles = useCallback(
+    (root: WbNode | null) => profileViewTree(root, profileView, (p) => profileOfPane(p)?.id ?? null, profiles.map((p) => p.id)),
+    [profileView, profileOfPane, profiles],
+  );
   // The agent windows' numbers, in reading order of the whole wall (not the
   // filtered view), so a number means the same window whatever is shown.
   const numberOf = useMemo(() => new Map(wallAgents(state.root).map((p, i) => [p.refId, i + 1])), [state.root]);
@@ -454,11 +504,12 @@ export function CommandWall({
   const [railPreview, setRailPreview] = useState<ZoneSpot | null>(null);
   const zonePreview = useMemo(() => railPreview && !lift ? addZone(state.root, railPreview) : null, [state.root, railPreview, !!lift]);
   const view = useMemo(() => {
-    if (zonePreview?.id) return { ...state, root: zonePreview.root };
-    if (!lift) return state;
-    const root = applyWallDrop(state.root, lift.paneId, lift.target);
-    return root && root !== state.root ? { ...state, root } : state;
-  }, [state, lift, zonePreview]);
+    let root = state.root;
+    if (zonePreview?.id) root = zonePreview.root;
+    else if (lift) root = applyWallDrop(state.root, lift.paneId, lift.target) ?? state.root;
+    const shown = showProfiles(root);
+    return shown === state.root ? state : { ...state, root: shown };
+  }, [state, lift, zonePreview, showProfiles]);
   const { geometry, expanded } = useMemo(() => {
     const state = view;
     const base = commandWallGeometry(state, size.width, size.height, new Set(), !!addContent);
@@ -482,17 +533,6 @@ export function CommandWall({
     const r = geometry.panes.get(paneId);
     return !r || size.width === 0 ? null : r.width < COMPACT_WIDTH || r.height - 32 < COMPACT_HEIGHT;
   };
-  const seenCompanions = useRef(new Map<string, number>());
-  const [companionNotice, setCompanionNotice] = useState<WbPane | null>(null);
-  useEffect(() => {
-    if (!size.width) return;
-    for (const pane of wallAgents(state.root)) {
-      const count = workspaceCompanions(workspaces, pane.refId).length;
-      const previous = seenCompanions.current.get(pane.refId) ?? 0;
-      if (count > previous && wallArrangement(state.layout) === 'grid' && (geometry.panes.get(pane.id)?.width ?? 0) < 700) setCompanionNotice(pane);
-      seenCompanions.current.set(pane.refId, count);
-    }
-  }, [workspaces, state.root, wallArrangement(state.layout), geometry, size.width]);
   /**
    * Pick a window up by its title strip. Nothing moves yet: the window's own
    * spot turns into the landing zone and a small card lifts into the hand.
@@ -632,9 +672,22 @@ export function CommandWall({
    * comes back; the panels point at themselves and exist once at most, so
    * asking for one that is already up moves it rather than doubling it.
    */
+  /**
+   * A chat made on a wall that shows one profile goes to that profile, so it
+   * stays in view; otherwise the engine already put it in the active one.
+   */
+  const intoViewedProfile = async (chatId: string): Promise<string> => {
+    const target = profileView !== 'all' && profileView !== 'grouped' ? profileView : null;
+    if (target && target !== appSettings?.activeProfileId && !(appSettings?.activeProfileId == null && target === profiles[0]?.id)) {
+      // A new, empty chat: it has nothing of the active profile's to lose, so no Undo.
+      await moveChatsToProfile([chatId], target);
+    }
+    return chatId;
+  };
+
   const addWindow = async (kind: PaneKind, at?: { paneId: string; dir: Direction }, zoneId?: string, media?: 'image' | 'video') => {
     let refId: string = kind;
-    if (kind === 'chat') refId = await onNewChat(media ? { kind: 'chat', chatType: media } : undefined);
+    if (kind === 'chat') refId = await intoViewedProfile(await onNewChat(media ? { kind: 'chat', chatType: media } : undefined));
     else if (kind === 'terminal') refId = await onNewTerminal();
     // A side pointed at makes a new zone there; otherwise the window fills a zone.
     setState((s) => at && allPanes(s.root).some((p) => p.id === at.paneId) && canSplit(s.root, at.paneId, at.dir)
@@ -651,7 +704,7 @@ export function CommandWall({
    * at the end of its message box, so typing carries on there.
    */
   const startInZone = async (zoneId: string, workspaceIds: string[], latest: () => string) => {
-    const refId = await onNewChat(workspaceIds.length ? { kind: 'chat', chatType: 'multimodal', workspaceIds } : undefined);
+    const refId = await intoViewedProfile(await onNewChat(workspaceIds.length ? { kind: 'chat', chatType: 'multimodal', workspaceIds } : undefined));
     saveDraft(refId, { text: latest(), images: [] });
     setState((s) => openWallPane({ ...s, activeZone: zoneId }, 'chat', refId));
     onSelect(refId);
@@ -714,7 +767,7 @@ export function CommandWall({
       if (d.kind === 'chat') onSelect(d.id);
     };
     const el = chipRef.current;
-    if (!el || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { commit(); return; }
+    if (!el || reducedMotionQuery().matches) { commit(); return; }
     const to = e.currentTarget.getBoundingClientRect();
     setLanding(d);
     el.dataset.landing = '';
@@ -810,6 +863,16 @@ export function CommandWall({
     stage.querySelectorAll<HTMLElement>(':scope > [data-wall-pane]').forEach((el) => els.set(el.dataset.wallPane!, el));
     const before = lastPush.current;
     lastPush.current = size.width > 0 ? { ids, boxes: new Map(shownPanes), els, mode: wallArrangement(state.layout), width: size.width, height: size.height } : null;
+    // Where the wall sits on screen: in a takeover it moves at once (a panel
+    // left or joined the layout), and a slide starts from where the window was seen.
+    let shift = { x: 0, y: 0 };
+    const wrap = wrapRef.current;
+    if (takeover && wrap) {
+      const r = wrap.getBoundingClientRect();
+      const was = wallOrigin.current;
+      if (was) shift = { x: was.left - r.left, y: was.top - r.top };
+      wallOrigin.current = { left: r.left, top: r.top };
+    }
     // Windows that stayed but moved slide on a transform. Not while a window
     // is held (its own transition shows the zones opening), while a divider is
     // dragged (the preview already put them there), or when leaving Focus.
@@ -818,13 +881,19 @@ export function CommandWall({
     // the stage, and a slide started each frame made them lag, overshoot by
     // the panel's width and slide back (#4004). A slide already running plays on.
     const resized = !!before && (before.width !== size.width || before.height !== size.height);
-    if (before && !resized && !snapping && !lift && !document.body.classList.contains('wall-resizing') && !document.body.classList.contains('wall-dividing')) {
+    // A takeover resizes the stage once, so a slide is safe; leaving Single
+    // agent then, the window that was in front slides back to its place while
+    // the parked ones jump to theirs.
+    if (before && (!resized || takeover) && (!snapping || takeover) && !lift && !document.body.classList.contains('wall-resizing') && !document.body.classList.contains('wall-dividing')) {
       for (const id of ids) {
+        if (snapping && id !== snapHero) continue;
         const was = before.boxes.get(id);
         const box = shownPanes.get(id);
         const el = els.get(id);
-        if (!was || !box || !el || el.hasAttribute('data-wall-parked') || (was.x === box.x && was.y === box.y)) continue;
-        slideWindow(el, was, box);
+        if (!was || !box || !el || el.hasAttribute('data-wall-parked')) continue;
+        const from = { x: was.x + shift.x, y: was.y + shift.y };
+        if (from.x === box.x && from.y === box.y) continue;
+        slideWindow(el, from, box);
       }
     }
     if (!before || before.mode !== wallArrangement(state.layout) || state.layout.mode === 'focus' || snapping) return;
@@ -855,15 +924,15 @@ export function CommandWall({
     if (pane.kind === 'terminal') { const t = terminalById.get(pane.refId); return t ? terminalPresentation(t).title : 'Terminal'; }
     if (pane.kind === 'zone') return pane.zone ?? 'Zone';
     if (pane.kind === 'files') return folderLabel(pane.refId);
-    if (pane.kind === 'file') return folderLabel(pane.refId);
+    if (pane.kind === 'file') return folderLabel(filePanePath(pane.refId));
     if (pane.kind === 'browser') return browserLabel(pane.refId);
-    return pane.kind === 'automations' ? 'Automations' : 'Insights';
+    return officialSurface(`pane.${pane.kind}`)?.label ?? (isPluginSurfaceId(pane.kind) ? pluginSurfaces.find((p) => p.id === pane.kind)?.label ?? 'Plugin panel' : pane.kind);
   };
   const iconOf = (kind: PaneKind) => {
     const cls = 'h-3.5 w-3.5 shrink-0 text-ink-faint';
     if (kind === 'terminal') return <TerminalIcon className={cls} />;
-    if (kind === 'automations') return <BoltIcon className={cls} />;
-    if (kind === 'insights') return <LayoutIcon className={cls} />;
+    if (kind === 'automations') return <AutomationsIcon className={cls} />;
+    if (kind === 'insights' || isPluginSurfaceId(kind)) return <LayoutIcon className={cls} />;
     if (kind === 'files') return <FolderIcon className={cls} />;
     if (kind === 'file') return <FileIcon className={cls} />;
     if (kind === 'browser') return <GlobeIcon className={cls} />;
@@ -890,6 +959,7 @@ export function CommandWall({
       status = { label: p.status, tone: p.tone };
     }
     const title = titleOf(pane);
+    const owner = profileOfPane(pane);
     const flashing = flash?.paneId === pane.id;
     const openable = pane.kind === 'chat' || pane.kind === 'terminal';
     const selected = (pane.kind === 'chat' || pane.kind === 'terminal') && pane.refId === selectedId;
@@ -927,12 +997,15 @@ export function CommandWall({
     const zoned = state.layout.mode !== 'focus';
     const activeZone = zoned && state.activeZone === pane.id;
     const dropping = dropZone === pane.id;
+    // Only grid split controls depend on the rest of the tree. Replacing a
+    // Focus zone should not re-render every parked window and its toolbar.
+    const splitRoot = arrangement === 'grid' && !inDeck ? state.root : null;
     const deps = [
       zoned, activeZone, dropping, zoneMenu?.paneId === pane.id, renamingZone === pane.id,
       entering, leaving,
       pane, title, session, terminal, project?.name, projects.length > 1, status?.label, status?.live, needsYou, agentStatus,
       flashing, selected, n, box?.x, box?.y, box?.width, box?.height, parked, hero, focusedChat, folded, showCompanions,
-      inDeck, fullSurface, density, logsOpen, snap, workspaces, lifted, pickable, wallArrangement(state.layout), state.root,
+      inDeck, fullSurface, density, logsOpen, snap, workspaces, lifted, pickable, arrangement, splitRoot, owner,
     ];
     return <WallLeaf key={pane.id} deps={deps} render={() => {
       const companions = pane.kind === 'chat' ? workspaceCompanions(workspaces, pane.refId) : [];
@@ -960,31 +1033,32 @@ export function CommandWall({
         data-zone={zoned ? pane.zone ?? '' : undefined}
         data-zone-active={activeZone || undefined}
         data-zone-drop={dropping || undefined}
+        data-wall-profile={owner?.id}
         onPointerDownCapture={zoned ? () => live.current.activate(pane.id) : undefined}
         // Capture: a composer inside would otherwise take the drop as a file.
         onDragOverCapture={zoned ? (e) => { if (!isAgentDrag(e)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; setDropZone(pane.id); } : undefined}
         onDropCapture={zoned ? (e) => live.current.dropAgent(e, pane.id) : undefined}
       >
-        {zoned && <div className="wall-zone-header" title="Drag to move this zone. Right-click to rename, recolour or close it."
+        {zoned && <div className="wall-zone-header" title={tx('Drag to move this zone. Right-click to rename, recolour or close it.')}
           onPointerDown={pickable ? (e) => { if (e.button === 0) pickUp(e, pane, title); } : undefined}
           onContextMenu={(e) => { e.preventDefault(); setZoneMenu({ x: e.clientX, y: e.clientY, paneId: pane.id }); }}>
           <span className="wall-zone-swatch" style={{ background: `var(--zone-tint-${tints.get(pane.id) ?? 0})` }} aria-hidden />
           {renamingZone === pane.id
-            ? <input className="wall-zone-rename" aria-label="Zone name" defaultValue={pane.zone ?? 'Zone'} maxLength={40}
+            ? <input className="wall-zone-rename" aria-label={tx('Zone name')} defaultValue={pane.zone ?? tx('Zone')} maxLength={40}
               // Keep the name bar's pick-up from starting a drag out of the field.
               onPointerDown={(e) => e.stopPropagation()}
               // Escape puts the old name back first, so a blur as the field goes keeps it.
               onKeyDown={(e) => { if (e.key === 'Escape') e.currentTarget.value = pane.zone ?? 'Zone'; if (e.key === 'Enter' || e.key === 'Escape') live.current.renameZoneTo(pane.id, e.currentTarget.value); }}
               onBlur={(e) => live.current.renameZoneTo(pane.id, e.currentTarget.value)} />
-            : <span className="wall-zone-name">{pane.zone ?? 'Zone'}</span>}
+            : <span className="wall-zone-name">{pane.zone ?? tx('Zone')}</span>}
         </div>}
         {pane.kind === 'zone' ? <div className="wall-zone-empty" data-zone-empty data-zone-vacated={pane.vacatedBy ? '' : undefined}>
           {pane.vacatedBy
             ? <WallZoneNewChat key={pane.vacatedBy.chatId} workspaceIds={pane.vacatedBy.workspaceIds} onStart={(latest) => live.current.startInZone(pane.id, pane.vacatedBy!.workspaceIds, latest)} />
             : <>
               <ZoneEmptyIllustration />
-              <p className="wall-zone-empty-title">Empty zone</p>
-              <p>Drag in an agent chat or start a new one below.</p>
+              <p className="wall-zone-empty-title">{tx('Empty zone')}</p>
+              <p>{tx('Drag in an agent chat or start a new one below.')}</p>
             </>}
           <div className="wall-zone-create">
             {CREATE_OPTIONS.map(([kind, label, icon, shortcut]) => <button key={kind} type="button" className={`btn btn-ghost wall-zone-option${kind === 'chat' ? ' text-accent' : ''}`} data-zone-create={kind} aria-label={label} title={shortcut ? `${label} (${shortcut.label})` : label}
@@ -996,7 +1070,7 @@ export function CommandWall({
           pane={pane}
           title={title}
           // The window's number (it tells tiled windows apart, so not in Focus), then Nekko (the agent's own icon) wearing its status badge; a terminal shows its prompt icon first.
-          icon={pane.kind === 'chat' ? <>{tiled && <WallNumber n={n} />}<span data-agent-status><WallMascot status={agentStatus} /></span></>
+          icon={pane.kind === 'chat' ? <>{owner && <ProfileMark profile={owner} size={14} title={tx('Profile: {name}', { name: owner.name })} />}{tiled && <WallNumber n={n} />}<span data-agent-status><WallMascot status={agentStatus} /></span></>
             : terminal ? <>{iconOf(pane.kind)}<span data-agent-status><WallMascot status={terminalStatus(terminal)} label={status?.label} /></span></> : iconOf(pane.kind)}
           badge={
             <>
@@ -1009,41 +1083,43 @@ export function CommandWall({
           }
           isActive={false}
           ringColor={flashing ? 'color-mix(in srgb, var(--accent) 60%, var(--line))' : undefined}
-          stripStyle={needsYou ? { background: 'color-mix(in srgb, var(--warning) 10%, transparent)' } : undefined}
+          // Whose window it is: the profile's colour along the frame's top edge.
+          stripStyle={needsYou || owner ? { ...(needsYou ? { background: 'color-mix(in srgb, var(--warning) 10%, transparent)' } : {}), ...(owner ? { boxShadow: `inset 0 2px 0 ${profileColor(owner)}` } : {}) } : undefined}
           addable={WALL_ADDABLE}
           closeTitle={pane.kind === 'chat' ? 'Close this agent (stops it; the chat stays in the Agents panel, not archived)' : 'Remove from the wall'}
           // Focus shows one window, so there is nowhere to move it to.
           locked={!tiled}
           onPickUp={pickable ? (e) => pickUp(e, pane, title) : undefined}
-          canSplit={(dir) => wallArrangement(state.layout) === 'grid' && !inDeck && canSplit(state.root, pane.id, dir)}
+          canSplit={(dir) => !!splitRoot && canSplit(splitRoot, pane.id, dir)}
           onAddWindow={() => live.current.setState((s) => s.layout.mode === 'focus' ? { ...s, layout: { ...s.layout, mode: 'grid' } } : s)}
           onSplit={(dir, kind) => { void live.current.addWindow(kind, { paneId: pane.id, dir }); }}
           onClose={() => { void closeWallAgent(pane, () => live.current.update((root) => clearZone(root, pane.id))); }}
-          focusAction={tiled && openable && <button type="button" className="command-wall-action agent-zen-action" title="Zen: focus this window (Ctrl+Shift+1)" aria-label={`Focus ${title}`} onClick={() => live.current.focusWindow(pane)}><FocusIcon className="h-5 w-5" /></button>}
+          focusAction={tiled && openable && <button type="button" className="command-wall-action agent-zen-action" title={tx('Zen: focus this window (Ctrl+Shift+1)')} aria-label={tx('Focus {title}', { title })} onClick={() => live.current.focusWindow(pane)}><FocusIcon className="h-5 w-5" /></button>}
           onMinimize={() => live.current.update((root) => clearZone(root, pane.id))}
           onFocus={() => { if (pane.kind === 'chat') live.current.onSelect(pane.refId); }}
         >
           {/* What it is waiting on is said inside the window (ChatPane pins the
               question or approval at the top). A banner here sat under the
               absolutely positioned content and could not be seen. */}
-          {deckCard && <button className="command-wall-card" onClick={() => live.current.focusWindow(pane)} aria-label={`Focus ${title}`}>{terminal ? <TerminalExcerpt terminalId={terminal.id} /> : <span>{session?.lastReplyText || 'No reply yet'}</span>}{session ? <Shown id="cardmeta"><small>{`${session.modelId || 'Default model'} · ${session.transcriptTokens.toLocaleString()} context tokens`}</small></Shown> : <small>{status?.label}</small>}</button>}
+          {deckCard && <button className="command-wall-card" onClick={() => live.current.focusWindow(pane)} aria-label={tx('Focus {title}', { title })}>{terminal ? <TerminalExcerpt terminalId={terminal.id} /> : <span>{session?.lastReplyText || tx('No reply yet')}</span>}{session ? <Shown id="cardmeta"><small>{`${session.modelId || tx('Default model')} · ${session.transcriptTokens.toLocaleString()} context tokens`}</small></Shown> : <small>{status?.label}</small>}</button>}
           <div className="command-wall-content" inert={!box || deckCard} aria-hidden={!box || deckCard || undefined} data-companions-visible={showCompanions && companions.length > 0 || undefined} data-focus-chat={(focusedChat || parked) || undefined}>
 
             <div className="command-wall-primary">
-           {pane.kind === 'chat' ? <PaneVisibleContext.Provider value={!parked}><PaneDensityHint.Provider value={density}><ChatPane key={pane.refId} sessionId={pane.refId} commandCenter surface={fullSurface ? 'full' : 'transcript'} cleanStart={focusedChat || tiled} status={agentStatus ?? 'idle'} selected={selected} /></PaneDensityHint.Provider></PaneVisibleContext.Provider>
+           {pane.kind === 'chat' ? <PaneVisibleContext.Provider value={!parked}><PaneDensityHint.Provider value={density}><ChatPane key={windowKey(pane.refId)} sessionId={pane.refId} commandCenter surface={fullSurface ? 'full' : 'transcript'} cleanStart={focusedChat || tiled} status={agentStatus ?? 'idle'} selected={selected} /></PaneDensityHint.Provider></PaneVisibleContext.Provider>
             : pane.kind === 'terminal' ? <TerminalPane key={pane.refId} terminalId={pane.refId} />
             : pane.kind === 'files' ? <ExplorerPane key={pane.refId} paneId={pane.id} root={pane.refId} named />
             : pane.kind === 'browser' ? <BrowserPane key={pane.refId} url={pane.refId} />
             : pane.kind === 'file' ? <FilePane key={pane.refId} path={pane.refId} onMoved={(to) => useStore.getState().retargetPane(pane.id, to)} />
-            : null}
+            : isPluginSurfaceId(pane.kind) ? <PluginPane id={pane.kind} />
+            : <MissingSurface id={officialSurface(`pane.${pane.kind}`) ? `pane.${pane.kind}` : pane.kind} compact />}
            </div>
             {pane.kind === 'chat' && showCompanions && companions.length > 0 && <CompanionResizer sessionId={pane.refId} />}
             <div className="command-wall-companions" inert={!showCompanions || !rect} aria-hidden={!showCompanions || !rect || undefined}>
               {/* Kept mounted while folded so a browser keeps its page; see the stable-bodies test. */}
               {companions.map((companion) => {
-                const label = companion.kind === 'diff' ? 'Changes' : companion.kind === 'files' ? 'Files' : companion.kind === 'browser' ? 'Browser' : companion.refId;
+                const label = companion.kind === 'file' ? filePanePath(companion.refId) : officialSurface(`pane.${companion.kind}`)?.label ?? companion.refId;
                 return <section key={companion.id} className="command-wall-companion" data-companion-kind={companion.kind}>
-                  <header><span title={companion.refId}>{label}</span><button type="button" className="command-wall-companion-close" aria-label={`Close ${label}`} title={`Close ${label}`} onClick={() => useStore.getState().closePane(companion.id)}><CloseIcon className="h-4 w-4" /></button></header>
+                  <header><span title={companion.kind === 'file' ? label : companion.refId}>{label}</span><button type="button" className="command-wall-companion-close" aria-label={tx('Close {name}', { name: label })} title={tx('Close {name}', { name: label })} onClick={() => useStore.getState().closePane(companion.id)}><CloseIcon className="h-4 w-4" /></button></header>
                   <div className="command-wall-companion-body"><CompanionBody pane={companion} /></div>
                 </section>;
               })}
@@ -1065,7 +1141,7 @@ export function CommandWall({
     const target = state.snap ? splitBoundary(companionTree(evenTree(state.root), expanded), id, index) : null;
     const fraction = snapFraction(value, target);
     const root = resizeCompanionSplit(state.root, expanded, id, index, fraction);
-    const panes = commandWallGeometry({ ...state, root }, size.width, size.height, expanded, !!addContent).panes;
+    const panes = commandWallGeometry({ ...state, root: showProfiles(root) }, size.width, size.height, expanded, !!addContent).panes;
     document.body.classList.add('wall-dividing');
     stage.querySelectorAll<HTMLElement>(':scope > [data-wall-pane]').forEach((el) => {
       const b = panes.get(el.dataset.wallPane!);
@@ -1086,9 +1162,11 @@ export function CommandWall({
 
   // Each divider retains its original split box as its parent so pointer and
   // keyboard resize fractions still address the saved tree, not the whole wall.
-  const sourceSplitIds = new Set<string>();
-  const collectSplits = (node: WbNode | null): void => { if (node && isSplit(node)) { sourceSplitIds.add(node.id); node.children.forEach(collectSplits); } };
+  // A split the profile view took windows out of is drawn, not saved: it has no dividers.
+  const sourceSplits = new Map<string, number>();
+  const collectSplits = (node: WbNode | null): void => { if (node && isSplit(node)) { sourceSplits.set(node.id, node.children.length); node.children.forEach(collectSplits); } };
   collectSplits(state.root);
+  const sourceSplitIds = { has: (node: WbNode) => isSplit(node) && sourceSplits.get(node.id) === node.children.length };
   const renderDividers = (node: WbNode, r = { x: 0, y: 0, width: size.width, height: geometry.stageHeight }): React.ReactNode => {
     if (!isSplit(node)) return null;
     let at = 0;
@@ -1097,8 +1175,9 @@ export function CommandWall({
       const fraction = at;
       const childRect = node.dir === 'row' ? { ...r, x: r.x + at * r.width, width: share * r.width } : { ...r, y: r.y + at * r.height, height: share * r.height };
       at += share;
-      return <React.Fragment key={child.id}>
-        {i > 0 && sourceSplitIds.has(node.id) && <div className="command-wall-divider-box" style={{ left: r.x, top: r.y, width: r.width, height: r.height,
+      // Grouped by profile, each section is a copy of the saved tree, so two can share a split id.
+      return <React.Fragment key={`${i}:${child.id}`}>
+        {i > 0 && sourceSplitIds.has(node) &&<div className="command-wall-divider-box" style={{ left: r.x, top: r.y, width: r.width, height: r.height,
           '--wall-divider-left': `${node.dir === 'row' ? fraction * r.width - 4 : 0}px`,
           '--wall-divider-top': `${node.dir === 'col' ? fraction * r.height - 4 : 0}px`,
           '--wall-divider-width': `${node.dir === 'row' ? 8 : r.width}px`,
@@ -1129,12 +1208,12 @@ export function CommandWall({
     <div ref={wrapRef} className="command-wall-layout" data-command-wall="windows" data-wall-layout={wallArrangement(state.layout)} data-wall-lifting={lift ? '' : undefined} data-zone-rails={zoneRails || undefined}>
       {chip && createPortal(<div ref={chipRef} className="wall-agent-chip" aria-hidden />, document.body)}
       {zoneMenu && <ContextMenu x={zoneMenu.x} y={zoneMenu.y} onClose={() => setZoneMenu(null)}>
-        <div className="wall-zone-tints" role="group" aria-label="Zone colour">
-          {Array.from({ length: ZONE_TINTS }, (_, i) => <button key={i} type="button" role="menuitemradio" aria-checked={tints.get(zoneMenu.paneId) === i} aria-label={`Colour ${i + 1}`}
+        <div className="wall-zone-tints" role="group" aria-label={tx('Zone colour')}>
+          {Array.from({ length: ZONE_TINTS }, (_, i) => <button key={i} type="button" role="menuitemradio" aria-checked={tints.get(zoneMenu.paneId) === i} aria-label={tx('Colour {n}', { n: i + 1 })}
             className="wall-zone-tint" style={{ background: `var(--zone-tint-${i})` }}
             onClick={() => { const id = zoneMenu.paneId; setZoneMenu(null); setState((s) => ({ ...s, root: setZoneTint(s.root, id, i) })); }} />)}
         </div>
-        <ContextAction onClick={() => { setRenamingZone(zoneMenu.paneId); setZoneMenu(null); }}>Rename zone</ContextAction>
+        <ContextAction onClick={() => { setRenamingZone(zoneMenu.paneId); setZoneMenu(null); }}>{tx('Rename zone')}</ContextAction>
         <ContextAction disabled={allPanes(state.root).length < 2} onClick={() => {
           const id = zoneMenu.paneId;
           setZoneMenu(null);
@@ -1143,14 +1222,13 @@ export function CommandWall({
             const root = removePane(s.root, id);
             return { ...s, root, activeZone: s.activeZone === id ? allPanes(root)[0]?.id ?? null : s.activeZone };
           });
-        }}>Close zone</ContextAction>
+        }}>{tx('Close zone')}</ContextAction>
       </ContextMenu>}
       {/* The shield keeps a browser or terminal under the pointer from swallowing the drag. */}
       {heldCard && createPortal(<>
         <div className="wall-drag-shield" aria-hidden />
         <div ref={cardRef} className="wall-held-card" aria-hidden><div className="wall-held-card-strip">{iconOf(heldCard.kind)}<span>{heldCard.title}</span></div></div>
       </>, document.body)}
-      {companionNotice && <div className="command-wall-notice" role="status">A companion opened in a narrow window. <button onClick={() => { focusWindow(companionNotice); setCompanionNotice(null); }}>Focus {titleOf(companionNotice)}</button><button aria-label="Dismiss companion notice" onClick={() => setCompanionNotice(null)}>×</button></div>}
       <div className="command-wall-stage" data-wall-vacant={!addContent && !state.root || undefined} style={{ height: Math.max(geometry.height, addContent ? geometry.add.y + createHeight + 64 : 0), width: size.width }}>
         <div ref={pushStageRef} className="command-wall-pane-stage" style={{ position: 'absolute', inset: 0, top: 0 }}>
         {/* Closing windows fold away here, under the live ones; React never renders into it. */}
@@ -1162,32 +1240,40 @@ export function CommandWall({
         {allPanes(state.root).map(renderLeaf)}
         {logsPane && logsLayout?.drawer && <AgentLogsDrawer key={logsPane.refId} sessionId={logsPane.refId} title={titleOf(logsPane)} rect={logsLayout.drawer} overlay={logsOverlay} selected={logsPane.refId === selectedId} />}
         {!addContent && wallArrangement(state.layout) === 'grid' && size.width >= NARROW_WIDTH && geometry.addGrid && renderDividers(geometry.addGrid)}
-        {railGhost && <div className="wall-zone-ghost" aria-hidden style={{ left: railGhost.x, top: railGhost.y, width: railGhost.width, height: railGhost.height }}><span>New zone</span></div>}
+        {railGhost && <div className="wall-zone-ghost" aria-hidden style={{ left: railGhost.x, top: railGhost.y, width: railGhost.width, height: railGhost.height }}><span>{tx('New zone')}</span></div>}
         {spanHint && heldBox && <div className="wall-span-hint" role="status" style={{ left: heldBox.x + heldBox.width / 2, top: heldBox.y + heldBox.height / 2 }}>{spanHint}</div>}
         </div>
         {zoneRails && <button type="button" className="wall-zone-add" style={{ left: size.width + 2, top: 0 }}
-          aria-label="Add zone" title="Add zone as a column, then drag its header to move it"
+          aria-label={tx('Add zone')} title={tx('Add zone as a column, then drag its header to move it')}
           onPointerEnter={() => setRailPreview({ edge: 'right' })} onFocus={() => setRailPreview({ edge: 'right' })}
           onPointerLeave={() => setRailPreview(null)} onBlur={() => setRailPreview(null)}
           onClick={() => { addZoneAt({ edge: 'right' }); setRailPreview(null); }}><PlusIcon className="h-3.5 w-3.5" /></button>}
         {/* Add window lives beside the composer; the wall only shows the slot it opens. */}
         {addContent && <div className="command-wall-add-zone">
           {<section className={`command-wall-add${addContent ? ' command-wall-add-tile' : ''}`} data-preview={!!addContent || undefined} data-solid={!!addContent || undefined} style={{ left: geometry.add.x, top: geometry.add.y, width: geometry.add.width, height: addContent ? Math.max(createHeight + 64, geometry.add.height) : geometry.add.height, position: 'absolute' }}>
-            <div className="command-wall-add-heading">Add to the wall</div><div ref={createRef} id="wall-window-picker" className="command-wall-create">{addContent}</div>
+            <div className="command-wall-add-heading">{tx('Add to the wall')}</div><div ref={createRef} id="wall-window-picker" className="command-wall-create">{addContent}</div>
           </section>}
         </div>}
-        {!addContent && !loading && !filterTree(state.root, state.filter) && <div className="command-wall-empty">{state.root ? 'No windows match this filter.' : <div className="command-wall-empty-state" data-wall-empty><WallEmptyIllustration /><p className="command-wall-empty-title">The wall is empty</p><p>Agents, terminals and panels you add show up here as windows. <button type="button" className="text-accent hover:underline" onClick={onAddWindow} aria-label="Add window">Add a window</button> to get started.</p></div>}</div>}
+        {!addContent && !loading && !showProfiles(filterTree(state.root, state.filter)) && <div className="command-wall-empty">{state.root ? (profileView !== 'all' ? tx('No {profile} windows on the wall. Choose All profiles in View to see the rest.', { profile: profiles.find((p) => p.id === profileView)?.name ?? '' }) : tx('No windows match this filter.')) :<div className="command-wall-empty-state" data-wall-empty><WallEmptyIllustration /><p className="command-wall-empty-title">{tx('The wall is empty')}</p><p>{tx('Agents, terminals and panels you add show up here as windows.')} <button type="button" className="text-accent hover:underline" onClick={onAddWindow} aria-label={tx('Add window')}>{tx('Add a window')}</button></p></div>}</div>}
       </div>
     </div>
   );
 }
 
-/** Closing stops work before removing its view; minimizing only hides it. */
+/**
+ * Closing stops work before removing its view; minimizing only hides it.
+ * A chat waiting on you (a question, an approval or a secret) is not working,
+ * and stopping it would throw the request away, so Close only removes its
+ * window and the request stays open in the Agents panel.
+ */
 export async function closeWallAgent(pane: WbPane, remove: () => void): Promise<void> {
   try {
-    if (pane.kind === 'chat') await window.nekko.abortChat(pane.refId);
+    if (pane.kind === 'chat') {
+      const pending = await window.nekko.pendingInput();
+      if (!pending[pane.refId]) await window.nekko.abortChat(pane.refId);
+    }
     remove();
   } catch (error) {
-    useStore.getState().pushToast('error', `Could not stop agent and watchers: ${String(error)}`);
+    useStore.getState().pushToast('error', tx('Could not stop agent and watchers: {error}', { error: String(error) }));
   }
 }

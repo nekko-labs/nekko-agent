@@ -18,6 +18,37 @@ export function unsavedPrompt(saved: ChatMessage[], sent: ChatMessage | null): C
   return landed ? null : sent;
 }
 
+/** A composer's contents: what a send clears and a refused send puts back. */
+export interface ComposerContents {
+  text: string;
+  images: string[];
+  videos: string[];
+  paths: string[];
+}
+
+const blank = (c: ComposerContents) => !c.text.trim() && !c.images.length && !c.videos.length && !c.paths.length;
+
+/**
+ * What a send that has settled gives back to the composer, or null.
+ *
+ * The composer empties the moment a prompt is sent, before the engine admits
+ * the turn. A refusal at admission (a provider it will not use, a Claude
+ * account check, a worktree that could not be made) arrives as an error with
+ * nothing saved, so the prompt existed nowhere. When the saved chat does not
+ * have the prompt, the composer gets it back, unless something new has been
+ * typed there since: that is never overwritten.
+ */
+export function refusedDraft(
+  saved: ChatMessage[],
+  sent: ChatMessage,
+  kept: ComposerContents,
+  current: ComposerContents | null,
+): ComposerContents | null {
+  if (blank(kept) || unsavedPrompt(saved, sent) === null) return null;
+  if (current && !blank(current)) return null;
+  return kept;
+}
+
 /** The transcript on screen, ending with the unsaved prompt when it has dropped out. */
 export function withUnsavedPrompt(shown: ChatMessage[], unsaved: ChatMessage | null): ChatMessage[] {
   return unsaved && !shown.includes(unsaved) ? [...shown, unsaved] : shown;

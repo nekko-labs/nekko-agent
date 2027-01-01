@@ -42,6 +42,7 @@ import com.nekko.android.voice.ComputerVoice
 import com.nekko.android.voice.Dictation
 import com.nekko.android.voice.DictationController
 import com.nekko.android.voice.EngineChoice
+import com.nekko.android.voice.VoiceVocabulary
 import com.nekko.protocol.RelayState
 
 /**
@@ -138,6 +139,11 @@ fun DictationSection(deps: SettingsDeps) {
             color = p.inkFaint,
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
         )
+    }
+    if (on) {
+        val vocab = remember(deps.repo, prefs) { VoiceVocabulary.of(deps.repo, prefs) }
+        val local by prefs.flow(VoiceVocabulary.LOCAL).collectAsStateWithLifecycle()
+        DictationWordsSection(vocab, VoiceVocabulary.effective(c.pcSettings, local), online)
     }
 }
 

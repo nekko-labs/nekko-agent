@@ -25,6 +25,7 @@
 pub mod assemble;
 pub mod frame;
 pub mod gather;
+pub mod hybrid;
 pub mod nodepath;
 pub mod prompt;
 pub mod recall;
@@ -33,9 +34,12 @@ pub mod rules;
 pub use assemble::{AssembleInput, Bundle, Item, assemble, render_block};
 pub use frame::{MemoryFrame, mark_shown, memory_frame, render_memory_changes};
 pub use gather::{
-    Guideline, MemoryScope, collect_attached, collect_guidelines, forget_memory, in_scope, list_memory, memory_notes,
-    parse_memory,
+    Guideline, MemoryScope, attachment_kind, collect_attached, collect_guidelines, forget_memory, in_scope,
+    list_memory, memory_notes, parse_memory,
 };
-pub use prompt::{DESIGN_RULES, PromptContext, PromptProfile, Workspace, build_system_prompt, intro};
+pub use prompt::{
+    CHOICES_RULE, DESIGN_RULES, PromptContext, PromptProfile, SECURE_RUN_RULE, SIMULATOR_RULE, TECHNICAL_DIAGRAM_RULE,
+    Workspace, build_system_prompt, intro,
+};
 pub use recall::{MemoryIndex, core_notes, render_recalled};
 pub use rules::{Guidance, ProjectGuidance, collect_rules, project_guidance};

@@ -150,6 +150,12 @@ impl OpenAiCompatProvider {
         if let Some(tools) = &req.tools {
             body.insert("tools".into(), tools.iter().map(openai_tool).collect());
         }
+        if let (Some(max), ProviderKind::Llamacpp) = (req.think_max, &self.config.kind) {
+            body.insert("thinking_budget_tokens".into(), json!(max));
+        }
+        if req.must_call && local && req.tools.as_ref().is_some_and(|t| !t.is_empty()) {
+            body.insert("tool_choice".into(), json!("required"));
+        }
         if let (Some(think), true) = (req.think, local) {
             body.insert("chat_template_kwargs".into(), json!({ "enable_thinking": think }));
         }
@@ -211,6 +217,7 @@ impl OpenAiCompatProvider {
             }
         };
         let mut parser = ChatParser::new(DecodeClock::new(self.io.clock.clone()));
+        parser.openrouter = self.config.kind == ProviderKind::Openrouter;
         let mut sse = SseParser::default();
         while let Some(bytes) = sink.read(&mut res).await? {
             let batch = sse.feed(&bytes);
@@ -377,6 +384,11 @@ impl OpenAiCompatProvider {
                 if tools {
                     details.insert("tools".into(), json!("yes"));
                 }
+                // Preserve the engine's classification for paired pickers. A helper
+                // can have an opaque id and no base configured yet.
+                if m.get("modality").and_then(Value::as_str) == Some("draft") {
+                    details.insert("modality".into(), json!("draft"));
+                }
                 // What the model takes as input (OpenRouter's catalog, the
                 // Nekko engine's projector check), for the composer and turn.
                 let inputs: Vec<String> = m
@@ -387,12 +399,22 @@ impl OpenAiCompatProvider {
                     .unwrap_or_default();
                 if !inputs.is_empty() {
                     details.insert("inputModalities".into(), json!(inputs.join(",")));
+                    // The Nekko engine's vision model without its projector: the
+                    // composer offers to fetch the file instead of ruling photos out.
+                    if m.get("modality").and_then(Value::as_str) == Some("vision")
+                        && !inputs.iter().any(|i| i == "image")
+                    {
+                        details.insert("visionFile".into(), json!("missing"));
+                    }
                 }
                 for key in ["path", "location"] {
                     if let Some(Value::String(s)) = m.get(key) {
                         details.insert(key.into(), json!(s));
                     }
                 }
+                // The Nekko engine's saved load settings, for the picker's
+                // draft-pairing rows (what a base loads with, including its draft).
+                let config = m.get("config").filter(|c| c.is_object()).cloned();
                 let loaded = if self.config.kind == ProviderKind::Vllm {
                     // vLLM serves exactly the model(s) it was launched with.
                     Some(true)
@@ -411,6 +433,7 @@ impl OpenAiCompatProvider {
                     input_price_per_m: priced.then_some(input * 1e6),
                     output_price_per_m: priced.then_some(output * 1e6),
                     details: (!details.is_empty()).then_some(details),
+                    config,
                     loaded,
                     ..Default::default()
                 }
@@ -539,6 +562,7 @@ const DROPPABLE: &[&str] = &[
     "chat_template_kwargs",
     "tools",
     "tool_choice",
+    "thinking_budget_tokens",
     "parallel_tool_calls",
     "logit_bias",
     "seed",
@@ -747,6 +771,7 @@ struct PartialCall {
 
 /// Turns `/chat/completions` stream events into chunks.
 pub(crate) struct ChatParser {
+    openrouter: bool,
     /// By `index`, in first-seen order (a JS `Map`).
     calls: Vec<(String, PartialCall)>,
     /// `include_usage` puts the usage event after the last content event, so
@@ -756,7 +781,7 @@ pub(crate) struct ChatParser {
 
 impl ChatParser {
     pub(crate) fn new(decode: DecodeClock) -> Self {
-        Self { calls: Vec::new(), decode }
+        Self { calls: Vec::new(), decode, openrouter: false }
     }
 
     pub(crate) fn event(&mut self, data: &str) -> Vec<ProviderChunk> {
@@ -790,6 +815,10 @@ impl ChatParser {
             let (input_tokens, cache_read_tokens, cache_write_tokens) =
                 super::prompt_caching::usage(usage, "prompt_tokens");
             out.push(ProviderChunk::Usage {
+                cost_usd: usage
+                    .get("cost")
+                    .and_then(Value::as_f64)
+                    .filter(|c| self.openrouter && c.is_finite() && *c >= 0.0),
                 input_tokens,
                 cache_read_tokens,
                 cache_write_tokens,
@@ -842,6 +871,23 @@ impl ChatParser {
 #[cfg(test)]
 mod finish_reason_tests {
     use super::*;
+
+    #[test]
+    fn only_openrouter_reports_nonnegative_costs() {
+        for (openrouter, value, expected) in [
+            (true, json!(0.014), Some(0.014)),
+            (true, json!(0), Some(0.0)),
+            (true, json!(-1), None),
+            (true, Value::Null, None),
+            (false, json!(1), None),
+        ] {
+            let mut parser = ChatParser::new(DecodeClock::new(Io::default().clock));
+            parser.openrouter = openrouter;
+            let chunks = parser.event(&json!({"usage":{"cost":value}}).to_string());
+            let [ProviderChunk::Usage { cost_usd, .. }] = chunks.as_slice() else { panic!() };
+            assert_eq!(*cost_usd, expected);
+        }
+    }
 
     #[test]
     fn only_exact_length_marks_an_output_limit_and_discards_unfinished_calls() {

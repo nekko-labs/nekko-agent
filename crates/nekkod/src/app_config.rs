@@ -122,7 +122,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     if adapter(&app).is_none() {
         return Err(format!("Nekko does not set up {app}."));
     }
-    let dir: PathBuf = ctx.workspace.data_dir().join("app-config");
+    let dir: PathBuf = ctx.machine_dir.join("app-config");
     match channel {
         "appconfig:status" => {
             let view = model_server_view(ctx, &json!({})).await;

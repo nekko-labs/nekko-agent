@@ -32,4 +32,12 @@ describe('connections guard', () => {
     guardSession(session, 'web-tools', () => Promise.reject(new Error('engine down')));
     expect(await ask('https://example.com/')).toBe(false);
   });
+
+  it('never lets a guarded page load plugin files, and leaves the app its own (#4337)', async () => {
+    const { session, ask } = fakeSession();
+    guardSession(session, 'browser-pane', async () => ({}), (id) => id === 7);
+    expect(await ask('nekko-mod://com.example.gpu/ui/panel.js', 7)).toBe(true);
+    expect(await ask('nekko-mod://com.example.gpu/ui/panel.html', 1)).toBe(false);
+  });
 });
+

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Library lists the artifacts synced through Nekko Cloud (#4388). -->
+<resources>
+    <string name="library_title">Library</string>
+    <string name="library_back">Back</string>
+    <string name="library_search">Search Library</string>
+    <string name="library_kind_doc">Documents</string>
+    <string name="library_kind_web">Pages</string>
+    <string name="library_kind_design">Designs</string>
+    <string name="library_kind_diagram">Diagrams</string>
+    <string name="library_kind_data">Data</string>
+    <string name="library_kind_office">Office</string>
+    <string name="library_kind_image">Images</string>
+    <string name="library_empty">Nothing here yet. What your agents make on a computer with Nekko Cloud sync on shows up here.</string>
+    <string name="library_no_match">Nothing matches.</string>
+    <string name="library_failed">Couldn\'t read Library. Pull down to try again.</string>
+    <string name="library_row_description">%1$s, %2$s, from %3$s, %4$s</string>
+    <string name="library_needs_title">Library needs Nekko Cloud, or a server of your own.</string>
+    <string name="library_cloud_title">Nekko Cloud</string>
+    <string name="library_cloud_body">Your computers keep Library backed up to Nekko Cloud, sealed with keys only your devices hold, and it shows up here.</string>
+    <string name="library_state_set_up">Turn on sync on one of your computers, then add this phone.</string>
+    <string name="library_state_join">Add this phone to sync.</string>
+    <string name="library_state_waiting">Waiting for a computer to approve this phone.</string>
+    <string name="library_open_sync">Open Nekko Cloud sync</string>
+    <string name="library_plan_line">Library sync is part of a Nekko Cloud plan.</string>
+    <string name="library_own_title">Your own server</string>
+    <string name="library_own_body">Free and open source: run the Nekko Artifacts server yourself.</string>
+    <string name="library_how_to">How to run it</string>
+    <string name="library_share">Share</string>
+    <string name="library_open_with">Open with</string>
+    <string name="library_office_note">This file opens in another app on your phone.</string>
+    <string name="library_no_app">No app on this phone can open this file.</string>
+    <string name="library_too_big">This file is too large to sync. It is on %1$s.</string>
+    <string name="library_not_here">This file isn\'t on this phone. It is on %1$s.</string>
+    <string name="library_unreadable">Couldn\'t open this file.</string>
+    <string name="library_from">From %1$s</string>
+    <string name="library_image">Library image</string>
+    <!-- A Nekko Cloud share link opened on this phone (#4729). -->
+    <string name="library_shared_with_you">Shared with you</string>
+    <string name="library_shared_row_description">%1$s, %2$s, shared with you, %3$s</string>
+    <string name="library_shared_opening">Opening “%1$s”</string>
+    <string name="library_shared_opening_unnamed">Opening a shared file</string>
+    <string name="library_shared_from_cloud">Shared with you · from Nekko Cloud</string>
+    <string name="library_shared_progress">Opening the shared file</string>
+    <string name="library_shared_step_download">Downloading from Nekko Cloud</string>
+    <string name="library_shared_step_downloaded">Downloaded</string>
+    <string name="library_shared_step_unlock">Unlocking on this phone</string>
+    <string name="library_shared_step_unlocked">Unlocked</string>
+    <string name="library_shared_step_open">Opening in Library</string>
+    <string name="library_shared_problem_sign_in">Sign in to open this file</string>
+    <string name="library_shared_problem_denied">This account can’t open the file</string>
+    <string name="library_shared_problem_gone">This file is no longer shared</string>
+    <string name="library_shared_problem_gone_body">Ask the person who sent it to share it again.</string>
+    <string name="library_shared_problem_damaged">This file can’t be opened</string>
+    <string name="library_shared_problem_damaged_body">The link doesn’t match the file. Ask the person who sent it for a new link.</string>
+    <string name="library_shared_problem_unavailable">Couldn’t open the shared file</string>
+    <string name="library_shared_web">View on the web</string>
+    <string name="library_shared_close">Close</string>
+    <string name="library_shared_remove">Remove from Library</string>
+</resources>

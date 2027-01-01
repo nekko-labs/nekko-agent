@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import type { WorkflowEdge, WorkflowNode, WorkflowRun, WorkflowStep, WorkflowStepKind, WorkflowStepStatus } from '@nekko-agent/shared';
 import { layoutWorkflow, workflowGraph } from '@nekko-agent/shared';
 import { STATUS } from '../tokens.js';
+import { tx } from '../texts.js';
 
 /**
  * The step graph of a workflow, drawn as a node canvas in the same visual
@@ -15,12 +16,14 @@ import { STATUS } from '../tokens.js';
  * same picture doubles as the live progress view.
  */
 
-const KIND: Record<WorkflowStepKind | 'terminal', { color: string; glyph: string; label: string }> = {
+const KIND: Record<WorkflowStepKind | 'terminal' | 'trigger', { color: string; glyph: string; label: string }> = {
   prompt: { color: 'var(--cat-conversation)', glyph: '✦', label: 'Prompt' },
   skill: { color: 'var(--cat-skill)', glyph: '◈', label: 'Skill' },
   workflow: { color: 'var(--info)', glyph: '⇥', label: 'Scheduled task' },
   shell: { color: 'var(--cat-index)', glyph: '$', label: 'Shell' },
   action: { color: 'var(--accent)', glyph: '↗', label: 'Action' },
+  approve: { color: 'var(--attention)', glyph: '?', label: 'Ask me' },
+  trigger: { color: 'var(--info)', glyph: '◷', label: 'Start' },
   terminal: { color: 'var(--neutral)', glyph: '●', label: 'End' },
 };
 
@@ -45,6 +48,8 @@ export function WorkflowCanvas({
   selectedId,
   onSelect,
   modelLabel,
+  start,
+  waitingFor,
 }: {
   steps: WorkflowStep[];
   run?: WorkflowRun;
@@ -52,8 +57,12 @@ export function WorkflowCanvas({
   onSelect?: (stepId: string) => void;
   /** The model a step overrides the workflow's with, as a short label, or undefined. */
   modelLabel?: (step: WorkflowStep) => string | undefined;
+  /** What starts it, in words: drawn as the first box. */
+  start?: string;
+  /** What a step still needs before it can run ("Gmail"), by step id. */
+  waitingFor?: Map<string, string>;
 }) {
-  const graph = useMemo(() => workflowGraph(steps), [steps]);
+  const graph = useMemo(() => workflowGraph(steps, start), [steps, start]);
   const layout = useMemo(() => layoutWorkflow<WorkflowNode, WorkflowEdge>(graph, { nodeW: 168, nodeH: 62 }), [graph]);
   const { nodes, edges, width, height, nodeW, nodeH } = layout;
   const pos = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
@@ -62,7 +71,7 @@ export function WorkflowCanvas({
   if (steps.length === 0) {
     return (
       <p className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-xs text-ink-faint">
-        No steps yet. Add one and it appears here.
+        {tx('No steps yet. Add one and it appears here.')}
       </p>
     );
   }
@@ -108,7 +117,7 @@ export function WorkflowCanvas({
                   opacity={failure ? 0.75 : 0.9}
                 />
                 <text x={lx} y={ly} textAnchor="middle" className="select-none" style={{ fontSize: 9.5, fill: failure ? STATUS.danger : 'var(--ink-soft)' }}>
-                  <tspan dy="-2">{e.back ? (failure ? 'on failure, retry' : 'loops back') : failure ? 'on failure' : ''}</tspan>
+                  <tspan dy="-2">{e.back ? (failure ? tx('on failure, retry') : tx('loops back')) : failure ? tx('on failure') : ''}</tspan>
                 </text>
               </g>
             );
@@ -119,7 +128,10 @@ export function WorkflowCanvas({
           const kind = KIND[n.kind];
           const outcome = state.get(n.id);
           const tone = outcome ? STEP_TONE[outcome.status] : undefined;
-          const isStep = n.kind !== 'terminal';
+          const isStep = n.kind !== 'terminal' && n.kind !== 'trigger';
+          const waits = waitingFor?.get(n.id);
+          // A command line means nothing to most people; it is in the tooltip and the editor.
+          const detail = waits ? tx('Needs {name}', { name: waits }) : n.kind === 'shell' && start ? tx('Runs a command') : n.detail;
           return (
             <button
               key={n.id}
@@ -145,7 +157,7 @@ export function WorkflowCanvas({
                     className="ml-auto min-w-0 max-w-[60%] shrink truncate rounded-sm px-1 text-2xs text-ink-soft"
                     style={{ background: 'var(--surface-2)' }}
                     data-step-model
-                    title={`Model: ${modelLabel(n.step)}`}
+                    title={tx('Model: {model}', { model: `${modelLabel(n.step)}` })}
                   >
                     {modelLabel(n.step)}
                   </span>
@@ -157,9 +169,9 @@ export function WorkflowCanvas({
                   <span className="ml-auto shrink-0 font-mono text-2xs text-ink-faint">×{outcome.attempt}</span>
                 )}
               </div>
-              {n.detail && <p className="mt-0.5 truncate text-2xs text-ink-faint">{n.detail}</p>}
+              {detail && <p className={`mt-0.5 truncate text-2xs ${waits ? 'text-(--accent)' : 'text-ink-faint'}`} data-needs={waits}>{detail}</p>}
               {n.step?.retries ? (
-                <p className="truncate font-mono text-2xs text-ink-faint">retries {n.step.retries}</p>
+                <p className="truncate font-mono text-2xs text-ink-faint">{tx('retries {n}', { n: n.step.retries })}</p>
               ) : null}
             </button>
           );

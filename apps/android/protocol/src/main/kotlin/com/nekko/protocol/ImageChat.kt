@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
 
@@ -31,6 +32,20 @@ data class ImageChatParams(
     }
 
     fun sessionOptions(): JsonObject = buildJsonObject { put("chatType", "image"); put("imageParams", json()) }
+
+    /**
+     * A Video chat saves its model and shape only (the desktop's Video panel): how the clip samples is left
+     * to the computer, so a fractional saved guidance never blocks a video setting.
+     */
+    val videoValid: Boolean get() = integer(width, 256.0, 2048.0) && width % 64 == 0.0 && integer(height, 256.0, 2048.0) && height % 64 == 0.0
+    fun videoSessionOptions(): JsonObject {
+        require(videoValid) { INVALID }
+        return buildJsonObject {
+            put("chatType", "video")
+            put("imageParams", buildJsonObject { modelId?.let { put("modelId", it) }; put("width", width.toLong()); put("height", height.toLong()) })
+        }
+    }
+
     /**
      * The `chat:generateImage` argument, signed as a whole. With photos it is an edit (decision
      * 0069): `images` (at most [PhotoEdit.MAX_PHOTOS]) and `size`, the first photo's shape at this
@@ -63,13 +78,13 @@ data class ImageChatParams(
 }
 
 /** Only the phone-safe image-model fields of engine:models survive decoding. */
-data class ImageChatModel(val id: String, val name: String, val kind: String, val format: String?, val state: String?) {
+data class ImageChatModel(val id: String, val name: String, val kind: String, val format: String?, val state: String?, val video: Boolean = false) {
     companion object {
         fun list(e: JsonElement?): List<ImageChatModel> = e.arr()?.mapNotNull { v ->
             val o = v.obj() ?: return@mapNotNull null
             val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             if (o.str("kind") != "image") return@mapNotNull null
-            ImageChatModel(id, o.str("name") ?: id, "image", o.str("format"), o.str("state"))
+            ImageChatModel(id, o.str("name") ?: id, "image", o.str("format"), o.str("state"), (o["video"] as? JsonPrimitive)?.booleanOrNull == true)
         }.orEmpty()
     }
 }

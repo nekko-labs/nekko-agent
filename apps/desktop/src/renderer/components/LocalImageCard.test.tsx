@@ -1,6 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ShareButton } from './ArtifactLinkMenu.js';
 import { LocalImageCard } from './LocalImageCard.js';
 import { MarkdownSandbox, MarkdownSession, Markdown } from './Markdown.js';
 import { ChatArtifacts } from './ChatArtifacts.js';
@@ -13,10 +14,10 @@ vi.mock('react', async importOriginal => {
   const original = await importOriginal<typeof import('react')>();
   return { ...original, default: { ...original,
     useEffect: (effect: () => void | (() => void)) => hooks.effects.push(effect),
-    useState: () => [hooks.state, hooks.set],
+    useState: (initial: unknown) => initial === null ? [hooks.state, hooks.set] : original.useState(initial),
   } };
 });
-vi.mock('../store.js', () => ({ useStore: { getState: () => ({ openFilePane: hooks.open, openInLibrary: hooks.library }) } }));
+vi.mock('../store.js', () => ({ useStore: Object.assign((pick: (s: unknown) => unknown) => pick({ sessions: [], computers: [] }), { getState: () => ({ openFilePane: hooks.open, openInLibrary: hooks.library }) }) }));
 afterEach(() => { hooks.effects = []; hooks.state = null; vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 async function runEffects() {
@@ -34,7 +35,7 @@ describe('local image cards', () => {
     expect(out).toContain('max-w-[768px]');
     expect(readFile).not.toHaveBeenCalled();
     await runEffects();
-    expect(readFile).toHaveBeenCalledWith('/a.svg');
+    expect(readFile).toHaveBeenCalledWith('/a.svg', { kept: true });
     expect(hooks.set).toHaveBeenCalledWith({ target: '/a.svg', data: 'data:image/svg+xml;charset=utf-8,%3Csvg%2F%3E', error: '' });
   });
   it('offers a design image Open in Library beside Open source, and only a design', () => {
@@ -47,7 +48,11 @@ describe('local image cards', () => {
     const out = renderToStaticMarkup(<LocalImageCard src="/a.svg" title="Diagram" />);
     expect(out).toContain('<img');
     expect(out).toContain('max-h-[640px]');
-    expect(out).not.toContain('<svg');
+    // Only the trusted Share control may contain its own inline icon.
+    const control = renderToStaticMarkup(<ShareButton path="/a.svg" />);
+    expect(out).toContain(control);
+    expect(out.replace(control, '')).not.toContain('<svg');
+    expect(out).toContain('src="data:image/svg+xml;charset=utf-8,%3Csvg%2F%3E"');
     expect(out).not.toContain('<iframe');
     expect(out).not.toContain('in photo viewer');
   });
@@ -90,18 +95,30 @@ describe('local image cards', () => {
     expect(out).toContain('data-remote-image="https://example.com/a.svg"');
     expect(out).toContain('Load image');
   });
-  it('reports failures and ignores a read completed after unmount', async () => {
-    const readFile = vi.fn().mockRejectedValue(new Error('denied'));
-    vi.stubGlobal('window', { nekko: { readFile } });
+  it('reads the raster thumbnail but not the original while rendering chat', async () => {
+    const readFile = vi.fn();
+    const readImageThumbnail = vi.fn().mockResolvedValue({ content: '', binary: true, truncated: false, imageDataUrl: 'data:image/webp;base64,AAAA' });
+    vi.stubGlobal('window', { nekko: { readFile, readImageThumbnail } });
+    renderToStaticMarkup(<ChatImages.Provider value={viewer}><LocalImageCard src="/a.png" title="Photo" /></ChatImages.Provider>);
+    await runEffects();
+    expect(readImageThumbnail).toHaveBeenCalledWith('/a.png');
+    expect(hooks.set).toHaveBeenCalledWith({ target: '/a.png', data: 'data:image/webp;base64,AAAA', error: '' });
+    expect(readFile).not.toHaveBeenCalled();
+    expect(viewer.open).not.toHaveBeenCalled();
+  });
+  it('reports failures and ignores a thumbnail completed after unmount', async () => {
+    const readImageThumbnail = vi.fn().mockRejectedValue(new Error('denied'));
+    vi.stubGlobal('window', { nekko: { readImageThumbnail } });
     renderToStaticMarkup(<LocalImageCard src="/a.png" title="Photo" />);
     await runEffects();
     expect(hooks.set).toHaveBeenCalledWith({ target: '/a.png', data: '', error: 'Could not read image' });
     hooks.set.mockClear(); hooks.effects = [];
     let finish!: (file: unknown) => void;
-    readFile.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    readImageThumbnail.mockReturnValue(new Promise(resolve => { finish = resolve; }));
     renderToStaticMarkup(<LocalImageCard src="/a.png" title="Photo" />);
-    const cleanup = hooks.effects[0]();
-    if (cleanup) cleanup();
+    const cleanups = await runEffects();
+    expect(readImageThumbnail).toHaveBeenCalledTimes(2);
+    for (const cleanup of cleanups) if (cleanup) cleanup();
     finish({ imageDataUrl: 'data:image/png;base64,AAAA' });
     await Promise.resolve();
     expect(hooks.set).not.toHaveBeenCalled();

@@ -32,8 +32,7 @@ class ConnectChecklistTest {
 
     @Test fun `after the first message the note shows only while nothing is connected`() {
         assertEquals(Shown.Note, ConnectChecklist.shown(null, null, null, null, sentBefore = true, closed = false))
-        // A task tool alone gives Nekko no files or tools to use.
-        assertEquals(Shown.Note, ConnectChecklist.shown(null, null, null, "Linear", sentBefore = true, closed = false))
+        assertEquals(Shown.Nothing, ConnectChecklist.shown(null, null, null, "Linear", sentBefore = true, closed = false))
         assertEquals(Shown.Nothing, ConnectChecklist.shown("gomi", null, null, null, sentBefore = true, closed = false))
         assertEquals(Shown.Nothing, ConnectChecklist.shown(null, null, "GitHub", null, sentBefore = true, closed = false))
     }

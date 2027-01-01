@@ -13,7 +13,7 @@ area: phone
 
 ## Current native naming
 
-The native iOS and Android apps call the modes **Simple** and **Detailed**, including localized labels, settings previews, visibility choices and accessibility descriptions. The historical **Expert** wording below records the original implementation. Stored `expertMode` preferences, `expert` visibility values and existing APIs remain unchanged; this does not rename model MoE expert terminology. Static naming, localization/catalog and selector checks pass on Windows. Matched disposable-CI before/head builds and screenshot capture completed: iPhone 18 Pro / iOS 27.0 evidence tests pass; Android 14 / API 34 captures completed with the same three pre-existing polling/list-state failures on base and head, tracked in #1707. Matching native settings and preview screenshots with revision/runtime metadata are published on PR #1705. Actual pixel inspection is still blocked by image-tool timeouts; no physical device or user-owned app/profile was used.
+The native iOS and Android apps call the modes **Simple** and **Advanced** (named Detailed until 2026-12-23; the lock-screen card's Detailed level is a different setting and keeps its name), including localized labels, settings previews, visibility choices and accessibility descriptions. The historical **Expert** wording below records the original implementation. Stored `expertMode` preferences, `expert` visibility values and existing APIs remain unchanged; this does not rename model MoE expert terminology. Static naming, localization/catalog and selector checks pass on Windows. Matched disposable-CI before/head builds and screenshot capture completed: iPhone 18 Pro / iOS 27.0 evidence tests pass; Android 14 / API 34 captures completed with the same three pre-existing polling/list-state failures on base and head, tracked in #1707. Matching native settings and preview screenshots with revision/runtime metadata are published on PR #1705. Actual pixel inspection is still blocked by image-tool timeouts; no physical device or user-owned app/profile was used.
 
 ## Behaviour
 
@@ -25,7 +25,7 @@ The native iOS and Android apps call the modes **Simple** and **Detailed**, incl
 
 ## Phone access (decided in this change)
 
-Recorded in [docs/decisions/0028](../../docs/decisions/0028-phones-read-the-monitors-and-unload-models.md).
+Recorded in [docs/decisions/0028](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0028-phones-read-the-monitors-and-unload-models.md).
 
 - `system:stats`, `gpu:stats`, `engine:status` and `context:preview` join `PHONE_CHANNELS` as **Read** (`PHONE_MONITOR_READ_CHANNELS`), each through a narrow projection made on the computer (`phone-views.ts`, `phone_views.rs`):
   - hardware: `PHONE_SYSTEM_VIEW`, `PHONE_TEMPS_VIEW`, `PHONE_GPU_VIEW`, `PHONE_GPU_DEVICE_VIEW`: numbers only, never a CPU or GPU model name (as `monitor:summary`);
@@ -47,7 +47,7 @@ The same design as the iPhone, in the native app (`apps/android`), wide foldable
 
 ## Simple hides developer controls (reframed 2026-10-28, #1311)
 
-The same change as the desktop ([Desktop Simple and Expert modes](../desktop/desktop-simple-and-expert-modes.md), [decision 0044](../../docs/decisions/0044-simple-hides-developer-controls-per-device.md)). Simple becomes the everyday app: developer controls out of sight, every capability still there, no screen hidden. The mode and the choices are kept on the phone (`expertMode`, and `simpleChoices` as JSON holding only values that differ from the defaults). A new install starts in Simple. The 2026-10-24 rule that effort and context show in both modes was first superseded (both Expert only), then brought back by Philip's updates of 2026-10-28: context and effort are Show by default.
+The same change as the desktop ([Desktop Simple and Expert modes](../desktop/desktop-simple-and-expert-modes.md), [decision 0044](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0044-simple-hides-developer-controls-per-device.md)). Simple becomes the everyday app: developer controls out of sight, every capability still there, no screen hidden. The mode and the choices are kept on the phone (`expertMode`, and `simpleChoices` as JSON holding only values that differ from the defaults). A new install starts in Simple. The 2026-10-24 rule that effort and context show in both modes was first superseded (both Expert only), then brought back by Philip's updates of 2026-10-28: context and effort are Show by default.
 
 - **The switch** is two icon segments, a chat bubble (*Simple: everyday controls*) and angle brackets (*Expert: every control*), at the top left of a chat and of the chats list.
 - **The phone's catalogue** has the same ids as `packages/shared/src/simple-mode.ts`. The model picker, effort and context are Show by default; every other control is Expert only:
@@ -128,7 +128,7 @@ The same change as the desktop ([Desktop Simple and Expert modes](../desktop/des
   - `terminal`: More > Terminals and + > Terminal.
   - `ph-monitors`: the Monitors row at the bottom of Chats. The Monitors pane on a folding phone or iPad stays.
 - **Settings > Simple mode** is a row under Appearance that shows the current mode. Touching a control's row outlines its element in the accent colour for a moment.
-- **Steps in Simple:** each turn's reasoning and tool steps fold to one line (*Took 4 steps*, *Working · 2 steps so far*, *Thought it through*) with **Show steps** / **Hide steps** per turn. A watch's wake-up counts as a step of its turn, on both phones. The phone gets no turn times from the computer, so no duration shows.
+- **Steps in Simple (#5535; implemented on iPhone, device verification pending):** when Working steps folds a turn, one full-width status row opens its progress notes, reasoning (when enabled), and tool steps. The trailing caret points forward when closed and down when open; VoiceOver reads the status and the disclosure state. Running status is spinner-free in the folded transcript. A saved, uninterrupted completion with counted steps shows a checkmark and *Completed 1 task* or *Completed N tasks*, with the recorded elapsed time when available. Running, waiting, failed, interrupted, and unconfirmed turns do not get the success treatment. Reasoning-only turns and progress notes retain their own copy; recorded reply metrics remain visible. No new data is collected or stored. The approach line still opens with the steps, or stays under a prompt with no steps. A watch's wake-up counts as a step of its turn. The prompt bubble's existing gradient and shadow are unchanged.
 - **Strings:** the new strings are in `Localizable.xcstrings` in de, es, fr, ja, pt and zh-Hans (2026-10-28).
 
 ### Android `[implemented 2026-10-28 on branch simple-expert-modes; JVM unit tests (SimpleModeTest, 273 in all), lint and debug and androidTest builds pass; ChatModesTest rewritten for the new switch but not run (no working adb on the build Mac); no screenshots yet]`

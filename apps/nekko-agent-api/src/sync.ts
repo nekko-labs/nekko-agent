@@ -1,6 +1,8 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { authenticate, type Caller, type Plan, SYNC_PLANS } from "./auth.js";
+import { blobLimits, linkBlobsToRevision, BLOB_QUOTA } from "./blobs.js";
+import type { BlobStore } from "./blob-store.js";
 import type { Db } from "./db.js";
 import { bodyWeight, ensureClient, holdMemory, pageWeight } from "./memory-gate.js";
 
@@ -13,6 +15,9 @@ import { bodyWeight, ensureClient, holdMemory, pageWeight } from "./memory-gate.
 
 /** The collection of synced Library files: its replaced revisions are kept (see `HISTORY_DAYS`). */
 export const LIBRARY_COLLECTION = "library";
+const PREVIEW = "library-preview";
+const PREVIEW_BYTES = 16 * 1024;
+const PREVIEW_BATCH = 32;
 /** How long a replaced revision of a Library record, a deleted share or a share's old version is kept. */
 export const HISTORY_DAYS = 30;
 
@@ -36,8 +41,8 @@ const MIN_OBJECT_BYTES = 1 + 32 + 256 + 16;
 const PROOF_BYTES = 32;
 
 const B64URL = /^[A-Za-z0-9_-]*$/;
-const COLLECTION = /^[a-z][a-z0-9-]{0,31}$/;
-const OBJECT_ID = /^[A-Za-z0-9_-]{43}$/;
+export const COLLECTION = /^[a-z][a-z0-9-]{0,31}$/;
+export const OBJECT_ID = /^[A-Za-z0-9_-]{43}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Strict base64url (no padding, canonical), or null. */
@@ -135,7 +140,15 @@ export interface Answer { code: number; body?: unknown }
 export const answer = (code: number, body?: unknown): Answer => ({ code, body });
 export const sendAnswer = (reply: FastifyReply, a: Answer) => (a.body === undefined ? reply.code(a.code).send() : reply.code(a.code).send(a.body));
 
-export function registerSync(app: FastifyInstance, db: Db): void {
+export interface SyncOptions {
+  /** True when a BlobStore is configured; exposes the large-file limits and 25 GB quota. */
+  hasBlobs?: boolean;
+  /** The blob store itself, used for cleanup in DELETE /v1/sync. */
+  blobStore?: BlobStore;
+}
+
+export function registerSync(app: FastifyInstance, db: Db, opts: SyncOptions = {}): void {
+  const { hasBlobs = false } = opts;
   /** Callers a route's preParsing hook already vouched for, so its handler does not look them up again. */
   const vouched = new WeakMap<FastifyRequest, Caller>();
   /** Authenticates, and for writes checks the plan. Replies itself on failure. */
@@ -166,6 +179,7 @@ export function registerSync(app: FastifyInstance, db: Db): void {
       currentKeyId(db, caller.userId),
       storageParts(db, caller.userId),
     ]);
+    const quota = hasBlobs ? BLOB_QUOTA[caller.plan] : SYNC_QUOTA[caller.plan];
     return {
       account: caller.userId,
       plan: caller.plan,
@@ -180,7 +194,8 @@ export function registerSync(app: FastifyInstance, db: Db): void {
         createdAt: d.created_at,
         revokedAt: d.revoked_at,
       })),
-      usage: { bytes: Number(usage.rows[0]?.bytes ?? 0), limit: SYNC_QUOTA[caller.plan], parts },
+      usage: { bytes: Number(usage.rows[0]?.bytes ?? 0), limit: quota, parts },
+      limits: blobLimits(hasBlobs),
     };
   });
 
@@ -382,40 +397,98 @@ export function registerSync(app: FastifyInstance, db: Db): void {
   app.post("/v1/sync/push", { bodyLimit: PUSH_BODY_BYTES, config: { gateAfterAuth: true }, preParsing: pushGate }, async (req, reply) => {
     const caller = await guard(req, reply, true);
     if (!caller) return;
-    const objects = (req.body as Record<string, unknown> | undefined)?.objects;
+    const body = (req.body as Record<string, unknown> | undefined) ?? {};
+    const objects = body.objects;
     if (!Array.isArray(objects) || objects.length < 1 || objects.length > MAX_PUSH) {
       return reply.code(400).send({ error: `objects must hold 1 to ${MAX_PUSH} records` });
     }
-    const parsed: { collection: string; objectId: string; revision: number; keyId: number; blob: Buffer }[] = [];
+    // Each object may carry its own blobs array (library collection only, 1-4 ids).
+    const parsed: { collection: string; objectId: string; revision: number; keyId: number; blob: Buffer; blobIds?: string[] }[] = [];
     for (const o of objects as Record<string, unknown>[]) {
       const blob = bytes(o?.blob, MIN_OBJECT_BYTES, MAX_OBJECT_BYTES);
       if (typeof o?.collection !== "string" || !COLLECTION.test(o.collection) || typeof o.objectId !== "string" || !OBJECT_ID.test(o.objectId)
         || !isPositiveInt(o.revision) || !isPositiveInt(o.keyId, 1_000_000) || !blob) {
         return reply.code(400).send({ error: "bad object" });
       }
-      parsed.push({ collection: o.collection, objectId: o.objectId, revision: o.revision, keyId: o.keyId, blob });
+      let blobIds: string[] | undefined;
+      if (o.blobs !== undefined) {
+        if (o.collection !== LIBRARY_COLLECTION) {
+          return reply.code(400).send({ error: "blobs may only be named on library objects" });
+        }
+        if (!Array.isArray(o.blobs) || (o.blobs as unknown[]).length < 1 || (o.blobs as unknown[]).length > 4) {
+          return reply.code(400).send({ error: "blobs must be an array of 1 to 4 ids" });
+        }
+        for (const bid of o.blobs as unknown[]) {
+          if (typeof bid !== "string" || !OBJECT_ID.test(bid)) return reply.code(400).send({ error: "bad blob id" });
+        }
+        blobIds = o.blobs as string[];
+      }
+      parsed.push({ collection: o.collection, objectId: o.objectId, revision: o.revision, keyId: o.keyId, blob, blobIds });
     }
+    const previews = parsed.filter(o => o.collection === PREVIEW);
+    if (previews.length && (previews.length !== parsed.length || previews.length > PREVIEW_BATCH
+      || new Set(previews.map(o => o.objectId)).size !== previews.length
+      || previews.some((o, i) => o.blob.length > PREVIEW_BYTES || !isPositiveInt(objects[i].fileRevision)))) {
+      return reply.code(400).send({ error: "bad preview batch" });
+    }
+    const quota = hasBlobs ? BLOB_QUOTA[caller.plan] : SYNC_QUOTA[caller.plan];
     return db.transaction(async (tx) => {
       await tx.query("select pg_advisory_xact_lock(hashtext($1))", [`sync:${caller.userId}`]);
       const keyId = await currentKeyId(tx, caller.userId);
       if (keyId === null || !(await keyed(tx, caller, keyId))) {
         throw Object.assign(new Error("needs-synced-device"), { statusCode: 403 });
       }
-      const { results, delta } = await writeObjects(tx, caller.userId, keyId, parsed);
-      const { rows: usage } = await tx.query<{ bytes: string }>(
-        `insert into sync_usage (user_id, bytes) values ($1, greatest($2::bigint, 0))
+      // The same lock serializes a file edit and its late capture. Never attach
+      // an older picture to a replacement or charge for an orphaned preview.
+      if (previews.length) {
+        const parents = await tx.query<{ object_id: string; revision: string }>(
+          `select object_id, revision from sync_objects where user_id = $1 and collection = $2 and key_id = $3 and object_id = any($4::text[])`,
+          [caller.userId, LIBRARY_COLLECTION, keyId, previews.map(o => o.objectId)],
+        );
+        const current = new Map(parents.rows.map(r => [r.object_id, Number(r.revision)]));
+        if (previews.some((o, i) => current.get(o.objectId) !== objects[i].fileRevision)) {
+          return reply.code(409).send({ error: "file-changed" });
+        }
+      }
+      const written = await writeObjects(tx, caller.userId, keyId, parsed);
+      const { results } = written;
+      let delta = written.delta;
+      const changed = parsed.filter((o, i) => o.collection === LIBRARY_COLLECTION && results[i].status === "ok");
+      if (changed.length) {
+        const removed = await tx.query<{ size: number }>(
+          `delete from sync_objects where user_id = $1 and collection = $2 and object_id = any($3::text[]) returning octet_length(blob) as size`,
+          [caller.userId, PREVIEW, changed.map(o => o.objectId)],
+        );
+        for (const row of removed.rows) delta -= row.size;
+      }
+      const { rows: usage } = await tx.query<{ bytes: string; blob_bytes: string; reserved_bytes: string }>(
+        `insert into sync_usage (user_id, bytes, blob_bytes, reserved_bytes) values ($1, greatest($2::bigint, 0), 0, 0)
          on conflict (user_id) do update set bytes = greatest(sync_usage.bytes + $2::bigint, 0)
-         returning bytes`,
+         returning bytes, blob_bytes, reserved_bytes`,
         [caller.userId, delta],
       );
-      if (Number(usage[0].bytes) + await shareBytes(tx, caller.userId) > SYNC_QUOTA[caller.plan]) {
+      const totalUsed = Number(usage[0].bytes) + Number(usage[0].blob_bytes ?? 0) + Number(usage[0].reserved_bytes ?? 0) + await shareBytes(tx, caller.userId);
+      if (totalUsed > quota) {
         // Roll the whole push back.
         throw Object.assign(new Error("quota"), { statusCode: 413 });
       }
+      // Link per-object blobs to their written revisions.
+      for (let i = 0; i < parsed.length; i++) {
+        const obj = parsed[i];
+        if (!obj.blobIds || obj.blobIds.length === 0) continue;
+        const written = results[i];
+        if (written && (written as Record<string, unknown>).status === "ok") {
+          const err = await linkBlobsToRevision(tx, caller.userId, obj.collection, obj.objectId, obj.revision, obj.blobIds);
+          if (err) throw Object.assign(new Error(JSON.stringify(err.body)), { statusCode: err.code });
+        }
+      }
       return { results };
-    }).catch((e: { statusCode?: number }) => {
-      if (e.statusCode === 413) return reply.code(413).send({ error: "quota", limit: SYNC_QUOTA[caller.plan] });
+    }).catch((e: { statusCode?: number; message?: string }) => {
+      if (e.statusCode === 413) return reply.code(413).send({ error: "quota", limit: quota });
       if (e.statusCode === 403) return reply.code(403).send({ error: "needs-synced-device" });
+      if (e.statusCode === 400) {
+        try { return reply.code(400).send(JSON.parse(e.message ?? "{}")); } catch { /* ignore */ }
+      }
       throw e;
     });
   });
@@ -427,19 +500,42 @@ export function registerSync(app: FastifyInstance, db: Db): void {
     if (!caller) return;
     const { collection, objectId } = req.params as { collection: string; objectId: string };
     if (!COLLECTION.test(collection) || !OBJECT_ID.test(objectId)) return reply.code(404).send({ error: "not-found" });
+    // A trusted device need not publish reach (e.g. a phone or remote access off).
+    const nullable = collection === "reach" && (req.query as { missing?: unknown }).missing === "null";
+    const missing = () => nullable
+      ? reply.code(200).type("application/json").send("null")
+      : reply.code(404).send({ error: "not-found" });
     const { rows: size } = await db.query<{ size: number }>(
       "select octet_length(blob) as size from sync_objects where user_id = $1 and collection = $2 and object_id = $3",
       [caller.userId, collection, objectId],
     );
-    if (!size.length) return reply.code(404).send({ error: "not-found" });
+    if (!size.length) return missing();
     await holdMemory(app, req, pageWeight(Number(size[0].size)));
     const { rows } = await db.query<ObjectRow>(
       "select collection, object_id, revision, key_id, blob, seq from sync_objects where user_id = $1 and collection = $2 and object_id = $3",
       [caller.userId, collection, objectId],
     );
     ensureClient(req);
-    if (!rows.length) return reply.code(404).send({ error: "not-found" });
+    if (!rows.length) return missing();
     return wire(rows[0]);
+  });
+
+  // A preview miss never returns the original, even though the two share an opaque id.
+  app.post("/v1/sync/previews", { bodyLimit: 4096 }, async (req, reply) => {
+    const caller = await guard(req, reply, false);
+    if (!caller) return;
+    const ids = (req.body as { objectIds?: unknown } | null)?.objectIds;
+    if (!Array.isArray(ids) || !ids.length || ids.length > PREVIEW_BATCH || ids.some(id => typeof id !== "string" || !OBJECT_ID.test(id))) {
+      return reply.code(400).send({ error: "bad preview ids" });
+    }
+    await holdMemory(app, req, pageWeight(ids.length * PREVIEW_BYTES));
+    const { rows } = await db.query<ObjectRow>(
+      `select collection, object_id, revision, key_id, blob, seq from sync_objects
+        where user_id = $1 and collection = $2 and object_id = any($3::text[]) and octet_length(blob) <= $4`,
+      [caller.userId, PREVIEW, ids, PREVIEW_BYTES],
+    );
+    ensureClient(req);
+    return { objects: rows.map(wire) };
   });
 
   // Changes after a sequence number, oldest first.
@@ -462,18 +558,23 @@ export function registerSync(app: FastifyInstance, db: Db): void {
       if (take > 0 && used > PULL_PAGE_BYTES) break;
     }
     const more = sizes.length > take;
-    if (!take) return { objects: [], next: since, more };
+    const defer = q.previews === "defer";
+    const support = defer ? { previewBatches: true } : {};
+    if (!take) return { objects: [], next: since, more, ...support };
     // Wait for room before the blobs come into memory (#3342).
     await holdMemory(app, req, pageWeight(sizes.slice(0, take).reduce((n, r) => n + Number(r.size), 0)));
-    const { rows } = await db.query<ObjectRow>(
-      `select collection, object_id, revision, key_id, blob, seq from sync_objects
+    const { rows } = await db.query<Omit<ObjectRow, "blob"> & { blob: Buffer | null }>(
+      `select collection, object_id, revision, key_id,
+              case when collection = $4 then null else blob end as blob, seq from sync_objects
         where user_id = $1 and seq > $2 and seq <= $3 order by seq`,
-      [caller.userId, since, sizes[take - 1].seq],
+      [caller.userId, since, sizes[take - 1].seq, defer ? PREVIEW : null],
     );
     // A client that gave up (and will retry) is not owed a page: stop before the base64 and JSON copies.
     ensureClient(req);
-    const page = rows.map(wire);
-    return { objects: page, next: page.length ? page[page.length - 1].seq : since, more };
+    const page = rows.map(r => r.blob === null
+      ? { collection: r.collection, objectId: r.object_id, revision: Number(r.revision), keyId: r.key_id, seq: Number(r.seq) }
+      : wire({ ...r, blob: r.blob }));
+    return { objects: page, next: page.length ? page[page.length - 1].seq : since, more, ...support };
   });
 
   // A synced Library file's earlier revisions, newest first: sealed, so only the
@@ -527,6 +628,14 @@ export function registerSync(app: FastifyInstance, db: Db): void {
       }
     }
     await db.transaction(async (tx) => {
+      // Queue all sealed files for this account for async deletion before removing the rows.
+      await tx.query(
+        `insert into sync_blob_deletes (key)
+           select user_id::text || '/' || id from sync_blobs where user_id = $1
+         on conflict (key) do nothing`,
+        [caller.userId],
+      );
+      await tx.query("delete from sync_blobs where user_id = $1", [caller.userId]);
       await tx.query("delete from org_fleet_computers where user_id = $1", [caller.userId]);
       await tx.query("delete from sync_objects where user_id = $1", [caller.userId]);
       await tx.query("delete from sync_object_history where user_id = $1", [caller.userId]);
@@ -686,16 +795,59 @@ async function writeOne(tx: Db, userId: string, o: PushObject, have: { revision:
 }
 
 /** What the account's storage holds by kind, for Settings → Storage: every collection but Library is a chat's. */
-async function storageParts(db: Db, userId: string): Promise<{ chats: number; library: number; revisions: number; shares: number }> {
-  const { rows } = await db.query<{ chats: string; library: string; revisions: string }>(
-    `select coalesce(sum(octet_length(blob)) filter (where collection <> $2), 0) as chats,
-            coalesce(sum(octet_length(blob)) filter (where collection = $2), 0) as library,
-            coalesce((select sum(octet_length(blob)) from sync_object_history where user_id = $1), 0) as revisions
-       from sync_objects where user_id = $1`,
-    [userId, LIBRARY_COLLECTION],
-  );
-  const r = rows[0];
-  return { chats: Number(r?.chats ?? 0), library: Number(r?.library ?? 0), revisions: Number(r?.revisions ?? 0), shares: await shareBytes(db, userId) };
+async function storageParts(db: Db, userId: string): Promise<{ chats: number; library: number; revisions: number; shares: number; files: number; versions: number; uploading: number }> {
+  const [mainResult, blobResult] = await Promise.all([
+    db.query<{ chats: string; library: string; revisions: string }>(
+      `select coalesce(sum(octet_length(blob)) filter (where collection not in ($2, $3)), 0) as chats,
+              coalesce(sum(octet_length(blob)) filter (where collection in ($2, $3)), 0) as library,
+              coalesce((select sum(octet_length(blob)) from sync_object_history where user_id = $1), 0) as revisions
+         from sync_objects where user_id = $1`,
+      [userId, LIBRARY_COLLECTION, PREVIEW],
+    ),
+    // files: bytes of ready blobs named by a current revision.
+    // versions: bytes of ready blobs named only by history revisions (not current).
+    // uploading: reserved_bytes from sync_usage.
+    db.query<{ files: string; versions: string; uploading: string }>(
+      `with
+         current_blobs as (
+           select distinct r.blob_id
+           from sync_blob_refs r
+           where r.user_id = $1
+             and exists (
+               select 1 from sync_objects o
+               where o.user_id = r.user_id and o.collection = r.collection
+                 and o.object_id = r.object_id and o.revision = r.revision
+             )
+         ),
+         history_only_blobs as (
+           select distinct r.blob_id
+           from sync_blob_refs r
+           where r.user_id = $1
+             and r.blob_id not in (select blob_id from current_blobs)
+             and exists (
+               select 1 from sync_object_history h
+               where h.user_id = r.user_id and h.collection = r.collection
+                 and h.object_id = r.object_id and h.revision = r.revision
+             )
+         )
+       select
+         coalesce((select sum(b.bytes) from sync_blobs b join current_blobs c on c.blob_id = b.id where b.state = 'ready'), 0) as files,
+         coalesce((select sum(b.bytes) from sync_blobs b join history_only_blobs ho on ho.blob_id = b.id where b.state = 'ready'), 0) as versions,
+         coalesce((select reserved_bytes from sync_usage where user_id = $1), 0) as uploading`,
+      [userId],
+    ),
+  ]);
+  const r = mainResult.rows[0];
+  const bp = blobResult.rows[0] ?? { files: "0", versions: "0", uploading: "0" };
+  return {
+    chats: Number(r?.chats ?? 0),
+    library: Number(r?.library ?? 0),
+    revisions: Number(r?.revisions ?? 0),
+    shares: await shareBytes(db, userId),
+    files: Number(bp.files),
+    versions: Number(bp.versions),
+    uploading: Number(bp.uploading),
+  };
 }
 
 /** Bytes the account's shared files and their kept versions hold; they count toward the same storage. */

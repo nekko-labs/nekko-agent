@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picker_auto">Auto</string>
+    <string name="picker_info">Detalles del modelo: %1$s</string>
+    <string name="picker_params">Parámetros</string>
+    <string name="picker_active">Parámetros activos</string>
+    <string name="picker_context">Ventana de contexto</string>
+    <string name="picker_configured">Contexto configurado</string>
+    <string name="picker_quant">Cuantización</string>
+    <string name="picker_gpu">Capas de GPU</string>
+    <string name="picker_cache">Caché KV</string>
+    <string name="picker_slots">Ranuras paralelas</string>
+    <string name="picker_draft">Modelo de borrador</string>
+    <string name="picker_spec">Decodificación especulativa</string>
+    <string name="picker_size">Tamaño del archivo</string>
+    <string name="picker_path">Ruta del archivo</string>
+    <string name="picker_id">ID del modelo</string>
+    <string name="picker_on">Activado</string>
+    <string name="picker_off">Desactivado</string>
+</resources>

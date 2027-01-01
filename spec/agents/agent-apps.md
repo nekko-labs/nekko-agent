@@ -5,7 +5,7 @@ area: agents
 
 # Agent apps: working with the coding agents people already use
 
-`[catalog and OpenClaw in both directions (#3774) implemented, real-OpenClaw run unverified; Agent apps page and the writers for seven apps (#3775) implemented, no real app run; ACP chats (#3776) and the Model Server APIs (#3777) planned]` Umbrella issue: #3773. Decision: [0132](../../docs/decisions/0132-agent-apps-run-through-acp.md).
+`[catalog and OpenClaw in both directions (#3774) implemented, real-OpenClaw run unverified; Agent apps page and the writers for seven apps (#3775) implemented, no real app run; ACP chats (#3776) and the Model Server APIs (#3777) planned]` Umbrella issue: #3773. Decision: [0132](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0132-agent-apps-run-through-acp.md).
 
 ## User intent
 
@@ -34,6 +34,7 @@ The catalog lives in `packages/shared/src/agent-apps.ts`, and every surface belo
 | Copilot CLI (preview) | `copilot --acp` | `COPILOT_PROVIDER_*` env on its terminal | |
 | DeepSeek Harness (preview) | `dsh acp` | its profile's `cordis.patch.yml` | |
 | Qwen Code | `qwen --acp` | `~/.qwen/settings.json` `modelProviders` | |
+| Antigravity CLI (preview) | `agy acp --disable-telemetry` | not offered (Gemini-API endpoint only) | |
 | Terminal | (a plain shell) | | |
 
 Hermes Desktop is a desktop app with no CLI, so Nekko can only point it at the Model Server's address. It is not in the catalog.
@@ -70,13 +71,15 @@ How it behaves:
 
 ### 3. Find, install and open an app (#3775)
 
-The **Agent apps** page lists every app with its mark, and shows whether it is installed and its version. A missing app shows its official install command, which Nekko runs in a Nekko terminal only when asked. **Open in terminal** starts the app in the chosen project folder. **Use Nekko's models** does for any app what journey 1 does for OpenClaw: it writes the app's own config after showing the diff and taking a backup, or sets env vars on that one terminal.
+`[removed 2026-12-15, #5034]` The Agent apps page is gone from Models, with its side-menu entry and the **Go to Agent apps** command. Philip: "remove the agent apps list from models. We don't need to list out the other available ones. The only case where we want to know others installed is if we're referencing models from another apps folder or using their model server that's running. This should only be a check when we visit the models page and the user clicks add model provider, then we should detect what is running." Nekko no longer lists, installs or opens other coding agents, and no longer offers **Use Nekko's models** or the Local model switch per app from a page. What stays: **Use with OpenClaw** on the Model Server (journey 1), the Model Server's own folder list (models in another app's folder), agent-app chat providers already set up, Google AI plan under Add provider, and the daemon's detection and config-writer channels, which nothing in the desktop calls for now. Looking for another app's running model server happens only when the person adds a local server (see *Local-model auto-discovery* in [models and providers](../models/models-providers.md)). The rest of this section describes the page as it was built.
+
+The **Agent apps** page lists every app with its mark, and offers **Check installation** for one app at a time. Clients like Orca can connect to the Model Server address directly without discovery or registration. A missing app shows its official install command, which Nekko runs in a Nekko terminal only when asked. **Open in terminal** starts the app in the chosen project folder. **Use Nekko's models** does for any app what journey 1 does for OpenClaw: it writes the app's own config after showing the diff and taking a backup, or sets env vars on that one terminal.
 
 How it behaves:
 
 - An installed app that can run a chat here (over ACP) has a **Local model** switch: on, its chats skip Nekko's internet reachability checks and connection notices (`acpAgent.localModel` on the app's `acp-<id>` provider, created on first use; spec [internet recovery](../chat/internet-recovery.md)).
 - The page is the **Agent apps** section of Models (side menu entry, and **Go to Agent apps** in the command palette). It sits with the Model Server and the cloud providers because "use Nekko's models" and Claude's setup (**Claude setup** on its row opens Add provider's Claude setup) already live there.
-- Detection is the daemon's (`agentapps:detect`): the binary on PATH, then the folders the vendors' installers use (`~/.local/bin`, `~/.opencode/bin`, `~/.bun/bin`, npm's global folder, Homebrew), then `<bin> --version`. It never installs, updates or signs in. The answer is kept for 15 seconds and looked up again when the window regains focus.
+- Only **Check installation** or **Refresh** asks the daemon for that row. Opening Models, returning to the window and connecting a client never scan the catalog. The daemon checks PATH and vendor folders using metadata only. It does not start the app, including Store aliases. A version appears only when package metadata identifies it. Concurrent checks share work across windows. Refresh checks the current installation again after installs, updates and removals.
 - A row shows only what applies: not installed gives the install command (behind **Install**, in full with **Copy** and **Install in terminal**) or a link to the vendor's page when none is documented for this system; installed gives **Open in terminal**, plus **Use Nekko's models** when the Model Server speaks the app's API. A preview app carries a *Preview* tag. An installed config-file app with no verified writer says *not available yet*.
 - Install and open run in a visible Nekko terminal, on a click only. Open uses the open project, or a folder chosen at the top of the page, else the home folder.
 - An env-based app (Claude Code, Copilot CLI) opens in a terminal whose environment holds the Model Server's address and key (`terminal:create` with `agentEnv`, filled by the daemon from the catalog's templates; only `ANTHROPIC_*` and `COPILOT_*` names are accepted). The key is never written to a file, a shell profile or the renderer.
@@ -87,14 +90,14 @@ How it behaves:
 
 ### 4. Chat with any app inside Nekko (#3776)
 
-A chat can run an installed ACP app over ACP (a provider of kind `acp-agent`, id `acp-<app id>`). The model picker no longer lists agent apps (2026-12-03): Philip found the **Agent apps** group in the model window and wanted it gone, since the picker is for models. A chat already on an app keeps it and the chip names the app, but there is no way to start a new one until a different entry point is chosen (open question). Nekko shows the app's replies, tool calls and plan in the transcript and plan sheet. The app's permission requests use Nekko's approval UI. Stop cancels the turn, and the chat resumes the app's session later when the app supports it.
+A chat can run an installed ACP app over ACP (a provider of kind `acp-agent`, id `acp-<app id>`). The model picker no longer lists agent apps (2026-12-03): Philip found the **Agent apps** group in the model window and wanted it gone, since the picker is for models. A chat already on an app keeps it and the chip names the app, but there is no way to start a new one until a different entry point is chosen (open question). One exception (2026-12-08, decision 0161): an app that is how a subscription runs is listed under its plan's name, so Antigravity CLI appears as **Google AI plan** ([details](../models/google-ai-plan-through-antigravity.md)). Nekko shows the app's replies, tool calls and plan in the transcript and plan sheet. The app's permission requests use Nekko's approval UI. Stop cancels the turn, and the chat resumes the app's session later when the app supports it.
 
 How it behaves:
 
-- **One process per chat**, kept between messages and ended after 15 idle minutes. The chat stores the app's session id, the app and the folder, so a later message asks the app to `session/resume` or `session/load` it, else starts a new session. A change of app or folder starts a new one.
+- **One process per chat**, kept between messages and ended after 5 idle minutes (15 until 2026-12-06, #4220), or at once when the chat is archived or deleted. The chat stores the app's session id, the app and the folder, so a later message asks the app to `session/resume` or `session/load` it, else starts a new session. A change of app or folder starts a new one.
 - **Launch from a table, not from settings.** The daemon starts an app by catalog id from its own table (`crates/nekko-acp/src/catalog.rs`), so a provider config can only name an app Nekko already trusts. A test fails when that table and `packages/shared/src/agent-apps.ts` differ.
 - **Approvals** follow the chat's mode as a Claude Code prompt does: Ask asks every time, Guardrails lets read-only commands and edits inside the chat's folders run, YOLO allows, Plan asks. Only a one-time allow or reject is ever answered, never "always". Stop withdraws a waiting request and tells the app it was cancelled. Whether an app asks at all is its own setting (OpenCode allows its own edits by default).
-- **Folders and terminals.** `fs/*` only inside the chat's folders (links followed, git configuration refused). `terminal/*` runs in a Nekko terminal listed for the chat, allowed by the app's own permission request or else by the mode.
+- **Folders and terminals.** `fs/*` only inside the chat's folders (links followed, git configuration refused, a file other programs run commands from asked about first). `terminal/*` runs in a Nekko terminal listed for the chat, allowed by the app's own permission request or else by the mode.
 - **Model and mode.** If the app offers models in `session/new` the picker's model is set on it, and Nekko's plan mode switches the app to its own plan mode when it has one; otherwise the chat shows the app's name only.
 - **Policy row per app, for turns nobody sent** (a scheduled task, a watch, continuing at a limit). Every message is a person's. An unattended one goes through admission like Claude Code, and each app has a row in the table: Codex CLI and Copilot CLI (billed on a consumer plan) refuse it, and every other app allows it as any agent would. A provider's `acpAgent.allowUnattended: true` opts one in, for an app signed in with an API key. No plan terms were read per app for this change; the rows other than those two are a default, not a finding.
 - **Not carried over from the Claude Code path:** Nekko's own tools through a bridge (watch, pictures, chat naming), sub-agent child chats, the Logs-drawer mirror of shell commands, MCP servers, and compaction (the app keeps its own context).
@@ -105,7 +108,7 @@ What was run, by app (2026-12-01, this machine):
 | --- | --- |
 | OpenCode 1.18.18 | Verified through the real daemon: replies, a mapped file read, session id saved. Its own permission settings never asked, so its approvals are verified on the fake agent only. |
 | Hermes Agent, OpenClaw 2026.11.12 | Start and `initialize`; `session/new` fails here (Hermes has no model provider set up, OpenClaw's gateway is not running). Unverified past that. |
-| Codex CLI, Droid, Pi, Oh My Pi, Cline, Copilot CLI, DeepSeek Harness, Qwen Code | Not installed here: unverified. Droid, Copilot CLI and DeepSeek Harness are marked preview until a real session passes. |
+| Codex CLI, Droid, Pi, Oh My Pi, Cline, Copilot CLI, DeepSeek Harness, Qwen Code, Antigravity CLI | Not installed here: unverified. Droid, Copilot CLI and DeepSeek Harness are marked preview until a real session passes. |
 
 ### 5. Codex and Claude Code on local models (#3777)
 

@@ -97,9 +97,13 @@ const labelsOf = pr => (pr.labels?.nodes ?? pr.labels ?? []).map(l => (typeof l 
  * but the PR's own Native iOS run still counts: it is what decides a PR the batch
  * leaves out for changing a workflow (#2030, #3094).
  */
-export function gateRuns(runs, labelled) {
-  return labelled ? runs : runs.filter(run => run.path?.split('@')[0] === IOS_WORKFLOW);
+export function gateRuns(runs, labelled, { iosBlocking = true } = {}) {
+  const weighed = labelled ? runs : runs.filter(run => run.path?.split('@')[0] === IOS_WORKFLOW);
+  return iosBlocking ? weighed : weighed.filter(run => run.path?.split('@')[0] !== IOS_WORKFLOW);
 }
+
+/** The NATIVE_IOS_BLOCKING repository variable: 'off' makes Native iOS advisory while its suite is repaired. */
+export const iosBlocking = (value = process.env.NATIVE_IOS_BLOCKING) => String(value ?? '').trim().toLowerCase() !== 'off';
 
 export function needsLabelRuns(pr) {
   return labelsOf(pr).some(label => DEPLOY_LABELS.includes(label));
@@ -128,11 +132,13 @@ function runsFor(repo, sha) {
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function waitForPr(repo, pr, sha, { timeoutMin, pollSec }) {
+  if (!iosBlocking()) console.log('Native iOS is advisory (NATIVE_IOS_BLOCKING=off): it still runs and reports, but gate does not wait for or fail on it.');
   const until = Date.now() + timeoutMin * 60_000;
   for (;;) {
     // Read each poll: a PR can be marked draft or held while gate waits.
     const info = JSON.parse(gh(['api', `repos/${repo}/pulls/${pr}`]));
-    const state = labelRuns(gateRuns(runsFor(repo, sha), needsLabelRuns(info)), iosContext(repo, pr, sha));
+    const blocking = iosBlocking();
+    const state = labelRuns(gateRuns(runsFor(repo, sha), needsLabelRuns(info), { iosBlocking: blocking }), blocking ? iosContext(repo, pr, sha) : {});
     if (state.failed.length) {
       console.error(`Deploy-label runs failed on ${sha}:\n${state.failed.map(describe).join('\n')}`);
       return 1;

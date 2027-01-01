@@ -1,11 +1,12 @@
 import { useLayoutEffect, useState } from 'react';
+import { reducedMotionQuery } from './motion.js';
 
 /** Retain outgoing content only for its CSS transition; reopening cancels removal. */
 export function usePanelPresence(show: boolean) {
   const [retained, setRetained] = useState(show);
   useLayoutEffect(() => {
     if (show) { setRetained(true); return; }
-    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const motion = reducedMotionQuery();
     if (motion.matches) { setRetained(false); return; }
     const finish = () => setRetained(false);
     // Two frames past the 220ms transition: its clock starts with the frame

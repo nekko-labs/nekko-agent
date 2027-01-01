@@ -30,6 +30,10 @@ import com.nekko.android.lock.LocalAppLock
 import com.nekko.android.ui.security.PendingStepUp
 import com.nekko.android.ui.security.StepUpSheet
 import com.nekko.protocol.*
+import androidx.compose.foundation.layout.fillMaxWidth
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import java.util.Locale
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -78,6 +82,10 @@ fun ChatVoiceControls(
     /** The composer's mic dictation holds this chat's voice lease (its words go to [runner]). */
     var dictating by remember { mutableStateOf(false) }
     val hold = remember(vm, owner) { HoldToTalk() }
+    val talk = vm.talk
+    /** Read at disposal: a hold button that leaves the screen while Talk runs must not end it. */
+    val talkFlag = remember { booleanArrayOf(false) }
+    fun phoneLanguage(): String = vm.voiceLanguage.take(2).lowercase(Locale.ROOT).takeIf { it in Interpret.LANGUAGES } ?: Locale.getDefault().language.takeIf { it in Interpret.LANGUAGES } ?: "en"
     fun baseAllowed(): Boolean {
         val state = vm.repo.state.value
         val ui = vm.ui.value
@@ -105,6 +113,16 @@ fun ChatVoiceControls(
             override fun toast(text: String) = announce(text)
             override fun tap() { view.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.CONFIRM else android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
             override fun title() = vm.ui.value.title
+            override fun commands() = vm.vocabulary?.lists()?.commands.orEmpty()
+            override fun lastWords(): String = currentComposer.read().text.ifBlank { vm.lastSentText().orEmpty() }
+            override suspend fun saveCommand(command: VoiceCommand) {
+                requireAllowed()
+                (vm.vocabulary ?: error("Voice commands need the phone's settings.")).saveCommand(command)
+            }
+            override fun spokenLanguage() = phoneLanguage()
+            override suspend fun translate(pair: Interpret?) { requireAllowed(); vm.setInterpret(pair); requireAllowed() }
+            override fun languageName(code: String) = com.nekko.android.voice.languageName(code)
+            override fun say(message: VoiceRunner.Say, vararg args: Any): String = resources.getString(message.resource(), *args)
             override fun status(): String = when {
                 vm.ui.value.approval != null -> "Waiting for your approval"
                 vm.ui.value.question != null -> "Waiting for your answer"
@@ -179,7 +197,7 @@ fun ChatVoiceControls(
         epoch++
         // Lock, cover, leaving, another owner: the mic's dictation stops with everything else.
         if (dictating) { dictating = false; vm.dictation?.cancel() }
-        hold.reset(); listening.abort()
+        hold.reset(); listening.abort(); talk.stop()
         stepResult?.cancel(); stepResult = null; stepUp = null
         VoiceAudioOwner.release(token)
     }
@@ -220,7 +238,7 @@ fun ChatVoiceControls(
         link = vm.repo.remote(); leaseEpoch = epoch
         dictating = false
         vm.dictation?.cancel()
-        VoiceAudioOwner.claim(token) { epoch++; hold.reset(); listening.abort(); stepResult?.cancel(); stepUp = null }
+        VoiceAudioOwner.claim(token) { epoch++; hold.reset(); listening.abort(); talk.stop(); stepResult?.cancel(); stepUp = null }
     }
     fun start(held: Boolean) {
         try {
@@ -242,13 +260,13 @@ fun ChatVoiceControls(
      * Null (type plainly) when voice can't run here now.
      */
     fun beginDictation(): ((String) -> Unit)? {
-        if (!baseAllowed() || conversationOpen) return null
+        if (!baseAllowed() || conversationOpen || talk.state.value.active) return null
         if (listening.state.value.active || hold.holding) abort()
         link = runCatching { vm.repo.remote() }.getOrNull() ?: return null
         leaseEpoch = epoch
         val run = leaseEpoch
         dictating = true
-        VoiceAudioOwner.claim(token) { epoch++; dictating = false; vm.dictation?.cancel(); hold.reset(); listening.abort(); stepResult?.cancel(); stepUp = null }
+        VoiceAudioOwner.claim(token) { epoch++; dictating = false; vm.dictation?.cancel(); hold.reset(); listening.abort(); talk.stop(); stepResult?.cancel(); stepUp = null }
         runner.started()
         return { words ->
             if (voiceAllowed() && epoch == run && dictating) scope.launch {
@@ -272,40 +290,115 @@ fun ChatVoiceControls(
         }
     }
 
-    val labels = voiceLabels()
-    if (conversationOpen) VoiceConversationSheet(
-        targetKey = "$computerId:${vm.sessionId}", authorized = baseAllowed(),
-        isStartAuthorized = { baseAllowed() },
-        isAuthorized = { voiceAllowed() && vm.ui.value.approval == null && vm.ui.value.question == null },
-        // Start needs base authorization before the lease exists; the I/O callback checks its lease.
-        respond = { words ->
-            val run = leaseEpoch
-            requireAllowed(run)
-            vm.voicePreflight(true, currentComposer.read())
-            vm.sendVoice(words) { voiceAllowed() && epoch == run && currentComposer.read().let { it.text.isBlank() && !it.armed && !it.photos && !it.busy } }
-        },
-        onDismiss = { abort(); closeConversation() }, language = vm.voiceLanguage, labels = labels,
-        audioToken = token,
-        onAudioRevoked = { epoch++; listening.abort() },
-        beforeStart = { vm.voicePreflight(baseAllowed(), currentComposer.read()); begin(preservePending = false) },
+    // Talk: the message box becomes the bar. Its turn is held by the chat's view model, so it is readable from outside.
+    val talkState by talk.state.collectAsState()
+    val pair by remember(vm) { vm.ui.map { it.interpret }.distinctUntilChanged() }.collectAsState(vm.interpret)
+    var translateOpen by remember { mutableStateOf(false) }
+    var speaking by remember { mutableStateOf<String?>(null) }
+    var talked by remember { mutableStateOf(false) }
+    var lastReply by remember { mutableStateOf<String?>(null) }
+    var commandReply by remember { mutableStateOf(false) }
+    /** The language of the words last sent. */
+    var heardIn by remember { mutableStateOf<String?>(null) }
+
+    /** "Translate Japanese to English" said in Talk turns translation on, once; while it is on every word is for the translation. */
+    suspend fun talkCommand(words: String): String? {
+        if (vm.interpret != null) return null
+        return when (val cmd = VoiceCommands.parse("Nekko, $words")) {
+            is VoiceIntent.Translate -> {
+                val from = cmd.from ?: phoneLanguage()
+                if (from == cmd.to) resources.getString(VoiceRunner.Say.NAME_BOTH.resource())
+                else { vm.setInterpret(Interpret(from, cmd.to)); resources.getString(VoiceRunner.Say.TRANSLATING.resource(), interpretLabel(Interpret(from, cmd.to))) }
+            }
+            else -> null
+        }
+    }
+
+    fun startTalk() {
+        try {
+            check(baseAllowed()) { resources.getString(R.string.voice_stopped_start_again) }
+            vm.voicePreflight(baseAllowed(), currentComposer.read())
+            check(audio.available()) { resources.getString(R.string.voice_unavailable) }
+            check(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { resources.getString(R.string.voice_permission_denied) }
+            begin(preservePending = false)
+            lastReply = null
+            heardIn = null
+            audio.onWord = talk::speaking
+            talk.start(VoiceConversation.IO(
+                capture = {
+                    // The words are read at each listen, so a language added or a name kept applies to the next turn.
+                    val words = vm.vocabulary?.snapshot() ?: VoiceVocabulary.Snapshot.EMPTY
+                    words.fix(audio.capture(Listening(vm.voiceLanguage, words.hints, vm.interpret), onLevel = talk::level,
+                        onPartial = { talk.hearing(words.fix(it)) }, overReplies = true)).also { if (it.isNotBlank()) heardIn = audio.heardLanguage }
+                },
+                respond = { words ->
+                    val run = leaseEpoch
+                    requireAllowed(run)
+                    commandReply = false
+                    talkCommand(words)?.also { commandReply = true } ?: run {
+                        vm.voicePreflight(true, currentComposer.read())
+                        vm.sendVoice(words) { voiceAllowed() && epoch == run && currentComposer.read().let { it.text.isBlank() && !it.armed && !it.photos && !it.busy } }
+                    }
+                },
+                speak = { reply ->
+                    val now = vm.interpret
+                    val language = if (now == null || commandReply) vm.voiceLanguage else TalkLanguage.replyLanguage(now, reply, heardIn, lastReply).also { lastReply = it }
+                    speaking = language.ifEmpty { null }
+                    audio.speak(reply, language)
+                },
+                stopAudio = { audio.stop() },
+                allowed = { voiceAllowed() && safety.foreground && VoiceAudioOwner.owns(token) },
+                hush = { audio.hush() },
+                overlaps = { audio.overlaps },
+            ))
+            talked = true
+        } catch (e: Exception) {
+            VoiceAudioOwner.release(token)
+            talked = false
+            announce(e.message ?: "Voice could not start.")
+            closeConversation()
+        }
+    }
+    LaunchedEffect(conversationOpen) { if (conversationOpen && !talkState.active) startTalk() }
+    // Approvals and questions are answered by tap only: Talk waits, hears nothing, and goes on once they are.
+    val asking by remember(vm) { vm.ui.map { it.approval != null || it.question != null }.distinctUntilChanged() }.collectAsState(false)
+    LaunchedEffect(asking, talkState.active) { if (talkState.active) talk.asking(asking) }
+    // The bar goes when Talk ends (End, an error, lock, leaving): its reason, if any, shows where notices do.
+    LaunchedEffect(talkState.active) {
+        if (talkState.active) notice = null
+        if (!talkState.active && talked) {
+            talked = false
+            talkState.error?.let { notice = it }
+            VoiceAudioOwner.release(token)
+            closeConversation()
+        }
+    }
+    if (translateOpen) TranslateSheet(
+        current = pair, spoken = phoneLanguage(),
+        onStart = { next -> translateOpen = false; scope.launch { try { vm.setInterpret(next) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; announce(e.message ?: "Translation could not start.") } } },
+        onStop = { translateOpen = false; scope.launch { try { vm.setInterpret(null) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; announce(e.message ?: "") } } },
+        onDismiss = { translateOpen = false },
     )
+    val talking = conversationOpen || talkState.active
+    talkFlag[0] = talking
     if (!enabled || !focused) return
     // Idle alternatives must not crowd the transcript off a small phone while typing.
     // Keep this composable (and its safety collectors) alive, and never hide an active
     // capture's Stop/Finish controls, a confirmation, or an error behind the keyboard.
     val showInlineControls = !WindowInsets.isImeVisible || listeningState.active || pending != null ||
         listeningState.error != null || notice != null
-    if (showInlineControls) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    if (talking) TalkBar(talkState, pair, speaking, onTranslate = { translateOpen = true }, onPause = { if (talk.state.value.paused) talk.resume() else talk.pause() }, onEnd = { abort(); closeConversation() })
+    if (showInlineControls && !talking) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (listeningState.active) TextButton(onClick = { abort() }, modifier = Modifier.testTag("voice.stop")) { Text(stringResource(R.string.voice_stop)) }
         run {
             HoldToTalkButton(hold,
                 permission = if (permissionVersion.let { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }) HoldToTalk.Permission.GRANTED else HoldToTalk.Permission.UNDETERMINED,
-                enabled = baseAllowed() && !conversationOpen,
+                enabled = baseAllowed(),
                 onAction = { action -> when (action) {
                     HoldToTalk.Action.ASK_PERMISSION -> permission.launch(Manifest.permission.RECORD_AUDIO)
                     HoldToTalk.Action.START -> start(held = true)
                     HoldToTalk.Action.FINISH -> listening.finish()
-                    HoldToTalk.Action.DISCARD -> abort()
+                    HoldToTalk.Action.DISCARD -> if (!talkFlag[0]) abort()
                     HoldToTalk.Action.NONE -> Unit
                 } }, modifier = Modifier.testTag("voice.hold"), label = stringResource(R.string.voice_hold),
                 accessibilityAction = stringResource(R.string.voice_hold_accessibility),

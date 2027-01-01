@@ -1,6 +1,7 @@
-import { ASK_CANCELLED, ASK_UNATTENDED, collectSessionPrInteractions, groupByPurpose, parseAskRequest } from '@nekko-agent/shared';
+import { wasBlocked } from './wasBlocked.js';
+import { ASK_CANCELLED, ASK_UNATTENDED, collectSessionPrInteractions, groupByPurpose, parseAskRequest, sourcesByReply } from '@nekko-agent/shared';
 import type { PurposeCall, ToolPurpose } from '@nekko-agent/shared';
-import type { ChatMessage, ToolCall, ToolResult, PrEvent, PrInfo, TurnStrategy } from '@nekko-agent/shared';
+import type { ChatMessage, ReplySource, ToolCall, ToolResult, PrEvent, PrInfo, TurnStrategy } from '@nekko-agent/shared';
 import { speaksToUser } from '../../replyTopics.js';
 
 /** Display-only projection of the persisted tool reply, never model history.
@@ -49,6 +50,18 @@ export type Voice = 'working' | 'attention' | 'reply';
 /** The voice of text the agent wrote with more of its turn still to come. */
 export function midTurnVoice(text: string): Voice {
   return speaksToUser(text) ? 'attention' : 'working';
+}
+
+/** Longer than this, or past one paragraph, text being written is taken for the reply. */
+const NOTE_MAX_CHARS = 400;
+
+/**
+ * Whether text still being written will most likely settle as a note, so it can
+ * stream at a note's size instead of shrinking when the next step starts. Only
+ * once the turn has used a tool: before that it may be a plain answer.
+ */
+export function likelyNote(text: string, usedTools: boolean): boolean {
+  return usedTools && text.length <= NOTE_MAX_CHARS && !/\n\s*\n/.test(text.trim()) && midTurnVoice(text) === 'working';
 }
 
 /** A render block of the transcript: a message bubble (user or the final
@@ -129,12 +142,16 @@ export function toStreamBlocks(messages: ChatMessage[], context: ChatMessage[] =
       const isFinalAnswer = i === lastAssistant && m.content.trim().length > 0;
       if (!run.length) runKey = `${m.id}_${i}`;
       if (m.reasoning) run.push({ kind: 'reasoning', text: m.reasoning, duration: m.reasoningSeconds ?? null });
-      // Narration is written out in full as part of the conversation, and it
-      // splits the run in two: what led up to it, and what it went on to do.
-      if (m.content.trim() && !isFinalAnswer) say(m, i);
+      // Keep successful lookups together. Preserve failed or mixed work in full.
+      if (m.content.trim() && !isFinalAnswer) {
+        const lookup = m.toolCalls.every(({ name, id }) =>
+          (name === 'fetch_url' || name === 'web_search') && results.has(id) && !results.get(id)?.isError);
+        if (lookup) run.push({ kind: 'note', text: m.content });
+        else say(m, i);
+      }
       m.toolCalls.forEach((call) => {
         const result = results.get(call.id);
-        const showResult = result?.isError || ['spawn_agent', 'agent_watch', 'remember'].includes(call.name);
+        const showResult = result?.isError || result?.automation || ['spawn_agent', 'agent_watch', 'remember'].includes(call.name);
         run.push({ kind: 'tool', call, startedAt: m.createdAt, endedAt: resultAt.get(call.id),
           ...(result?.isError ? { failed: true } : {}), ...(result && showResult ? { result } : {}) });
       });
@@ -182,14 +199,16 @@ export const ACTIVITY_GAP = 6;
  * PR lifecycle milestone. PR cards never live at a moving transcript tail.
  */
 export type TranscriptRow =
-  | { key: string; kind: 'msg'; message: ChatMessage; voice?: Voice; prUrls: string[]; displayOnly?: boolean; gapAfter?: number }
+  | { key: string; kind: 'msg'; message: ChatMessage; voice?: Voice; prUrls: string[]; displayOnly?: boolean; gapAfter?: number; sources?: ReplySource[] }
   | { key: string; kind: 'strategy'; strategy: TurnStrategy; gapAfter?: number }
   | { key: string; kind: 'activity'; items: Activity[]; gapAfter?: number }
   | { key: string; kind: 'prs'; urls: string[]; event: PrEvent; live?: boolean; gapAfter?: number }
   /** A compaction summary: a divider under the turns it replaced, then the summary. */
   | { key: string; kind: 'compaction'; message: ChatMessage; latest: boolean; gapAfter?: number }
   /** A reply's stats when its last message was folded into working steps. */
-  | { key: string; kind: 'stats'; stats: import('@nekko-agent/shared').TurnStats; gapAfter?: number };
+  | { key: string; kind: 'stats'; stats: import('@nekko-agent/shared').TurnStats; gapAfter?: number }
+  /** The prompt cache had gone cold before the prompt that follows (promptCache.ts). */
+  | { key: string; kind: 'cacheGap'; idleMs: number; gapAfter?: number };
 
 /**
  * Fold a transcript into rows with PR discovery and resolution milestones.
@@ -201,6 +220,8 @@ export function toTranscriptRows(
   extractUrls: (text: string) => string[],
   collectUrls: (messages: ChatMessage[]) => string[],
   prs: PrInfo[] = [],
+  /** Prompts sent after the cache went cold, by message id (`coldPrompts`). */
+  cold?: ReadonlyMap<string, { idleMs: number }>,
 ): TranscriptRow[] {
   const rows: TranscriptRow[] = [];
   // Identity membership is shared by every row, not a full history scan per row.
@@ -272,8 +293,10 @@ export function toTranscriptRows(
         rows.push({ key: unique('c_' + m.id), kind: 'compaction', message: m, latest: m.id === latestSummary });
         continue;
       }
-      if (m.role === 'assistant' && !m.content && !m.reasoning && !m.toolCalls?.length && !m.images?.length) continue;
+      if (m.role === 'assistant' && !m.content && !m.reasoning && !m.toolCalls?.length && !m.images?.length && !m.audio?.length && !m.spoken?.convert) continue;
       const strategy = m.role === 'user' && m.turnStrategy;
+      const gap = m.role === 'user' ? cold?.get(m.id) : undefined;
+      if (gap) rows.push({ key: unique('cold_' + m.id), kind: 'cacheGap', idleMs: gap.idleMs, gapAfter: 8 });
       rows.push({ key: unique('m_' + m.id), kind: 'msg', message: m, voice: b.voice, prUrls: [], ...(persisted.has(m) ? {} : m.role === 'user' ? { displayOnly: true } : {}) });
       if (strategy) rows.push({ key: unique('strategy_' + m.id), kind: 'strategy', strategy, gapAfter: 10 });
     }
@@ -302,6 +325,9 @@ export function toTranscriptRows(
     }
     rows.splice(insert, 0, { key: unique('s_' + m.id), kind: 'stats', stats: m.turnStats });
   }
+  // The pages each turn read, under the turn's reply (#4677).
+  const sources = sourcesByReply(messages);
+  if (sources.size) for (const r of rows) if (r.kind === 'msg' && sources.has(r.message.id)) r.sources = sources.get(r.message.id);
   // Inside a turn, a working-steps line sits close to its neighbours; a prompt keeps the full gap.
   const isPrompt = (r: TranscriptRow | undefined) => r?.kind === 'msg' && r.message.role === 'user';
   rows.forEach((r, i) => {
@@ -326,10 +352,9 @@ export function estimateRowHeight(row: TranscriptRow, width: number): number {
   if (row.kind === 'activity') return 22 + gap;
   if (row.kind === 'prs') return row.urls.length * (row.live ? 90 : 46) + gap;
   if (row.kind === 'stats') return 18 + gap;
-  // An older summary folds to its divider; the latest shows its text.
-  if (row.kind === 'compaction') {
-    return (row.latest ? 96 + Math.ceil(row.message.content.length / Math.max(30, width / 7.6)) * 21 : 40) + gap;
-  }
+  if (row.kind === 'cacheGap') return 16 + gap;
+  // All summaries start closed. The measured row takes over on disclosure.
+  if (row.kind === 'compaction') return (width < 420 ? 172 : 156) + gap;
   const m = row.message;
   const user = m.role === 'user';
   const perLine = Math.max(20, Math.floor(((user ? 0.85 : 1) * Math.max(240, width)) / 7.6));
@@ -343,7 +368,12 @@ export function estimateRowHeight(row: TranscriptRow, width: number): number {
   // A generated picture renders up to 512 px wide at its own aspect; an attachment is a 104 px thumb.
   if (m.generated) h += Math.round((Math.min(512, width) * m.generated.height) / m.generated.width) + 28;
   else if (m.images?.length) h += 112;
-  return h + row.prUrls.length * 90 + gap;
+  // A narration: a player row per recording, the settings line and the folded script.
+  if (m.audio?.length) h += m.audio.length * 42 + 44;
+  else if (m.spoken?.convert?.path) h += 64;
+  // A transcript: a line per paragraph under a summary, with the downloads under it.
+  if (m.transcript) h += m.transcript.paragraphs.length * 24 + 70;
+  return h + row.prUrls.length * 90 + (row.sources?.length ? 56 : 0) + gap;
 }
 
 /** A stable-ish key per step (tool calls have ids; thoughts and notes don't). */
@@ -351,8 +381,8 @@ export function stepKey(it: Activity, i: number): string {
   return it.kind === 'tool' ? `${it.call.id}_${i}` : `${it.kind}_${i}`;
 }
 
-/** Calls shown their own way (delegations, watches, memory saves): never folded into a purpose group. */
-const OWN_ROW_TOOLS = new Set(['spawn_agent', 'agent_watch', 'remember']);
+/** Calls shown their own way (delegations, watches, memory saves, drafted automations): never folded into a purpose group. */
+const OWN_ROW_TOOLS = new Set(['spawn_agent', 'agent_watch', 'remember', 'propose_automation']);
 
 /** A step of an activity run with its 1-based place in the run, which its row shows. */
 export type IndexedActivity = { item: Activity; index: number };
@@ -373,7 +403,7 @@ export function activityRows(items: Activity[], pendingCallId?: string): Activit
   return groupByPurpose(steps, ({ item }) => item.kind !== 'tool' ? undefined : {
     name: item.call.name,
     input: item.call.input,
-    failed: item.failed,
+    failed: item.failed && !wasBlocked(item.result),
     standalone: OWN_ROW_TOOLS.has(item.call.name) || item.call.id === pendingCallId,
   }).map((r) => r.kind === 'single' ? { kind: 'step', step: r.item } : { kind: 'group', purpose: r.purpose, steps: r.items, calls: r.calls });
 }

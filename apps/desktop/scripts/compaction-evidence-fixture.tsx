@@ -10,8 +10,8 @@ const message = {
   compaction: { summarized: 198 },
 } as ChatMessage;
 createRoot(document.getElementById('root')!).render(
-  <main className="min-h-screen bg-surface p-4 text-ink">
-    <div className="mx-auto max-w-3xl space-y-4">
+  <main className="min-h-screen overflow-x-hidden bg-surface px-8 py-5 text-ink">
+    <div className="space-y-5">
       <p className="text-sm text-ink-soft">Continue with the queued pull requests.</p>
       <CompactionSummary message={message} latest />
       <p className="text-sm text-ink-soft">I’ll inspect the checks and continue from the saved summary.</p>

@@ -1,13 +1,13 @@
 # Spec, Nekko Agent
 
-The source of truth for **what** Nekko Agent does and **why**: one file per feature, grouped by area. How it is built lives in [TASKS.md](../TASKS.md) (the plan) and [docs/decisions](../docs/decisions/README.md); how to work in this repo lives in [AGENTS.md](../AGENTS.md).
+The source of truth for **what** Nekko Agent does and **why**: one file per feature, grouped by area. How it is built lives in [TASKS.md](../TASKS.md) (the plan) and [docs/decisions](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/README.md); how to work in this repo lives in [AGENTS.md](../AGENTS.md).
 
 ## How to use this folder
 
 - **Find** a feature with `node scripts/spec-index.mjs`: it prints every file by area with its size, and also writes `spec/INDEX.md` (gitignored, never committed). Each area is a folder: [product](product/), [chat](chat/), [desktop](desktop/), [agents](agents/), [context](context/), [models](models/), [code](code/), [automation](automation/), [phone](phone/), [platform](platform/), [brand](brand/).
 - **Read** [product/](product/) first for vision, users, product names and scope; then only the feature files your change touches. Do not read the whole folder: it is several hundred KB.
 - **Change** the feature's file in the same PR as the code. A new feature gets a new file in its area with `title` and `area` frontmatter (`node scripts/spec-index.mjs --check` validates it in CI). A new area also needs a line in `AREAS` in `scripts/spec-index.mjs`. This file does not list features, so it does not change when one is added.
-- **Record** user intent, acceptance criteria, privacy and security boundaries, and status (implemented, planned, unverified) inside the feature file. A product decision that closes off alternatives also gets a record in [docs/decisions](../docs/decisions/README.md).
+- **Record** user intent, acceptance criteria, privacy and security boundaries, and status (implemented, planned, unverified) inside the feature file. A product decision that closes off alternatives also gets a record in [docs/decisions](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/README.md).
 - **Status words** stay in the text (`[shipped]`, `[implemented 2026-10-17; not yet ...]`); never mark a feature shipped only because code exists.
 
 ## Index
@@ -78,7 +78,6 @@ The desktop shell: wall, windows, navigation rail, layouts, settings.
 - [Ask before memory runs out (low-memory prompt)](desktop/low-memory-prompt.md) (5 KB)
 - [Composer and desktop rail regression fixes (2026-10-07)](desktop/composer-and-desktop-rail-regression-fixes.md) (3 KB)
 - [Connected computers (link and host class implemented 2026-11-02)](desktop/connected-computers.md) (10 KB)
-- [Customizable UI: customizations, mods and custom layouts](desktop/customizable-ui.md) (6 KB)
 - [Design quality: type scale, readable text, quiet buttons and navigation](desktop/design-quality-type-contrast-and-elevation.md) (4 KB)
 - [Desktop: Simple and Expert modes, what Simple hides, Settings > Simple mode and the composer details panel (2026-10-25, reframed 2026-10-28)](desktop/desktop-simple-and-expert-modes.md) (12 KB)
 - [Dynamic view: zones](desktop/dynamic-zones.md) (8 KB)
@@ -166,6 +165,7 @@ Providers, local models, the Model Server, training.
 
 Working in a codebase: files, editor, diffs, pull requests, design workspace.
 
+- [Canvas design system (proposed)](code/canvas-design-system.md) (5 KB)
 - [Completion PR verification follow-up](code/completion-pr-verification-follow-up.md) (1 KB)
 - [Continue dependent work with GitHub PR stacks](code/continue-dependent-work-with-github-pr-stacks.md) (6 KB)
 - [Designing: draw it or describe it (Design tab)](code/designing-draw-it-or-describe-it-design-tab.md) (2 KB)
@@ -226,6 +226,7 @@ Architecture, speed contract, distribution, builds and startup.
 - [Noninteractive shell input and bounded stop cleanup](platform/noninteractive-shell-input-and-bounded-stop-cleanup.md) (1 KB)
 - [Opt-in usage and crash reports](platform/opt-in-usage-and-crash-reports.md) (4 KB)
 - [Page recovery and startup appearance (2026-10-12)](platform/page-recovery-and-startup-appearance.md) (2 KB)
+- [Plugins: Style, Mod and Full access levels, and Connectors](platform/plugins.md) (8 KB)
 - [Send feedback from every app (2026-10-24)](platform/send-feedback.md) (5 KB)
 - [Speed & responsiveness (the speed contract)](platform/speed-responsiveness-the-speed-contract.md) (12 KB)
 - [Startup splash and window launch (2026-10-21)](platform/startup-splash-and-window-launch.md) (2 KB)

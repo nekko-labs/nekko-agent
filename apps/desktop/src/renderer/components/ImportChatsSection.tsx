@@ -6,6 +6,7 @@ import { defaultImportPick, importBatchLine, importButtonLabel, importFailedLine
 import { openSettingsGroup } from '../settingsIndex.js';
 import { SettingsSection } from './SettingsSection.js';
 import './importChats.css';
+import { tx } from '../texts.js';
 
 /** What an export file holds, with a box per chat. Nothing is written until Import is pressed. */
 export function ImportPreviewList({
@@ -122,9 +123,10 @@ export function ImportFailed({ message, busy, onRetry }: { message: string; busy
  * Bring chats in from another assistant's data export (#2259). The file is read on this
  * computer: first a preview of what it holds, then only the picked chats are staged and applied
  * whole, as read-only history that syncs like any chat. Grok's and ChatGPT's exports and the
- * conversations and memories files of Claude's are read today. Used in Settings and in first-run setup.
+ * conversations and memories files of Claude's are read today. Used in Settings and in first-run setup,
+ * where `setup` makes the file button a full-size outlined one, centred like setup's other buttons.
  */
-export function ImportChats() {
+export function ImportChats({ setup = false }: { setup?: boolean } = {}) {
   const { pushToast, refreshSessions } = useStore(useShallow((s) => ({ pushToast: s.pushToast, refreshSessions: s.refreshSessions })));
   const [busy, setBusy] = useState(false);
   const [file, setFile] = useState<{ path: string; preview: ImportPreview } | null>(null);
@@ -211,8 +213,8 @@ export function ImportChats() {
 
   return (
     <>
-      {!file && <div className="mt-(--q-inline) flex gap-2">
-        <button className="btn btn-ghost py-1 text-xs" data-import-choose disabled={busy} onClick={() => { void choose(); }}>Choose export file…</button>
+      {!file && <div className={setup ? 'mt-1 flex justify-center' : 'mt-(--q-inline) flex gap-2'}>
+        <button className={setup ? 'btn btn-outline' : 'btn btn-ghost py-1 text-xs'} data-import-choose disabled={busy} onClick={() => { void choose(); }}>Choose export file…</button>
       </div>}
 
       {file && <ImportPreviewList
@@ -256,7 +258,7 @@ export function ImportOffer({ kind, before }: { kind: string; before?: () => Pro
 /** Settings › System › Import chats. */
 export function ImportChatsSection() {
   return (
-    <SettingsSection id="import-chats" title="Import chats" help="Bring your chats in from a Grok, ChatGPT or Claude data export, and Claude's saved memory. Chats arrive as read-only history and sync like your other chats.">
+    <SettingsSection id="import-chats" title={tx('Import chats')} help="Bring your chats in from a Grok, ChatGPT or Claude data export, and Claude's saved memory. Chats arrive as read-only history and sync like your other chats.">
       <ImportChats />
     </SettingsSection>
   );

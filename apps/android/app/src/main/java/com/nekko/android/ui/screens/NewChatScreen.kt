@@ -3,13 +3,20 @@ package com.nekko.android.ui.screens
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalResources
 import com.nekko.android.R
-import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,9 +26,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.outlined.Check
@@ -32,9 +39,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -44,11 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -64,66 +65,56 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekko.android.data.ComputersRepository
+import com.nekko.protocol.SavedPrompt
+import com.nekko.protocol.SkillSummary
 import com.nekko.protocol.WorkspaceFolder
 import com.nekko.android.data.NewChatSpec
 import com.nekko.protocol.DraftStore
+import com.nekko.protocol.NewChatStart
+import com.nekko.protocol.RelayException
+import com.nekko.protocol.StepUpProof
+import com.nekko.android.ui.security.PendingStepUp
+import com.nekko.android.ui.security.StepUpSheet
 import com.nekko.android.data.ModelChoice
-import com.nekko.android.data.ModelGroup
 import com.nekko.android.data.ModelPick
-import com.nekko.android.data.ModelScope
-import com.nekko.android.data.ModelSection
-import com.nekko.android.data.ModelSections
 import com.nekko.android.data.modelGroups
-import com.nekko.android.ui.chat.effortLabel
 import com.nekko.android.ui.simple.LocalSimple
 import com.nekko.android.ui.components.ComputerIcon
 import com.nekko.android.ui.components.NCard
 import com.nekko.android.ui.components.computerIconRes
-import com.nekko.android.ui.components.Pill
 import com.nekko.android.ui.components.SectionHeader
-import com.nekko.android.ui.components.Tone
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.Channels
+import com.nekko.protocol.ChatFolders
 import com.nekko.protocol.PcSettings
 import com.nekko.protocol.Effort
+import com.nekko.protocol.catalogEffort
+import com.nekko.protocol.supportedOverride
 import com.nekko.protocol.LocalProviders
 import com.nekko.protocol.MachinePick
-import com.nekko.protocol.ModelInfo
 import com.nekko.protocol.ProviderAccounts
 import com.nekko.protocol.ConnectChecklist
 import com.nekko.protocol.LimitLine
-import com.nekko.protocol.ModelMeta
-import com.nekko.protocol.ModelSnapshots
-import com.nekko.protocol.ProviderLimits
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import com.nekko.protocol.PhoneConnectors
 import com.nekko.android.data.PhonePrefs
 import com.nekko.android.ui.chat.ConnectChecklistGroup
 import com.nekko.android.ui.chat.ConnectNote
 import com.nekko.android.ui.chat.ConnectUndoLine
-import com.nekko.android.ui.chat.PlaceConnector
-import com.nekko.android.ui.chat.PlanWords
-import com.nekko.android.ui.chat.planWords
 import com.nekko.protocol.PublicProvider
 import com.nekko.protocol.RelayState
-import com.nekko.protocol.Session
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.nekko.android.ui.settings.stateName
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 /**
  * Start a chat on the active computer: pick a model (and optionally a folder).
@@ -156,6 +147,10 @@ fun NewChatScreen(
     phoneSent: Boolean = false,
     /** What the screen opens as: a chat, or a picture or video (a Photo or Video row of a chat's **+**, #4030). */
     startKind: com.nekko.protocol.NewChatKind = com.nekko.protocol.NewChatKind.AGENT,
+    greetingFirstName: String? = null,
+    openAttach: Boolean = false,
+    /** Hosted over Agents (the v2 morph): the arrow points down, minimizes, and the title gives way to the greeting. */
+    minimize: Boolean = false,
 ) {
     val c by repo.state.collectAsStateWithLifecycle()
     val p = Nekko.palette
@@ -163,33 +158,71 @@ fun NewChatScreen(
     val res = LocalResources.current
     val active = c.active
     val online = c.conn == RelayState.ONLINE
-    // The kind this chat starts as, chosen in the composer's + menu; kept across rotation, by its wire name.
+    // The kind this chat starts as, chosen in the composer's mode chip; kept across rotation, by its wire name.
     var kindWire by rememberSaveable(c.activeId, startKind) { mutableStateOf(startKind.wire) }
     val kind = com.nekko.protocol.NewChatKind.parse(kindWire)
+    val host = c.activeId
+    fun ownsDraft(): Boolean = host != null && repo.state.value.activeId == host && repo.drafts.computerId == host
+    fun chooseKind(next: com.nekko.protocol.NewChatKind) {
+        if (!ownsDraft()) return
+        if (next != com.nekko.protocol.NewChatKind.AGENT) {
+            val saved = repo.drafts.draft(DraftStore.NEW_CHAT)
+            if (saved.skill != null) repo.drafts.set(DraftStore.NEW_CHAT, saved.copy(skill = null))
+        }
+        kindWire = next.wire
+    }
     val imageChat = kind == com.nekko.protocol.NewChatKind.PHOTO
     val videoChat = kind == com.nekko.protocol.NewChatKind.VIDEO
-    // No Terminal row here: a phone's terminals belong to a chat, and this one does not exist yet.
-    val createRows = com.nekko.android.ui.chat.CreateRows(
-        selected = kind,
-        onAgent = { kindWire = com.nekko.protocol.NewChatKind.AGENT.wire },
-        onPhoto = { kindWire = com.nekko.protocol.NewChatKind.PHOTO.wire },
-        onVideo = { kindWire = com.nekko.protocol.NewChatKind.VIDEO.wire },
-        agentTag = "newChat.kind.agent", photoTag = "newChat.kind.photo", videoTag = "newChat.kind.video",
-    )
+    val voiceChat = kind == com.nekko.protocol.NewChatKind.VOICE
+    // Photo and Voice start from a form, not the message box.
+    val formKind = imageChat || voiceChat
+    var attachPending by rememberSaveable { mutableStateOf(openAttach) }
     val groups = modelGroups(c)
 
     var pick by rememberSaveable(stateSaver = ModelPickSaver) { mutableStateOf<ModelPick?>(null) }
     var touched by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
-    // A chat about a pull request (#2109) opens on the folder that holds its repository.
-    var workspaceId by rememberSaveable { mutableStateOf(if (shared != null) repo.drafts.draft(DraftStore.NEW_CHAT).workspaceId else null) }
-    /** How hard the model works (T201a); null follows the computer's own effort setting. */
-    var effort by rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // Where the message box is in the window: read once at Send, so moving it redraws nothing.
+    val composerBox = remember { arrayOf(androidx.compose.ui.geometry.Rect.Zero) }
     var modelsOpen by remember { mutableStateOf(false) }
     var modeOpen by remember { mutableStateOf(false) }
-    /** Asks-first picked here (#2459); null follows the computer's default. */
-    var mode by rememberSaveable { mutableStateOf<PcSettings.ChatMode?>(null) }
+    /** Asks-first picked here (#2459); null follows the configuration, else the computer's default. */
+    var mode by rememberSaveable(c.activeId) { mutableStateOf(PcSettings.ChatMode.of(repo.drafts.draft(DraftStore.NEW_CHAT).mode)) }
+    /** The configuration picked for this chat; null follows the computer's starred one. */
+    var configurationId by rememberSaveable(c.activeId) { mutableStateOf(repo.drafts.draft(DraftStore.NEW_CHAT).savedModeId) }
+    /** The configuration and the Approvals set over it stay with the draft (#5670). */
+    fun choose(savedModeId: String?, over: PcSettings.ChatMode?) {
+        configurationId = savedModeId
+        mode = over
+        if (ownsDraft()) repo.drafts.set(DraftStore.NEW_CHAT, repo.drafts.draft(DraftStore.NEW_CHAT).copy(savedModeId = savedModeId, mode = over?.wire))
+    }
+    /** Advanced's settings changed for this chat, and its other folders (#5724): the draft holds them, so they wait and come back with it. */
+    val drafts by repo.drafts.drafts.collectAsStateWithLifecycle()
+    val advanced = drafts[DraftStore.NEW_CHAT]?.options.orEmpty()
+    // The chat's folders, main one first: picked for it (a pull request's repository, #2109), else the computer's starred ones (#5852).
+    val folders = ChatFolders.forNewChat(drafts[DraftStore.NEW_CHAT] ?: com.nekko.protocol.Draft(), c.pcSettings.defaultWorkspaceIds, c.workspaces)
+    val workspaceId = folders.firstOrNull()
+    fun changeAdvanced(change: (Map<String, kotlinx.serialization.json.JsonElement>) -> Map<String, kotlinx.serialization.json.JsonElement>) {
+        if (!ownsDraft()) return
+        val draft = repo.drafts.draft(DraftStore.NEW_CHAT)
+        repo.drafts.set(DraftStore.NEW_CHAT, draft.copy(options = change(draft.options)))
+    }
+    fun setFolders(main: String?, others: List<String>) {
+        if (!ownsDraft()) return
+        repo.drafts.set(DraftStore.NEW_CHAT, repo.drafts.draft(DraftStore.NEW_CHAT).copy(workspaceId = main, supportingWorkspaceIds = others, foldersChosen = true))
+    }
+    /** The chat moved to another computer: what was chosen for it goes along, but for what names something on the one it left. */
+    fun carryAdvanced(chosen: Map<String, kotlinx.serialization.json.JsonElement>, to: String) {
+        val keep = NewChatStart.afterMoving(chosen)
+        if (keep.isEmpty() || repo.drafts.computerId != to) return
+        val draft = repo.drafts.draft(DraftStore.NEW_CHAT)
+        repo.drafts.set(DraftStore.NEW_CHAT, draft.copy(options = draft.options + keep))
+    }
+    val configurations = c.pcSettings.savedModes.orEmpty()
+    val configuration = configurations.firstOrNull { it.id == configurationId } ?: configurations.firstOrNull { it.id == c.pcSettings.defaultSavedModeId }
+    // Picked, but no longer in the computer's list: it was deleted there. Before the list is read nothing is known to be missing.
+    val configurationGone = configurationId != null && c.pcSettings.savedModes != null && configurations.none { it.id == configurationId }
+    val approvals = mode ?: configuration?.options?.mode ?: c.pcSettings.effectiveMode
     var error by remember { mutableStateOf<String?>(null) }
     /** Automatic (2026-11-05): a local-model chat starts on a free computer. Off once a computer is picked by hand. */
     var autoOn by rememberSaveable { mutableStateOf(true) }
@@ -203,6 +236,51 @@ fun NewChatScreen(
 
     // "Send your first prompt" (#2234): once, over someone's first ever New chat; closing it any way marks it seen.
     val prefs = com.nekko.android.ui.security.LocalPhonePrefs.current
+    val defaults = remember(prefs) { prefs?.let { com.nekko.android.data.NewChatDefaults(it) } }
+    val computerId = c.activeId
+    val modelId = pick?.modelId
+    var savedEffort by remember(computerId, modelId, defaults) {
+        mutableStateOf(if (computerId != null && modelId != null) defaults?.effort(computerId, modelId) else null)
+    }
+    val modelEffort = c.models.catalogEffort(pick?.providerId, modelId)
+    // Picked here for this model; a configuration picked after it brings its own.
+    var pickedEffort by remember(computerId, modelId) { mutableStateOf<Effort?>(null) }
+    /** The chat these choices start: what Advanced shows and the computer is asked for. Read fresh, so quick taps build on each other. */
+    fun chatStart(): NewChatStart {
+        val draft = if (ownsDraft()) repo.drafts.draft(DraftStore.NEW_CHAT) else com.nekko.protocol.Draft()
+        val provider = c.providers.firstOrNull { it.id == pick?.providerId }
+        val now = repo.state.value
+        val inChat = ChatFolders.forNewChat(draft, now.pcSettings.defaultWorkspaceIds, now.workspaces)
+        return NewChatStart(
+            starred = configurations.firstOrNull { it.id == c.pcSettings.defaultSavedModeId }, pick = configurations.firstOrNull { it.id == configurationId },
+            cloudModel = provider != null && !LocalProviders.isLocal(provider.kind), options = draft.options, mode = mode?.wire, effort = pickedEffort?.wire,
+            workspaceId = inChat.firstOrNull(), supportingWorkspaceIds = inChat.drop(1),
+        )
+    }
+    // The computer wanted a security key or code for what this chat may do: its sheet, and what waits for the answer.
+    var stepUp by remember { mutableStateOf<PendingStepUp?>(null) }
+    val stepUpAnswer = remember { arrayOfNulls<kotlinx.coroutines.CompletableDeferred<kotlinx.serialization.json.JsonElement>>(1) }
+    val confirmed: suspend (suspend (StepUpProof?) -> kotlinx.serialization.json.JsonElement) -> kotlinx.serialization.json.JsonElement = { call ->
+        try {
+            call(null)
+        } catch (e: RelayException) {
+            if (e.refusal?.asksForStepUp != true) throw e
+            val answer = kotlinx.coroutines.CompletableDeferred<kotlinx.serialization.json.JsonElement>()
+            stepUpAnswer[0] = answer
+            stepUp = PendingStepUp(res.getString(R.string.mode_sheet_title)) { proof -> answer.complete(call(proof)) }
+            try { answer.await() } finally { stepUp = null }
+        }
+    }
+    stepUp?.let { pending ->
+        StepUpSheet(repo, pending, onDone = { stepUp = null }, onDismiss = {
+            stepUp = null
+            stepUpAnswer[0]?.completeExceptionally(RelayException(res.getString(R.string.adv_not_confirmed)))
+        })
+    }
+    val wantedEffort = pickedEffort ?: configuration?.options?.effort ?: savedEffort ?: c.pcSettings.effort
+    val effort = modelEffort.supportedOverride(wantedEffort)
+    // The chosen model's name, effort and plan limits, kept current while this screen shows.
+    LaunchedEffect(computerId, pick?.providerId, online) { if (online) pick?.let { repo.watchProvider(it.providerId) } }
     val introSeen = prefs?.flow(FirstPromptIntro.SEEN)?.collectAsStateWithLifecycle()?.value ?: true
     var introOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(introSeen, c.summariesLoaded, c.savedListAt, online, c.summaries) {
@@ -240,8 +318,8 @@ fun NewChatScreen(
     if (connectSheet) com.nekko.android.ui.chat.ConnectChecklistSheet(checklistRows, openItem) { connectSheet = false }
 
     // The models are the computer's: ask every enabled provider there, in parallel.
-    LaunchedEffect(online, c.providers, imageChat) {
-        if (online && !imageChat && c.providers.isNotEmpty()) {
+    LaunchedEffect(online, c.providers, formKind) {
+        if (online && !formKind && c.providers.isNotEmpty()) {
             try {
                 repo.loadAllModels()
             } catch (e: CancellationException) {
@@ -259,14 +337,26 @@ fun NewChatScreen(
         if (!touched) pick = ModelChoice.initial(c.defaults, c.summaries, groups, startPick ?: phonePick) ?: pick
     }
     val phonePickMissing = startPick == null && ModelChoice.phonePickMissing(phonePick, groups)
-    // A level the chosen model doesn't take is cleared.
-    LaunchedEffect(pick) {
-        if (effort != null && Effort.levels(pick?.modelId).none { it.wire == effort }) effort = null
-    }
     val pickedKind = c.providers.firstOrNull { it.id == pick?.providerId }?.kind
     val isLocal = LocalProviders.isLocal(pickedKind) || (autoChoseModel && pickedKind == null)
     // Automatic can choose: a local model, other computers connected, and no folder (a folder decides the computer).
-    val autoOffered = !imageChat && isLocal && workspaceId == null && c.computers.size > 1 && c.peers.isNotEmpty()
+    val canUseReusable = online && !formKind && !videoChat && host != null
+    fun canPickReusable(): Boolean = ownsDraft() && repo.state.value.conn == RelayState.ONLINE &&
+        kindWire == com.nekko.protocol.NewChatKind.AGENT.wire
+    var runnable by remember(host, canUseReusable) { mutableStateOf<List<SkillSummary>>(emptyList()) }
+    LaunchedEffect(host, canUseReusable) {
+        if (!canUseReusable || !canPickReusable()) return@LaunchedEffect
+        try {
+            val remote = repo.remote()
+            val result = remote.call(Channels.SKILLS_RUNNABLE)
+            if (canPickReusable() && repo.remote() === remote) runnable = SkillSummary.list(result)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Older hosts don't serve a catalog. The usual composer still works.
+        }
+    }
+    val autoOffered = !formKind && drafts[DraftStore.NEW_CHAT]?.skill == null && isLocal && workspaceId == null && c.computers.size > 1 && c.peers.isNotEmpty()
     val autoShown = autoOn && autoOffered
     // Ask every computer whether it is in use and move the chat to a free one, with a local model there.
     LaunchedEffect(autoRun, autoShown, online) {
@@ -276,7 +366,7 @@ fun NewChatScreen(
         try {
             val from = repo.state.value.activeId
             val result = repo.pickMachine(from)
-            if (!autoOn || pick != chosen) return@LaunchedEffect
+            if (!autoOn || !ownsDraft() || pick != chosen) return@LaunchedEffect
             val target = result.computerId
             if (target == null || target == from) {
                 autoPick = result
@@ -288,13 +378,14 @@ fun NewChatScreen(
                 autoPick = MachinePick(from, MachinePick.Reason.ALL_BUSY)
                 return@LaunchedEffect
             }
-            if (!autoOn || pick != chosen || busy) return@LaunchedEffect
+            if (!autoOn || !ownsDraft() || pick != chosen || busy) return@LaunchedEffect
             // Moved by Automatic: the folder stays unset, and the model is that computer's.
+            val chosenSettings = repo.drafts.draft(DraftStore.NEW_CHAT).options
             repo.connect(target)
+            carryAdvanced(chosenSettings, target)
             pick = ModelPick(next.first, next.second)
             touched = true
             autoChoseModel = true
-            effort = null
             error = null
             autoPick = result
         } catch (e: CancellationException) {
@@ -313,12 +404,12 @@ fun NewChatScreen(
             // The model, folder and effort are the old computer's; the new one's defaults are picked when its models arrive.
             pick = null
             touched = false
-            workspaceId = null
-            effort = null
             error = null
             scope.launch {
                 try {
+                    val chosenSettings = if (ownsDraft()) repo.drafts.draft(DraftStore.NEW_CHAT).options else emptyMap()
                     repo.connect(id)
+                    carryAdvanced(chosenSettings, id)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -333,212 +424,400 @@ fun NewChatScreen(
      * prompt and its photos to the outbox, which sends it at once while the computer answers, and
      * open the chat. A failure keeps what was typed in the box, with the reason.
      */
-    val start: suspend (String, List<String>) -> Unit = start@{ text, images ->
+    val begin: suspend (String, SkillSummary?, List<String>, Boolean) -> Unit = { text, skill, images, talk ->
+        check(ownsDraft() && repo.state.value.conn == RelayState.ONLINE) { res.getString(R.string.chats_route_changed) }
         val chosen = pick ?: throw IllegalStateException(res.getString(R.string.chats_pick_model))
         busy = true
         error = null
         try {
             val r = repo.remote()
-            val created = r.call(Channels.SESSION_CREATE, *listOfNotNull(workspaceId?.let { JsonPrimitive(it) }).toTypedArray())
-            val session = Session.from(created) ?: throw IllegalStateException(res.getString(R.string.chats_not_created))
-            val level = effort
-            r.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(session.id), buildJsonObject {
-                put("providerId", chosen.providerId)
-                put("modelId", chosen.modelId)
-                if (level != null) put("effort", level)
+            fun checkRoute() = check(ownsDraft() && repo.remote() === r) { res.getString(R.string.chats_route_changed) }
+            val settings = chatStart()
+            // Every choice goes on before the first message; a refusal keeps the draft and says why, rather than start without one.
+            val sessionId = repo.createChat(
+                NewChatSpec(
+                    chosen.providerId, chosen.modelId, settings.workspaceId,
+                    mode = mode?.takeIf { it != (configuration?.options?.mode ?: repo.state.value.pcSettings.effectiveMode) }?.wire,
+                    effort = repo.state.value.models.catalogEffort(chosen.providerId, chosen.modelId).supportedOverride(wantedEffort)?.wire,
+                    savedModeId = configurationId?.takeIf { configuration?.id == it },
+                    supportingWorkspaceIds = settings.supportingWorkspaceIds, options = settings.toSend,
+                ),
                 // A video chat is made on the computer like a picture chat (#4030).
-                kind.chatType?.takeIf { videoChat }?.let { put("chatType", it) }
-            })
-            // A mode the computer wants confirmed (step-up) stays at its default; the chat's own control changes it.
-            mode?.takeIf { it != repo.state.value.pcSettings.effectiveMode }?.let { m ->
-                try { repo.setChatMode(session.id, m) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+                chatType = kind.chatType?.takeIf { videoChat }, notCreated = res.getString(R.string.chats_not_created), stillHere = ::checkRoute, ask = confirmed,
+            )
+            checkRoute()
+            if (talk) {
+                // A double tap on the mic: the chat is made and opened, and its own bar starts Talk. What is typed stays the draft.
+                com.nekko.android.voice.PendingTalk.request(sessionId)
+            } else {
+                if (text.isNotBlank() || skill != null || images.isNotEmpty()) {
+                    repo.outbox.add(sessionId, text, skill, images)
+                    repo.outbox.flushSoon()
+                    // The chat opens with the message on its way from here to the top.
+                    if (text.isNotBlank() && skill == null && !videoChat) {
+                        com.nekko.android.ui.chat.ChatStarts.begin(com.nekko.android.ui.chat.ChatStart(sessionId, text.trim(), images, composerBox[0]))
+                    }
+                }
+                repo.drafts.clear(DraftStore.NEW_CHAT)
             }
-            if (text.isNotBlank() || images.isNotEmpty()) {
-                repo.outbox.add(session.id, text, images = images)
-                repo.outbox.flushSoon()
-            }
-            onCreated(session.id)
+            onCreated(sessionId)
         } finally {
             busy = false
         }
     }
+    val start: suspend (String, SkillSummary?, List<String>) -> Unit = { text, skill, images -> begin(text, skill, images, false) }
+    val startTalk: suspend () -> Unit = { begin("", null, emptyList(), true) }
 
-    if (modelsOpen) {
-        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { modelsOpen = false }, containerColor = p.paper) {
-            Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).testTag("newChat.models")) {
-                ModelList(
-                    groups = groups,
-                    favorites = c.defaults.favoriteModels,
-                    query = query,
-                    onQuery = { query = it },
-                    selected = pick,
-                    onPick = {
-                        pick = it
-                        touched = true
-                        autoChoseModel = false
-                        error = null
-                        modelsOpen = false
-                        // A local model picked: Automatic asks again.
-                        if (LocalProviders.isLocal(c.providers.firstOrNull { pr -> pr.id == it.providerId }?.kind)) {
-                            autoPick = null
-                            autoRun++
-                        }
-                    },
-                    loadLimits = { id -> ProviderLimits.from(repo.remote().call(Channels.LIMITS_GET, JsonPrimitive(id))) },
-                    onRetry = {
-                        scope.launch {
-                            try {
-                                repo.loadAllModels(force = true)
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                // Shown per provider.
-                            }
-                        }
-                    },
-                )
-            }
+    fun pickModel(next: ModelPick) {
+        pick = next
+        touched = true
+        autoChoseModel = false
+        error = null
+        // A local model picked: Automatic asks again.
+        if (LocalProviders.isLocal(c.providers.firstOrNull { pr -> pr.id == next.providerId }?.kind)) {
+            autoPick = null
+            autoRun++
         }
     }
-    if (modeOpen) {
-        com.nekko.android.ui.chat.ChatModeDialog(mode, c.pcSettings.effectiveMode, active?.name.orEmpty(), onDismiss = { modeOpen = false }) { m ->
-            mode = m
-            modeOpen = false
-        }
+    if (modelsOpen) {
+        com.nekko.android.ui.chat.ModelPickerSheet(
+            c, pick, effort,
+            onPick = ::pickModel,
+            onEffort = { value ->
+                pickedEffort = value
+                savedEffort = value
+                if (computerId != null && modelId != null) defaults?.setEffort(computerId, modelId, value)
+            },
+            onLoad = { force -> repo.loadPicker(force) },
+            setup = repo::modelSetup,
+            onDismiss = { modelsOpen = false },
+        )
+    }
+    if (modeOpen && active != null) {
+        com.nekko.android.ui.chat.NewChatConfigurationsSheet(
+            configurations, chatStart(), pick?.providerId, c, runnable,
+            com.nekko.android.ui.chat.newChatActions(repo, res, ::chatStart, set = { key, value -> changeAdvanced { it + (key to value) } }, setFolders = ::setFolders),
+            approvals,
+            onPick = {
+                // Its own Approvals, effort and settings, not what was picked before it.
+                choose(it.id, null)
+                pickedEffort = null
+                changeAdvanced(NewChatStart::afterPicking)
+            },
+            onApprovals = { choose(configurationId, it) },
+            onDismiss = { modeOpen = false },
+            runOn = {
+            com.nekko.android.ui.chat.PlaceRow(
+                {
+                    if (!autoShown && computerIconRes(active.icon) != null) ComputerIcon(active.icon, tint = p.inkSoft)
+                    else Icon(Icons.Outlined.Computer, contentDescription = null, tint = p.inkSoft, modifier = Modifier.size(20.dp))
+                },
+                stringResource(R.string.settings_fact_computer), if (autoShown) stringResource(R.string.chats_auto) else active.name, "newChat.device",
+            ) { close ->
+                if (autoOffered) DeviceItem(stringResource(R.string.chats_auto), null, autoShown) {
+                    close()
+                    autoOn = true
+                    autoPick = null
+                    autoRun++
+                }
+                c.computers.forEach { pc ->
+                    // Every paired computer stays connected: each says whether it can take the chat now.
+                    val label = if (pc.id == c.activeId || c.peers.isEmpty()) pc.name
+                    else stringResource(R.string.chats_run_on_state, pc.name, stringResource(stateName(c.connOf(pc.id))))
+                    DeviceItem(label, pc.icon, !autoShown && pc.id == c.activeId, Modifier.testTag("newChat.runOn.${pc.id}")) { close(); runOn(pc.id) }
+                }
+                onThisPhone?.let { phone ->
+                    DeviceItem(stringResource(R.string.chats_this_phone), null, false, Modifier.testTag("newChat.runOn.phone"), detail = stringResource(R.string.newchat_this_phone_detail), vector = Icons.Outlined.PhoneAndroid) { close(); modeOpen = false; phone() }
+                }
+            }
+            },
+        )
     }
 
     // The system Back gesture drops the share too, like the top-bar arrow.
     BackHandler(onBack = onBack)
 
+    // The provider's limit line: under the box on a pushed page, with the notes over the panel on Agents.
+    val limitLineContent: @Composable () -> Unit = {
+        com.nekko.android.ui.chat.ComputerLimitLine(
+            repo, pick?.providerId, Modifier.padding(horizontal = 4.dp),
+            provider = c.providers.firstOrNull { it.id == pick?.providerId }, modelId = pick?.modelId,
+        ) { modelsOpen = true }
+    }
+    // Keep connection help with the computer information, not below the composer.
+    val notesContent: @Composable ColumnScope.() -> Unit = {
+            // Keep connection help with the computer information, not below the composer.
+            when {
+                undoShown && checklistClosed -> ConnectUndoLine { prefs?.set(ConnectChecklistPrefs.CLOSED, false); undoShown = false }
+                shownChecklist is ConnectChecklist.Shown.Checklist -> Box(Modifier.padding(top = 12.dp)) {
+                    ConnectChecklistGroup(shownChecklist.rows, openItem, closeChecklist)
+                }
+                shownChecklist == ConnectChecklist.Shown.Note -> Box(Modifier.padding(top = 8.dp)) {
+                    ConnectNote(connect = { connectSheet = true }, close = closeChecklist)
+                }
+                else -> {}
+            }
+            if (active != null && !online) {
+                Text(stringResource(R.string.chats_run_on_state, active.name, stringResource(stateName(c.conn))),
+                    style = MaterialTheme.typography.bodySmall, color = p.inkSoft,
+                    modifier = Modifier.padding(bottom = 6.dp).testTag("newChat.offlineNote"))
+            }
+    }
+    val configurationChip: @Composable () -> Unit = {
+        val edited = chatStart().changed.isNotEmpty()
+        com.nekko.android.ui.chat.ConfigurationChip(
+            configuration?.icon?.let { com.nekko.android.ui.chat.savedModeGlyph(it) }, approvals,
+            when {
+                edited -> stringResource(R.string.mode_line_edited, configuration?.name.orEmpty())
+                configuration != null -> configuration.name
+                advanced.isNotEmpty() -> stringResource(R.string.mode_line_custom)
+                // An older computer has no configurations: its Approvals level is the one there is.
+                c.pcSettings.savedModes == null -> com.nekko.android.ui.chat.approvalsName(approvals)
+                else -> stringResource(R.string.mode_line_custom)
+            },
+            emptyList(), { modeOpen = true }, Modifier.testTag("newChat.configurations"), open = modeOpen,
+        )
+    }
+    val morph = com.nekko.android.ui.chat.LocalComposerMorph.current.takeIf { minimize }
+    // What fills the bottom: the message box, or the form that stands in for it.
+    val composerArea: @Composable ColumnScope.() -> Unit = {
+            // Without the message box (a picture's form, a video with the computer out of reach) the
+            // mode still shows, so the kind can be changed back (#4030).
+            if (active != null && (formKind || (videoChat && !online))) {
+                com.nekko.android.ui.chat.ComposerModeChip(kind, "newChat", choose = ::chooseKind)
+            }
+            when {
+                active == null -> NCard {
+                    Text(
+                        stringResource(R.string.chats_pair_to_run),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = p.inkSoft,
+                    )
+                    OutlinedButton(onClick = onPair, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Icon(Icons.Outlined.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text(stringResource(R.string.chats_pair_title))
+                    }
+                }
+                imageChat -> NCard {
+                    val canCreate = online && c.imageGeneration
+                    Text(stringResource(R.string.image_prompt_only), style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
+                    if (!online) Text(stringResource(R.string.image_offline), color = p.warning)
+                    else if (!c.imageGeneration) Text(stringResource(R.string.image_unsupported), color = p.warning)
+                    com.nekko.android.ui.chat.ImageChatEditor(
+                        enabled = canCreate,
+                        loadModels = { repo.imageModels() },
+                        actionLabel = stringResource(R.string.image_create),
+                        onSave = { params -> onCreated(repo.createImageChat(params)) },
+                    )
+                }
+                voiceChat -> NCard {
+                    var busy by remember { mutableStateOf(false) }
+                    var failure by remember { mutableStateOf<String?>(null) }
+                    val scope = rememberCoroutineScope()
+                    val unreachable = stringResource(R.string.voicechat_unsupported)
+                    val off = stringResource(R.string.voicechat_off)
+                    Text(stringResource(R.string.voicechat_intro), style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
+                    if (!online) Text(stringResource(R.string.voicechat_offline), color = p.warning)
+                    failure?.let { Text(it, color = p.warning, modifier = Modifier.testTag("voicechat.create.error")) }
+                    Button(
+                        onClick = {
+                            busy = true; failure = null
+                            scope.launch {
+                                try {
+                                    val options = try { repo.voiceOptions() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+                                    if (options == null) failure = unreachable
+                                    else if (!options.enabled) failure = off
+                                    else onCreated(repo.createVoiceChat())
+                                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                catch (e: Exception) { failure = e.message }
+                                finally { busy = false }
+                            }
+                        },
+                        enabled = online && !busy,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("voicechat.create"),
+                    ) { Text(stringResource(if (busy) R.string.image_working else R.string.voicechat_create)) }
+                }
+                videoChat && !online -> NCard {
+                    Text(stringResource(R.string.chat_video_offline), color = p.warning)
+                }
+                !online -> androidx.compose.runtime.key(active.id) { OfflineNewChat(
+                    repo, active.name, phonePick, c.workspaces, shared, onQueued, ::ownsDraft,
+                    workspaceId = workspaceId, onWorkspace = { setFolders(it, emptyList()) },
+                    // Known while this phone has read the computer's list; the sheet then has the folder too.
+                    configurationChip = configurationChip.takeIf { c.pcSettings.savedModes != null },
+                    // With no configuration known, the pick still travels by its id and the computer reads its settings.
+                    settings = ::chatStart,
+                    savedModeId = configurationId.takeUnless { configurationGone }, mode = mode ?: configuration?.options?.mode?.takeIf { configurationId != null },
+                ) { model -> configuration?.options?.effort ?: defaults?.effort(active.id, model) } }
+                else -> NewChatComposer(
+                    onBox = { composerBox[0] = it },
+                    kind = kind,
+                    openAttach = attachPending,
+                    onAttachOpened = { attachPending = false },
+                    repo = repo,
+                    computer = active.name,
+                    shared = shared,
+                    blocked = if (pick == null) stringResource(R.string.chats_pick_model) else null,
+                    warning = if (phonePickMissing && !touched) stringResource(R.string.chats_default_missing, active.name, phonePick?.modelId.toString()) else null,
+                    workspaceId = workspaceId,
+                    modeChip = { com.nekko.android.ui.chat.ComposerModeChip(kind, "newChat", choose = ::chooseKind) },
+                    chips = {
+                        configurationChip()
+                        com.nekko.android.ui.chat.ModelChip(
+                            pick?.let { pk -> groups.firstOrNull { it.provider.id == pk.providerId }?.models?.firstOrNull { it.id == pk.modelId }?.name ?: pk.modelId },
+                            modelEffort?.levels.orEmpty(), effort, LimitLine.tightest(pick?.let { c.limits[it.providerId] }, pick?.modelId),
+                            { modelsOpen = true }, Modifier.testTag("newChat.model"),
+                            provider = pick?.let { pk -> c.providers.firstOrNull { it.id == pk.providerId }?.let(ProviderAccounts::shortName) }, open = modelsOpen,
+                        )
+                    },
+                    onStart = start,
+                    onTalkNow = if (kind == com.nekko.protocol.NewChatKind.AGENT) startTalk else null,
+                    greetingFirstName = greetingFirstName,
+                    skills = if (canUseReusable) runnable else emptyList(),
+                    prompts = if (canUseReusable) c.pcSettings.prompts else emptyList(),
+                    reusableAvailable = ::canPickReusable,
+                    onSkillPicked = {
+                        // A chosen host skill must not follow Automatic to a different computer.
+                        autoOn = false
+                        autoPick = null
+                    },
+                    modelId = pick?.modelId,
+                    catalogWindow = pick?.let { pk -> c.models[pk.providerId]?.firstOrNull { it.id == pk.modelId }?.contextLength },
+                    limitLine = limitLineContent,
+                    photoNote = pick?.takeIf { kind == com.nekko.protocol.NewChatKind.AGENT }?.let { pk ->
+                        val models = c.models[pk.providerId]
+                        com.nekko.protocol.PhotoNote.of(models, pk.modelId, c.pcSettings.installsForFiles)?.let { note ->
+                            {
+                                com.nekko.android.ui.chat.PhotoNoteLine(
+                                    note, models?.firstOrNull { it.id == pk.modelId }?.name ?: pk.modelId,
+                                    onUse = { pickModel(ModelPick(pk.providerId, it.id)) }, onChoose = { modelsOpen = true },
+                                )
+                            }
+                        }
+                    },
+                    morph = morph,
+                )
+            }
+            if (configurationGone && !formKind) Text(
+                stringResource(R.string.configurations_gone), style = MaterialTheme.typography.bodySmall, color = p.inkSoft,
+                modifier = Modifier.padding(start = 4.dp, top = 6.dp).testTag("newChat.configurationGone"),
+            )
+            error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = p.danger, modifier = Modifier.padding(top = 8.dp)) }
+            if (autoShown) {
+                val name = active?.name.orEmpty()
+                val made = autoPick
+                val line = when {
+                    autoFinding -> stringResource(R.string.chats_auto_finding)
+                    made == null -> stringResource(R.string.chats_auto_note)
+                    made.reason == MachinePick.Reason.FREE -> {
+                        val busyName = made.skipped.firstOrNull()?.let { id -> c.computers.firstOrNull { it.id == id }?.name }
+                        if (busyName != null) stringResource(R.string.chats_auto_free_busy, name, busyName)
+                        else stringResource(R.string.chats_auto_free, name)
+                    }
+                    made.reason == MachinePick.Reason.ALL_BUSY -> stringResource(R.string.chats_auto_all_busy, name)
+                    else -> stringResource(R.string.chats_auto_none, name)
+                }
+                Text(line, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.padding(start = 4.dp, top = 6.dp).testTag("newChat.auto"))
+            }
+    }
+    if (morph != null) {
+        AnchoredNewChat(
+            morph = morph,
+            onBack = onBack,
+            normal = active != null && online && !formKind,
+            notes = {
+                if (shared != null) SharedTextCard(shared, onEditShared)
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    notesContent()
+                    if (active != null && online && !formKind) limitLineContent()
+                }
+            },
+            area = composerArea,
+        )
+        return
+    }
     Scaffold(
         containerColor = p.paper,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.chats_new_chat)) },
+                title = { if (!minimize) Text(stringResource(R.string.chats_new_chat)) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.paper),
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.chats_back)) }
+                    if (minimize) {
+                        IconButton(onClick = onBack, modifier = Modifier.testTag("newChat.minimize")) {
+                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = stringResource(R.string.agents_minimize))
+                        }
+                    } else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.chats_back)) }
                 },
             )
         },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
-            if (shared != null) SharedTextCard(shared, onEditShared)
-            SectionHeader(if (active != null) stringResource(R.string.chats_on_computer, active.name) else stringResource(R.string.chats_on_your_computer))
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                // Without the message box (a picture's form, a video with the computer out of reach) the
-                // + still opens the create rows, so the kind can be changed back (#4030).
-                if (active != null && (imageChat || (videoChat && !online))) {
-                    com.nekko.android.ui.chat.CreatePlus(createRows, Modifier.padding(bottom = 4.dp))
-                }
-                when {
-                    active == null -> NCard {
-                        Text(
-                            stringResource(R.string.chats_pair_to_run),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = p.inkSoft,
-                        )
-                        OutlinedButton(onClick = onPair, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Icon(Icons.Outlined.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.size(8.dp))
-                            Text(stringResource(R.string.chats_pair_title))
-                        }
+        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                if (shared != null) SharedTextCard(shared, onEditShared)
+                SectionHeader(if (active != null) stringResource(R.string.chats_on_computer, active.name) else stringResource(R.string.chats_on_your_computer))
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    notesContent()
+                    if (active != null && online && !formKind) {
+                        val drafts by repo.drafts.drafts.collectAsStateWithLifecycle()
+                        com.nekko.android.ui.chat.NewChatGreeting(paused = !drafts[DraftStore.NEW_CHAT]?.text.isNullOrEmpty(), firstName = greetingFirstName)
                     }
-                    imageChat -> NCard {
-                        val canCreate = online && c.imageGeneration
-                        Text(stringResource(R.string.image_prompt_only), style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
-                        if (!online) Text(stringResource(R.string.image_offline), color = p.warning)
-                        else if (!c.imageGeneration) Text(stringResource(R.string.image_unsupported), color = p.warning)
-                        com.nekko.android.ui.chat.ImageChatEditor(
-                            enabled = canCreate,
-                            loadModels = { repo.imageModels() },
-                            actionLabel = stringResource(R.string.image_create),
-                            onSave = { params -> onCreated(repo.createImageChat(params)) },
-                        )
-                    }
-                    videoChat && !online -> NCard {
-                        Text(stringResource(R.string.chat_video_offline), color = p.warning)
-                    }
-                    !online -> OfflineNewChat(repo, active.name, phonePick, c.workspaces, shared, onQueued)
-                    else -> NewChatComposer(
-                        kind = kind,
-                        create = createRows,
-                        repo = repo,
-                        computer = active.name,
-                        shared = shared,
-                        blocked = if (pick == null) stringResource(R.string.chats_pick_model) else null,
-                        warning = if (phonePickMissing && !touched) stringResource(R.string.chats_default_missing, active.name, phonePick?.modelId.toString()) else null,
-                        modelName = pick?.let { pk -> groups.firstOrNull { it.provider.id == pk.providerId }?.models?.firstOrNull { it.id == pk.modelId }?.name ?: pk.modelId },
-                        onOpenModels = { modelsOpen = true },
-                        effortLevels = pick?.let { Effort.levels(it.modelId) }.orEmpty(),
-                        effort = effort,
-                        onEffort = { effort = it },
-                        workspaces = c.workspaces,
-                        workspaceId = workspaceId,
-                        onWorkspace = { workspaceId = it },
-                        mode = mode ?: c.pcSettings.effectiveMode,
-                        onMode = { modeOpen = true },
-                        onStart = start,
-                        providerName = pick?.let { pk -> c.providers.firstOrNull { it.id == pk.providerId }?.let(ProviderAccounts::shortName) },
-                        device = if (autoShown) stringResource(R.string.chats_auto) else active.name,
-                        deviceIcon = if (autoShown) null else active.icon,
-                        deviceMenu = { close ->
-                            if (autoOffered) DeviceItem(stringResource(R.string.chats_auto), null, autoShown) {
-                                close()
-                                autoOn = true
-                                autoPick = null
-                                autoRun++
-                            }
-                            c.computers.forEach { pc ->
-                                // Every paired computer stays connected: each says whether it can take the chat now.
-                                val label = if (pc.id == c.activeId || c.peers.isEmpty()) pc.name
-                                else stringResource(R.string.chats_run_on_state, pc.name, stringResource(stateName(c.connOf(pc.id))))
-                                DeviceItem(label, pc.icon, !autoShown && pc.id == c.activeId, Modifier.testTag("newChat.runOn.${pc.id}")) { close(); runOn(pc.id) }
-                            }
-                            onThisPhone?.let { phone ->
-                                DeviceItem(stringResource(R.string.chats_this_phone), null, false, Modifier.testTag("newChat.runOn.phone"), detail = stringResource(R.string.newchat_this_phone_detail), vector = Icons.Outlined.PhoneAndroid) { close(); phone() }
-                            }
-                        },
-                        modelId = pick?.modelId,
-                        catalogWindow = pick?.let { pk -> c.models[pk.providerId]?.firstOrNull { it.id == pk.modelId }?.contextLength },
-                        limitLine = {
-                            com.nekko.android.ui.chat.ComputerLimitLine(
-                                repo, pick?.providerId, c.activeId, online, Modifier.padding(horizontal = 4.dp),
-                                provider = c.providers.firstOrNull { it.id == pick?.providerId }, modelId = pick?.modelId,
-                            ) { modelsOpen = true }
-                        },
-                    )
-                }
-                error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = p.danger, modifier = Modifier.padding(top = 8.dp)) }
-                if (autoShown) {
-                    val name = active?.name.orEmpty()
-                    val made = autoPick
-                    val line = when {
-                        autoFinding -> stringResource(R.string.chats_auto_finding)
-                        made == null -> stringResource(R.string.chats_auto_note)
-                        made.reason == MachinePick.Reason.FREE -> {
-                            val busyName = made.skipped.firstOrNull()?.let { id -> c.computers.firstOrNull { it.id == id }?.name }
-                            if (busyName != null) stringResource(R.string.chats_auto_free_busy, name, busyName)
-                            else stringResource(R.string.chats_auto_free, name)
-                        }
-                        made.reason == MachinePick.Reason.ALL_BUSY -> stringResource(R.string.chats_auto_all_busy, name)
-                        else -> stringResource(R.string.chats_auto_none, name)
-                    }
-                    Text(line, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.padding(start = 4.dp, top = 6.dp).testTag("newChat.auto"))
-                }
-                // Under the box: the checklist over the first message, then the note (#2950).
-                when {
-                    undoShown && checklistClosed -> ConnectUndoLine { prefs?.set(ConnectChecklistPrefs.CLOSED, false); undoShown = false }
-                    shownChecklist is ConnectChecklist.Shown.Checklist -> Box(Modifier.padding(top = 12.dp)) {
-                        ConnectChecklistGroup(shownChecklist.rows, openItem, closeChecklist)
-                    }
-                    shownChecklist == ConnectChecklist.Shown.Note -> Box(Modifier.padding(top = 8.dp)) {
-                        ConnectNote(connect = { connectSheet = true }, close = closeChecklist)
-                    }
-                    else -> {}
                 }
             }
-            Spacer(Modifier.size(32.dp))
+            if (active != null && online && !formKind) com.nekko.android.ui.chat.FloatingKeyboardDismiss()
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp)) {
+                composerArea()
+            }
+        }
+    }
+}
+
+/**
+ * New chat opened from the Agents bar (ComposerMorph): the page's own ground fades in, the notes fill the empty space
+ * at the top, and the one panel sits at the bottom, on the keyboard, growing from the slim bar. The ⌄ is the way
+ * back for anyone not swiping.
+ */
+@Composable
+private fun AnchoredNewChat(
+    morph: com.nekko.android.ui.chat.ComposerMorph,
+    onBack: () -> Unit,
+    normal: Boolean,
+    notes: @Composable ColumnScope.() -> Unit,
+    area: @Composable ColumnScope.() -> Unit,
+) {
+    val p = Nekko.palette
+    fun p01() = com.nekko.android.ui.chat.clamp01(morph.frame.p)
+    Box(Modifier.fillMaxSize()) {
+        com.nekko.android.ui.chat.NewChatBackdrop(Modifier.fillMaxSize().graphicsLayer { alpha = p01() })
+        BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+            // Give the composer the bottom edge first. Notes can scroll in the space left above the perch.
+            val scrollComposer = !normal || maxHeight < 152.dp
+            Column(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().padding(top = 56.dp, bottom = if (normal) 64.dp else 0.dp)
+                        .verticalScroll(rememberScrollState())
+                        .graphicsLayer { alpha = com.nekko.android.ui.chat.clamp01((morph.frame.p - .6f) * 2.5f) },
+                ) { notes() }
+                Column(
+                    Modifier.fillMaxWidth()
+                        .then(if (scrollComposer) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                        .padding(horizontal = 16.dp).padding(top = 4.dp)
+                        // Grows with the panel: 4 dp as the slim bar on Agents, 12 dp open, so it never touches the keyboard.
+                        .layout { measurable, constraints ->
+                            val gap = (4.dp + 8.dp * p01()).roundToPx()
+                            val placeable = measurable.measure(constraints.offset(vertical = -gap))
+                            layout(placeable.width, placeable.height + gap) { placeable.place(0, 0) }
+                        },
+                ) { area() }
+            }
+        }
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier.statusBarsPadding().padding(start = 4.dp).size(56.dp).graphicsLayer { alpha = com.nekko.android.ui.chat.clamp01((morph.frame.p - .5f) * 2.5f) }
+                .testTag("newChat.minimize"),
+        ) {
+            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = stringResource(R.string.agents_minimize), tint = p.ink)
         }
     }
 }
@@ -600,255 +879,12 @@ private fun Chip(label: String, selected: Boolean, icon: String? = null, onClick
 }
 
 /**
- * Every enabled provider's models on the computer in one list, grouped by
- * provider like the desktop picker, the computer's starred models first.
- */
-@Composable
-internal fun ModelList(
-    groups: List<ModelGroup>,
-    favorites: List<String>,
-    query: String,
-    onQuery: (String) -> Unit,
-    selected: ModelPick?,
-    onPick: (ModelPick) -> Unit,
-    onRetry: () -> Unit,
-    /** A provider's limits on the computer (`limits:get`), shown under its name (#2950); null asks nothing. */
-    loadLimits: (suspend (String) -> ProviderLimits?)? = null,
-) {
-    val p = Nekko.palette
-    var limits by remember { mutableStateOf<Map<String, ProviderLimits>>(emptyMap()) }
-    val providerIds = groups.map { it.provider.id }
-    LaunchedEffect(providerIds, loadLimits) {
-        val load = loadLimits ?: return@LaunchedEffect
-        limits = kotlinx.coroutines.coroutineScope {
-            providerIds.map { id -> async { id to try { load(id) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } } }
-                .awaitAll().mapNotNull { (id, l) -> l?.let { id to it } }.toMap()
-        }
-    }
-    if (groups.isEmpty()) {
-        Text(
-            stringResource(R.string.chats_no_providers),
-            style = MaterialTheme.typography.bodyMedium,
-            color = p.inkFaint,
-        )
-        return
-    }
-    // Opens on All every time, as on the desktop and the iPhone.
-    var scope by rememberSaveable { mutableStateOf(ModelScope.ALL) }
-    ModelScopeTabs(scope) { scope = it }
-    val total = groups.sumOf { it.models?.size ?: 0 }
-    if (total > 8 || query.isNotEmpty()) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQuery,
-            singleLine = true,
-            placeholder = { Text(stringResource(R.string.chats_search_models)) },
-            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-    val inScope = scope.groups(groups)
-    val shown = ModelChoice.filter(inScope, query)
-    val starred = if (query.isBlank()) ModelChoice.starred(inScope, favorites) else emptyList()
-    // Which Claude account the slider shows, once the user taps one.
-    var viewing by rememberSaveable { mutableStateOf<String?>(null) }
-    Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-        if (inScope.isEmpty()) {
-            Text(
-                stringResource(if (scope == ModelScope.LOCAL) R.string.chats_scope_no_local else R.string.chats_scope_no_cloud),
-                style = MaterialTheme.typography.bodyMedium,
-                color = p.inkFaint,
-                modifier = Modifier.padding(vertical = 8.dp).testTag("modelPicker.emptyScope"),
-            )
-        }
-        if (starred.isNotEmpty()) {
-            GroupTitle(stringResource(R.string.chats_starred))
-            starred.forEach { (pr, m) ->
-                val k = ModelPick(pr.id, m.id)
-                ModelRow(m, detail = ProviderAccounts.shortName(pr), meta = modelMeta(pr, m), selected = k == selected, plan = planWords(pr, limits[pr.id], m.id)) { onPick(k) }
-            }
-        }
-        ModelSections.of(shown, viewing, selected, searching = query.isNotBlank()).forEach { section ->
-            when (section) {
-                is ModelSection.Provider -> {
-                    ProviderGroupTitle(section.group.provider)
-                    ProviderLimitLines(limits[section.group.provider.id], section.group.provider.id)
-                    GroupModels(section.group, selected, onPick, onRetry, searching = query.isNotBlank(), limits = limits[section.group.provider.id])
-                }
-                is ModelSection.Accounts -> {
-                    GroupTitle(stringResource(R.string.chats_account_family_claude))
-                    AccountSlider(section, onTap = { g ->
-                        viewing = g.provider.id
-                        ModelSections.switchTo(section, g, selected)?.let(onPick)
-                    })
-                    ProviderLimitLines(limits[section.shown.provider.id], section.shown.provider.id)
-                    GroupModels(section.shown, selected, onPick, onRetry, searching = query.isNotBlank(), limits = limits[section.shown.provider.id])
-                }
-            }
-        }
-        if (shown.isEmpty() && inScope.isNotEmpty()) {
-            Text(stringResource(R.string.chats_no_models_match, query.trim()), style = MaterialTheme.typography.bodyMedium, color = p.inkFaint)
-        }
-    }
-}
-
-/** One provider's models, or why there are none yet. */
-@Composable
-private fun GroupModels(
-    g: ModelGroup,
-    selected: ModelPick?,
-    onPick: (ModelPick) -> Unit,
-    onRetry: () -> Unit,
-    searching: Boolean = false,
-    /** The provider's limits, for what its Claude plan says beside each model (#2465). */
-    limits: ProviderLimits? = null,
-) {
-    val p = Nekko.palette
-    val list = g.models
-    when {
-        g.error != null -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.chats_list_models_failed, g.error.orEmpty()),
-                style = MaterialTheme.typography.bodySmall,
-                color = p.danger,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onRetry) { Text(stringResource(R.string.chats_retry)) }
-        }
-        list == null -> Row(
-            Modifier.padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-            Text(stringResource(R.string.chats_asking), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-        }
-        list.isEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.chats_no_models),
-                style = MaterialTheme.typography.bodySmall,
-                color = p.inkFaint,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onRetry) { Text(stringResource(R.string.chats_retry)) }
-        }
-        // A search lists every id, unfolded; otherwise dated snapshots fold under the model they pin (#2950).
-        searching -> list.forEach { m ->
-            val k = ModelPick(g.provider.id, m.id)
-            ModelRow(m, detail = null, meta = modelMeta(g.provider, m), selected = k == selected, plan = planWords(g.provider, limits, m.id)) { onPick(k) }
-        }
-        else -> {
-            val byId = list.associateBy { it.id }
-            ModelSnapshots.fold(list.map { it.id }).forEach { fold ->
-                val main = byId.getValue(fold.main)
-                val k = ModelPick(g.provider.id, main.id)
-                ModelRow(main, detail = null, meta = modelMeta(g.provider, main), selected = k == selected, plan = planWords(g.provider, limits, main.id)) { onPick(k) }
-                if (fold.dated.isNotEmpty()) {
-                    // A chosen snapshot keeps its fold open so its tick shows.
-                    var open by rememberSaveable(g.provider.id, fold.main) { mutableStateOf(selected?.providerId == g.provider.id && selected.modelId in fold.dated) }
-                    val label = if (open) stringResource(R.string.model_dated_hide)
-                    else if (fold.dated.size == 1) stringResource(R.string.model_dated_one)
-                    else stringResource(R.string.model_dated_many, fold.dated.size)
-                    TextButton(
-                        onClick = { open = !open },
-                        modifier = Modifier.padding(start = 8.dp).heightIn(min = 48.dp).testTag("modelPicker.dated.${fold.main}"),
-                    ) { Text(label, style = MaterialTheme.typography.bodySmall, color = p.inkSoft) }
-                    if (open) fold.dated.forEach { id ->
-                        val m = byId.getValue(id)
-                        val dk = ModelPick(g.provider.id, id)
-                        Box(Modifier.padding(start = 16.dp)) {
-                            ModelRow(m, detail = null, meta = modelMeta(g.provider, m), selected = dk == selected, plan = planWords(g.provider, limits, m.id)) { onPick(dk) }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * The desktop's account slider: one tab per Claude login ("Personal · Max",
- * "Acme Inc · Team"), and under it the email and which account the one on
- * show is. Tapping a tab shows that account's models; when the pick is on
- * another of these accounts it also moves to the same model there.
- */
-@Composable
-private fun AccountSlider(section: ModelSection.Accounts, onTap: (ModelGroup) -> Unit) {
-    val words = accountWords()
-    val labels = ProviderAccounts.tabLabels(section.groups.map { it.provider }, words)
-    val switcher = stringResource(R.string.chats_account_switcher)
-    SingleChoiceSegmentedButtonRow(
-        Modifier.fillMaxWidth().padding(top = 4.dp).semantics { contentDescription = switcher }.testTag("modelPicker.accounts"),
-    ) {
-        section.groups.forEachIndexed { i, g ->
-            SegmentedButton(
-                selected = g.provider.id == section.shown.provider.id,
-                onClick = { onTap(g) },
-                shape = SegmentedButtonDefaults.itemShape(i, section.groups.size),
-                modifier = Modifier.testTag("modelPicker.accounts.${g.provider.id}"),
-            ) {
-                Text(labels.getValue(g.provider.id), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-    ProviderAccounts.whoLine(section.shown.provider, words)?.let { who ->
-        Text(
-            who,
-            style = MaterialTheme.typography.bodySmall,
-            color = Nekko.palette.inkFaint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 2.dp).testTag("modelPicker.account.${section.shown.provider.id}"),
-        )
-    }
-}
-
-/**
- * All, Cloud and Local over the model list, after the desktop picker's Model source
- * group. Every tab stays on offer; an empty one says so in the list.
- */
-@Composable
-internal fun ModelScopeTabs(scope: ModelScope, onScope: (ModelScope) -> Unit) {
-    val source = stringResource(R.string.chats_model_source)
-    val tabs = ModelScope.entries
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().semantics { contentDescription = source }.testTag("modelPicker.scope")) {
-        tabs.forEachIndexed { i, s ->
-            SegmentedButton(
-                selected = s == scope,
-                onClick = { onScope(s) },
-                shape = SegmentedButtonDefaults.itemShape(i, tabs.size),
-                modifier = Modifier.testTag("modelPicker.scope.${s.name.lowercase()}"),
-            ) {
-                Text(
-                    stringResource(
-                        when (s) {
-                            ModelScope.ALL -> R.string.chats_scope_all
-                            ModelScope.CLOUD -> R.string.chats_scope_cloud
-                            ModelScope.LOCAL -> R.string.chats_scope_local
-                        },
-                    ),
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-/** The caption words for [ProviderAccounts], in the phone's language. */
-@Composable
-internal fun accountWords(): ProviderAccounts.Words = ProviderAccounts.Words(
-    signedOut = stringResource(R.string.chats_account_signed_out),
-    personalPlan = stringResource(R.string.chats_account_personal_plan),
-    organization = stringResource(R.string.chats_account_organization),
-)
-
-/**
  * A provider's group in a model list: its title ("Personal · Max" for a Claude
  * plan login) and, for a Claude login, the email and which account it is under it.
  */
 @Composable
 internal fun ProviderGroupTitle(provider: PublicProvider) {
-    val caption = ProviderAccounts.caption(provider, accountWords())
+    val caption = ProviderAccounts.caption(provider, com.nekko.android.ui.chat.accountWords())
     GroupTitle(ProviderAccounts.title(provider))
     if (caption != null) {
         Text(
@@ -880,61 +916,6 @@ private val ModelPickSaver = listSaver<ModelPick?, String>(
     restore = { if (it.size == 2) ModelPick(it[0], it[1]) else null },
 )
 
-/** Each window as the same quiet line as New chat's, under the provider's name (#2950). */
-@Composable
-private fun ProviderLimitLines(limits: ProviderLimits?, providerId: String) {
-    val windows = limits?.windows.orEmpty()
-    if (windows.isEmpty()) return
-    Column(Modifier.padding(start = 8.dp, bottom = 2.dp).testTag("modelPicker.limits.$providerId")) {
-        windows.forEach { com.nekko.android.ui.chat.LimitLineView(LimitLine(it)) }
-    }
-}
-
-/** What the row says on its right: a local model's parameters and size, a cloud model's context (#2950). */
-@Composable
-private fun modelMeta(provider: PublicProvider, m: ModelInfo): String? {
-    val res = LocalResources.current
-    return ModelMeta.line(
-        local = LocalProviders.isLocal(provider.kind),
-        parameters = m.parameters,
-        sizeBytes = m.sizeBytes,
-        contextLength = m.contextLength,
-        context = { res.getString(R.string.model_context, it) },
-    )
-}
-
-@Composable
-private fun ModelRow(m: ModelInfo, detail: String?, meta: String? = null, selected: Boolean, plan: PlanWords = PlanWords(), onClick: () -> Unit) {
-    val p = Nekko.palette
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) p.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
-            // A model behind a spent window, or one Claude Code refused for want of usage credits, cannot be picked (#2465).
-            .clickable(enabled = !plan.blocked, role = Role.RadioButton, onClick = onClick)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(m.name, style = MaterialTheme.typography.bodyMedium, color = if (plan.blocked) p.inkFaint else p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            // The desktop shows this on hover; a phone has none, so it sits under the name.
-            plan.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.testTag("modelPicker.planDetail.${m.id}")) }
-        }
-        when {
-            plan.blocked && plan.note != null -> Text(plan.note, style = MaterialTheme.typography.bodySmall, color = p.danger, maxLines = 1, modifier = Modifier.testTag("modelPicker.blocked.${m.id}"))
-            // In place of the context, as the desktop puts it in place of the price.
-            plan.note != null -> Text(plan.note, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, maxLines = 1, modifier = Modifier.testTag("modelPicker.planNote.${m.id}"))
-            else -> meta?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1) }
-        }
-        if (m.loaded) Pill(stringResource(R.string.chats_loaded), Tone.SUCCESS)
-        if (selected) Icon(Icons.Outlined.Check, contentDescription = stringResource(R.string.chats_selected), tint = p.accent, modifier = Modifier.size(18.dp))
-    }
-}
-
 /**
  * New chat while the computer is out of reach (offline mode): the first message,
  * the folder and the phone's default model for this computer go to the outbox,
@@ -950,19 +931,30 @@ private fun OfflineNewChat(
     workspaces: List<WorkspaceFolder>,
     shared: String?,
     onQueued: () -> Unit,
+    ownsDraft: () -> Boolean,
+    workspaceId: String?,
+    onWorkspace: (String?) -> Unit,
+    /** Opens the Configurations sheet, which has the folder; null before the computer's list was ever read. */
+    configurationChip: (@Composable () -> Unit)?,
+    /** The settings and folders chosen, read when the chat is put in the outbox. */
+    settings: () -> NewChatStart,
+    savedModeId: String?,
+    mode: PcSettings.ChatMode?,
+    rememberedEffort: (String) -> Effort?,
 ) {
     val p = Nekko.palette
+    val hapticView = androidx.compose.ui.platform.LocalView.current
     val saved = remember { repo.drafts.draft(DraftStore.NEW_CHAT) }
-    var text by rememberSaveable { mutableStateOf(saved.text.ifEmpty { shared.orEmpty() }) }
-    var workspaceId by rememberSaveable { mutableStateOf(saved.workspaceId) }
+    var text by rememberSaveable { mutableStateOf(shared?.let { com.nekko.protocol.Draft.adding(it, saved.text) } ?: saved.text) }
     // The model can't be listed offline: the one this chat came back with, else the phone's default for this computer.
     val pick = saved.providerId?.let { pid -> saved.modelId?.let { ModelPick(pid, it) } } ?: phonePick
-    LaunchedEffect(text, workspaceId) {
-        repo.drafts.set(DraftStore.NEW_CHAT, repo.drafts.draft(DraftStore.NEW_CHAT).copy(text = text, workspaceId = workspaceId))
+    var skill by remember { mutableStateOf(saved.skill) }
+    LaunchedEffect(text, skill) {
+        if (ownsDraft()) repo.drafts.set(DraftStore.NEW_CHAT, repo.drafts.draft(DraftStore.NEW_CHAT).copy(text = text, skill = skill))
     }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
     NCard {
-        // The iPhone's two lines (#2475): who is reconnecting, and that the draft will go when it does.
-        com.nekko.android.ui.components.ReconnectingNotice(computer, Modifier.testTag("newChat.offlineNote"))
         saved.refusal?.let { Text(stringResource(R.string.chats_not_started, it), style = MaterialTheme.typography.bodySmall, color = p.danger) }
         if (pick == null) {
             Text(
@@ -973,28 +965,36 @@ private fun OfflineNewChat(
         } else {
             Label(Icons.Outlined.Memory, stringResource(R.string.chats_model_named, pick.modelId))
         }
-        if (workspaces.isNotEmpty()) {
+        if (configurationChip != null) configurationChip()
+        else if (workspaces.isNotEmpty()) {
             Label(Icons.Outlined.Folder, stringResource(R.string.chats_folder))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip(stringResource(R.string.chats_folder_none), workspaceId == null) { workspaceId = null }
-                workspaces.forEach { w -> Chip(w.name, w.id == workspaceId) { workspaceId = w.id } }
+                Chip(stringResource(R.string.chats_folder_none), workspaceId == null) { onWorkspace(null) }
+                workspaces.forEach { w -> Chip(w.name, w.id == workspaceId) { onWorkspace(w.id) } }
             }
         }
+        skill?.let { com.nekko.android.ui.chat.SkillChip("/${it.name}", Icons.Filled.Extension, stringResource(R.string.chat_remove_skill, it.name)) { skill = null } }
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
             label = { Text(stringResource(R.string.chats_first_message)) },
             minLines = 3,
-            modifier = Modifier.fillMaxWidth().testTag("newChat.firstMessage"),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("newChat.firstMessage"),
         )
         Button(
             onClick = {
                 val chosen = pick ?: return@Button
-                repo.outbox.add(null, text.trim(), newChat = NewChatSpec(chosen.providerId, chosen.modelId, workspaceId))
+                if (!ownsDraft()) return@Button
+                val level = Effort.parse(saved.effort) ?: rememberedEffort(chosen.modelId)
+                val start = settings()
+                repo.outbox.add(null, text.trim(), skill, images = saved.images, newChat = NewChatSpec(chosen.providerId, chosen.modelId, start.workspaceId,
+                    mode = mode?.wire, effort = level?.wire, savedModeId = savedModeId,
+                    supportingWorkspaceIds = start.supportingWorkspaceIds, options = start.toSend))
                 repo.drafts.clear(DraftStore.NEW_CHAT)
+                hapticView.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                 onQueued()
             },
-            enabled = pick != null && text.isNotBlank(),
+            enabled = pick != null && (text.isNotBlank() || skill != null || saved.images.isNotEmpty()),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("newChat.startWhenOnline"),
         ) { Text(stringResource(R.string.chats_start_when_online)) }
     }
@@ -1008,37 +1008,39 @@ private fun OfflineNewChat(
  */
 @Composable
 private fun NewChatComposer(
+    /** The message box's bounds in the window, for the first message's way to the top. */
+    onBox: (androidx.compose.ui.geometry.Rect) -> Unit,
+    openAttach: Boolean,
+    onAttachOpened: () -> Unit,
     kind: com.nekko.protocol.NewChatKind,
-    create: com.nekko.android.ui.chat.CreateRows,
     repo: ComputersRepository,
     computer: String,
     shared: String?,
     blocked: String?,
     warning: String?,
-    modelName: String?,
-    onOpenModels: () -> Unit,
-    effortLevels: List<Effort>,
-    effort: String?,
-    onEffort: (String?) -> Unit,
-    workspaces: List<WorkspaceFolder>,
     workspaceId: String?,
-    onWorkspace: (String?) -> Unit,
-    mode: PcSettings.ChatMode,
-    onMode: () -> Unit,
-    onStart: suspend (String, List<String>) -> Unit,
-    /** The chosen model's provider, after its name while the line has room. */
-    providerName: String?,
-    /** Where the chat runs: the computer, or Automatic. */
-    device: String,
-    deviceIcon: String?,
-    /** Run on's choices, in the device half's menu; each closes it with the lambda it gets. */
-    deviceMenu: @Composable (close: () -> Unit) -> Unit,
+    /** What the box makes, after **+**. */
+    modeChip: @Composable () -> Unit,
+    /** The shelf's chips: the configuration, then the model. */
+    chips: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+    onStart: suspend (String, SkillSummary?, List<String>) -> Unit,
+    /** A double tap on the mic: make the chat with the chosen model, folder and mode and start Talk in it. */
+    onTalkNow: (suspend () -> Unit)? = null,
+    greetingFirstName: String?,
+    skills: List<SkillSummary>,
+    prompts: List<SavedPrompt>,
+    reusableAvailable: () -> Boolean,
+    onSkillPicked: () -> Unit,
     /** The chosen model, and its window from the computer's model list when the provider gives one. */
     modelId: String?,
     catalogWindow: Long?,
-    /** The chosen provider's limit line, under model ⟶ device. */
+    /** The chosen provider's limit line, under the box on a pushed page. */
     limitLine: @Composable () -> Unit,
-) {
+    /** Under the photos: the chosen model can't see them (#6060). */
+    photoNote: (@Composable () -> Unit)? = null,
+    /** Hosted over Agents: the box is the slim bar grown in place, with Nekko behind its edge. */
+    morph: com.nekko.android.ui.chat.ComposerMorph? = null,
+) = androidx.compose.runtime.key(repo.drafts.computerId, kind) {
     val p = Nekko.palette
     val simple = LocalSimple.current
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1046,7 +1048,10 @@ private fun NewChatComposer(
     val lock = com.nekko.android.lock.LocalAppLock.current
     val scope = rememberCoroutineScope()
     // Photos stay on the phone until Start, as in a chat.
-    val photos = remember { com.nekko.android.chat.PhotoTray<androidx.compose.ui.graphics.ImageBitmap>() }
+    val saved = remember { repo.drafts.draft(DraftStore.NEW_CHAT) }
+    val photos = remember { com.nekko.android.chat.PhotoTray<androidx.compose.ui.graphics.ImageBitmap>().apply {
+        seed(saved.images.mapNotNull { url -> com.nekko.android.chat.ImageAttachments.preview(url)?.let { url to it } })
+    } }
     val photoState by photos.state.collectAsStateWithLifecycle()
     // Picked or pasted photos: read and shrunk here, kept on the phone until Start.
     fun addPhotos(uris: List<android.net.Uri>) {
@@ -1085,11 +1090,14 @@ private fun NewChatComposer(
                     com.nekko.android.voice.DictationController.computerVoice(repo.caller, st.conn == RelayState.ONLINE, st.pcSettings.voiceEnabled)
                 },
                 computerName = { repo.state.value.active?.name ?: computer },
+                vocabulary = { com.nekko.android.voice.VoiceVocabulary.of(repo, pr).snapshot() },
             )
         }
     }
     DisposableEffect(dictation) { onDispose { dictation?.cancel() } }
     val mic = rememberMic(dictation.takeIf { dictationOn }, repo.state) { repo.state.value.conn == RelayState.ONLINE }
+    val talkScope = androidx.compose.runtime.rememberCoroutineScope()
+    var talkError by remember { mutableStateOf<String?>(null) }
     val attach = com.nekko.android.ui.chat.AttachUi(
         state = photoState,
         onPickFiles = {
@@ -1102,10 +1110,19 @@ private fun NewChatComposer(
         restore = photos::restore,
         clearError = photos::clearError,
         onPasteImages = ::addPhotos,
+        note = photoNote,
     )
     // The ring before the chat exists: what a chat starts with (the computer's base system prompt and
     // core memory) plus the draft, against the chosen model's window.
-    var draft by remember { mutableStateOf(shared.orEmpty()) }
+    val opening = remember { shared?.let { com.nekko.protocol.Draft.adding(it, saved.text) } ?: saved.text }
+    var draft by remember { mutableStateOf(opening) }
+    var draftSkill by remember { mutableStateOf(saved.skill.takeIf { kind == com.nekko.protocol.NewChatKind.AGENT }) }
+    val owner = remember { repo.drafts.computerId }
+    LaunchedEffect(draft, draftSkill, photoState.photos) {
+        if (repo.drafts.computerId == owner) repo.drafts.set(DraftStore.NEW_CHAT, repo.drafts.draft(DraftStore.NEW_CHAT).copy(
+            text = draft, skill = draftSkill, images = photoState.photos.map { it.dataUrl },
+        ))
+    }
     var base by remember { mutableStateOf<com.nekko.protocol.ContextUsage?>(null) }
     LaunchedEffect(Unit) {
         base = try {
@@ -1125,103 +1142,54 @@ private fun NewChatComposer(
             draftTokens = com.nekko.protocol.ContextGauge.draftTokens(draft),
         )
     }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+        if (openAttach) {
+            onAttachOpened()
+            attach.onPickFiles()
+        }
+    }
     Column(Modifier.testTag("newChat.composer")) {
-        com.nekko.android.ui.chat.NewChatGreeting(paused = draft.isNotEmpty())
-        warning?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.warning, modifier = Modifier.padding(bottom = 6.dp)) }
-        // A small button over the page's bottom edge, only while the keyboard is open (#4028).
-        com.nekko.android.ui.chat.FloatingKeyboardDismiss()
+        (talkError ?: warning)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.warning, modifier = Modifier.padding(bottom = 6.dp)) }
         com.nekko.android.ui.chat.Composer(
             clean = true,
-            create = create,
-            placeholder = if (kind == com.nekko.protocol.NewChatKind.VIDEO) stringResource(R.string.chat_story_prompt) else null,
-            topLine = false,
+            entryFocus = focus,
+            placeholder = if (kind == com.nekko.protocol.NewChatKind.VIDEO) stringResource(R.string.chat_story_prompt) else stringResource(R.string.agents_ask_anything),
             running = false,
             blocked = blocked,
             queued = emptyList(),
-            onSend = { text, _, images -> onStart(text, images) },
+            onSend = onStart,
             onStop = {},
-            initialText = shared,
+            initialText = opening,
             attach = attach,
             mic = mic,
-            onDraftChange = { text, _ -> draft = text },
-            leading = { compact ->
-                if (workspaces.isNotEmpty()) NewChatFolderChip(workspaces, workspaceId, onWorkspace, Modifier.weight(1f, fill = false), compact)
-                if (simple.shown("asks")) com.nekko.android.ui.chat.ComposerAsksChip(mode, enabled = true, onClick = onMode, compact = compact)
+            onVoiceConversation = mic?.onTalk?.let { gateTalk ->
+                onTalkNow?.let { go ->
+                    { gateTalk { talkScope.launch { try { go() } catch (e: CancellationException) { throw e } catch (e: Exception) { talkError = e.message } } } }
+                }
             },
+            initialSkill = draftSkill,
+            skills = skills,
+            prompts = prompts,
+            reusableAvailable = reusableAvailable,
+            onSkillPicked = onSkillPicked,
+            onDraftChange = { text, skill -> draft = text; draftSkill = skill },
+            modifier = Modifier.onGloballyPositioned { onBox(it.boundsInWindow()) },
+            morph = morph,
+            perch = if (morph != null) ({ com.nekko.android.ui.chat.NewChatGreeting(paused = draft.isNotEmpty() || draftSkill != null || photoState.photos.isNotEmpty(), showsCat = false, firstName = greetingFirstName) }) else null,
+            modeChip = modeChip,
+            // One row on the shelf, as in a chat: where it runs and its folder are inside Configurations (#5567).
             footer = {
-                // Model ⟶ device on one line (#2950, the iPhone's #2922). When it's tight the provider goes
-                // first, then effort's word, then both names shorten in the middle.
-                var deviceOpen by remember { mutableStateOf(false) }
-                var effortOpen by remember { mutableStateOf(false) }
-                val showEffort = effortLevels.isNotEmpty() && simple.shown("effort")
-                val line: @Composable (PlaceFit, Boolean) -> Unit = { fit, live ->
-                    PlaceLine(
-                        fit = fit,
-                        live = live,
-                        modelName = modelName,
-                        providerName = providerName,
-                        onOpenModels = onOpenModels,
-                        device = device,
-                        deviceIcon = deviceIcon,
-                        deviceOpen = deviceOpen,
-                        onDeviceOpen = { deviceOpen = it },
-                        deviceMenu = deviceMenu,
-                        effort = if (showEffort) effortLevels.firstOrNull { it.wire == effort }?.let { effortLabel(it) } ?: stringResource(R.string.chats_computer_default) else null,
-                        effortLevel = effortLevels.indexOfFirst { it.wire == effort }.takeIf { it >= 0 },
-                        effortCount = effortLevels.size,
-                        effortOpen = effortOpen,
-                        onEffortOpen = { effortOpen = it },
-                        effortMenu = { close ->
-                            androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(R.string.chats_computer_default)) }, onClick = { onEffort(null); close() })
-                            effortLevels.forEach { e -> androidx.compose.material3.DropdownMenuItem(text = { Text(effortLabel(e)) }, onClick = { onEffort(e.wire); close() }) }
-                        },
-                    )
-                }
-                // The desktop's details row: effort and model ⟶ computer, the context ring at the right.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    com.nekko.android.ui.chat.FirstThatFits(Modifier.weight(1f), variants = PlaceFit.entries.map { fit -> { live -> line(fit, live) } })
-                    if (simple.shown("context")) {
-                        com.nekko.android.ui.chat.ContextRing(
-                            gauge, ringOnly = !simple.expert,
-                            note = if (workspaceId != null) stringResource(R.string.context_new_chat_folder) else null,
-                        )
-                    }
-                }
+                com.nekko.android.ui.chat.ShelfRow(
+                    end = if (simple.shown("context")) ({
+                        com.nekko.android.ui.chat.ContextCount(gauge, note = if (workspaceId != null) stringResource(R.string.context_new_chat_folder) else null)
+                    }) else null,
+                    chips = chips,
+                )
             },
         )
-        limitLine()
-    }
-}
-
-/** The new chat's folder after **+** (#2459): None or one of the computer's saved folders. */
-@Composable
-private fun NewChatFolderChip(workspaces: List<WorkspaceFolder>, selected: String?, onPick: (String?) -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) {
-    val p = Nekko.palette
-    var open by remember { mutableStateOf(false) }
-    val name = workspaces.firstOrNull { it.id == selected }?.name ?: stringResource(R.string.chats_folder_none)
-    val label = stringResource(R.string.chats_folder)
-    Box(modifier) {
-        Row(
-            Modifier
-                .heightIn(min = 48.dp)
-                .clip(androidx.compose.foundation.shape.CircleShape)
-                .clickable(role = androidx.compose.ui.semantics.Role.Button) { open = true }
-                .padding(horizontal = 6.dp)
-                .testTag("newChat.folder")
-                .semantics(mergeDescendants = true) {
-                    contentDescription = label
-                    stateDescription = name
-                },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(androidx.compose.ui.res.painterResource(R.drawable.composer_folder), contentDescription = null, tint = p.inkSoft, modifier = Modifier.size(16.dp))
-            Text(name, style = MaterialTheme.typography.labelLarge, color = if (selected == null) p.inkSoft else p.ink, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.widthIn(max = if (compact) 88.dp else 140.dp))
-        }
-        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = p.surface) {
-            androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(R.string.chats_folder_none)) }, onClick = { onPick(null); open = false })
-            workspaces.forEach { w -> androidx.compose.material3.DropdownMenuItem(text = { Text(w.name) }, onClick = { onPick(w.id); open = false }, modifier = Modifier.testTag("newChat.folder.${w.id}")) }
-        }
+        if (morph == null) limitLine()
     }
 }
 
@@ -1234,104 +1202,6 @@ object ConnectChecklistPrefs {
     val FIRST_MESSAGE_SENT = PhonePrefs.boolean("firstMessageSent", default = false)
     /** The × hid the checklist and the note on this phone. */
     val CLOSED = PhonePrefs.boolean("connectChecklistClosed", default = false)
-}
-
-/** How much of the model ⟶ device line fits: the provider goes first, then both names shorten. */
-internal enum class PlaceFit { FULL, NO_PROVIDER, SQUEEZED }
-
-/** Effort's dial, then model ⟶ device, on one line, in the desktop's order (#2950). Each opens its own picker. */
-@Composable
-private fun PlaceLine(
-    fit: PlaceFit,
-    live: Boolean,
-    modelName: String?,
-    providerName: String?,
-    onOpenModels: () -> Unit,
-    device: String,
-    deviceIcon: String?,
-    deviceOpen: Boolean,
-    onDeviceOpen: (Boolean) -> Unit,
-    deviceMenu: @Composable (close: () -> Unit) -> Unit,
-    effort: String?,
-    /** The effort dial's position among [effortCount] levels; null is the computer's default. */
-    effortLevel: Int?,
-    effortCount: Int,
-    effortOpen: Boolean,
-    onEffortOpen: (Boolean) -> Unit,
-    effortMenu: @Composable (close: () -> Unit) -> Unit,
-) {
-    val p = Nekko.palette
-    val squeezed = fit == PlaceFit.SQUEEZED
-    val chooseModel = stringResource(R.string.chats_choose_model)
-    val modelSpoken = modelName?.let { n -> providerName?.let { "$n · $it" } ?: n } ?: chooseModel
-    val runsOn = stringResource(R.string.newchat_runs_on, device)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        if (effort != null) {
-            Box {
-                val effortName = stringResource(R.string.chats_effort)
-                TextButton(
-                    onClick = { onEffortOpen(true) },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .semantics(mergeDescendants = true) { contentDescription = effortName; stateDescription = effort }
-                        .then(if (live) Modifier.testTag("newChat.effort") else Modifier),
-                ) {
-                    // The desktop's effort gauge glyph before the model; the level is in its menu.
-                    com.nekko.android.ui.chat.EffortDial(effortLevel, effortCount, 18.dp)
-                }
-                if (live) {
-                    androidx.compose.material3.DropdownMenu(expanded = effortOpen, onDismissRequest = { onEffortOpen(false) }, containerColor = p.surface) {
-                        effortMenu { onEffortOpen(false) }
-                    }
-                }
-            }
-        }
-        TextButton(
-            onClick = onOpenModels,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
-            modifier = (if (squeezed) Modifier.weight(1f, fill = false) else Modifier)
-                .heightIn(min = 48.dp)
-                .semantics(mergeDescendants = true) { contentDescription = modelSpoken }
-                .then(if (live) Modifier.testTag("newChat.model") else Modifier),
-        ) {
-            // With effort's dial before it, the model needs no icon of its own.
-            if (effort == null) {
-                Icon(Icons.Outlined.Memory, contentDescription = null, tint = p.inkSoft, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.size(6.dp))
-            }
-            val name = androidx.compose.ui.text.buildAnnotatedString {
-                append(modelName ?: chooseModel)
-                if (fit == PlaceFit.FULL && modelName != null && providerName != null) {
-                    pushStyle(androidx.compose.ui.text.SpanStyle(color = p.inkSoft))
-                    append(" · $providerName")
-                    pop()
-                }
-            }
-            Text(name, color = if (modelName == null) p.inkFaint else p.ink, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-        }
-        PlaceConnector()
-        Box(if (squeezed) Modifier.weight(1f, fill = false) else Modifier) {
-            TextButton(
-                onClick = { onDeviceOpen(true) },
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .semantics(mergeDescendants = true) { contentDescription = runsOn }
-                    .then(if (live) Modifier.testTag("newChat.device") else Modifier),
-            ) {
-                if (computerIconRes(deviceIcon) != null) ComputerIcon(deviceIcon, tint = p.inkSoft)
-                else Icon(Icons.Outlined.Computer, contentDescription = null, tint = p.inkSoft, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.size(6.dp))
-                Text(device, color = p.ink, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            }
-            if (live) {
-                androidx.compose.material3.DropdownMenu(expanded = deviceOpen, onDismissRequest = { onDeviceOpen(false) }, containerColor = p.surface) {
-                    deviceMenu { onDeviceOpen(false) }
-                }
-            }
-        }
-    }
 }
 
 /** One of Run on's choices in the device half's menu. */

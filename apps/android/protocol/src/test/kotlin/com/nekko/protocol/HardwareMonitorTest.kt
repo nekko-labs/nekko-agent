@@ -86,19 +86,6 @@ class HardwareMonitorTest {
         assertEquals("–", MonitorFormat.percent(null))
     }
 
-    @Test fun `effort levels follow the model`() {
-        val native = listOf(Effort.LOW, Effort.MEDIUM, Effort.HIGH, Effort.XHIGH, Effort.MAX)
-        assertEquals(native, Effort.levels("claude-opus-4-7"))
-        assertEquals(native, Effort.levels("anthropic/claude-fable-5-1"))
-        assertEquals(native, Effort.levels("us.anthropic.claude-sonnet-5-5"))
-        assertEquals(listOf(Effort.LOW, Effort.NORMAL, Effort.HIGH), Effort.levels("claude-sonnet-4-5"))
-        assertEquals(listOf(Effort.LOW, Effort.MEDIUM, Effort.NORMAL, Effort.HIGH), Effort.levels("gpt-5.1"))
-        assertEquals(listOf(Effort.LOW, Effort.NORMAL, Effort.HIGH), Effort.levels("gemma-4"))
-        assertEquals(listOf(Effort.LOW, Effort.NORMAL, Effort.HIGH), Effort.levels(null))
-        assertEquals(Effort.XHIGH, Effort.parse("xhigh"))
-        assertNull(Effort.parse("ultra"))
-    }
-
     @Test fun `the session carries its effort`() {
         assertEquals("high", Session.from(json("""{"id":"s","effort":"high"}"""))!!.effort)
         assertNull(Session.from(json("""{"id":"s"}"""))!!.effort)

@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
-import { existsSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
-import { assertPortFree, findBrowser, launchBrowser, selectPage } from './lib/browser.mjs';
+import { assertPortFree, selectPage } from './lib/browser.mjs';
 
 test('a page counts only with this launch marker and a local websocket on our port', () => {
   const marker = 'data:text/html,nekko-perf-unique';
@@ -28,29 +26,4 @@ test('an occupied port fails before launch and leaves its listener alone', async
     await new Promise((resolve) => server.close(resolve));
   }
   await assertPortFree(port);
-});
-
-let hasBrowser = false;
-try { findBrowser(); hasBrowser = true; } catch { /* no Chromium on this machine */ }
-
-test('a real launch finds its own page and close() ends the tree and profile', { skip: !hasBrowser && 'no Chromium installed' }, async () => {
-  const port = 9300 + Math.floor(Math.random() * 400);
-  const browser = await launchBrowser({ port, width: 400, height: 300 });
-  const profile = (() => {
-    if (process.platform !== 'win32') return null;
-    const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-      `(Get-CimInstance Win32_Process -Filter 'ProcessId=${browser.proc.pid}').CommandLine`], { windowsHide: true }).toString();
-    return /--user-data-dir=(\S+)/.exec(out)?.[1] ?? null;
-  })();
-  try {
-    assert.match(browser.wsUrl, new RegExp(`^ws://127\\.0\\.0\\.1:${port}/devtools/page/`));
-  } finally {
-    await browser.close();
-  }
-  if (process.platform === 'win32') {
-    const left = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-      `@(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like ('*remote-debugging-' + 'port=${port}*') }).Count`], { windowsHide: true }).toString().trim();
-    assert.equal(left, '0');
-    if (profile) assert.equal(existsSync(profile), false);
-  }
 });

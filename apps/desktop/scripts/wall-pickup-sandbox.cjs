@@ -5,17 +5,14 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through wall-pickup-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Launch through wall-pickup-integration.cjs');
 const runDir = path.join(out, new Date().toISOString().replace(/[:.]/g, '-'));
 fs.mkdirSync(runDir, { recursive: true });
-app.setPath('userData', path.join(runDir, 'profile'));
-app.setPath('sessionData', path.join(runDir, 'profile'));
+useProfile(app, runDir, { sessionData: true });
 const report = { checks: [], errors: [], captures: [] };
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_wc, _permission, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 1200, height: 800, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: Math.min(...screen.getAllDisplays().map(d => d.bounds.x)) - 1400, y: Math.min(...screen.getAllDisplays().map(d => d.bounds.y)) - 1100, title: 'Synthetic Agent board pick-up verification', webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, backgroundThrottling: false } });
   win.on('focus', () => { report.errors.push('Verification window took OS focus'); process.exitCode = 1; });
   win.webContents.on('console-message', e => { if (e.level === 'error') report.errors.push(e.message); });

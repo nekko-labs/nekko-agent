@@ -38,7 +38,15 @@ class PhoneProvidersTest {
         assertEquals("token", req.headers["x-api-key"])
         assertEquals("2023-06-01", req.headers["anthropic-version"])
         assertNull(req.headers["Authorization"])
-        assertFalse(PhoneProviders.kind("bedrock")!!.catalog.any { it.id == "anthropic.claude-sonnet-4-6" })
+        val offered = PhoneProviders.kind("bedrock")!!.catalog.map { it.id }
+        for (id in listOf("claude-sonnet-4-6", "claude-opus-5-6", "claude-sonnet-5-6")) assertFalse(id, "anthropic.$id" in offered)
+    }
+    @Test fun vertexAndFoundryOfferClaude56ButStartOnOpus55() {
+        for (kind in listOf("vertex", "foundry")) {
+            val catalog = PhoneProviders.kind(kind)!!.catalog
+            assertTrue(kind, catalog.map { it.id }.containsAll(listOf("claude-opus-5-6", "claude-sonnet-5-6")))
+            assertEquals(kind, "claude-opus-5-5", PhoneProviders.defaultModel(catalog)?.id)
+        }
     }
     @Test fun rejectsUnsafeAddressesAndAllowsOptionalCompatibleKey() {
         for (url in listOf("http://api.example.com", "https://user:pass@api.example.com", "https://api.example.com?key=x", "https://api.example.com#frag", "https://YOUR_RESOURCE.example.com", "https://", "https://example.com:0", "https://example.com:65536", "https://example.com/a/../b", "https://example.com/%2e%2e/b", "https://example.com/%0a", "https://example.com/a\\b")) {

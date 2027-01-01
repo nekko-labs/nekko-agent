@@ -26,11 +26,24 @@ pub fn turn_usage_record(opts: &Value, provider: &Value, event: &Value, ts: u64)
     copy(&mut o, "sessionId", get(opts, "sessionId"));
     copy(&mut o, "auth", get(provider, "auth"));
     let kind = get(provider, "kind").and_then(Value::as_str);
+    if get(opts, "origin").is_some() {
+        copy(&mut o, "providerKind", get(provider, "kind"));
+    }
+    if kind == Some("openrouter") {
+        copy(&mut o, "costUsd", get(event, "costUsd"));
+    }
     o.insert("local".into(), Value::Bool(kind.is_some_and(|k| LOCAL_PROVIDER_KINDS.contains(&k))));
     // Where the turn came from (#2494): `user` or `background`, and the
     // parent chat of a sub-agent's turn. Set by the daemon; older records lack them.
     copy(&mut o, "origin", get(opts, "origin"));
     copy(&mut o, "parentSessionId", get(opts, "parentSessionId"));
+    let lightweight = get(opts, "lightweightRecovery") == Some(&Value::Bool(true));
+    if get(opts, "resume") == Some(&Value::Bool(true)) || lightweight {
+        o.insert("callKind".into(), json!("resume"));
+    }
+    if lightweight {
+        o.insert("lightweightRecovery".into(), Value::Bool(true));
+    }
     Value::Object(o)
 }
 
@@ -82,6 +95,9 @@ pub fn turn_reply_record(
     o.insert("steps".into(), steps);
     copy(&mut o, "stop", get(event, "stop"));
     if let Some(f) = finished.filter(|f| nekko_js::truthy(Some(f))) {
+        if let Some(tokens) = f.pointer("/codeMode/tokensSaved").and_then(Value::as_i64) {
+            o.insert("codeModeNetTokens".into(), json!(tokens));
+        }
         for k in ["effort", "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "outputMs", "wallMs"]
         {
             copy(&mut o, k, get(f, k));
@@ -119,4 +135,42 @@ pub fn quota_history_record(providers: &[Value], token_key: &str, source: &str, 
         .collect();
     o.insert("windows".into(), Value::Array(windows));
     Some(Value::Object(o))
+}
+
+#[test]
+fn openrouter_charge_replaces_estimate_in_chat_and_total() {
+    use crate::summary::{UsageFiles, usage_summary};
+    let opts = json!({"providerId":"router","sessionId":"chat","modelId":"claude-sonnet-4"});
+    let provider = json!({"kind":"openrouter","auth":"apiKey"});
+    for amount in [0.0, 0.0123] {
+        let event = json!({"inputTokens":10000,"outputTokens":100,"costUsd":amount});
+        let record = turn_usage_record(&opts, &provider, &event, 1700000000000);
+        let files = UsageFiles { usage: Some(record.to_string()), ..Default::default() };
+        let summary = usage_summary(&files).unwrap();
+        assert_eq!(summary["bySessionCost"]["chat"].as_f64(), Some(amount));
+        assert_eq!(summary["totalCost"].as_f64(), Some(amount));
+    }
+}
+
+#[test]
+fn resume_usage_labels_are_passive_and_content_free() {
+    let provider = json!({"kind":"openrouter","auth":"apiKey"});
+    let event = json!({"inputTokens":10,"cacheReadTokens":8,"cacheWriteTokens":2,"outputTokens":3,"costUsd":0.01,
+        "content":"private reply"});
+    let mut opts = json!({"providerId":"router","sessionId":"chat","modelId":"m","origin":"background",
+        "parentSessionId":"parent","text":"private prompt"});
+    let mut expected = json!({"ts":1,"providerId":"router","modelId":"m","inputTokens":10,"cacheReadTokens":8,
+        "cacheWriteTokens":2,"outputTokens":3,"sessionId":"chat","auth":"apiKey","providerKind":"openrouter",
+        "costUsd":0.01,"local":false,"origin":"background","parentSessionId":"parent"});
+    opts["resume"] = json!(false);
+    opts["lightweightRecovery"] = json!(false);
+    assert_eq!(turn_usage_record(&opts, &provider, &event, 1), expected);
+    opts["resume"] = json!(true);
+    expected["callKind"] = json!("resume");
+    assert_eq!(turn_usage_record(&opts, &provider, &event, 1), expected);
+    opts["lightweightRecovery"] = json!(true);
+    expected["lightweightRecovery"] = json!(true);
+    assert_eq!(turn_usage_record(&opts, &provider, &event, 1), expected);
+    opts.as_object_mut().unwrap().remove("resume");
+    assert_eq!(turn_usage_record(&opts, &provider, &event, 1), expected);
 }

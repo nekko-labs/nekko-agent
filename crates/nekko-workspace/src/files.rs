@@ -9,11 +9,13 @@ use nekko_js as js;
 use nekko_tools::nodefs;
 use nekko_tools::path::native as path;
 use serde_json::{Value, json};
+use std::io::Read;
+use std::path::Path;
 
 /// Editor read cap (1 MB): larger files load partially.
 const MAX_READ: usize = 1_000_000;
-/// Images above this are not inlined.
-const MAX_IMAGE: u64 = 8_000_000;
+/// Images and PDFs above this are not inlined.
+const MAX_INLINE: u64 = 8_000_000;
 
 pub(crate) fn image_mime(p: &str) -> Option<&'static str> {
     match path::extname(p).to_lowercase().as_str() {
@@ -65,10 +67,20 @@ pub fn read_file(p: &str) -> Result<Value, String> {
         return Ok(empty(false, false));
     }
     let mime = image_mime(p);
-    if mime.is_some() && meta.len() > MAX_IMAGE {
+    let pdf = path::extname(p).eq_ignore_ascii_case(".pdf");
+    if (pdf || mime.is_some()) && meta.len() > MAX_INLINE {
         return Ok(empty(true, true));
     }
     let buf = std::fs::read(p).map_err(|e| format!("{}: {}, open '{p}'", nodefs::code_name(&e), describe(&e)))?;
+    // PDFs can contain only ASCII. Never expose one as editable text, even if malformed.
+    if pdf {
+        if buf.len() as u64 > MAX_INLINE || !buf.starts_with(b"%PDF-") {
+            return Ok(empty(buf.len() as u64 > MAX_INLINE, true));
+        }
+        return Ok(json!({
+            "content": "", "binary": true, "truncated": false, "pdfBase64": base64(&buf),
+        }));
+    }
     if let Some(mime) = mime.filter(|m| has_signature(m, &buf)) {
         return Ok(json!({
             "content": "",
@@ -86,6 +98,112 @@ pub fn read_file(p: &str) -> Result<Value, String> {
         "truncated": buf.len() > MAX_READ,
         "binary": false,
     }))
+}
+
+/// Read a bounded, exact copy on explicit download, not a viewer projection.
+/// Scoped callers validate the path before invoking this helper.
+pub(crate) fn copy_bytes(path: &Path, limit: u64) -> std::io::Result<Value> {
+    let meta = path.metadata()?;
+    if !meta.is_file() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a file"));
+    }
+    if meta.len() > limit {
+        return Ok(json!({ "truncated": true }));
+    }
+    let file = std::fs::File::open(path)?;
+    let mut buf = Vec::new();
+    // Keep the cap even if the file grows after the metadata check.
+    file.take(limit + 1).read_to_end(&mut buf)?;
+    Ok(if buf.len() as u64 > limit {
+        json!({ "truncated": true })
+    } else {
+        json!({ "truncated": false, "bytesBase64": base64(&buf) })
+    })
+}
+
+pub fn read_file_copy(p: &str) -> Result<Value, String> {
+    copy_bytes(Path::new(p), MAX_INLINE).map_err(|e| format!("{}: {}", nodefs::code_name(&e), describe(&e)))
+}
+
+/// Inline chat previews fit common cards without moving the original through IPC.
+const THUMB_SIDE: u32 = 768;
+const MAX_THUMB_BYTES: usize = 512_000;
+const MAX_THUMB_SOURCE: u64 = 32_000_000;
+
+/// A bounded, still WebP for a raster file. GIFs and animated WebPs retain their
+/// original animation only when opened. Missing versus unsupported uses the
+/// same FileContent flags as the existing explorer read.
+pub fn read_image_thumbnail(p: &str) -> Result<Value, String> {
+    // Match the chat card’s local-only boundary before touching the filesystem.
+    if !std::path::Path::new(p).is_absolute() || p.starts_with('\\') || p.starts_with("//") || image_mime(p).is_none() {
+        return Ok(empty(true, true));
+    }
+    let Ok(meta) = std::fs::metadata(p) else { return Ok(empty(false, false)) };
+    if !meta.is_file() {
+        return Ok(empty(false, false));
+    }
+    let Some(bytes) = make_image_preview(p, THUMB_SIDE)? else { return Ok(empty(true, true)) };
+    if bytes.len() > MAX_THUMB_BYTES {
+        return Ok(empty(true, true));
+    }
+    Ok(json!({
+        "content": "",
+        "binary": true,
+        "truncated": false,
+        "imageDataUrl": format!("data:image/webp;base64,{}", base64(&bytes)),
+    }))
+}
+
+/// The same bounded decode is used to make a working copy for model inspection.
+/// Leave the source alone, honor its orientation, and avoid upscaling.
+pub fn make_image_preview(p: &str, side: u32) -> Result<Option<Vec<u8>>, String> {
+    use image::{ImageDecoder, ImageFormat, ImageReader, Limits, imageops::FilterType};
+    use std::io::{Cursor, Read};
+
+    let Some(mime) = image_mime(p) else { return Ok(None) };
+    let mut bytes = Vec::new();
+    let file = std::fs::File::open(p).map_err(|e| e.to_string())?;
+    if !file.metadata().map_err(|e| e.to_string())?.is_file() {
+        return Ok(None);
+    }
+    file.take(MAX_THUMB_SOURCE + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_THUMB_SOURCE || !has_signature(mime, &bytes) {
+        return Ok(None);
+    }
+    let Some(mut out) = (|| {
+        let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?;
+        let mut limits = Limits::default();
+        limits.max_image_width = Some(8_192);
+        limits.max_image_height = Some(8_192);
+        limits.max_alloc = Some(128 * 1024 * 1024);
+        reader.limits(limits);
+        let mut decoder = reader.into_decoder().ok()?;
+        let (width, height) = decoder.dimensions();
+        if u64::from(width) * u64::from(height) > 24_000_000 {
+            return None;
+        }
+        let orientation = decoder.orientation().ok()?;
+        let mut image = image::DynamicImage::from_decoder(decoder).ok()?;
+        image.apply_orientation(orientation);
+        let side = side.clamp(1, 1_600);
+        let scaled = if image.width().max(image.height()) > side {
+            image.resize(side, side, FilterType::Triangle)
+        } else {
+            image
+        };
+        Some(image::DynamicImage::ImageRgba8(scaled.into_rgba8()))
+    })() else {
+        return Ok(None);
+    };
+    let mut encoded = Cursor::new(Vec::new());
+    out.write_to(&mut encoded, ImageFormat::WebP).map_err(|e| e.to_string())?;
+    if side == THUMB_SIDE && encoded.get_ref().len() > MAX_THUMB_BYTES {
+        // A noisy screenshot can still exceed the byte cap at 768px.
+        out = out.resize(512, 512, FilterType::Triangle);
+        encoded = Cursor::new(Vec::new());
+        out.write_to(&mut encoded, ImageFormat::WebP).map_err(|e| e.to_string())?;
+    }
+    Ok(Some(encoded.into_inner()))
 }
 
 /// libuv's description of an error, for Node's message shape.
@@ -143,6 +261,70 @@ pub fn list_dir(p: &str) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_copy_is_exact_and_never_returns_a_partial_or_missing_file() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("report.pdf");
+        let name = path.to_str().unwrap();
+        assert!(read_file_copy(name).is_err());
+        assert!(read_file_copy(d.path().to_str().unwrap()).is_err());
+        let bytes = b"%PDF-1.7\0\xff";
+        std::fs::write(&path, bytes).unwrap();
+        assert_eq!(read_file_copy(name).unwrap(), json!({ "truncated": false, "bytesBase64": base64(bytes) }));
+        std::fs::File::create(&path).unwrap().set_len(MAX_INLINE + 1).unwrap();
+        assert_eq!(read_file_copy(name).unwrap(), json!({ "truncated": true }));
+    }
+
+    #[test]
+    fn pdf_is_complete_or_not_returned() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sample.PDF");
+        let p = path.to_str().unwrap();
+        let mut bytes = b"%PDF-1.7\n\0\xff".to_vec();
+        bytes.resize(MAX_READ + 1, 42);
+        std::fs::write(p, &bytes).unwrap();
+        let file = read_file(p).unwrap();
+        assert_eq!(file["binary"], true);
+        assert_eq!(file["pdfBase64"], base64(&bytes));
+        std::fs::write(p, "not a PDF").unwrap();
+        assert_eq!(read_file(p).unwrap(), empty(false, true));
+        std::fs::File::create(p).unwrap().set_len(MAX_INLINE + 1).unwrap();
+        assert_eq!(read_file(p).unwrap(), empty(true, true));
+    }
+
+    #[test]
+    fn preview_is_small_and_open_reads_the_unchanged_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("evidence.png");
+        let pixels = image::RgbaImage::from_pixel(2_000, 1_000, image::Rgba([70, 80, 90, 128]));
+        pixels.save(&path).unwrap();
+        let source = std::fs::read(&path).unwrap();
+        let path = path.to_str().unwrap();
+        let thumb = read_image_thumbnail(path).unwrap();
+        let raw = make_image_preview(path, THUMB_SIDE).unwrap().unwrap();
+        let decoded = image::load_from_memory(&raw).unwrap().to_rgba8();
+        assert_eq!(decoded.dimensions(), (768, 384));
+        assert_eq!(decoded.get_pixel(0, 0)[3], 128);
+        assert_eq!(thumb["imageDataUrl"], format!("data:image/webp;base64,{}", base64(&raw)));
+        let inspect = make_image_preview(path, 1_200).unwrap().unwrap();
+        assert_eq!(image::load_from_memory(&inspect).unwrap().width(), 1_200);
+        assert_eq!(std::fs::read(path).unwrap(), source);
+        assert_eq!(read_file(path).unwrap()["imageDataUrl"], format!("data:image/png;base64,{}", base64(&source)));
+    }
+
+    #[test]
+    fn preview_does_not_fall_back_to_original_or_touch_network_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bogus.png");
+        let p = path.to_str().unwrap();
+        assert_eq!(read_image_thumbnail(p).unwrap(), empty(false, false));
+        std::fs::write(p, b"not an image").unwrap();
+        assert_eq!(read_image_thumbnail(p).unwrap(), empty(true, true));
+        for path in ["//server/share.png", r"\\server\share.png", "relative.png", "https://example.com/shot.png"] {
+            assert_eq!(read_image_thumbnail(path).unwrap(), empty(true, true));
+        }
+    }
 
     #[test]
     fn encodes_base64_with_padding() {

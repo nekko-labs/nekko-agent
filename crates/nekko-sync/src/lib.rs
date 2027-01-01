@@ -43,6 +43,9 @@
 //! - [`RecoveryKey`]: 256 random bits printed as Crockford base32 with a
 //!   checksum. It is the only way back in if every device is lost; there is no
 //!   password, so there is nothing for the server to brute-force.
+//! - [`seal_file_chunk`] / [`open_file_chunk`]: a Library file too big for a
+//!   record, sealed in 4 MiB chunks under a key made for that one upload and
+//!   kept in the file's record, so it streams, resumes and reads by range.
 //! - [`seal_donation`]: the opt-in "help improve Nekko Agent" path. A donated,
 //!   locally redacted sample is sealed to Nekko Labs' offline research key, so
 //!   even a donation is ciphertext on the server and is never tied to the
@@ -51,6 +54,7 @@
 mod b64;
 mod descriptor;
 mod donation;
+mod file;
 mod fleet_link;
 mod hkdf;
 mod join;
@@ -64,6 +68,9 @@ pub use descriptor::{
     FLEET_COLLECTION, MAX_REVISION, descriptor_aad, open_descriptor, org_scope, seal_descriptor, seal_descriptor_with,
 };
 pub use donation::{DONATION_VERSION, Donation, seal_donation, seal_donation_with};
+pub use file::{
+    FILE_CHUNK_BYTES, FILE_FORMAT, FILE_TAG_BYTES, FileKey, FileShape, MAX_FILE_BYTES, open_file_chunk, seal_file_chunk,
+};
 pub use fleet_link::{
     connect_aad, hello_proof_aad, open_connect, open_hello_proof, seal_connect, seal_connect_with, seal_hello_proof,
 };

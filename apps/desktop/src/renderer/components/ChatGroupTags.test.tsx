@@ -7,7 +7,6 @@ import { useStore } from '../store.js';
 import { agentSummary } from '../tests/renderSidebar.js';
 import { ChatGroupTagPicker } from './ChatGroupTagPicker.js';
 import { ChatBreadcrumb } from './ChatBreadcrumb.js';
-import { ChatGroupTagButton } from './ChatGroupTagControls.js';
 import { ChatGroupDot } from './ChatGroupDot.js';
 import { DEFINED_CHAT_GROUPS_KEY, buildChatGroupIndex, type DefinedChatGroup } from '../views/chatGroups.js';
 import { CHAT_TAGS_KEY } from '../views/chatTags.js';
@@ -215,22 +214,5 @@ describe('header breadcrumb', () => {
   });
   it('uses tokens only', () => {
     expect(crumb({ chatGroup: 'g_zeta0001', tags: ['x'] })).not.toMatch(/#[0-9a-f]{3,6}\b(?![^<]*<\/)/i);
-  });
-});
-
-describe('composer button', () => {
-  it('shows for a chat with no messages, naming what it is and its group', () => {
-    localStorage.setItem(DEFINED_CHAT_GROUPS_KEY, JSON.stringify(defined));
-    useStore.setState({ sessions: [agentSummary('a', { messageCount: 0, chatGroup: 'g_zeta0001', tags: ['x', 'y'] })] });
-    const html = renderToStaticMarkup(<ChatGroupTagButton sessionId="a" />);
-    expect(html).toContain('aria-label="Group and tags"');
-    expect(html).toContain('aria-haspopup="dialog"');
-    expect(html).toContain('>Zeta<');
-    expect(html).toContain('#2');
-  });
-  it('shows for a chat that is not in the list yet, and not once it has messages', () => {
-    expect(renderToStaticMarkup(<ChatGroupTagButton sessionId="new" />)).toContain('data-chat-group-tag-button');
-    useStore.setState({ sessions: [agentSummary('a', { messageCount: 3 })] });
-    expect(renderToStaticMarkup(<ChatGroupTagButton sessionId="a" />)).toBe('');
   });
 });

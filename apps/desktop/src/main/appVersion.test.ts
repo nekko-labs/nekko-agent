@@ -20,10 +20,11 @@ function repo() {
 }
 
 describe('desktop build identity', () => {
-  it('shares one resolved identity with the engine and both launcher outcomes', () => {
+  it('shares one resolved identity with the engine and the monitor feed (npm run dev and the Model Server Monitor)', () => {
     const source = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
     expect(source).toContain('const appVersion = desktopVersion({ isPackaged: app.isPackaged, version: app.getVersion(), appPath: app.getAppPath() });');
-    expect(source.match(/version: appVersion/g)).toHaveLength(3);
+    expect(source.match(/version: appVersion/g)).toHaveLength(2);
+    expect(source).toContain('info: { version: appVersion,');
     expect(source.match(/app\.getVersion\(\)/g)).toHaveLength(1);
   });
   it('keeps the stamped installer version without requiring Git', () => {

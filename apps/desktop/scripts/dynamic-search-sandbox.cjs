@@ -4,20 +4,18 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through chat-search-integration.cjs');
+const { outputDir, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Launch through chat-search-integration.cjs');
 const base = !!process.env.NEKKO_TEST_REVISION;
 const dir = path.join(out, base ? 'dynamic-before' : 'dynamic-after');
 fs.mkdirSync(dir, { recursive: true });
 const profile = path.join(dir, 'profile');
 app.setPath('userData', profile);
 app.setPath('sessionData', profile);
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('force-device-scale-factor', '1');
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((request, done) => done({ cancel: !/^(file:|data:|blob:)/.test(request.url) }));
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 1500, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -9000, y: -9000,
     title: 'Dynamic search isolated verification', webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false, offscreen: true } });
   const report = { checks: [], errors: [], states: [], console: [] };

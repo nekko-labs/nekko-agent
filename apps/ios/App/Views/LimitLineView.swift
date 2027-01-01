@@ -11,7 +11,8 @@ struct LimitLineView: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
+            Text("\(line.shortLabel) limit").font(.caption).foregroundStyle(palette.inkSoft).lineLimit(1)
             Capsule().fill(palette.line).frame(width: 28, height: 3)
                 .overlay(alignment: .leading) {
                     Capsule().fill(tint).frame(width: 28 * CGFloat(min(100, line.percent)) / 100, height: 3)
@@ -38,13 +39,25 @@ struct LimitLineView: View {
         }
     }
 
+    /// "54% · resets 13:30", or "reached · resets 13:30".
     private var words: String {
-        let label = line.window.label
-        let main = line.level == .reached ? String(localized: "\(label) limit reached") : String(localized: "\(line.percent)% of \(label) limit")
+        let main = line.level == .reached ? String(localized: "reached") : "\(line.percent)%"
         guard let reset = line.window.resetAt, reset > 0 else { return main }
         let time = Date(timeIntervalSince1970: Double(reset) / 1000).formatted(date: .omitted, time: .shortened)
         return String(localized: "\(main) · resets \(time)")
     }
+}
+
+extension LimitLine {
+    /// "Current session" reads as "Session": the line is short (#2923 follow-up).
+    var shortLabel: String {
+        let label = window.label
+        let trimmed = label.lowercased().hasPrefix("current ") ? String(label.dropFirst(8)) : label
+        return trimmed.prefix(1).uppercased() + trimmed.dropFirst()
+    }
+
+    /// The model chip's usage bar, for VoiceOver: "Session limit 54% used".
+    var spoken: String { String(localized: "\(shortLabel) limit \(percent)% used") }
 }
 
 /// The limit line for one of this iPhone's providers, from the rate-limit headers of its last answer
@@ -66,18 +79,19 @@ struct PhoneLimitLine: View {
     }
 }
 
-/// The limit line for a provider on the active computer: `limits:get`, asked again every 30 seconds
-/// while it shows. Nothing until the computer reports a window. A Claude plan chat on Fable adds
+/// The limit line for a provider on the active computer, from the store's shared reading
+/// (`ComputersStore.watchProvider`). Nothing until the computer reports a window. A Claude plan chat on Fable adds
 /// how the plan pays for it (#2465, the desktop's composer note): close to its weekly cap, or on
 /// usage credits. Informs; never blocks.
 struct ComputerLimitLine: View {
     let providerId: String?
-    /// The chat's model, for the plan note; nil or Auto says nothing.
+    /// The chat's model, for scoped windows and the plan note.
     var modelId: String?
     var switchModel: (() -> Void)?
     @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
-    @State private var limits: ProviderLimits?
+
+    private var limits: ProviderLimits? { providerId.flatMap { store.limits[$0] } }
 
     private var planNotice: ClaudePlanNotice? {
         guard let providerId, let modelId, modelId != autoModelId,
@@ -87,7 +101,7 @@ struct ComputerLimitLine: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            if let line = LimitLine.tightest(limits) { LimitLineView(line: line, switchModel: switchModel).transition(.opacity) }
+            if let line = LimitLine.tightest(limits, modelId: modelId) { LimitLineView(line: line, switchModel: switchModel).transition(.opacity) }
             if let notice = planNotice {
                 Text(notice.text).font(.caption).foregroundStyle(notice.kind == "near-limit" ? palette.warning : palette.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
@@ -95,19 +109,6 @@ struct ComputerLimitLine: View {
             }
         }
         .animation(.easeOut(duration: 0.16), value: limits == nil)
-        .task(id: "\(store.activeId ?? "")|\(providerId ?? "")|\(store.conn == .online)") { await watch() }
-    }
-
-    private func watch() async {
-        limits = nil
-        guard let providerId, store.conn == .online else { return }
-        while !Task.isCancelled {
-            if let remote = try? store.remote() {
-                let value = try? await remote.call(Channels.limitsGet, [.string(providerId)])
-                guard !Task.isCancelled else { return }
-                limits = ProviderLimits.from(value)
-            }
-            do { try await Task.sleep(for: .seconds(30)) } catch { return }
-        }
+        .watchingProvider(providerId)
     }
 }
