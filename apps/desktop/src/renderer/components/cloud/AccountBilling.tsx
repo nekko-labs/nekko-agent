@@ -161,7 +161,7 @@ function Plan({ billing, status, since, ending, busy, setBusy, onReload }: Share
       ...(Number.isFinite(months) ? [{ value: howLong(months), label: tx('with Nekko Cloud') }] : []),
       ...(status.sync.chats > 0 ? [{ value: status.sync.chats.toLocaleString(), label: status.sync.chats === 1 ? tx('chat kept safe') : tx('chats kept safe') }] : []),
     ];
-    return <PlanBanner tone="plan" kicker={given ? cloudPlanName(status) : pro} title={tx('Active')} line={end ? tx('Renews {date}', { date: fmtDate(end) }) : undefined}>{stats.length > 0 && <BannerStats items={stats} />}</PlanBanner>;
+    return <PlanBanner tone="plan" kicker={given ? cloudPlanName({ ...status, account: { ...status.account!, plan: billing.plan as never } }) : pro} title={tx('Active')} line={end ? tx('Renews {date}', { date: fmtDate(end) }) : undefined}>{stats.length > 0 && <BannerStats items={stats} />}</PlanBanner>;
   };
 
   const rest = notices.filter((n) => !ON_BANNER.has(n.kind));
@@ -253,7 +253,9 @@ function HowYouPay({ billing, ending, busy, setBusy, onReload }: Shared & { endi
   const { request } = useBillingApi();
   const interval = billing.interval ?? 'month';
   const [want, setWant] = useState<Interval | null>(null);
-  const [preview, setPreview] = useState<ChangePreview | null>(null);
+  const [quote, setQuote] = useState<{ for: BillingAccount; preview: ChangePreview } | null>(null);
+  // A quote is for the account as it was read: once that is read again (new billing details can change the tax), the switch needs a new quote before it can be confirmed.
+  const preview = quote?.for === billing ? quote.preview : null;
   const [waiver, setWaiver] = useState(false);
   const [error, setError] = useState('');
   const asked = useRef(0);
@@ -263,22 +265,25 @@ function HowYouPay({ billing, ending, busy, setBusy, onReload }: Shared & { endi
 
   const pick = async (next: Interval) => {
     const mine = ++asked.current;
-    setError(''); setPreview(null); setWaiver(false);
+    setError(''); setQuote(null); setWaiver(false);
     if (next === interval) { setWant(null); return; }
     setWant(next);
     try {
       const p = await request<ChangePreview>('POST', '/v1/billing/change/preview', { interval: next });
-      if (mine === asked.current) setPreview(p);
+      if (mine === asked.current) setQuote({ for: billing, preview: p });
     } catch (e) { if (mine === asked.current) setError(cloudError(e)); }
   };
+  const askAgain = useRef(pick);
+  askAgain.current = pick;
+  useEffect(() => { if (want) void askAgain.current(want); }, [billing]); // eslint-disable-line react-hooks/exhaustive-deps -- picking asks for itself
   const apply = async () => {
-    if (!want) return;
+    if (!want || !preview) return;
     setBusy('change');
     setError('');
     try {
       await request('POST', '/v1/billing/change', { interval: want, withdrawalWaiver: billing.requiresWithdrawalWaiver && waiver ? true : undefined });
       await onReload();
-      setWant(null); setPreview(null);
+      setWant(null); setQuote(null);
     } catch (e) { setError(cloudError(e)); } finally { setBusy(''); }
   };
 

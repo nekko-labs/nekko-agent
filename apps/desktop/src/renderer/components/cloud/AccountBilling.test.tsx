@@ -138,6 +138,30 @@ describe('Plan and billing', () => {
     expect(q('billing-upcoming')).toBeNull();
   });
 
+  it('asks for a new quote when the billing details change under an open one', async () => {
+    let hold: (() => void) | null = null, quotes = 0;
+    await show('billingActive', (r) => (async (m: 'GET', p: string, b: unknown) => {
+      const a = await r<object>(m, p, b);
+      if (!p.endsWith('/change/preview')) return a;
+      if (++quotes === 1) return { ...a, immediateChargeMinor: 1000, taxMinor: 0 };
+      await new Promise<void>((done) => { hold = done; });
+      return { ...a, immediateChargeMinor: 1190, taxMinor: 190 };
+    }) as BillingRequest);
+    await press(radio('Yearly'));
+    expect(q('billing-change-preview')!.textContent).toContain('You pay $10');
+    await press(q('billing-details-edit'));
+    await act(async () => { (q('billing-details-form') as HTMLFormElement).requestSubmit(); });
+    await settle();
+    // The old amount is gone and can't be confirmed while the new one is on its way.
+    expect(quotes).toBe(2);
+    expect(q('billing-change-preview')!.textContent).not.toContain('You pay');
+    expect((q('billing-change-confirm') as HTMLButtonElement).disabled).toBe(true);
+    hold!();
+    await settle();
+    expect(q('billing-change-preview')!.textContent).toContain('You pay $11.90 now, tax included.');
+    expect((q('billing-change-confirm') as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('calls a plan ended from the notice when an older service does not say the trial is used', async () => {
     const notice = { id: 'payment-retries-ended:1', kind: 'payment-retries-ended', severity: 'urgent', text: '', date: null, action: 'view-plan', dismissible: false };
     await show('billingFree', (r) => (async (m: 'GET', p: string, b: unknown) => ({ ...(await r<object>(m, p, b)), ...(p.endsWith('/account') ? { notices: [notice] } : {}) })) as BillingRequest);
@@ -147,6 +171,8 @@ describe('Plan and billing', () => {
 
   it('offers no trial to someone whose plan was given to them', async () => {
     await show('billingFree', (r) => (async (m: 'GET', p: string, b: unknown) => ({ ...(await r<object>(m, p, b)), ...(p.endsWith('/account') ? { plan: 'pro', trialAvailable: false } : {}) })) as BillingRequest);
+    // The app's own copy of the plan can still say free.
+    expect(banner().textContent).toContain('Nekko Cloud Pro');
     expect(banner().textContent).toContain('Active');
     expect(q('trial-start-step')).toBeNull();
   });
