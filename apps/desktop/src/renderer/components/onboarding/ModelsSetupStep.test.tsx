@@ -176,7 +176,7 @@ it('shows a late engine install failure on Ready and does not save the downloade
 
     await act(async () => { expect(await commitRef.current?.()).toBe(true); });
     expect(runtimeStart).not.toHaveBeenCalled();
-    expect(updateSettings).not.toHaveBeenCalled();
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ defaultSavedModeId: 'local' }));
   } finally {
     act(() => root.unmount());
     useModelsSetup.getState().reset();

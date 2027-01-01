@@ -40,3 +40,5 @@ A starred mode resets older overrides but retains overrides supplied in the same
 Ready asks for consent even when only a connected cloud account remains after restart. Downloaded weights wait for their engine, and a cancelled engine install is stopped.
 
 Next may finish while installation continues without selecting the unavailable engine. Superseded setup passes stop before changing downloads. Ready locks choices and shows progress while saving.
+
+Accepted downloads continue after Next until superseded by another setup pass. Failed local-only setup saves offline defaults even with no listed cloud account. Consent remains locked through the page save.

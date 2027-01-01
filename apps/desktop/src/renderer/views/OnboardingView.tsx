@@ -49,6 +49,7 @@ export function OnboardingView({ onCovers }: {
   // A page still loading (Models looking at this computer, Setting up getting ready) hides the buttons until it is done.
   const [pageBusy, setPageBusy] = useState(false);
   // The last press could not be saved: setup stays on its page, answers kept, and says so until the next try.
+  const [savingPage, setSavingPage] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const cloudNextLabel = useModelsNextLabel();
   const index = stepIndex(steps, stepId);
@@ -154,6 +155,7 @@ export function OnboardingView({ onCovers }: {
         const prev: WizardState = { index, steps: stepsRef.current };
         const { state, complete } = wizardTransition(prev, { type }, steps);
         const nextId = steps[state.index].id;
+        setSavingPage(true);
         const saved = await persist(state.steps, complete, nextId);
         stepsRef.current = state.steps;
         // Replaced by a replay while saving: the new setup owns the page and the close.
@@ -168,6 +170,7 @@ export function OnboardingView({ onCovers }: {
       } catch {
         if (mountedRef.current) setSaveFailed(true);
       } finally {
+        setSavingPage(false);
         runningRef.current = false;
       }
     },
@@ -254,7 +257,7 @@ export function OnboardingView({ onCovers }: {
         {step.id === 'you' && !restoring && !restored && <YouStep commitRef={stepCommitRef} onSubmit={() => void next()} onSignIn={() => setSignIn('account')} />}
         {step.id === 'models' && <LocalModelsStep commitRef={stepCommitRef} uses={settings.uses} onBusy={setPageBusy} />}
         {step.id === 'cloud' && <CloudModelsStep commitRef={stepCommitRef} />}
-        {step.id === 'setup' && <ModelsSetupStep commitRef={stepCommitRef} onBusy={setPageBusy} />}
+        {step.id === 'setup' && <ModelsSetupStep savingPage={savingPage} commitRef={stepCommitRef} onBusy={setPageBusy} />}
         {step.id === 'import' && <ImportStep />}
         {step.id === 'look' && <MakeItYoursStep commitRef={stepCommitRef} />}
       </WizardShell>

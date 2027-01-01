@@ -386,7 +386,10 @@ async function startSetup(c: Chosen, engineReady: boolean, installId: string | u
  * link) while setting up moves on to Ready; Next on Ready saves what new chats
  * start on and goes on to the next step.
  */
-export function ModelsSetupStep({ commitRef, onBusy }: {
+let setupPass = 0;
+
+export function ModelsSetupStep({ commitRef, onBusy, savingPage = false }: {
+  savingPage?: boolean;
   commitRef: CommitRef;
   onSubmit?: () => void;
   /** True until what was picked is known ("One moment…"), so setup can hide its buttons until then. */
@@ -410,11 +413,12 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
   useEffect(() => {
     if (picked === null || !c || (!data.status && data.found === null && (c.found.length || c.picks.length))) return;
     let live = true;
+    const pass = ++setupPass;
     setVerified([]);
     s.markStarted();
     void startSetup(c, !!data.status?.install.binPath, data.status?.install.recommended?.id, data.models, providers,
       (key, reason) => { if (live || key.startsWith('dl:')) s.fail(key, reason); },
-      (id) => { if (live) setVerified((ids) => [...ids, id]); }, () => live).then(() => data.refresh());
+      (id) => { if (live) setVerified((ids) => [...ids, id]); }, () => pass === setupPass).then(() => { if (live) void data.refresh(); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [picked, data.status !== null, data.found === null && !!(c?.found.length || c?.picks.length)]);
@@ -476,7 +480,7 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
       const available = usable && (data.status?.install.binPath ? usable : { ...usable, found: [], picks: [] });
       setSaving(true);
       try {
-        if (available && onlyCloudLeft(available, {}, startOn)) {
+        if (available && startOn !== 'cloud' && !localCount(available) && (available.connected.length || (c && localCount(c) && Object.keys(failed).length))) {
           useStore.setState({ settings: await window.nekko.updateSettings(localOnlyDefault(useStore.getState().settings)) });
           forgetSetup();
         } else if (available) {
@@ -500,8 +504,8 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
 
   if (!c) return <p className="text-sm text-ink-faint" role="status">One moment…</p>;
   if (phase === 'ready' && !probing) return (
-    <fieldset disabled={saving} aria-busy={saving} className="w-full disabled:opacity-60">
-      {saving && <progress className="w-full" />}
+    <fieldset disabled={saving || savingPage} aria-busy={saving || savingPage} className="w-full disabled:opacity-60">
+      {(saving || savingPage) && <progress className="w-full" />}
       <ModelsReady c={c} pending={pending} failed={failed} startOn={startOn} account={account} onStartOn={(v) => s.setStartOn(v, accountKey(account))} />
     </fieldset>
   );
