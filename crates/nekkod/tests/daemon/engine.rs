@@ -1895,6 +1895,59 @@ async fn the_daemon_runs_an_image_turn_on_its_model_server() {
         "{last}"
     );
     assert_eq!(last.get("images"), None, "nothing was generated");
+
+    // Length lives on the chat across a regular Photo send. Again and an automatic
+    // edit-model switch use one-shot settings without replacing the chat's own.
+    let mut kept = params.clone();
+    kept["videoFrames"] = json!(81);
+    let (status, body) =
+        post(d.port, "session:setOptions", json!(["s_img", { "imageParams": kept }]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = post(d.port, "chat:generateImage", json!([opts]), Some(TOKEN)).await;
+    assert_eq!((status, body.clone()), (200, Value::Null), "{body}");
+    let saved_session =
+        || serde_json::from_str::<Value>(&std::fs::read_to_string(data.join("sessions/s_img.json")).unwrap()).unwrap();
+    assert_eq!(saved_session()["imageParams"], kept);
+
+    let edit_model = data.join("models/image/acme_flux/flux2-klein-4b-q4_0.gguf");
+    std::fs::create_dir_all(edit_model.parent().unwrap()).unwrap();
+    std::fs::write(&edit_model, tiny_gguf("flux", "FLUX.2 klein 4B")).unwrap();
+    let companions = data.join("models/.companions/image");
+    std::fs::create_dir_all(&companions).unwrap();
+    for file in ["vae-flux2.safetensors", "llm-qwen3-4b-q4_k_m.gguf"] {
+        std::fs::write(companions.join(file), "x").unwrap();
+    }
+    let (_, models) = post(d.port, "engine:models", json!([]), Some(TOKEN)).await;
+    let edit_id = &models.as_array().unwrap().iter().find(|m| m["name"] == "FLUX.2 klein 4B").unwrap()["id"];
+    let mut again = opts.clone();
+    again["once"] = json!(true);
+    again["params"]["seed"] = json!(-1);
+    let mut switched = edit.clone();
+    switched["once"] = json!(true);
+    switched["params"]["modelId"] = edit_id.clone();
+    switched["params"]["steps"] = json!(4);
+    switched["params"]["cfgScale"] = json!(1);
+    for request in [again, switched] {
+        let (status, body) = post(d.port, "chat:generateImage", json!([request]), Some(TOKEN)).await;
+        assert_eq!((status, body.clone()), (200, Value::Null), "{body}");
+        let saved = saved_session();
+        let messages = saved["messages"].as_array().unwrap();
+        assert_eq!(messages[messages.len() - 2]["content"], request["prompt"].as_str().unwrap().trim());
+        let result = messages.last().unwrap();
+        assert_eq!(result["generated"]["modelId"], request["params"]["modelId"], "{result}");
+        if request.get("images").is_some() {
+            assert_eq!(messages[messages.len() - 2]["images"], request["images"]);
+            let drawn = result["images"][0].as_str().unwrap().strip_prefix("data:image/png;base64,").unwrap();
+            let expected = format!(
+                "make it blue\n<sd_cpp_extra_args>{{\"sample_params\":{{\"sample_steps\":4,\"guidance\":{{\"txt_cfg\":1}}}},\"seed\":42,\"ref_images\":[\"{photo}\"]}}</sd_cpp_extra_args>|768x1024"
+            );
+            assert_eq!(drawn, fake_base64(expected.as_bytes()), "{result}");
+        } else {
+            assert!(result["generated"]["seed"].as_u64().is_some(), "{result}");
+        }
+        assert_eq!(saved["imageParams"], kept);
+        assert_eq!(saved["modelId"], id);
+    }
     let (_, running) = post(d.port, "chat:running", json!([]), Some(TOKEN)).await;
     assert_eq!(running, json!([]));
     post(d.port, "engine:stop", json!([]), Some(TOKEN)).await;

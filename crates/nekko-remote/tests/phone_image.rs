@@ -37,6 +37,22 @@ fn phone_image_fractional_cfg_cannot_cross_the_phone_boundary_but_local_desktop_
 }
 
 #[test]
+fn image_once_is_a_host_only_boolean() {
+    let mut opts = json!({ "sessionId": "s_img", "prompt": "cat", "params": {
+        "modelId": "image/sd", "width": 512, "height": 512, "steps": 28, "cfgScale": 4, "seed": -1
+    }});
+    for once in [json!(true), json!(false)] {
+        opts["once"] = once;
+        assert_eq!(phone_image::host_request_problem(&opts), None);
+        assert_eq!(phone_image::request_problem(&opts), Some("once".into()));
+    }
+    for once in [json!("true"), json!(null), json!(1)] {
+        opts["once"] = once;
+        assert_eq!(phone_image::host_request_problem(&opts), Some("once".into()));
+    }
+}
+
+#[test]
 fn phone_image_edit_photos_fit_one_relay_frame_but_the_desktop_has_no_frame_cap() {
     // Exactly what the desktop's photo edit sends (ChatPane sendImage): the chat's saved
     // params, fractional CFG included, four photos and the edit's size.

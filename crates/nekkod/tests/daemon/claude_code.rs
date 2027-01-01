@@ -179,7 +179,12 @@ pub fn fake_claude() {
         }
         // What nekkod wrote, and the user's own words in it: where the Claude
         // policy allows a context note, Nekko's notes follow the message.
-        let raw = msg["message"]["content"].as_str().unwrap_or_default().to_string();
+        let content = &msg["message"]["content"];
+        let raw = content
+            .as_str()
+            .or_else(|| content.as_array()?.iter().find(|block| block["type"] == "text")?.get("text")?.as_str())
+            .unwrap_or_default()
+            .to_string();
         // A new session on a chat with messages: the handoff goes before them.
         let (handoff, body) = match raw.strip_prefix("Nekko handoff note: ").and_then(|r| r.split_once("\n\n---\n\n")) {
             Some((note, body)) => (Some(note.to_string()), body.to_string()),
@@ -249,6 +254,14 @@ pub fn fake_claude() {
                 args.windows(2).filter(|pair| pair[0] == "--add-dir").map(|pair| pair[1].as_str()).collect();
             let reply = json!({ "cwd": std::env::current_dir().unwrap(), "directories": directories }).to_string();
             out(assistant("m_shared", json!([{ "type": "text", "text": reply }])));
+            out(result(&reply, "completed"));
+        } else if matches!(text.as_str(), "clip probe" | "clip probe last") {
+            let mut input = json!({ "prompt": text });
+            if text.ends_with("last") {
+                input["image"] = json!("last");
+            }
+            let reply = call_tool("generate_video", input).to_string();
+            out(assistant("m_clip", json!([{ "type": "text", "text": reply }])));
             out(result(&reply, "completed"));
         } else if text == "picture probe" {
             // The picture tools: whether the bridge lists them, and what a call
@@ -2645,6 +2658,62 @@ async fn picture_tools_reach_claude_code_only_where_the_policy_allows_them() {
         } else {
             assert_eq!(probe["answer"]["error"], NO_BRIDGE, "nothing offered, so no bridge to call: {probe}");
         }
+    }
+    post(rig.d.port, "engine:stop", json!([]), Some(TOKEN)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn claude_code_clips_start_from_the_current_stage_photo() {
+    let rig = rig("clip-stage-photo", "guardrails", true);
+    let model = rig.data.join("models/image/QuantStack_Wan2.2-TI2V-5B-GGUF/Wan2.2-TI2V-5B-Q4_K_M.gguf");
+    std::fs::create_dir_all(model.parent().unwrap()).unwrap();
+    std::fs::write(&model, crate::engine::tiny_gguf("wan2", "Wan2.2 TI2V 5B")).unwrap();
+    let companions = rig.data.join("models/.companions/image");
+    std::fs::create_dir_all(&companions).unwrap();
+    for name in ["vae-wan2.2.safetensors", "t5xxl-umt5-xxl-q8_0.gguf"] {
+        std::fs::write(companions.join(name), "x").unwrap();
+    }
+    let sd = rig.data.join("engine/diffusion");
+    std::fs::create_dir_all(&sd).unwrap();
+    let engine = json!({ "buildId": "fake", "binPath": crate::engine::fake_sd(), "version": "fake" });
+    std::fs::write(sd.join("engine.json"), engine.to_string()).unwrap();
+    let provider = json!({ "id": "cc_key", "kind": "claude-code", "label": "Claude Agent", "baseUrl": "", "enabled": true, "claudeCode": { "authSource": "nekko-anthropic-key" } });
+    write_settings(&rig, json!({ "providers": [provider], "engineBinPath": crate::engine::fake_llama(), "engine": { "port": free_port(), "modelFolders": [] } })).await;
+    let (status, chat) =
+        post(rig.d.port, "session:setOptions", json!(["s_cc", { "chatType": "video" }]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{chat}");
+    assert_eq!(chat["chatType"], "video");
+
+    let kept = rig.data.join("agent-pictures/s_cc");
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::write(kept.join("old.png"), b"an older picture").unwrap();
+    // Large enough for the transcript to store a blob reference rather than an inline data URL.
+    for (text, pixel) in [("clip probe", "AAAA"), ("clip probe last", "BBBB")] {
+        let photo = format!("data:image/png;base64,{}", pixel.repeat(1500));
+        let mut turn = spec_on(&rig, text, text, provider.clone());
+        turn["opts"]["images"] = json!([photo]);
+        let (status, body) = post(rig.d.port, "chat:turn", json!([turn]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{body}");
+        let (_, end) = turn_record(&rig, text, "s_cc").await;
+        assert_eq!(end["aborted"], false, "{end}");
+        let reply: Value = assistant_texts(&saved(&rig))
+            .iter()
+            .rev()
+            .find_map(|text| serde_json::from_str::<Value>(text).ok())
+            .unwrap();
+        assert_eq!(reply["ok"], true, "{reply}");
+        let drawn = until("the bridge clip at the fake video engine", Duration::from_secs(60), || {
+            let kept = kept.clone();
+            async move {
+                std::fs::read_dir(kept)
+                    .ok()?
+                    .flatten()
+                    .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+                    .find(|clip| clip.starts_with(&format!("{text}|")))
+            }
+        })
+        .await;
+        assert_eq!(drawn, format!("{text}|832x480|33@16|webp|{photo}"));
     }
     post(rig.d.port, "engine:stop", json!([]), Some(TOKEN)).await;
 }

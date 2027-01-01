@@ -67,6 +67,11 @@ app.whenReady().then(async () => {
       await run(`(() => { const i = document.querySelector('.stage-length'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '5'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(300);
       await check('Length is saved in frames', `photoStage.record.imageParams.videoFrames === 81`);
       await shot('video-5s');
+      await click('[data-chat-mode-trigger]'); await click('[data-chat-mode-option="image"]');
+      await until('photoStage.record.chatType === "image"', 'Photo mode');
+      await type('A river at dawn'); await click('[data-composer-action="send"]');
+      await until('photoStage.calls.some((c) => c.turn)', 'Photo send');
+      await check('Photo omits Video length but the chat keeps it', `!('videoFrames' in photoStage.calls.find((c) => c.turn).turn.params) && photoStage.record.imageParams.videoFrames === 81`);
     }
     // A narrow pane keeps the picture in the reply; a wide one gives it a canvas.
     for (const [name, width] of [['narrow', 900], ['wide', 1400]]) {
@@ -85,7 +90,26 @@ app.whenReady().then(async () => {
       await run('photoStage.hold = 0'); await until(`!document.querySelector('[data-live-picture]')`, 'the picture'); await sleep(500);
       await check(`an edit ran on the edit model and the chat kept its own: ${name}`, `photoStage.calls.some((c) => c.turn?.params.modelId === 'klein' && c.turn.images === 1) && photoStage.record.imageParams.modelId === 'qwen' && photoStage.record.imageParams.steps === 20`);
       await press('Again'); await until(`photoStage.calls.filter((c) => c.turn).length === 2`, 'Again');
-      await check(`Again repeats the words, photo and model: ${name}`, `(() => { const [a, b] = photoStage.calls.filter((c) => c.turn).map((c) => c.turn); return b.prompt === a.prompt && b.images === 1 && b.params.modelId === 'klein' && b.params.seed === -1; })()`);
+      await check(`Again repeats the words, photo and model: ${name}`, `(() => { const [a, b] = photoStage.calls.filter((c) => c.turn).map((c) => c.turn); return a.once === true && b.once === true && b.prompt === a.prompt && b.images === 1 && b.params.modelId === 'klein' && b.params.seed === -1; })()`);
+    }
+    for (const width of [900, 1400]) {
+      for (const action of ['Edit', 'Animate']) {
+        await open({ pictures: 1 }, width, 860);
+        for (const n of [1, 2, 3, 4]) { await paste(n); await until(`document.querySelectorAll('.stage-thumb').length === ${n}`, `draft photo ${n}`); }
+        await run(`window.draftPhotos = [...document.querySelectorAll('.stage-thumb img')].map((i) => i.src)`);
+        await type('Keep these photos');
+        await press(action);
+        if (!before) await until(`document.querySelector('[data-toast="info"]')?.textContent.includes('Choose a draft photo to remove')`, 'replacement guidance');
+        await shot(`full-draft-${action.toLowerCase()}-${width}`);
+        await check(`${action} keeps the entire draft and stays in Photo at ${width}`, `photoStage.record.chatType === 'image' && document.querySelector('.composer [contenteditable]').textContent === 'Keep these photos' && JSON.stringify([...document.querySelectorAll('.stage-thumb img')].map((i) => i.src)) === JSON.stringify(window.draftPhotos)`);
+        if (!before) {
+          await click('.stage-thumb[aria-label="Photo 4"]'); await click('.stage-remove');
+          await until(`document.querySelectorAll('.stage-thumb').length === 3`, 'one photo removed');
+          await press(action);
+          await until(`document.querySelector('.stage-photo img')?.src === photoStage.pictures[0]`, 'the selected result on the stage');
+          await check(`${action} works after choosing a photo to remove at ${width}`, `photoStage.record.chatType === ${js(action === 'Edit' ? 'image' : 'video')}`);
+        }
+      }
     }
     if (!before) {
       await open({}, 900, 700); await type('A quiet valley at midday, soft light'); await film('send', 3600, () => click('[data-composer-action="send"]'));

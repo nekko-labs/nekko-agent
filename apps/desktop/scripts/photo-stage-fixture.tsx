@@ -57,7 +57,10 @@ const bridge: any = {
   stopChat: async () => { stopped = true; },
   generateImageTurn: async (o: any) => {
     calls.push({ turn: { ...o, images: o.images?.length ?? 0 } }); stopped = false;
-    Object.assign(record, { imageParams: o.params });
+    if (!o.once) {
+      const { videoFrames } = record.imageParams;
+      record.imageParams = { ...o.params, ...(videoFrames === undefined ? {} : { videoFrames }) };
+    }
     record.messages.push({ id: `u${now + record.messages.length}`, role: 'user', content: o.prompt, createdAt: Date.now(), ...(o.images ? { images: o.images } : {}) });
     const pace = (window as any).photoStage.pace ?? 60;
     say({ type: 'image_status', sessionId: chatId, stage: 'loading', label: 'Loading the image model' });
@@ -70,10 +73,10 @@ const bridge: any = {
 };
 Object.assign(window, { nekko: new Proxy(bridge, { get(t, k: string) { if (k in t) return t[k]; if (k.startsWith('on')) return () => () => {}; return () => Promise.resolve(null); } }) });
 for (const k of ['image', 'video']) localStorage.setItem(`nekko.media-intro.${k}.v1`, 'seen');
-(window as any).photoStage = { record, calls, pictures };
+(window as any).photoStage = { record, calls, pictures: [...pictures, draw('day', 800, 600), draw('dusk', 600, 800)] };
 
 import('@nekko-agent/shared').then(async ({ summarizeSession }) => {
-  const [{ createRoot }, React, { useStore }, { putCachedSession }, { ChatPane }] = await Promise.all([import('react-dom/client'), import('react'), import('../src/renderer/store'), import('../src/renderer/sessionCache'), import('../src/renderer/components/ChatPane')]);
+  const [{ createRoot }, React, { useStore }, { putCachedSession }, { ChatPane }, { Toasts }] = await Promise.all([import('react-dom/client'), import('react'), import('../src/renderer/store'), import('../src/renderer/sessionCache'), import('../src/renderer/components/ChatPane'), import('../src/renderer/components/Toasts')]);
   await import('@fontsource-variable/geist');
   await import('../src/renderer/styles.css');
   document.documentElement.dataset.theme = 'dark';
@@ -83,6 +86,6 @@ import('@nekko-agent/shared').then(async ({ summarizeSession }) => {
   const el = React.createElement;
   createRoot(document.getElementById('root')!).render(
     el('div', { className: 'panel', style: { display: 'grid', height: '100vh', background: 'var(--paper)' } },
-      el(ChatPane, { sessionId: record.id, cleanStart: scene.clean && !scene.pictures })));
+      el(ChatPane, { sessionId: record.id, cleanStart: scene.clean && !scene.pictures }), el(Toasts)));
   (window as any).photoStage.ready = true;
 });

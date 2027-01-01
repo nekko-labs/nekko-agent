@@ -1493,7 +1493,12 @@ impl Turns {
                 crate::media_tools::Folders { roots: &roots, open: self.bridge_open(&entry.session_id).await };
             // A Video chat's own model and shape drive a clip the call left open.
             let input = crate::media_tools::chat_clip_input(&session, &server.ready_video_models().await, &input);
-            let frame = match crate::media_tools::bridge_frame(&session, &input, &folders, &kept) {
+            // The turn saves its input before Claude Code starts. Unlike metadata,
+            // the full chat includes that user message and resolves its photo blobs.
+            let (store, id) = (stores.sessions.clone(), entry.session_id.clone());
+            let full = tokio::task::spawn_blocking(move || store.get(&id)).await.ok().flatten();
+            let Some(full) = full else { return Some(fail("Chat no longer exists")) };
+            let frame = match crate::media_tools::bridge_frame(&full, &input, &folders, &kept) {
                 Ok(f) => f,
                 Err(e) => return Some(fail(&e)),
             };

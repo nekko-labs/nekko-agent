@@ -927,6 +927,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const [attachInline, setAttachInline] = useState(false);
   const attachFlyTimer = useRef<number | null>(null);
   const [pendingImages, setPendingImages] = useState<string[]>(() => parkedDraft()?.images ?? []);
+  const stageDraftImages = useRef(pendingImages);
+  useLayoutEffect(() => { stageDraftImages.current = pendingImages; }, [pendingImages]);
   const [pendingVideos, setPendingVideos] = useState<string[]>(() => parkedDraft()?.videos ?? []);
   // Files pasted or picked whose bytes the model will not read (a PDF, a photo
   // for a text-only model) still show in the strip, with the reason.
@@ -2268,7 +2270,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     // Saved before the turn, which saves the whole chat when it ends.
     if (folds) await window.nekko.setSessionOptions(sessionId, { configurationsOpen: false }).catch(() => null);
     try {
-      await window.nekko.generateImageTurn({ sessionId, prompt, params: { ...params, modelId: params.modelId as string }, ...(params !== kept ? { once: true } : {}), ...(images.length ? { images, size } : {}) });
+      const { videoFrames: _videoFrames, ...photoParams } = params;
+      await window.nekko.generateImageTurn({ sessionId, prompt, params: { ...photoParams, modelId: params.modelId as string }, ...(params !== kept ? { once: true } : {}), ...(images.length ? { images, size } : {}) });
     } finally {
       // `once` keeps these out of the chat. An older engine on a connected computer saves them, so they are put back.
       if (params !== kept) {
@@ -3945,13 +3948,28 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     [artifactBasePath, knownPaths, streaming, rowsReadOnly, preview, prByUrl, sessionId, onEditResend, onCopyToComposer, onSplit, cuts, onDelete, onRestart, openImageMenu, voiceMode, partRedo],
   );
   /** Back to the stage: the picture moves from the reply (or the canvas) to the frame it is edited or animated in. */
-  const pictureToStage = (src: string, flight: ReturnType<typeof captureFlight>) => {
-    void readPhoto(src).then((photo) => {
-      // First, so the edit takes its shape and a clip starts from it.
-      setPendingImages((current) => [photo, ...current.filter((p) => p !== photo)].slice(0, MAX_EDIT_PHOTOS));
-      playFlight(flight, () => paneRef.current?.querySelector('[data-stage-frame] .stage-photo') ?? null);
-      composerRef.current?.focus();
-    }).catch((e: Error) => useStore.getState().pushToast('error', e.message));
+  const pictureToStage = async (src: string, flight: ReturnType<typeof captureFlight>, animate: boolean) => {
+    const photo = await readPhoto(src);
+    const hasRoom = (images: string[]) => images.length < MAX_EDIT_PHOTOS || images.includes(photo);
+    const admit = () => {
+      if (hasRoom(stageDraftImages.current)) return true;
+      useStore.getState().pushToast('info', tx('Choose a draft photo to remove, then try again.'));
+      return false;
+    };
+    if (!admit()) {
+      if (!configurationsOpen) setConfigurationsOpen(true);
+      return;
+    }
+    if (animate) {
+      const s = await choosePanelMode(sessionId, 'video', session ?? undefined);
+      if (!s) throw new Error('This chat could not change mode.');
+      setSession(s);
+      if (!admit()) return;
+    } else if (!configurationsOpen) setConfigurationsOpen(true);
+    // First, so the edit takes its shape and a clip starts from it. Never evict a draft photo.
+    setPendingImages((current) => hasRoom(current) ? [photo, ...current.filter((p) => p !== photo)] : current);
+    playFlight(flight, () => paneRef.current?.querySelector('[data-stage-frame] .stage-photo') ?? null);
+    composerRef.current?.focus();
   };
   const versions = useMemo(() => (imageMode ? pictureVersions(session?.messages ?? []) : []), [imageMode, session?.messages]);
   const versionById = useMemo(() => new Map(versions.map((v) => [v.id, v])), [versions]);
@@ -3960,17 +3978,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const pictureHandlers = useRef<Pick<PictureActions, 'onEdit' | 'onAnimate' | 'onAgain' | 'onSave'>>(null!);
   pictureHandlers.current = {
     onEdit: (v, from) => {
-      if (!configurationsOpen) setConfigurationsOpen(true);
-      pictureToStage(v.src, captureFlight(from));
+      void pictureToStage(v.src, captureFlight(from), false).catch((e: Error) => useStore.getState().pushToast('error', e.message));
     },
     onAnimate: (v, from) => {
       // Copied first: the canvas goes with Photo mode.
-      const flight = captureFlight(from);
-      choosePanelMode(sessionId, 'video', session ?? undefined).then((s) => {
-        if (!s) throw new Error('This chat could not change mode.');
-        setSession(s);
-        pictureToStage(v.src, flight);
-      }).catch((e: Error) => useStore.getState().pushToast('error', e.message));
+      void pictureToStage(v.src, captureFlight(from), true).catch((e: Error) => useStore.getState().pushToast('error', e.message));
     },
     onAgain: (v) => { void sendImage(v.prompt, false, undefined, v).catch((e) => turnFailed(e)); },
     onSave: (v) => { void saveImageItem({ src: v.src }); },
