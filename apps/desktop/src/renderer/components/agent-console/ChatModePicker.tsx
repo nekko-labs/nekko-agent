@@ -54,7 +54,9 @@ export function choosePanelMode(sessionId: string, type: ChatType, session?: Ses
       return window.nekko.setSessionOptions(sessionId, { chatType: type, ...start, configurationsOpen: !choice || window.innerHeight >= CONFIGURATIONS_MIN_WINDOW_HEIGHT });
     });
   }
-  return window.nekko.setSessionOptions(sessionId, { chatType: type, ...start, ...(panelModeOf(type) ? { configurationsOpen: window.innerHeight >= CONFIGURATIONS_MIN_WINDOW_HEIGHT } : {}) });
+  return stageWrite(sessionId, () => window.nekko.setSessionOptions(sessionId, {
+    chatType: type, ...start, ...(panelModeOf(type) ? { configurationsOpen: window.innerHeight >= CONFIGURATIONS_MIN_WINDOW_HEIGHT } : {}),
+  }));
 }
 
 /**

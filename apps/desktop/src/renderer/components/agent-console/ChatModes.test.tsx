@@ -63,6 +63,11 @@ describe('the Configurations panel', () => {
     expect(calls.at(-1)).toEqual({ chatType: 'image', configurationsOpen: false });
     await choosePanelMode('s', 'image', { chatType: 'video', imageParams: { modelId: 'clip', width: 1024 } } as Session);
     expect(calls.at(-1)).toMatchObject({ chatType: 'image', imageParams: { modelId: 'other', width: 1024 } });
+    await Promise.all([
+      choosePanelMode('s', 'image', { chatType: 'video', imageParams: { modelId: 'clip' } } as Session),
+      choosePanelMode('s', 'multimodal'),
+    ]);
+    expect(calls.at(-1)).toMatchObject({ chatType: 'multimodal' });
     delete (globalThis as { window?: unknown }).window;
   });
   it('says the folded summary as persona and task, or model and shape', () => {

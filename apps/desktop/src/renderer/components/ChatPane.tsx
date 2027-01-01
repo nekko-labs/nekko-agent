@@ -125,7 +125,7 @@ import { EditModelOffer } from './agent-console/EditModelOffer.js';
 import { MAX_EDIT_PHOTOS, editSize, photoFiles, photoSize, readPhoto } from './agent-console/photoEdit.js';
 import { ImageLiveTurn } from './agent-console/ImageLiveTurn.js';
 import { PictureCanvas, Pictures, type PictureActions } from './agent-console/PictureResult.js';
-import { againSize, captureFlight, clipShapeFrom, editChoice, lastPictureTime, pictureVersions, playFlight, readPictureModels, switchedParams, type PictureVersion } from './agent-console/photoStage.js';
+import { awaitStage, againSize, captureFlight, clipShapeFrom, editChoice, lastPictureTime, pictureVersions, playFlight, readPictureModels, switchedParams, type PictureVersion } from './agent-console/photoStage.js';
 import { ensureRecommendedOffload } from './agent-console/imageOffload.js';
 import type { StagePhotos } from './agent-console/ImageModeControls.js';
 import { durationText } from './engine/pictureModelText.js';
@@ -2196,6 +2196,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
   /** One image-chat turn: the prompt goes to the chat's image model, the picture comes back as the reply. */
   const [checkingImage, setCheckingImage] = useState(false);
+  const foldingPhoto = useRef<AbortController | null>(null);
   const imageInFlight = useRef(false);
   const sendImage = async (prompt: string, fromDraft: boolean, admitted?: () => void, again?: PictureVersion): Promise<boolean> => {
     if (imageInFlight.current) return false;
@@ -2283,7 +2284,17 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     admitted?.();
     playFlight(flight, () => paneRef.current?.querySelector('[data-live-picture]') ?? null);
     // Saved before the turn, which saves the whole chat when it ends.
-    if (folds) await window.nekko.setSessionOptions(sessionId, { configurationsOpen: false }).catch(() => null);
+    if (folds) {
+      const fold = new AbortController();
+      foldingPhoto.current = fold;
+      await window.nekko.setSessionOptions(sessionId, { configurationsOpen: false }).catch(() => null);
+      foldingPhoto.current = null;
+      if (fold.signal.aborted) {
+        endTurn();
+        await putBackRefused({ id: 'tmp', role: 'user', content: prompt, createdAt: Date.now(), images }, sentDraft, [], origin, new Set(session.messages.map(m => m.id)));
+        return false;
+      }
+    }
     // A clip's length stays with the chat: a picture has none.
     const { videoFrames: _length, ...picture } = params;
     try {
@@ -2492,6 +2503,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const stopReply = async () => {
     // A reply stopped by hand is not read aloud.
     voiceTalk.stop(sessionId);
+    if (foldingPhoto.current) { foldingPhoto.current.abort(); return; }
     try { await window.nekko.abortChat(sessionId); }
     catch { useStore.getState().pushToast('error', tx('Could not stop this reply. Try again.')); }
     finally { void checkEngineRun(() => paneRef.current?.dataset.sessionId === sessionId); }
@@ -2508,6 +2520,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       } catch (e) { useStore.getState().pushToast('error', String((e as Error).message ?? e)); return false; }
     }
     const input = override ?? draft;
+    if (videoMode) await awaitStage(sessionId);
     if (imageMode) return input.trim() ? sendImage(input.trim(), override === undefined, admitted) : false;
     // Run on > Fleet (#5130): a blank chat's first prompt goes to a computer that can handle it, as a new chat there, or waits in Fleet's queue.
     const onFleet = !!useFleet.getState().chosen[sessionId];
@@ -3457,8 +3470,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const mediaSupport = useMemo(
     () => modelId === AUTO_MODEL_ID
       ? { image: 'yes' as const, video: 'unknown' as const }
-      : { ...modelMediaSupport({ modelId: modelId ?? undefined, providerKind, model: activeModel }), ...(needsVisionFile && { image: 'yes' as const }) },
-    [modelId, providerKind, activeModel, needsVisionFile],
+      : { ...modelMediaSupport({ modelId: modelId ?? undefined, providerKind, model: activeModel }), ...((videoMode || needsVisionFile) && { image: 'yes' as const }) },
+    [modelId, providerKind, activeModel, needsVisionFile, videoMode],
   );
   const modelLabel = activeModel?.name ?? modelId ?? 'This model';
   const photoNotice = mediaSupportNotice('image', mediaSupport.image, modelLabel);

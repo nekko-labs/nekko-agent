@@ -181,3 +181,8 @@ export function stageWrite<T>(id: string, write: () => Promise<T>): Promise<T> {
   void tail.then(() => { if (pending.get(id) === tail) pending.delete(id); });
   return result;
 }
+
+/** A later slider choice can queue while an earlier one is saving. */
+export async function awaitStage(id: string): Promise<void> {
+  while (pending.has(id)) await pending.get(id);
+}

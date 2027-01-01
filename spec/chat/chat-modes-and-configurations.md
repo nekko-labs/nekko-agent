@@ -267,3 +267,5 @@ A repeated Photo prompt is not a receipt for a new send. Only a new message with
 Again uses a new clip’s requested dimensions before the engine rounded them. An older clip with no saved request still uses the nearest preset.
 
 A different active turn does not prevent restoring a refused Photo draft. Again uses recorded clip dimensions even with a first frame.
+
+Stop during a pending Photo fold prevents submission. Video sends wait for stage writes and pasted first frames bypass text-model vision checks. Mode changes save in selection order.

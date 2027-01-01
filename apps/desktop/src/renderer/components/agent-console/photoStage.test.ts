@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_IMAGE_CHAT_PARAMS, type ChatMessage, type ImageCompanionStatus, type LocalModel } from '@nekko-agent/shared';
-import { PHOTO_SHAPES, stageWrite, clipShapeFrom, againSize, detailOf, editChoice, lastPictureTime, nearestShape, pictureVersions, stepShare, stepsFor, switchedParams } from './photoStage.js';
+import { PHOTO_SHAPES, awaitStage, stageWrite, clipShapeFrom, againSize, detailOf, editChoice, lastPictureTime, nearestShape, pictureVersions, stepShare, stepsFor, switchedParams } from './photoStage.js';
 
 it('keeps a manually chosen shape when another chat uses a photo', () => {
   const size = { width: 800, height: 600 };
@@ -82,10 +82,11 @@ it('waits for a delayed Length save before writing the final value', async () =>
   let release!: () => void;
   const delay = new Promise<void>(resolve => { release = resolve; });
   const first = stageWrite('chat', async () => { await delay; values.push(49); });
+  const send = awaitStage('chat').then(() => values.push(100));
   const last = stageWrite('chat', async () => { values.push(81); });
   await Promise.resolve();
   expect(values).toEqual([]);
   release();
-  await Promise.all([first, last]);
-  expect(values).toEqual([49, 81]);
+  await Promise.all([first, last, send]);
+  expect(values).toEqual([49, 81, 100]);
 });
