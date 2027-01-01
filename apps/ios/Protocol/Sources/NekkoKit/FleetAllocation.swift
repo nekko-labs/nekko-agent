@@ -54,7 +54,7 @@ public final class FleetAllocationModel {
         guard case .hours(let id, _) = change else {
             // Hours still being turned would come back over a later choice of when it takes work.
             if case .when(let id, _) = change { turning.removeValue(forKey: id)?.cancel() }
-            Task { [from = computer] in await send(change, for: from) }
+            Task { [from = computer] in await send(now.request(change), for: from) }
             return
         }
         turning[id]?.cancel()
@@ -62,16 +62,16 @@ public final class FleetAllocationModel {
             try? await Task.sleep(for: settle)
             guard !Task.isCancelled else { return }
             turning[id] = nil
-            await send(change, for: from)
+            await send(now.request(change), for: from)
         }
     }
 
-    private func send(_ change: FleetAllocation.Change, for from: String?) async {
+    private func send(_ change: JSONValue, for from: String?) async {
         // Another computer was chosen before it was sent: its `here` is not the one this was for.
         guard from == store.activeId else { return await load() }
         sending += 1
         do {
-            _ = try await store.remote().call(Channels.fleetSetAllocation, [change.json])
+            _ = try await store.remote().call(Channels.fleetSetAllocation, [change])
         } catch {
             let refusal = PhoneRefusal((error as? RelayError)?.message ?? "")
             if from == store.activeId { notice = refusal?.message(computer: activeName).map(Notice.refused) ?? .notSaved }

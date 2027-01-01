@@ -12,7 +12,7 @@ final class FleetAllocationTests: XCTestCase {
     var ids = 0
 
     static let fleet: JSONValue = [
-        "preference": "Balanced",
+        "profile": "p_home", "preference": "Balanced",
         "sizes": [["size": "Quick", "state": "goes", "first": ["here"], "can": 2], ["size": "Standard", "state": "goes", "first": ["here", "box"], "can": 2],
                   ["size": "Heavy", "state": "waits", "first": [], "can": 1]],
         "computers": [["id": "here", "live": "free", "tier": "Standard", "when": "idle", "model": "small", "loaded": ["small", "large"]],
@@ -77,7 +77,7 @@ final class FleetAllocationTests: XCTestCase {
         m.change(.when("box", .off))
         XCTAssertEqual(m.allocation?.computers[1].when, .off)
         await settle()
-        XCTAssertEqual(connection.callsTo(Channels.fleetSetAllocation), [[["hosts": ["box": ["when": "off"]]]]])
+        XCTAssertEqual(connection.callsTo(Channels.fleetSetAllocation), [[["profile": "p_home", "hosts": ["box": ["when": "off"]]]]])
         XCTAssertEqual(m.allocation?.computers[1].when, .hours, "what the computer says is what stays")
         XCTAssertNil(m.notice)
     }

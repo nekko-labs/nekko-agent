@@ -29,6 +29,8 @@ export interface FleetAllocation {
 /** When a computer takes work, in one choice. */
 export type FleetWhen = 'always' | 'idle' | 'hours' | 'off';
 export interface FleetAllocationChange {
+  /** The profile whose Allocation was on screen (`FleetAllocationView.profile`): refused once another is active. */
+  profile?: string;
   preference?: FleetPreference;
   /** Only what changes. `hours: null` takes them away; `when` sets `paused`, `dedicated` and `hours` together. */
   hosts?: Record<string, Partial<Omit<FleetPart, 'hours'>> & { hours?: FleetHours | null; when?: FleetWhen }>;
@@ -36,6 +38,7 @@ export interface FleetAllocationChange {
 
 /** `fleet:allocation`: what a phone shows. */
 export interface FleetAllocationView {
+  profile: string;
   preference: FleetPreference;
   /** `first`: who the next task of this size goes to, several when they are equally good. `can`: how many take it at all. */
   sizes: { size: FleetTier; state: 'goes' | 'waits' | 'none'; first: string[]; can: number }[];

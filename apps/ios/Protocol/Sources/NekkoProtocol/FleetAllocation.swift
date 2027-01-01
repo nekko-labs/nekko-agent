@@ -58,6 +58,8 @@ public struct FleetAllocation: Equatable, Sendable {
         case nobody
     }
 
+    /// Whose Allocation this is on that computer: sent back with a change, which is refused once another profile is active there.
+    public var profile: String?
     public var preference: Preference
     public var next: [Size: Next]
     public var computers: [Computer]
@@ -72,7 +74,7 @@ public struct FleetAllocation: Equatable, Sendable {
             next[size] = first.count == 1 ? .to(first[0]) : !first.isEmpty ? .any(first.count) : (s.long("can") ?? 0) > 0 ? .waits : .nobody
         }
         return FleetAllocation(
-            preference: v.str("preference").flatMap(Preference.init(rawValue:)) ?? .balanced, next: next,
+            profile: v.str("profile"), preference: v.str("preference").flatMap(Preference.init(rawValue:)) ?? .balanced, next: next,
             computers: rows.compactMap { c in
                 guard let id = c.str("id"), !id.isEmpty else { return nil }
                 return Computer(id: id, name: c.str("name"), live: c.str("live").flatMap(Live.init(rawValue:)) ?? .unknown, model: c.str("model"),
@@ -100,6 +102,13 @@ public struct FleetAllocation: Equatable, Sendable {
             case .hours(let id, let h): host(id, ["when": "hours", "hours": h.json])
             }
         }
+    }
+
+    /// What is sent for a change made to this Allocation.
+    public func request(_ change: Change) -> JSONValue {
+        guard let profile, case .object(var o) = change.json else { return change.json }
+        o["profile"] = .string(profile)
+        return .object(o)
     }
 
     /// The change as it will read, until the computer answers with where work goes now.

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 
 sealed interface AllocationNotice {
     data object Offline : AllocationNotice
@@ -68,19 +69,19 @@ class FleetAllocationController(
             turning[c.id] = scope.launch {
                 delay(settleMs)
                 turning.remove(c.id)
-                send(c)
+                send(now.request(c))
             }
         } else {
             // Hours still being chosen would come back over a later choice of when it takes work.
             if (c is Change.Takes) turning.remove(c.id)?.cancel()
-            scope.launch { send(c) }
+            scope.launch { send(now.request(c)) }
         }
     }
 
-    private suspend fun send(c: Change) {
+    private suspend fun send(c: JsonObject) {
         sending++
         try {
-            host.caller.call(Channels.FLEET_SET_ALLOCATION, c.json())
+            host.caller.call(Channels.FLEET_SET_ALLOCATION, c)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
