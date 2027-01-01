@@ -235,7 +235,7 @@ async fn run(
     if job.preserve_last_turn {
         let prompt = messages.iter().rposition(|m| m.get("role").and_then(Value::as_str) == Some("user"));
         // The normal planner can fall back to summarizing the whole live transcript.
-        if !prompt.is_some_and(|i| plan.summarized <= i) {
+        if prompt.is_none_or(|i| plan.summarized > i) {
             return Err("Cannot compact this chat without summarizing the last request. Choose Continue or Lightweight continue instead.".into());
         }
     }
