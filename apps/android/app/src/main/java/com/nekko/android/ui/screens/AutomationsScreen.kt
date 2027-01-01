@@ -167,7 +167,7 @@ fun AutomationsScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val cache = listCache ?: remember(context) { runCatching { (context.applicationContext as com.nekko.android.NekkoApp).automationLists }.getOrNull() }
     val map = remember(repo, computerId, cache) { AutomationMapController(com.nekko.android.beyond.RepoMapHost(repo, computerId), cache, scope) }
-    val allocation = remember(map) { com.nekko.android.beyond.FleetAllocationController(com.nekko.android.beyond.RepoMapHost(repo, computerId), { repo.state.value.active?.name.orEmpty() }, scope) }
+    val allocation = repo.allocationFor(computerId)
     val online = c.conn == RelayState.ONLINE
     LaunchedEffect(allocation, online) { if (online) allocation.load() }
     // Offline too: what each computer listed last still shows.
@@ -184,7 +184,8 @@ fun AutomationsScreen(
         }
     }
     val mic = rememberMapMic(repo, computer)
-    AutomationsContent(s, prefs, computer, c.pcSettings.automationsPaused, onBack,
+    val older = c.pcSettings.known && !c.pcSettings.newAutomations
+    AutomationsContent(s, prefs, computer, c.pcSettings.automationsPaused, older, onBack,
         onSetup = { draft.update(computerId, it) },
         onRefresh = {
             scope.launch { a.load() }
@@ -196,7 +197,7 @@ fun AutomationsScreen(
         AutomationMapBody(
             map, computer, waiting, onQuestion = { run -> computerId?.let { onQuestion(it, run) } },
             onConnect = { id -> scope.launch { repo.connect(id) } }, onOpenChat = onOpenChat, mic = mic, allocation = allocation,
-            notes = if (c.pcSettings.known && !c.pcSettings.newAutomations) notes + stringResource(R.string.map_older, computer) else notes, onExamples = onExamples,
+            notes = if (older) notes + stringResource(R.string.map_older, computer) else notes, onExamples = onExamples,
         )
     }
     stepUp?.let { pending ->
@@ -213,6 +214,7 @@ private fun AutomationsContent(
     prefs: PhonePrefs,
     computer: String,
     paused: Boolean,
+    older: Boolean,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onSetup: (String) -> Unit,
@@ -221,7 +223,7 @@ private fun AutomationsContent(
 ) {
     val dismissed by prefs.flow(AutomationWelcome.dismissed).collectAsStateWithLifecycle()
     var examplesOpen by rememberSaveable { mutableStateOf(false) }
-    val eligible = AutomationWelcome.isAvailable(s)
+    val eligible = AutomationWelcome.isAvailable(s, older)
     val unavailable = s.loaded && !s.loading && !eligible
     LaunchedEffect(unavailable) { if (unavailable) examplesOpen = false }
     val pausedNote = stringResource(R.string.settings_automations_paused_on, computer).takeIf { paused }

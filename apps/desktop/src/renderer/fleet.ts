@@ -3,7 +3,8 @@ import { create } from 'zustand';
 import { isCloudRelay, type CloudStatus, type ComputerStatus, type FleetAllocation, type FleetAllocationChange } from '@nekko-agent/shared';
 import type { Form, Host, Preference, Tier } from './views/fleetRouting.js';
 import { hasAppChrome } from './chrome.js';
-import { setHasFleet, useStore } from './store.js';
+import { activeProfile } from './profiles.js';
+import { setHasFleet, useStore, viewEnabled } from './store.js';
 
 /**
  * Fleet's saved state for one profile (#5130): each computer's part in the
@@ -109,6 +110,8 @@ const persistChoices = ({ profile, preference, hosts }: FleetState) => {
   try { localStorage.setItem(keyFor(profile), JSON.stringify({ ...readSaved(profile), preference, hosts })); } catch { /* storage full: kept for this visit */ }
 };
 
+let writes: Promise<void> | undefined;
+
 /**
  * Save a change for every window and phone. One that is refused goes back to
  * what is saved. Until an app gave what it kept here (`start`), the engine has
@@ -117,11 +120,18 @@ const persistChoices = ({ profile, preference, hosts }: FleetState) => {
  */
 function share(change: FleetAllocationChange): void {
   const { preference, hosts, profile } = useFleet.getState();
-  const first = !useStore.getState().settings?.fleetAllocation;
-  window.nekko?.fleetSetAllocation?.({ ...(profile && profile !== 'default' ? { profile } : {}), ...(first ? { start: { preference, hosts } } : {}), ...change }).catch(() => {
+  const { settings } = useStore.getState();
+  const first = !settings?.fleetAllocation;
+  // `default` is only the name this window stores it under: the engine knows the profile by its own id.
+  const made = profile && profile !== 'default' ? profile : activeProfile(settings).id;
+  if (!window.nekko?.fleetSetAllocation) return;
+  const send = async () => { await window.nekko.fleetSetAllocation!({ profile: made, ...(first ? { start: { preference, hosts } } : {}), ...change }); };
+  const pending = (writes ? writes.then(send) : send()).catch(() => {
     const saved = useStore.getState().settings?.fleetAllocation;
     if (saved) useFleet.getState().follow(saved);
   });
+  writes = pending;
+  void pending.then(() => { if (writes === pending) writes = undefined; });
 }
 
 export const useFleet = create<FleetState>((set, get) => ({
@@ -222,6 +232,75 @@ export function useFleetProfile(): void {
   useEffect(() => { useFleet.getState().load(profile); }, [profile]);
 }
 
+let revision = 0;
+let stale = false;
+let disconnected = false;
+export const allocationRevision = () => revision;
+export function allocationDisconnected(): void {
+  revision++;
+  disconnected = stale = true;
+}
+
+export function removePlaced(profile: string | null, id: string): void {
+  if (useFleet.getState().profile === profile) { useFleet.getState().dequeue(id); return; }
+  if (!profile) return;
+  const saved = readSaved(profile);
+  localStorage.setItem(keyFor(profile), JSON.stringify({ ...saved, queue: saved.queue.filter(q => q.id !== id) }));
+}
+
+/** A failed read keeps the queue waiting, never routing from a stale snapshot. */
+export async function allocationReady(placement = false): Promise<boolean> {
+  while (writes) await writes;
+  if (disconnected) return false;
+  if (!stale && !placement) return true;
+  const at = revision;
+  try {
+    let current = await window.nekko.getSettings();
+    if (at !== revision) return false;
+    const settings = useStore.getState().settings;
+    if (!settings) return false;
+    if (activeProfile(settings).id !== activeProfile(current).id) {
+      // Adopt the new profile, but never continue a placement started in the old one.
+      revision++;
+      useStore.setState({ settings: current });
+      useFleet.getState().load(current.activeProfileId ?? 'default');
+      if (current.fleetAllocation) useFleet.getState().follow(current.fleetAllocation);
+      void useStore.getState().refreshSessions();
+      void useStore.getState().refreshComputers();
+      return false;
+    }
+    if (!viewEnabled('fleet', current) || useFleet.getState().profile !== (current.activeProfileId ?? 'default')) return false;
+    if (!current.fleetAllocation) {
+      // Only an explicit unsupported-channel response permits the legacy local choices.
+      const supported = await window.nekko.fleetAllocationSupported?.();
+      if (revision !== at || disconnected || settings.fleetAllocation) return false;
+      if (supported === false) {
+        stale = false;
+        return true;
+      }
+      const { profile, hosts, preference } = useFleet.getState();
+      const owner = activeProfile(current).id;
+      if (!supported || !window.nekko.fleetSetAllocation || profile !== (current.activeProfileId ?? 'default')) return false;
+      // A concurrent migration wins. Never replay a patch over it.
+      await window.nekko.fleetSetAllocation({ profile: owner, start: { hosts, preference } });
+      current = await window.nekko.getSettings();
+      if (revision !== at || disconnected || activeProfile(current).id !== owner || !current.fleetAllocation ||
+          !viewEnabled('fleet', current) || useFleet.getState().profile !== profile) return false;
+    }
+    useStore.setState({ settings: { ...settings, fleetAllocation: current.fleetAllocation } });
+    useFleet.getState().follow(current.fleetAllocation);
+    stale = false;
+  } catch { return false; }
+  return true;
+}
+
+export function allocationMissed(): void {
+  disconnected = false;
+  revision++;
+  stale = true;
+  void allocationReady();
+}
+
 /** Keep Fleet's Allocation the one the engine has, whoever changed it (mounted once, in App). */
 export function useSharedAllocation(): void {
   const profile = useStore((s) => s.settings?.activeProfileId ?? 'default');
@@ -232,7 +311,14 @@ export function useSharedAllocation(): void {
     useFleet.getState().load(profile);
     useFleet.getState().follow(shared);
   }, [known, profile, shared, on]);
+  useEffect(() => window.nekko.onEngineDisconnected?.(allocationDisconnected), []);
+  useEffect(() => window.nekko.onEngineLagged?.(allocationMissed), []);
   useEffect(() => window.nekko.onFleetAllocation?.(({ profile, allocation: fleetAllocation }) => {
-    useStore.setState((s) => (s.settings && (s.settings.activeProfileId ?? profile) === profile ? { settings: { ...s.settings, fleetAllocation } } : {}));
+    const settings = useStore.getState().settings;
+    if (!settings || activeProfile(settings).id !== profile) return;
+    revision++;
+    stale = false;
+    if (useFleet.getState().profile === (settings.activeProfileId ?? 'default')) useFleet.getState().follow(fleetAllocation);
+    useStore.setState({ settings: { ...settings, fleetAllocation } });
   }), []);
 }

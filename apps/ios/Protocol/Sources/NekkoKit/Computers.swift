@@ -191,6 +191,16 @@ public func osName(_ platform: String?) -> String {
 @MainActor
 @Observable
 public final class ComputersStore {
+    // A pending write retains the model across navigation. Do not retain the store through its model.
+    @ObservationIgnored private weak var pendingAllocation: FleetAllocationModel?
+
+    public func sharedAllocation() -> FleetAllocationModel {
+        if let pendingAllocation { return pendingAllocation }
+        let model = FleetAllocationModel(store: self)
+        pendingAllocation = model
+        return model
+    }
+
     public static let indexKey = "nekko.computers"
     public static let activeKey = "nekko.activeComputer"
     public static let deviceKey = "nekko.deviceId"
@@ -201,7 +211,13 @@ public final class ComputersStore {
     public private(set) var ready = false
     public internal(set) var computers: [Computer] = [] { didSet { fleetMemo = FleetMemo() } }
     public private(set) var activeId: String? { didSet { fleetMemo = FleetMemo() } }
-    public private(set) var conn: RelayState = .idle { didSet { fleetMemo = FleetMemo() } }
+    private(set) var linkEpoch = 0
+    public private(set) var conn: RelayState = .idle {
+        didSet {
+            if oldValue == .online && conn != .online { linkEpoch += 1 }
+            fleetMemo = FleetMemo()
+        }
+    }
     public private(set) var connDetail: String?
     public private(set) var denied: DenyReason?
     public private(set) var summaries: [SessionSummary] = [] { didSet { fleetMemo = FleetMemo() } }

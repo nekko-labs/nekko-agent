@@ -78,7 +78,7 @@ Fleet's **Allocation** tab is drawn the same way: **sizes of task** (Quick, Ever
 - Beside the map: **Who goes first** (Balanced, Favor dedicated, Favor personal). Tapping a computer puts its **Model**, **Largest task** and **Takes work** there instead. Tapping a size or a model lights what belongs to it.
 - In one column it is a list: the sizes in words, each computer opening in place, then who goes first.
 - It is the same stage (`MapStage`) and panel (`MapDetails`) as the flow map, for any later map as well.
-- **One Allocation for every window and phone** (#6197). The choices are kept by the computer running Fleet, in its profile's settings (`fleetAllocation`), not by one window. A change in one shows in the others. What an app kept before moves there once. Until the app has opened once with Fleet on and done that, phones are shown no Allocation, so none of it is lost. What an app kept only ever starts the setting; a late copy changes nothing. Every change names the profile it was made in, and is refused when another one is active on the computer by then. A phone's change is refused while Fleet is off there.
+- **One Allocation for every window and phone** (#6197). The choices are kept by the computer running Fleet, in its profile's settings (`fleetAllocation`), not by one window. A change in one shows in the others. Each caller sends changes in order. Unsent phone edits expire when the link ends. A waiting prompt stays with its original profile, including while routing is being checked. After a gap in events, a window reads the saved choices before routing again. A phone says when the active profile changed. What an app kept before moves there once. Until the app has opened once with Fleet on and done that, phones are shown no Allocation, so none of it is lost. What an app kept only ever starts the setting; a late copy changes nothing. Every change names the profile it was made in, and is refused when another one is active on the computer by then. A phone's change is refused while Fleet is off there. Where the next task goes is worked out over the same computers the desktop's Fleet sends to: every one connected to this computer, in whichever profile. On the Fleet page a phone looks every 15 seconds, also before there is an Allocation to show, so it appears when Fleet is turned on.
 - **On the phones** it is the first filter on **Fleet**, there only while the connected computer has Fleet on. It takes the place of the rows: where the next task of each size goes, in words, then each computer, opening in place to its **Model**, **Largest task** and **Takes work**, then **Who goes first**. The message box is not shown there. It is read every 15 seconds while it is looked at.
 - The computer works out where the next task goes; a phone only shows it (`fleet:allocation`). A change (`fleet:setAllocation`) holds only what was changed, shows at once and is sent once, never later. When the computer does not take it, the phone says why and shows what is saved. It needs the phone's Change switch, is in the activity log, and asks for no proof: it moves work between a person's own computers and gives nothing new to anyone. A phone is told computers' names and models, and no address, key or chat.
 
@@ -88,7 +88,7 @@ Under 720 px (a phone's browser, a narrow pane) it is one column: people and com
 
 ## In the phone apps
 
-- It is the phone's Automations screen. Above the rows it says when automations are paused on the computer, and when the computer's Nekko Agent is too old to draft or change automations from a phone. With no automations and the welcome dismissed, **Show examples** brings the welcome back. **Fleet | Automations** switches between computers as headings and kinds as headings.
+- It is the phone's Automations screen. Above the rows it says when automations are paused on the computer, and when the computer's Nekko Agent is too old to draft or change automations from a phone (such a computer never gets the welcome, also with no automations). With no automations and the welcome dismissed, **Show examples** brings the welcome back. **Fleet | Automations** switches between computers as headings and kinds as headings.
 - The apps are a rail at the right edge. Sliding along it lights each app's automations with a tick; letting go or tapping makes it a tag.
 - An automation opens in place. What the computer hides from phones reads **Kept on the computer**.
 - **Undo | Keep** (or **Not now | Turn on**) stand above the message box. Keep reads the automation again first and refuses when it changed since the draft. A press is sent once, never repeated or kept for later.
@@ -139,3 +139,21 @@ Revisiting Automations while a computer is still answering should not queue anot
 - A chat at work shows no app lines: which apps a chat used is not recorded in a form the map can read.
 - Another person's automations: they would need that person to agree to share them, which is not designed.
 - Dragging a stop to reorder it. Say it, or use Edit.
+
+A retry after a failed first connection refreshes Allocation too. If another window switched profiles, Fleet loads that profile without moving pending prompts. It removes an unused chat only if no composer draft has been saved.
+
+Before routing a prompt, Fleet reads the active profile even with a healthy connection. Local and remote chat creation reject a different active profile and leave the prompt queued.
+
+When a refused edit is followed by an empty Allocation, both phones keep its explanation on Fleet above the map.
+
+A daemon that explicitly lacks shared Allocation uses this profile’s local choices. An empty reply, disabled Fleet or a failed read never authorizes local fallback.
+
+Organization membership enables desktop Fleet independently of the experimental setting. Pending Android hours saves survive navigation but not a link change. Phone saves check the Fleet flag under the settings lock.
+
+Android keeps a single Allocation controller per active connection. Reopening joins pending edits. Changes enter the write queue on the main dispatcher in tap order.
+
+Active settings reads retry once if the store, returned profile and current profile disagree. A second mismatch leaves work queued.
+
+Bound clients read their own store. A missing initial Allocation retries the seed only, then reads the winning settings. Android carries the offline notice across reconnects to the same computer.
+
+Placement waits for the local cache to match the settings profile. On iOS a pending write keeps the Allocation model available across navigation.

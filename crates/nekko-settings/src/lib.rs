@@ -817,6 +817,16 @@ impl SettingsStore {
         Ok(out)
     }
 
+    pub fn update_phone_allocation(&self, patch: &Value) -> Result<Value, String> {
+        self.change(|me, cache, st, current| {
+            if current["experimental"]["fleet"] != true {
+                return Err("Fleet is turned off on this computer.".into());
+            }
+            let next = merge(current.as_object().unwrap_or(&Map::new()), patch)?;
+            me.commit_with(cache, st, next, Write::Changed)
+        })
+    }
+
     /// The prompt editor can reject a stale replacement after another window or sync added entries.
     pub fn update_checked(&self, patch: &Value, expected_prompts: Option<&Vec<Value>>) -> Result<Value, String> {
         self.change(|me, cache, st, current| {
@@ -1202,6 +1212,19 @@ mod chat_defaults_tests {
         let next = merge(&next, &json!({ "defaultSessionOptions": { "memory": "project", "mode": "ask" } })).unwrap();
         let next = merge(&next, &json!({ "defaultSessionOptions": { "memory": null, "mode": "yolo" } })).unwrap();
         assert_eq!(next["defaultSessionOptions"], json!({ "mode": "yolo" }));
+    }
+
+    #[test]
+    fn phone_allocation_checks_fleet_when_committing() {
+        let dir = std::env::temp_dir().join(format!("nekko-settings-fleet-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = SettingsStore::new(dir.clone());
+        store.update(&json!({"experimental":{"fleet":true}})).unwrap();
+        let patch = json!({"fleetAllocation":{"hosts":{}}});
+        store.update_phone_allocation(&patch).unwrap();
+        store.update(&json!({"experimental":{"fleet":false}})).unwrap();
+        assert!(store.update_phone_allocation(&patch).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

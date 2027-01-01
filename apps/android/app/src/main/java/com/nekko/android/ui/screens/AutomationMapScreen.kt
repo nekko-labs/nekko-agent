@@ -305,8 +305,8 @@ internal fun AutomationMapBody(
     BackHandler(enabled = s.open != null || s.tags.any || s.draft != null || s.saying != null || s.step != null) { c.out() }
     // Last, so it goes first: back leaves Allocation before anything under it.
     BackHandler(enabled = shown != null) { allocating = false }
-    // Someone starts using a computer, or a task ends: as often as the desktop looks.
-    if (shown != null && allocation != null) LifecycleResumeEffect(allocation) {
+    // On Fleet, as often as the desktop looks: someone starts using a computer, a task ends, or Fleet is turned on there.
+    if (s.page == FlowPage.FLEET && allocation != null) LifecycleResumeEffect(allocation) {
         val job = lifecycleScope.launch { while (true) { allocation.load(); delay(15_000) } }
         onPauseOrDispose { job.cancel() }
     }
@@ -323,6 +323,7 @@ internal fun AutomationMapBody(
                 SwitchRow(s.page) { c.page(it) }
                 FilterRow(s, c, filter, chip, rows = shown == null)
             }
+            if (s.page == FlowPage.FLEET && alloc?.allocation == null) AllocationWarning(alloc?.notice)
             if (shown != null && allocation != null) {
                 AllocationBody(shown, alloc?.notice, computerName, allocation::change, Modifier.weight(1f))
                 return@Column

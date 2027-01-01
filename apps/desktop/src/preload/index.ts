@@ -230,7 +230,9 @@ const api: NekkoApi = {
   computerRead: (id, channel, args = []) => inv(IpcChannels.computersCall, id, channel, args),
   computerModelServer: (id, channel, args = []) => inv(IpcChannels.computersCall, id, channel, args),
   computerModels: (id, channel, args = []) => inv(IpcChannels.computersCall, id, channel, args),
-  createSessionOn: (computerId, workspaceId) => inv(IpcChannels.computersCreateSession, computerId, workspaceId),
+  createSessionOn: (computerId, workspaceId, expectedProfile) => expectedProfile
+    ? inv(IpcChannels.computersCreateSession, computerId, workspaceId, { expectedProfile })
+    : inv(IpcChannels.computersCreateSession, computerId, workspaceId),
   connectFleetComputer: (orgId, deviceId) => inv(IpcChannels.computersConnectFleet, orgId, deviceId),
   nearbyComputers: () => inv(IpcChannels.computersNearby),
   openComputerLobby: (link) => inv(IpcChannels.computersLobbyOpen, link),
@@ -296,6 +298,11 @@ const api: NekkoApi = {
     const listener = (_: unknown, crash: EngineCrash) => cb(crash);
     bus.on(IpcEvents.engineRecovered, listener);
     return () => bus.removeListener(IpcEvents.engineRecovered, listener);
+  },
+  onEngineDisconnected: (cb) => {
+    const listener = () => cb();
+    bus.on('daemon:disconnected', listener);
+    return () => bus.removeListener('daemon:disconnected', listener);
   },
   onEngineLagged: (cb) => {
     const listener = () => cb();

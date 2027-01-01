@@ -1444,6 +1444,21 @@ pub fn holding(profiles: &crate::profiles::Profiles, id: &str) -> Arc<Computers>
     all.iter().find(|(_, c)| c.has(id)).map(|(_, c)| c.clone()).unwrap_or_else(|| all[0].1.clone())
 }
 
+/// Every profile's connected computers as rows, each with the set that reaches
+/// it: what the window lists, and so what Fleet may send work to.
+pub fn roster(profiles: &crate::profiles::Profiles) -> Vec<(Value, Arc<Computers>)> {
+    let mut rows = Vec::new();
+    for (profile, computers) in of_profiles(profiles) {
+        for mut row in computers.list().as_array().cloned().unwrap_or_default() {
+            if let (Some(p), Some(o)) = (&profile, row.as_object_mut()) {
+                o.insert("profileId".into(), json!(p));
+            }
+            rows.push((row, computers.clone()));
+        }
+    }
+    rows
+}
+
 /// Whether any profile has a connected computer: with none, no call pays for this.
 pub fn any_of(profiles: &crate::profiles::Profiles) -> bool {
     profiles.each().iter().any(|s| s.computers.any())
@@ -1459,19 +1474,14 @@ pub async fn route_profiles(
     channel: &str,
     args: &[Value],
 ) -> Result<Value, String> {
+    if channel == "computers:createSession"
+        && let Some(expected) = args.get(2).and_then(|v| v.get("expectedProfile")).and_then(Value::as_str)
+        && expected != profiles.active()
+    {
+        return Err("fleet-profile-changed".into());
+    }
     match channel {
-        "computers:list" => {
-            let mut rows = Vec::new();
-            for (profile, computers) in of_profiles(profiles) {
-                for mut row in computers.list().as_array().cloned().unwrap_or_default() {
-                    if let (Some(p), Some(o)) = (&profile, row.as_object_mut()) {
-                        o.insert("profileId".into(), json!(p));
-                    }
-                    rows.push(row);
-                }
-            }
-            Ok(Value::Array(rows))
-        }
+        "computers:list" => Ok(Value::Array(roster(profiles).into_iter().map(|(row, _)| row).collect())),
         "computers:refresh" => {
             let mut unavailable = Vec::new();
             for (_, computers) in of_profiles(profiles) {
@@ -2029,6 +2039,14 @@ mod tests {
             .map(|r| (r["id"].as_str().unwrap().to_string(), r["profileId"].as_str().unwrap().to_string()))
             .collect();
         assert_eq!(rows, [("ab12cd34".into(), "p_home".into()), ("cd56ef78".into(), "p_work".into())], "active first");
+        // Fleet's Allocation reads the same list, and asks each through the profile that holds it.
+        let asked: Vec<bool> = roster(&profiles)
+            .iter()
+            .map(|(row, c)| Arc::ptr_eq(c, &holding(&profiles, row["id"].as_str().unwrap())))
+            .collect();
+        assert_eq!(asked, [true, true]);
+        // A bound caller's is its own profile's.
+        assert_eq!(roster(&profiles.bound_to("p_work")).len(), 1);
         // A rename names the computer: it goes to the profile whose computer it is.
         route_profiles(&profiles, "computers:rename", &[json!("cd56ef78"), json!("studio")]).await.unwrap();
         assert_eq!(lock(&profiles.stores("p_work").computers.list)[0].name, "studio");

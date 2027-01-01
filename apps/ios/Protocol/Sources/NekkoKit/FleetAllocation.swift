@@ -3,7 +3,7 @@ import NekkoProtocol
 import Observation
 
 /// Fleet's Allocation on the connected computer: read while it is looked at, and changed one choice at a time. A change
-/// shows at once and is sent once, never later; when the computer does not take it, what is saved shows again.
+/// shows at once and is sent once, never later; when the computer does not take it, it is taken back, read or not.
 @MainActor
 @Observable
 public final class FleetAllocationModel {
@@ -14,11 +14,14 @@ public final class FleetAllocationModel {
     public private(set) var notice: Notice?
 
     private let store: ComputersStore
+    /// What the computer is known to have. What shows is this with the changes it has not answered yet.
+    @ObservationIgnored private var saved: FleetAllocation?
+    @ObservationIgnored private var unanswered: [(number: Int, change: FleetAllocation.Change)] = []
     /// What was read is thrown away when a change was made meanwhile: it is from before it.
     @ObservationIgnored private var changes = 0
-    @ObservationIgnored private var sending = 0
     @ObservationIgnored private var computer: String?
-    @ObservationIgnored private var turning: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var writing: Task<Void, Never>?
+    @ObservationIgnored private var turning: [String: (number: Int, task: Task<Void, Never>)] = [:]
     /// Turning a time wheel is many choices and one change.
     @ObservationIgnored private let settle: Duration
 
@@ -28,19 +31,21 @@ public final class FleetAllocationModel {
 
     public func load() async {
         if computer != store.activeId {
-            computer = store.activeId; allocation = nil; notice = nil
-            turning.values.forEach { $0.cancel() }
-            turning = [:]
+            computer = store.activeId; notice = nil
+            turning.values.forEach { $0.task.cancel() }
+            (turning, unanswered, saved) = ([:], [], nil)
+            show()
         }
-        guard store.conn == .online, sending == 0, turning.isEmpty else { return }
+        guard store.conn == .online, unanswered.isEmpty else { return }
         let (at, from) = (changes, store.activeId)
         do {
             let reply = try await store.remote().call(Channels.fleetAllocation, [])
             guard at == changes, from == store.activeId else { return }
-            allocation = FleetAllocation.from(reply)
+            saved = FleetAllocation.from(reply)
+            show()
         } catch {
             // A computer from before this refuses it. Any other failure keeps what was read last.
-            if PhoneRefusal((error as? RelayError)?.message ?? "")?.code == "channel-denied" { allocation = nil }
+            if PhoneRefusal((error as? RelayError)?.message ?? "")?.code == "channel-denied" { saved = nil; show() }
         }
     }
 
@@ -50,33 +55,60 @@ public final class FleetAllocationModel {
         guard computer == store.activeId, store.conn == .online else { notice = .offline; return }
         notice = nil
         changes += 1
-        allocation = now.applying(change)
+        let number = changes
+        // Hours still being turned would come back over a later choice of when it takes work.
+        switch change {
+        case .hours(let id, _), .when(let id, _):
+            if let before = turning.removeValue(forKey: id) { before.task.cancel(); unanswered.removeAll { $0.number == before.number } }
+        default: break
+        }
+        unanswered.append((number, change))
+        show()
+        let request = now.request(change), epoch = store.linkEpoch
         guard case .hours(let id, _) = change else {
-            // Hours still being turned would come back over a later choice of when it takes work.
-            if case .when(let id, _) = change { turning.removeValue(forKey: id)?.cancel() }
-            Task { [from = computer] in await send(now.request(change), for: from) }
+            enqueue(request, change, number, epoch: epoch, for: computer)
             return
         }
-        turning[id]?.cancel()
-        turning[id] = Task { [settle, from = computer] in
+        turning[id] = (number, Task { [settle, from = computer] in
             try? await Task.sleep(for: settle)
             guard !Task.isCancelled else { return }
             turning[id] = nil
-            await send(now.request(change), for: from)
+            enqueue(request, change, number, epoch: epoch, for: from)
+        })
+    }
+
+    private func enqueue(_ request: JSONValue, _ change: FleetAllocation.Change, _ number: Int, epoch: Int, for from: String?) {
+        writing = Task { [previous = writing] in
+            await previous?.value
+            guard unanswered.contains(where: { $0.number == number }) else { return }
+            guard store.conn == .online, store.linkEpoch == epoch else {
+                unanswered.removeAll { $0.number == number }
+                notice = .offline
+                show()
+                return
+            }
+            await send(request, change, number, for: from)
         }
     }
 
-    private func send(_ change: JSONValue, for from: String?) async {
+    private func show() {
+        allocation = unanswered.reduce(saved) { $0?.applying($1.change) }
+    }
+
+    private func send(_ request: JSONValue, _ change: FleetAllocation.Change, _ number: Int, for from: String?) async {
         // Another computer was chosen before it was sent: its `here` is not the one this was for.
         guard from == store.activeId else { return await load() }
-        sending += 1
+        var refused: Notice?
         do {
-            _ = try await store.remote().call(Channels.fleetSetAllocation, [change])
+            _ = try await store.remote().call(Channels.fleetSetAllocation, [request])
         } catch {
-            let refusal = PhoneRefusal((error as? RelayError)?.message ?? "")
-            if from == store.activeId { notice = refusal?.message(computer: activeName).map(Notice.refused) ?? .notSaved }
+            refused = PhoneRefusal((error as? RelayError)?.message ?? "")?.message(computer: activeName).map(Notice.refused) ?? .notSaved
         }
-        sending -= 1
+        if from == store.activeId, from == computer {
+            unanswered.removeAll { $0.number == number }
+            if let refused { notice = refused } else { saved = saved?.applying(change) }
+            show()
+        }
         await load()
     }
 }

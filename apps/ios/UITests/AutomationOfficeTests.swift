@@ -81,6 +81,13 @@ final class AutomationOfficeTests: XCTestCase {
         XCTAssertFalse(app.buttons["Show examples"].exists)
         XCTAssertFalse(app.staticTexts["Welcome to Automations"].exists)
         attach(app, "office-after-error")
+        app.terminate()
+        // Empty, but too old: what to do first is said instead of the welcome.
+        app = launch(["-uiTestAutomationOffice", "-uiTestAutomationOfficeReset", "-uiTestAutomationWaitingOldComputer"])
+        XCTAssertTrue(app.descendants(matching: .any)["map.older"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Welcome to Automations"].exists)
+        XCTAssertFalse(app.buttons["Show examples"].exists)
+        attach(app, "office-after-older")
     }
 
     private func launch(_ extra: [String]) -> XCUIApplication {
