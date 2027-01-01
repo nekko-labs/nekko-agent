@@ -203,8 +203,10 @@ green. macOS runners queue, so that can take an hour or more. Adding the label r
 
 Native iOS is the exception: `gate` waits for it on every PR that touches iOS, with or
 without `deploy:ios`, so no iOS change reaches main untested ([decision
-0109](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0109-every-ios-change-runs-native-ios.md)). It also runs on `main` after
-each merge that touches iOS, one run at a time; a red one comments on the PR that merged.
+0109](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0109-every-ios-change-runs-native-ios.md)). On `main` the
+must-pass tests run every four hours when iOS changed there, and everything runs at
+night; a red run opens or updates the `ios-nightly` issue and links what landed since
+the run before it.
 
 Native iOS runs in batches, not on every push: about a minute after a push, one run
 on `ci/ios-batch` takes every open, ready PR that touches iOS and merges
