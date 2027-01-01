@@ -182,7 +182,7 @@ it('shows a late engine install failure on Ready and does not save the downloade
   }
 });
 
-it('probes a server without engine status and selects its verified provider', async () => {
+it.each([false, true])('probes a server without engine status (with local pick: %s)', async (mixed) => {
   const { useStore } = await import('../../store.js');
   const config = { id: 'box', kind: 'ollama', baseUrl: 'http://localhost:11434' } as never;
   useStore.getState().providers.push(config);
@@ -197,7 +197,7 @@ it('probes a server without engine status and selects its verified provider', as
   const root = createRoot(document.createElement('div'));
   const commitRef: React.MutableRefObject<(() => Promise<void | boolean>) | null> = { current: null };
   try {
-    useModelsSetup.setState({ known: { found: [], servers: [{ id: 'box', label: 'Box', baseUrl: 'http://localhost:11434', config }] } });
+    useModelsSetup.setState({ picks: mixed ? [{ key: 'local', name: 'Local', files: ['local.gguf'], repo: 'test', quant: 'Q4' } as never] : [], known: { found: [], servers: [{ id: 'box', label: 'Box', baseUrl: 'http://localhost:11434', config }] } });
     await act(async () => root.render(<ModelsSetupStep commitRef={commitRef} />));
     expect(testProvider).toHaveBeenCalledWith('box');
     await act(async () => { await commitRef.current?.(); });

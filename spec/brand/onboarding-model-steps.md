@@ -34,3 +34,5 @@ Saved servers remain pending until their connection checks finish. Ready cannot 
 Withdrawing cloud consent during verification prevents saving it. Download errors survive Back, and new servers must appear in the provider list before Ready offers them.
 
 Cloud setup selects the named provider, with automatic model selection confined to that provider. A Claude Code API login without a plan identity is not offered as a Claude plan. Server-only setup does not wait for engine status.
+
+A starred mode resets older overrides but retains overrides supplied in the same save. Mixed setup checks selected servers even if reading engine status failed.

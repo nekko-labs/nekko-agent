@@ -233,7 +233,11 @@ pub fn merge(current: &Map<String, Value>, patch: &Value) -> Result<Map<String, 
     // Merge Mode changes under this store's write lock. Independent windows
     // send only changed fields, so an old renderer cannot erase another choice.
     if let Some(fields) = patch.get("defaultSessionOptions").and_then(Value::as_object) {
-        let mut defaults = current.get("defaultSessionOptions").and_then(Value::as_object).cloned().unwrap_or_default();
+        let mut defaults = if patch.get("defaultSavedModeId").is_some() {
+            Map::new()
+        } else {
+            current.get("defaultSessionOptions").and_then(Value::as_object).cloned().unwrap_or_default()
+        };
         for (key, value) in fields {
             if key == "effort" && value.is_null() {
                 // "Use the app default" must also override a starred mode's effort.
@@ -249,7 +253,7 @@ pub fn merge(current: &Map<String, Value>, patch: &Value) -> Result<Map<String, 
         next.insert("defaultSessionOptions".into(), Value::Object(defaults));
     }
     // An explicit new starred mode replaces the last-used bundle.
-    if patch.get("defaultSavedModeId").is_some() {
+    if patch.get("defaultSavedModeId").is_some() && !patch["defaultSessionOptions"].is_object() {
         next.shift_remove("defaultSessionOptions");
     }
     for (setting, field) in

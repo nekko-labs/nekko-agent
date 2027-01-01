@@ -401,7 +401,7 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
   const [verified, setVerified] = useState<string[]>([]);
   const picked = c ? [...c.picks.map((p) => p.key), ...c.found.map((f) => f.id), ...c.servers.map((v) => v.id)].join('|') : null;
   useEffect(() => {
-    if (picked === null || !c || (!data.status && (c.found.length || c.picks.length))) return;
+    if (picked === null || !c || (!data.status && data.found === null && (c.found.length || c.picks.length))) return;
     let live = true;
     setVerified([]);
     s.markStarted();
@@ -410,7 +410,7 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
       (id) => { if (live) setVerified((ids) => [...ids, id]); }).then(() => data.refresh());
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [picked, data.status !== null]);
+  }, [picked, data.status !== null, data.found === null && !!(c?.found.length || c?.picks.length)]);
 
   // The engine and the library change as setup runs.
   useEffect(() => {
