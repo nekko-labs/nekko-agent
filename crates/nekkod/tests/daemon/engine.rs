@@ -2236,7 +2236,10 @@ async fn the_daemon_makes_a_clip_with_a_video_model() {
     let clip = reply["images"][0].as_str().unwrap_or_else(|| panic!("no clip in the reply: {reply}"));
     let sent = clip.strip_prefix("data:image/webp;base64,").unwrap_or_else(|| panic!("not an animated WebP: {clip}"));
     assert_eq!(sent, fake_base64(format!("waves rolling in|832x480|33@16|webp|{photo}").as_bytes()));
-    assert_eq!(reply["generated"]["video"], json!({ "frames": 33, "fps": 16 }));
+    assert_eq!(
+        reply["generated"]["video"],
+        json!({ "frames": 33, "fps": 16, "requested": { "width": 1344, "height": 768 } })
+    );
     assert_eq!((reply["generated"]["width"].clone(), reply["generated"]["height"].clone()), (json!(832), json!(480)));
     // The chat keeps its own size for pictures.
     assert_eq!(saved["imageParams"]["width"], 1344);

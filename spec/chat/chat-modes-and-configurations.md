@@ -263,3 +263,5 @@ Switching from Video to Photo keeps a compatible model and replaces a clip-only 
 A Video clip without an explicit image uses only a photo from the current turn. A background wake-up does not inherit a photo from an earlier prompt.
 
 A repeated Photo prompt is not a receipt for a new send. Only a new message with matching photos counts. One-off settings are never written back by the renderer.
+
+Again uses a new clip’s requested dimensions before the engine rounded them. An older clip with no saved request still uses the nearest preset.

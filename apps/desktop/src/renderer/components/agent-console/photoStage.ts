@@ -81,6 +81,8 @@ export function clipShapeFrom(sessionId: string, photo: string, size: { width: n
 /** The size Again asks for: a picture's own, and for a clip the shape it was asked in, because the engine sets a clip's pixels itself (832×480). */
 export function againSize(meta: GeneratedImageMeta): { width: number; height: number } {
   if (!meta.video) return { width: meta.width, height: meta.height };
+  const size = meta.video.requested;
+  if (size && size.width > 0 && size.height > 0) return { width: size.width, height: size.height };
   const [width, height] = nearestShape(PHOTO_SHAPES, meta).size.split('x').map(Number);
   return { width, height };
 }

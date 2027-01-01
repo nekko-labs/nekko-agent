@@ -184,8 +184,13 @@ impl ImageTurns {
         let (reply, ending) = match generated {
             Some(Ok(result)) if !stopped => {
                 let make = if video { v::video_reply } else { v::image_reply };
-                let reply =
+                let mut reply =
                     make(&result, &params, &started.seed, clock.elapsed().as_millis() as u64, nekko_js::now_ms());
+                if video {
+                    reply["generated"]["video"]["requested"] = json!({
+                        "width": started.request["width"], "height": started.request["height"]
+                    });
+                }
                 let id = reply["id"].clone();
                 (reply, json!({ "type": "done", "sessionId": session_id, "messageId": id }))
             }

@@ -65,6 +65,8 @@ describe('the photo stage', () => {
 
   it('asks for a clip again in a size the engine takes, and a picture at its own', () => {
     const meta = { modelId: 'm', steps: 1, cfgScale: 1, seed: 1, ms: 1 };
+    const requested = { width: 1024, height: 512 };
+    expect(againSize({ ...meta, width: 896, height: 448, video: { frames: 33, fps: 16, requested } })).toEqual(requested);
     expect(againSize({ ...meta, width: 832, height: 480, video: { frames: 33, fps: 16 } })).toEqual({ width: 1024, height: 576 });
     expect(againSize({ ...meta, width: 896, height: 1152 })).toEqual({ width: 896, height: 1152 });
   });
