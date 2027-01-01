@@ -136,6 +136,14 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
     tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())
 }
 
+pub async fn phone_allocation(s: &Arc<Settings>, patch: Value) -> Result<(), String> {
+    let store = s.store.clone();
+    let p = patch.clone();
+    let next = blocking(move || store.update_phone_allocation(&p)).await??;
+    s.changed(&next, &patch);
+    Ok(())
+}
+
 pub async fn route(s: &Arc<Settings>, channel: &str, args: &[Value]) -> Result<Value, String> {
     let store = s.store.clone();
     let patch = args.first().cloned().unwrap_or(Value::Null);
@@ -244,6 +252,18 @@ pub async fn serve(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     }
     .and_then(|o| o.get("profileId"))
     .filter(|id| !id.is_null());
+    if named.is_none() && !ctx.profiles.is_bound() && channel == "settings:get" {
+        // The registry is replicated into each store. Never label an old store's Allocation with a new id.
+        for _ in 0..2 {
+            let id = ctx.profiles.active();
+            let settings = ctx.profiles.stores(&id).settings.clone();
+            let snapshot = route(&settings, channel, args).await?;
+            if same_profile(&snapshot, &id, &ctx.profiles.active()) {
+                return Ok(snapshot);
+            }
+        }
+        return Err("settings:get: active profile changed, try again".into());
+    }
     let settings = match named {
         None => active(ctx),
         Some(Value::String(id)) if ctx.profiles.ids().contains(id) => ctx.profiles.stores(id).settings.clone(),
@@ -266,6 +286,10 @@ pub async fn serve(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         return route(&settings, "settings:update", &[Value::Object(kept)]).await;
     }
     route(&settings, channel, args).await
+}
+
+fn same_profile(snapshot: &Value, store: &str, active: &str) -> bool {
+    store == active && snapshot["activeProfileId"].as_str().is_none_or(|id| id == store)
 }
 
 /// The settings keys only the `profiles:*` channels write.
@@ -347,6 +371,14 @@ pub async fn update(ctx: &Ctx, patch: Value) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reject_mixed_profile_reads() {
+        let snapshot = serde_json::json!({"activeProfileId":"work"});
+        assert!(!super::same_profile(&snapshot, "home", "work"));
+        assert!(!super::same_profile(&snapshot, "home", "home"));
+        assert!(super::same_profile(&snapshot, "work", "work"));
+    }
+
     use super::*;
 
     #[test]

@@ -41,7 +41,7 @@
     <string name="chats_notify_preview_desc">Preview: an approval with Deny, and a finished reply.</string>
     <string name="chats_notify_needs_approval">Needs your approval</string>
     <string name="chats_notify_reply_ready">Reply ready</string>
-    <string name="chats_notify_preview_text">%1$s · Open Nekko to see it.</string>
+    <string name="chats_notify_preview_text">%1$s · Open Nekko to see it</string>
     <string name="chats_notify_footer">Notifications say only what happened, never what your chats say. You can change them in Settings.</string>
     <string name="chats_notify_now">Nekko Agent · now</string>
     <string name="chats_deny">Deny</string>

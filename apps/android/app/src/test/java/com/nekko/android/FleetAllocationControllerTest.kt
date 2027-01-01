@@ -33,11 +33,14 @@ class FleetAllocationControllerTest {
     private fun json(s: String): JsonElement = Json.parseToJsonElement(s)
 
     private inner class Host : MapHost {
+        override var linkEpoch = 0L
         var online = true
         var refuse: String? = null
+        var dropped = false
         override val activeId = "here"
         override fun online() = online
         override val caller = FakeCaller { c ->
+            if (dropped) throw RelayException("The connection dropped.")
             refuse?.takeIf { c.channel == Channels.FLEET_SET_ALLOCATION || it == "channel-denied" }?.let { throw RelayException("no", PhoneRefusal(it, c.channel)) }
             if (c.channel == Channels.FLEET_SET_ALLOCATION) json("""{"saved":true}""")
             else json("""{"profile":"p_home","preference":"Balanced","sizes":[],"computers":[{"id":"box","name":"GPU tower","live":"hours","tier":"Heavy","when":"hours","hours":{"days":[1],"from":"22:30","to":"06:00"}}]}""")
@@ -65,6 +68,48 @@ class FleetAllocationControllerTest {
         assertNull(c.state.value.notice)
     }
 
+    @Test fun pendingWritesExpireAcrossReconnect() = runTest(UnconfinedTestDispatcher()) {
+        val h = Host()
+        val c = opened(h)
+        val answer = h.caller.handler
+        h.caller.handler = { call -> kotlinx.coroutines.delay(100); answer(call) }
+        c.change(Change.Takes("box", When.ALWAYS))
+        c.change(Change.Takes("box", When.OFF))
+        h.linkEpoch++
+        advanceTimeBy(200)
+        assertEquals(1, h.sent().size)
+        assertEquals(AllocationNotice.Offline, c.state.value.notice)
+    }
+
+    @Test fun reopeningBeforeHoursSettleKeepsTheLastChoice() = runTest(UnconfinedTestDispatcher()) {
+        val h = Host()
+        val session = com.nekko.android.beyond.AllocationSession()
+        val original = opened(h)
+        session.forLink("mac", 1) { original }.change(Change.InHours("box", Hours(setOf(1), 60, 0)))
+        advanceTimeBy(100)
+        val reopened = session.forLink("mac", 1) { error("lost the pending edit") }
+        reopened.change(Change.Takes("box", When.OFF))
+        advanceTimeBy(1_000)
+        assertEquals(listOf(json("""{"profile":"p_home","hosts":{"box":{"when":"off"}}}""")), h.sent())
+        reopened.change(Change.InHours("box", Hours(setOf(1), 60, 0)))
+        val next = opened(h)
+        assertTrue(session.forLink("mac", 2) { next } === next)
+        assertEquals(AllocationNotice.Offline, next.state.value.notice)
+    }
+
+    @Test fun rapidChangesWaitForThePreviousWrite() = runTest(UnconfinedTestDispatcher()) {
+        val h = Host()
+        val c = opened(h)
+        val answer = h.caller.handler
+        h.caller.handler = { call -> kotlinx.coroutines.delay(100); answer(call) }
+        c.change(Change.Takes("box", When.ALWAYS))
+        c.change(Change.Takes("box", When.OFF))
+        assertEquals(1, h.sent().size)
+        advanceTimeBy(101)
+        assertEquals(2, h.sent().size)
+        assertEquals(json("""{"profile":"p_home","hosts":{"box":{"when":"off"}}}"""), h.sent().last())
+    }
+
     @Test fun `choosing days is one change`() = runTest(UnconfinedTestDispatcher()) {
         val h = Host()
         val c = opened(h)
@@ -90,6 +135,19 @@ class FleetAllocationControllerTest {
         c.change(Change.Prefer(Preference.PERSONAL))
         assertEquals(Preference.BALANCED, c.state.value.allocation!!.preference)
         assertTrue(c.state.value.notice is AllocationNotice.Refused)
+    }
+
+    @Test fun `a change that was not saved is taken back even when nothing can be read`() = runTest(UnconfinedTestDispatcher()) {
+        val h = Host()
+        val c = opened(h)
+        h.dropped = true
+        c.change(Change.InHours("box", Hours(setOf(1, 2), 60, 0)))
+        c.change(Change.Prefer(Preference.PERSONAL))
+        assertEquals(Preference.BALANCED, c.state.value.allocation!!.preference)
+        assertEquals("one still being chosen stays", setOf(1, 2), c.state.value.allocation!!.computers[0].hours!!.days)
+        advanceTimeBy(1_000)
+        assertEquals(setOf(1), c.state.value.allocation!!.computers[0].hours!!.days)
+        assertEquals(AllocationNotice.NotSaved, c.state.value.notice)
     }
 
     @Test fun `offline sends nothing and an older computer has none`() = runTest(UnconfinedTestDispatcher()) {

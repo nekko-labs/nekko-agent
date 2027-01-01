@@ -43,16 +43,16 @@ app.whenReady().then(async () => {
     await sleep(1500);
     const style = await run(`!!document.getElementById('settings-style')`);
     if (style) {
-      await run(`document.getElementById('settings-style').scrollIntoView({ block: 'start' })`);
+      await run(`window.dispatchEvent(new CustomEvent('nekko:settings-page', { detail: 'fonts' })); document.getElementById('settings-style').scrollIntoView({ block: 'start' })`);
       await sleep(800);
       await capture('settings-style');
-      check('custom font is listed', await run(`[...document.querySelectorAll('#style-font-sans option')].some((o) => o.value === 'MyHandFont')`));
+      check('custom font is listed', await run(`!!document.querySelector('.font-choices [data-font="MyHandFont"]')`));
       await run(`window.nekko.updateSettings({ fontSans: 'MyHandFont', textScale: 110 }).then((s) => { layoutFixture.store.setState({ settings: { ...s } }); layoutFixture.store.getState().applyTheme(); })`);
       await sleep(800);
       report.measures.after = await run(`({ ff: getComputedStyle(document.body).fontFamily, ok: document.fonts.check('16px MyHandFont'), faces: [...document.fonts].map((f) => f.family + ':' + f.status).filter((f) => !f.includes('Variable')) })`);
       check('custom font applies to the app', await run(`getComputedStyle(document.body).fontFamily.replaceAll('"', '').startsWith('MyHandFont,') && document.fonts.check('16px MyHandFont')`));
       check('text size applies', await run(`document.documentElement.style.zoom === '110%'`));
-      await run(`document.getElementById('settings-style').scrollIntoView({ block: 'start' })`);
+      await run(`window.dispatchEvent(new CustomEvent('nekko:settings-page', { detail: 'fonts' })); document.getElementById('settings-style').scrollIntoView({ block: 'start' })`);
       await capture('settings-style-custom');
     } else {
       await capture('settings-top');

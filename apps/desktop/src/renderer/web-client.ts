@@ -77,6 +77,7 @@ function makeWebClient(): NekkoApi {
   const backgroundCbs = new Set<(state: import('@nekko-agent/shared').BackgroundState) => void>();
   const simulatorsCbs = new Set<(e: import('@nekko-agent/shared').SimulatorsUpdated) => void>();
   const replayCbs = new Set<(r: AgentReplay) => void>();
+  const disconnected = new Set<() => void>();
   const lagCbs = new Set<() => void>();
   // Narrowing the agent event stream: only over the server's own socket to nekkod.
   let subscribe: (ids: string[] | null) => void = () => {};
@@ -371,6 +372,7 @@ function makeWebClient(): NekkoApi {
       if (token()) params.set('token', token());
       const q = params.toString() ? `?${params}` : '';
       const socket = new WebSocket(`${proto}://${location.host}/api/events${q}`);
+      if (ws) socket.onopen = () => lagCbs.forEach((cb) => cb());
       ws = socket;
       socket.onmessage = (ev) => {
         try {
@@ -382,7 +384,7 @@ function makeWebClient(): NekkoApi {
           /* ignore malformed frames */
         }
       };
-      socket.onclose = () => setTimeout(connect, 1000); // auto-reconnect
+      socket.onclose = () => { disconnected.forEach((cb) => cb()); setTimeout(connect, 1000); }; // auto-reconnect
     };
     connect();
     subscribe = (ids) => {
@@ -631,6 +633,10 @@ function makeWebClient(): NekkoApi {
     onAgentReplay: (cb) => {
       replayCbs.add(cb);
       return () => replayCbs.delete(cb);
+    },
+    onEngineDisconnected: (cb) => {
+      disconnected.add(cb);
+      return () => { disconnected.delete(cb); };
     },
     onEngineLagged: (cb) => {
       lagCbs.add(cb);

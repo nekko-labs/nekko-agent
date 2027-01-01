@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { AUTO_ARCHIVE_CHOICES, autoArchiveDays, telemetryChoice, type AppSettings } from '@nekko-agent/shared';
+import { densityOf } from './density.js';
 import { languageChoices, languagePatch, supportedLanguage, translate } from './i18n.js';
 import { railItemVisible } from './nav-order.js';
 import { textScaleOf, useStore } from './store.js';
@@ -56,7 +57,7 @@ export interface SettingEntry {
   id: string;
   label: string;
   /** The Settings group (`settings-<group>` on the page) it lives in. */
-  group: 'support' | 'general' | 'customize' | 'agents' | 'safety' | 'git' | 'system' | 'developer';
+  group: 'support' | 'general' | 'notifications' | 'customize' | 'agents' | 'safety' | 'git' | 'system' | 'developer';
   /** Extra words people search for that the label does not say. */
   keywords?: string;
   control: SettingControl;
@@ -87,7 +88,9 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: 'reduce-motion', label: 'Reduce motion', group: 'customize', keywords: 'accessibility animation animations motion still calm vestibular', control: { kind: 'select', options: [{ value: 'system', label: 'Match system' }, { value: 'always', label: 'Always' }], get: (s) => (s.reduceMotion === 'always' ? 'always' : 'system'), set: (v) => ({ reduceMotion: v === 'always' ? 'always' : 'system' }) } },
   { id: 'agent-activity-animation', label: 'Agent activity animation', group: 'customize', keywords: 'animations accessibility motion reduce nekko moving panel', control: toggle((s) => s.agentActivityAnimation !== false, (v) => ({ agentActivityAnimation: v })) },
   { id: 'mascot', label: 'Show Nekko mascot', group: 'customize', keywords: 'fun cat', control: toggle((s) => s.mascotEnabled === true, (v) => ({ mascotEnabled: v })) },
-  { id: 'desktop-notifications', label: 'Desktop notifications', group: 'general', keywords: 'alerts system', control: toggle((s) => s.desktopNotifications !== false, (v) => ({ desktopNotifications: v })) },
+  { id: 'desktop-notifications', label: 'Desktop notifications', group: 'notifications', keywords: 'alerts system', control: toggle((s) => s.desktopNotifications !== false, (v) => ({ desktopNotifications: v })) },
+  { id: 'notify-when-needed', label: 'Notify only when I’m needed', group: 'notifications', keywords: 'alerts quiet finished replies fewer', control: toggle((s) => s.notifyWhenNeeded === true, (v) => ({ notifyWhenNeeded: v })) },
+  { id: 'density', label: 'Density', group: 'customize', keywords: 'compact comfortable spacing tight rows chats', control: { kind: 'select', options: [{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }], get: densityOf, set: (v) => ({ density: v === 'compact' ? 'compact' : 'comfortable' }) } },
   { id: 'plan-display', label: 'Plan display', group: 'customize', keywords: 'composer hidden restore full balanced rows completed timeline dots', control: { kind: 'select', options: PLAN_DISPLAYS, get: s => s.planDisplay ?? 'balanced', set: v => ({ planDisplay: v as PlanDisplay }) } },
   { id: 'text-size', label: 'Text size', group: 'customize', keywords: 'font scale zoom accessibility bigger larger smaller preview', control: { kind: 'select', options: TEXT_SCALES.map((n) => ({ value: String(n), label: `${n}%` })), get: (s) => String(textScaleOf(s.textScale)), set: (v) => ({ textScale: Number(v) }) } },
   { id: 'internet-recovery', label: 'Automatically resume after internet restoration', group: 'agents', keywords: 'offline reconnect retry', control: toggle((s) => s.autoResumeOnInternetRestore === true, (v) => ({ autoResumeOnInternetRestore: v })) },
@@ -113,8 +116,9 @@ export const SETTINGS_PAGES: Array<{ group: string; label: string; keywords: str
   { group: 'hosting', label: 'Nekko Cloud or your own server', keywords: 'nekko cloud self host self-host own server relay switch' },
   { group: 'storage', label: 'Storage', keywords: 'disk space cleanup caches chat history size nekko cloud storage' },
   { group: 'data', label: 'Privacy and data', keywords: 'account download export email preferences signed-in devices close delete account' },
-  { group: 'general', label: 'General', keywords: 'voice dictation voice downloads kokoro ffmpeg mp3 notifications chat history chats archive complete idle delete confirm desktop behavior close window tray low memory language tips setup wizard' },
-  { group: 'customize', label: 'Look and layout', keywords: 'appearance look layout message box composer panel card terminal dock bottom ide your look export style plugin sync follow other computers this computer only customize view theme agents wall fun style fonts text size accessibility bigger larger smaller sidebar motion animation animations reduce what shows show hide pieces controls simple detailed working steps smart tool calls fold reasoning hide show developer screens desktops monitors new agents placement balanced main screen' },
+  { group: 'general', label: 'General', keywords: 'voice dictation voice downloads kokoro ffmpeg mp3 chat history chats archive complete idle delete confirm desktop behavior close window tray low memory language tips setup wizard' },
+  { group: 'notifications', label: 'Notifications', keywords: 'alerts desktop toast billing notify finished needed approval question' },
+  { group: 'customize', label: 'Look and layout', keywords: 'appearance density compact comfortable tone cat look layout message box composer panel card terminal dock bottom ide your look export style plugin sync follow other computers this computer only customize view theme agents wall fun style fonts text size accessibility bigger larger smaller sidebar motion animation animations reduce what shows show hide pieces controls simple detailed working steps smart tool calls fold reasoning hide show developer screens desktops monitors new agents placement balanced main screen' },
   { group: 'agents', label: 'Agents', keywords: 'system prompt wrapper customization prompt size profiles hooks spec-driven development orchestration delegation routes automations' },
   { group: 'safety', label: 'Safety', keywords: 'chat modes default mode no restrictions yolo ask security step-up sandbox guardrails permissions browser web tasks sign out signed in sites downloads never use' },
   { group: 'connectors', label: 'Connectors and tools', keywords: 'mcp servers terminal shell agent server cli accounts connect sign in disconnect github gitlab google gmail drive calendar microsoft outlook slack discord linear jira trello notion token key privacy' },

@@ -335,7 +335,10 @@ final class AppModel {
         // Out of sight only: in the app, the Automations list shows it.
         store.onAutomationWaiting = { [weak self] computerId in
             guard let self, !self.foreground, self.prefs.wants(.needsYou) else { return }
-            Task { await self.notifier.postWaiting(self.store.waitingAutomations(on: computerId), computerId: computerId) }
+            Task {
+                let runs = await self.store.waitingAutomations(on: computerId)
+                self.notifier.postWaiting(runs, computerId: computerId, needsYouId: self.store.needsYouNotificationId(computerId))
+            }
         }
         notifier.onOpenComputer = { [weak self] id in
             guard let self else { return }
@@ -790,7 +793,6 @@ final class AppModel {
     }
 
     private func onEvent(_ e: AgentEvent, computerId: String) {
-        let chat = store.chats(on: computerId).first { $0.id == e.sessionId }
         let computer = store.computers.first { $0.id == computerId }
         // Every computer's runs: the card counts the whole chat list.
         activities.onEvent(e)
@@ -803,7 +805,8 @@ final class AppModel {
             break
         }
         // Only currently listed chats and enabled kinds. Attention also reaches an unrelated foreground chat.
-        guard let kind = PushKind.of(e), (!foreground || kind == .needsYou), prefs.wants(kind), let chat else { return }
+        guard let kind = PushKind.of(e), (!foreground || kind == .needsYou), prefs.wants(kind),
+              let chat = store.chatForNotification(e.sessionId, kind: kind, on: computerId) else { return }
         notifier.post(e, chatTitle: chat.title.isEmpty ? "Chat" : chat.title, computer: computer?.name ?? "Your computer",
                       hideContent: prefs.appLock, computerId: computerId, finishedId: store.finishedNotificationId(computerId),
                       needsYouId: store.needsYouNotificationId(computerId))

@@ -135,6 +135,14 @@ extension ComputersStore {
         }
     }
 
+    /// Finish alerts are for top-level chats. A sub-agent can still ask for an answer itself.
+    public func chatForNotification(_ chatId: String, kind: PushKind, on computerId: String) -> SessionSummary? {
+        if let chat = chats(on: computerId).first(where: { $0.id == chatId }) { return chat }
+        guard kind == .needsYou else { return nil }
+        let children = computerId == activeId ? subagents : peers[computerId]?.subagents ?? [:]
+        return children.values.joined().first { $0.id == chatId }
+    }
+
     /// The sub-agents from the same computer as the parent, oldest first.
     public func subagents(of chatId: String) -> [SessionSummary] {
         guard var owner = computerId(ofChat: chatId) else { return [] }

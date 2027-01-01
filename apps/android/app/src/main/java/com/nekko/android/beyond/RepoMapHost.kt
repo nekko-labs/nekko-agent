@@ -21,6 +21,7 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 class RepoMapHost(private val repo: ComputersRepository, private val computerId: String?) : MapHost {
     override val activeId: String? get() = computerId
+    override val linkEpoch: Long get() = repo.linkEpoch
     override fun online(): Boolean = repo.state.value.let { it.activeId == computerId && it.conn == RelayState.ONLINE }
     override val caller: Caller = repo.chatCaller(computerId)
     override fun computers(): List<MapComputer> = repo.state.value.computers.map { MapComputer(it.id, it.name, it.icon) }

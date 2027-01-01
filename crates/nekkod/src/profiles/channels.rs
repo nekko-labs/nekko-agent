@@ -60,6 +60,7 @@ pub const COPIES: &[(&str, &[&str])] = &[
             "fontSans",
             "fontMono",
             "textScale",
+            "density",
             "planDisplay",
             "mascotEnabled",
             "backgroundAnimation",

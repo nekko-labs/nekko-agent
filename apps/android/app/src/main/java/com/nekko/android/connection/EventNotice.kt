@@ -59,7 +59,7 @@ data class EventNotice(
             }
             val chat = chatTitle?.trim()?.takeIf { it.isNotEmpty() }?.take(80)
             val text = when {
-                hideContent -> "Open Nekko to see it."
+                hideContent -> "Open Nekko to see it"
                 chat != null -> "$chat · $computer"
                 else -> "A chat on $computer"
             }

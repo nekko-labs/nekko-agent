@@ -1296,6 +1296,8 @@ export const useStore = create<UiState>((set, get) => ({
     const fromSnapshot = !!snapshot && (!settings || snapshot.presetId === picked);
     const resolved = fromSnapshot ? undefined : resolveThemeAppearance(settings, prefersDark);
     const look: ThemeLook = resolved ? lookOf(resolved) : snapshot!;
+    // The person's own density beats the theme's; unset follows it.
+    if (settings?.density) look.shape.density = settings.density;
     if (gone) clearThemeSnapshot(storage);
     else if (settings && !awaitingPlugins) writeThemeSnapshot(look, storage);
 

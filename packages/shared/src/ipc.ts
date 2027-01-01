@@ -1391,6 +1391,7 @@ export interface NekkoApi {
   /** CPU load + RAM use for the monitor surfaces (null if unavailable). */
   fleetActivity?(): Promise<unknown>;
   /** Lay a change over Fleet's Allocation (`fleet:setAllocation`). */
+  fleetAllocationSupported?(): Promise<boolean>;
   fleetSetAllocation?(change: import('./fleet-allocation.js').FleetAllocationChange): Promise<import('./fleet-allocation.js').FleetAllocation>;
   onFleetAllocation?(cb: (now: import('./fleet-allocation.js').FleetAllocationEvent) => void): () => void;
   getSystemStats(): Promise<import('./monitor.js').SystemStats | null>;
@@ -1425,7 +1426,7 @@ export interface NekkoApi {
   sandboxStatus(sessionId: string): Promise<import('./chat.js').SandboxStatus>;
   sandboxDiff(sessionId: string): Promise<import('./chat.js').SandboxDiff>;
   applySandboxDiff(sessionId: string, identity: string, diffId: string, paths: string[]): Promise<never>;
-  createSession(workspaceId?: string): Promise<Session>;
+  createSession(workspaceId?: string, expectedProfile?: string): Promise<Session>;
   /**
    * A chat. Its pictures are data URLs, unless `pictures: 'refs'` leaves each
    * one the `nekko-blob:<name>` reference the chat file holds (a long agent
@@ -2203,7 +2204,7 @@ export interface NekkoApi {
    */
   computerModels(id: string, channel: ComputerModelsChannel, args?: unknown[]): Promise<unknown>;
   /** A new chat on that computer, in one of its folders. */
-  createSessionOn(computerId: string, workspaceId?: string): Promise<Session>;
+  createSessionOn(computerId: string, workspaceId?: string, expectedProfile?: string): Promise<Session>;
   /**
    * Connect to one of your own computers from an organization's list, with no
    * pairing (decision 0102). Answers its row in the Computers list; rejects
@@ -2370,6 +2371,7 @@ export interface NekkoApi {
   /** A running turn's events so far, for a chat just added to `subscribeAgentEvents`. */
   onAgentReplay?(cb: (r: AgentReplay) => void): () => void;
   /** The engine dropped events this window had not read yet (`ENGINE_LAGGED`). */
+  onEngineDisconnected?(cb: () => void): () => void;
   onEngineLagged?(cb: () => void): () => void;
   /** Desktop only: the engine exited on its own and is back (main/engine-process.ts `onRecovered`). */
   onEngineRecovered?(cb: (crash: EngineCrash) => void): () => void;

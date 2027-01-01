@@ -39,7 +39,13 @@ app.whenReady().then(async () => {
     await open('setup'); await shot('6-setting-up');
     assert(await run("document.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow')") === '45'); report.checks.push('real progress');
     await run(`${button('Keep going')}.click(); true`); await wait("!!document.querySelector('[data-models-step=ready]')"); await shot('7-ready');
-    assert(await run("!!document.querySelector('[data-start-on]')")); report.checks.push('start-on choice with both kinds');
+    assert(await run("!!document.querySelector('[data-sign-in-later]')")); report.checks.push('ticked accounts not signed in yet are not promised');
+    await open('failed'); await wait("!!document.querySelector('[data-status=failed]')"); await shot('8-setting-up-failed');
+    await run(`${button('Next')}.click(); true`); await wait("!!document.querySelector('[data-models-step=ready]')"); await shot('9-ready-failed');
+    assert(process.env.NEKKO_TEST_BEFORE || await run("!!document.querySelector('[data-setup-failed]') && !document.body.textContent.includes('still downloading')")); report.checks.push('a failed download is not still downloading');
+    await open('failed-cloud'); await wait("!!document.querySelector('[data-status=failed]')");
+    await run(`${button('Next')}.click(); true`); await wait("!!document.querySelector('[data-models-step=ready]')"); await shot('10-ready-failed-cloud');
+    assert(process.env.NEKKO_TEST_BEFORE || await run("document.querySelector('[data-start-on-option=cloud]')?.getAttribute('aria-pressed') !== 'true' && !!document.querySelector('[data-start-on-option=cloud]')")); report.checks.push('asks before new chats move to the cloud');
     report.success = report.errors.length === 0;
   } catch (e) { report.errors.push(String(e.stack || e)); report.success = false; }
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));

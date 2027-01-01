@@ -2,7 +2,7 @@
 <!-- Answering a waiting automation (#5806). -->
 <resources>
     <string name="automation_notice_title">有自动化需要你同意</string>
-    <string name="automation_notice_text">打开 Nekko Agent 查看它在问什么。</string>
+    <string name="automation_notice_text">打开 Nekko Agent 查看它在问什么</string>
     <string name="automation_unnamed">一个自动化</string>
     <string name="automation_see_question">查看它在问什么</string>
     <string name="automation_waiting_for_you">正在等你</string>

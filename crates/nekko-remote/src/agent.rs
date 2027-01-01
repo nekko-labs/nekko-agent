@@ -625,7 +625,9 @@ impl AgentCore {
         for (id, hash, at) in asked {
             let new = self.asking.insert(id.clone(), hash.clone()) != Some(hash);
             if new && now - at < FRESH_QUESTION_S * 1000.0 {
-                out.push(notify_frame("needs-you", Some(&run_key(&id)), None, Some("question")));
+                let mut notify = notify_frame("needs-you", Some(&run_key(&id)), None, Some("question"));
+                notify["automation"] = json!(true);
+                out.push(notify);
             }
         }
         if !out.is_empty() {
@@ -1082,6 +1084,9 @@ mod tests {
             out.iter()
                 .map(|f| serde_json::from_str::<Value>(f).unwrap())
                 .map(|f| {
+                    if f["type"] == "notify" {
+                        assert_eq!(f["automation"], true, "the relay must keep this wait outside chat snapshots");
+                    }
                     format!("{} {}", f["type"].as_str().unwrap(), f["tag"].as_str().unwrap_or("")).trim().to_string()
                 })
                 .collect()

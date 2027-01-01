@@ -193,9 +193,9 @@
     <string name="chat_unload_failed">无法卸载。</string>
     <string name="chat_notice_deny">拒绝</string>
     <string name="chat_notice_runner_title">CI 运行器提醒</string>
-    <string name="chat_notice_runner_text">你组织中的一台 Mac 需要查看。</string>
+    <string name="chat_notice_runner_text">你组织中的一台 Mac 需要查看</string>
     <string name="chat_notice_test_title">来自 Nekko Agent 的测试</string>
-    <string name="chat_notice_test_text">来自 %1$s 的通知将显示为这样。</string>
+    <string name="chat_notice_test_text">来自 %1$s 的通知将显示为这样</string>
     <string name="chat_notice_staying_connected">保持连接中</string>
     <string name="chat_notice_reply_ready">回复已就绪</string>
     <string name="chat_notice_reply_failed">回复失败</string>
@@ -205,7 +205,7 @@
     <string name="chat_notice_ended_both">%1$d 个聊天已完成，%2$d 个因错误停止</string>
     <string name="chat_notice_question_waiting">有问题待回答</string>
     <string name="chat_notice_approval_needed">需要批准</string>
-    <string name="chat_notice_open_to_see">打开 Nekko 查看。</string>
+    <string name="chat_notice_open_to_see">打开 Nekko 查看</string>
     <string name="chat_notice_a_chat_on">%1$s 上的一个聊天</string>
     <string name="chat_notice_finishing_up">正在收尾</string>
     <string name="chat_notice_running_one">%1$s 上有 1 个聊天正在运行</string>
