@@ -13,6 +13,14 @@ import java.io.File
 
 /** AN-28: which address of a computer's relay to dial. Ported from the iPhone's RouteSupervisorTests. */
 class RouteSupervisorTest {
+    @Test fun hostedRelayBranding() {
+        assertTrue(RelayRoute.isNekkoRelay("wss://nekko-agent-relay.fly.dev/room"))
+        assertTrue(RelayRoute.isNekkoRelay("wss://RELAY.NEKKOAGENT.COM:443"))
+        assertFalse(RelayRoute.isNekkoRelay("wss://relay.example.com"))
+        assertFalse(RelayRoute.isNekkoRelay("wss://studio.ts.net"))
+        assertFalse(RelayRoute.isNekkoRelay("ws://relay.nekkoagent.com"))
+    }
+
     private val lan = "ws://192.168.1.20:4400"
     private val tailnet = "ws://studio.tail1234.ts.net:4400"
     private val hosted = "wss://relay.example.com"

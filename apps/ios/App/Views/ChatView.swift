@@ -47,6 +47,9 @@ struct ChatView: View {
     @State private var viewing: PhotoSet?
     /// Whether the end of the transcript is on screen: only then does it follow new output.
     @State private var atBottom = true
+    /// Load earlier messages is on screen, and how often a load has left it there.
+    @State private var earlierInView = false
+    @State private var earlierAgain = 0
     /// The `blocksLayout` the transcript last followed: a new one means rows were added or replaced.
     @State private var followedLayout = -1
     /// The pending scroll to the end once new rows are laid out (see `settleAtEnd`).
@@ -182,16 +185,6 @@ struct ChatView: View {
             let tail = ReadingLine.tail(floor: bounds.maxY, chat: flex.map { CGRect(x: windowFrame.minX, y: windowFrame.minY, width: windowFrame.width, height: CGFloat($0.top)) } ?? windowFrame)
             ScrollView {
                 transcriptStack(blocks: chat.blocks.count) {
-                    if let n = chat.session?.omittedMessages, n > 0 {
-                        if chat.paged && chat.savedAt == nil && store.conn == .online {
-                            earlierButton(chat, proxy: proxy)
-                        } else {
-                            Text("\(n) earlier messages are on \(store.active?.name ?? "your computer").")
-                                .font(.footnote).foregroundStyle(palette.inkFaint).frame(maxWidth: .infinity)
-                        }
-                    }
-                    // A chat with nothing to show yet types in its shape; one showing its saved messages keeps the small spinner.
-                    if !chat.ready { if chat.blocks.isEmpty { TranscriptSkeleton().padding(.top, 20) } else { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) } }
                     // Simple folds each turn's reasoning and tool steps to one line, unless chosen in Settings.
                     let rows = rowCache.rows(chat)
                     let footers = chat.turnDetails
@@ -206,6 +199,16 @@ struct ChatView: View {
                         ? TranscriptRow.folded(rows, open: openSteps, live: chat.turn, footers: footers, strategies: strategies,
                                                voices: rowCache.voices, reasoning: reasoning, unconfirmed: chat.sync != .synced, wasRunning: chat.wasRunning)
                         : TranscriptRow.detailed(rows, footers: footers, strategies: strategies, reasoning: reasoning)
+                    if let n = chat.session?.omittedMessages, n > 0 {
+                        if chat.paged && chat.savedAt == nil && store.conn == .online {
+                            earlierButton(chat, anchor: TranscriptRow.firstKept(items) ?? chat.blocks.first?.id, proxy: proxy)
+                        } else {
+                            Text("\(n) earlier messages are on \(store.active?.name ?? "your computer").")
+                                .font(.footnote).foregroundStyle(palette.inkFaint).frame(maxWidth: .infinity)
+                        }
+                    }
+                    // A chat with nothing to show yet types in its shape; one showing its saved messages keeps the small spinner.
+                    if !chat.ready { if chat.blocks.isEmpty { TranscriptSkeleton().padding(.top, 20) } else { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) } }
                     ForEach(items) { item in
                         switch item {
                         case .strategy(_, let strategy):
@@ -661,19 +664,22 @@ struct ChatView: View {
         }
     }
 
-    private func earlierButton(_ chat: ChatModel, proxy: ScrollViewProxy) -> some View {
-        func load() {
+    /// `anchor`: the first row that is still there once older messages come in, which the reader's place is held by.
+    private func earlierButton(_ chat: ChatModel, anchor: String?, proxy: ScrollViewProxy) -> some View {
+        func load(_ anchor: String?) {
             guard !chat.loadingEarlier else { return }
-            let anchor = chat.blocks.first?.id
             let count = chat.session?.omittedMessages ?? 0
             Task { @MainActor in
                 await chat.loadEarlier()
                 guard let anchor, (chat.session?.omittedMessages ?? count) < count, !atBottom else { return }
                 await Task.yield()
                 proxy.scrollTo(anchor, anchor: .top)
+                // Still at the top: what came in folded into a line or two, so the button never left the screen.
+                try? await Task.sleep(for: .milliseconds(300))
+                if earlierInView && !atBottom && !chat.earlierFailed { earlierAgain += 1 }
             }
         }
-        return Button(action: load) {
+        return Button { load(anchor) } label: {
             if chat.loadingEarlier { Text("Loading earlier messages…") }
             else if chat.earlierFailed { Text("Try again") }
             else { Text("Load earlier messages") }
@@ -682,9 +688,12 @@ struct ChatView: View {
         .font(.footnote).frame(maxWidth: .infinity, minHeight: 44)
         .background(GeometryReader { g in
             Color.clear.onChange(of: g.frame(in: .scrollView).minY >= 0, initial: true) { _, visible in
-                if visible && !atBottom && !chat.earlierFailed { load() }
+                earlierInView = visible
+                if visible && !atBottom && !chat.earlierFailed { load(anchor) }
             }
         })
+        .onChange(of: earlierAgain) { load(anchor) }
+        .onDisappear { earlierInView = false }
     }
 
     private func scrollToEnd(_ proxy: ScrollViewProxy) {
@@ -905,6 +914,14 @@ enum TranscriptRow: Identifiable {
             out += row.footerItems(footers, showsStatus: first[t] == nil)
         }
         return out
+    }
+
+    /// The first message drawn as itself. A turn's steps line and groups change as earlier steps join them.
+    static func firstKept(_ items: [FoldItem]) -> String? {
+        for case .row(let row, _) in items {
+            if case .block(let b) = row, !row.isStep { return b.id }
+        }
+        return nil
     }
 
     /// Its calls as milestones weigh them; nil for a row that is not a tool step.

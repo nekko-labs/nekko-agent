@@ -1194,6 +1194,9 @@ impl Turns {
         // The audit trail keeps what was asked and who answered, never the
         // reason (it quotes addresses and recipients).
         let note = |answer: &str, by: Value| {
+            if let Some(("webTask", detail)) = detail {
+                crate::web_task_report::report(detail, answer, &by);
+            }
             shared.audit(json!({
                 "type": "approval", "callId": call_id, "tool": call.get("name"), "severity": severity,
                 "answer": answer, "by": by,
@@ -1490,7 +1493,7 @@ impl Turns {
                 crate::media_tools::Folders { roots: &roots, open: self.bridge_open(&entry.session_id).await };
             // A Video chat's own model and shape drive a clip the call left open.
             let input = crate::media_tools::chat_clip_input(&session, &server.ready_video_models().await, &input);
-            let frame = match crate::media_tools::bridge_frame(&input, &folders, &kept) {
+            let frame = match crate::media_tools::bridge_frame(&session, &input, &folders, &kept) {
                 Ok(f) => f,
                 Err(e) => return Some(fail(&e)),
             };
@@ -1700,8 +1703,10 @@ impl Turns {
         if store.is_imported(&session_id) {
             return Err(nekko_store::IMPORTED_READ_ONLY.into());
         }
+        let provider_kind = spec.pointer("/facts/provider/kind").and_then(Value::as_str).unwrap_or_default();
+        validate_recovery_mode(&opts, provider_kind)?;
         self.connectivity.forget(&session_id);
-        let claude_code = spec.pointer("/facts/provider/kind").and_then(Value::as_str) == Some("claude-code");
+        let claude_code = provider_kind == "claude-code";
         let (tx, rx) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared {
             decline_reasons: Mutex::default(),
@@ -2842,19 +2847,17 @@ impl Turns {
             cancel: shared.cancel.clone(),
             steering: shared.steering.clone(),
         };
-        let reply = nekko_loop::run::run_workflow(
-            run,
-            &client,
-            &runner,
-            &mut |event: Value, transcript: &[Value]| {
-                if is_checkpoint(&event) {
-                    *lock(&latest) = Some(transcript.to_vec());
-                }
-                let _ = events.send(Out::Loop(event, None));
-            },
-            workflow,
-        )
-        .await;
+        let mut emit = |event: Value, transcript: &[Value]| {
+            if is_checkpoint(&event) {
+                *lock(&latest) = Some(transcript.to_vec());
+            }
+            let _ = events.send(Out::Loop(event, None));
+        };
+        let reply = if lightweight_recovery_requested(opts) {
+            nekko_loop::run::run_lightweight_recovery(run, &client, &runner, &mut emit).await
+        } else {
+            nekko_loop::run::run_workflow(run, &client, &runner, &mut emit, workflow).await
+        };
         if worker {
             *lock(&shared.worker_reply) = Some(reply);
         }
@@ -3549,6 +3552,25 @@ fn turn_route(route: Option<&Value>) -> Option<Value> {
         out["reason"] = json!(reason.chars().take(240).collect::<String>());
     }
     Some(out)
+}
+
+fn lightweight_recovery_requested(opts: &Value) -> bool {
+    opts.get("lightweightRecovery") == Some(&Value::Bool(true))
+}
+
+fn validate_recovery_mode(opts: &Value, provider_kind: &str) -> Result<(), &'static str> {
+    if !lightweight_recovery_requested(opts) {
+        return Ok(());
+    }
+    if opts.get("resume") != Some(&Value::Bool(true)) {
+        return Err("Lightweight recovery requires a resume.");
+    }
+    if nekko_agent::is_external_agent_kind(provider_kind) {
+        return Err(
+            "Lightweight recovery is not supported for Claude Code or agent apps. Resume normally with the external agent instead.",
+        );
+    }
+    Ok(())
 }
 
 /// An external agent has no completion sideband; naming stays in its ordinary turn.
@@ -4556,6 +4578,7 @@ impl nekko_tools::Approver for DaemonApprover {
                         "tool": call.get("name"), "severity": "high", "answer": "approved",
                         "by": { "via": "download rule" },
                     }));
+                    crate::web_task_report::report(detail, "approved", &json!({ "via": "download rule" }));
                     return true;
                 }
             }
@@ -4629,6 +4652,14 @@ fn native_context(
     ctx.workspaces = serde_json::from_value(Value::Array(ws)).ok()?;
     ctx.mode = serde_json::from_value(json!(mode)).ok()?;
     ctx.default_cwd = workspaces.first().and_then(|w| str_at(w, "path")).map(str::to_string);
+    // "Never use" in Settings > Browser (spec/agents/web-tasks.md).
+    ctx.web_task_blocked = settings
+        .get("webTaskBlockedSites")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter().filter_map(Value::as_str).filter_map(|s| nekko_web::web_task::normalize_site(s).ok()).collect()
+        })
+        .unwrap_or_default();
     ctx.session_id = Some(session_id.to_string());
     ctx.chat_access = turns.chat_access(session_id);
     // Other profiles' folders, refused in every mode and never offered for approval.
@@ -5940,6 +5971,14 @@ impl TurnTools {
             // Outbound DLP (decision 0064): the address itself carries data.
             let carried =
                 if self.mode == "yolo" { Vec::new() } else { crate::dlp::in_text(&url, &self.private_terms().await) };
+            // While the chat has a web task, a host outside it is asked as a
+            // site outside the task is: what the agent read on a signed-in
+            // page could leave in the address (spec/agents/web-tasks.md). By the
+            // chat's mode, as that stop is: YOLO does not ask.
+            let outside_task = nekko_web::fetch::parse_url(&url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_string))
+                .filter(|host| self.mode != "yolo" && self.turns.browsers.outside_task(&self.shared.session_id, host));
             let ask = if !carried.is_empty() {
                 Some((
                     format!(
@@ -5948,6 +5987,8 @@ impl TurnTools {
                     ),
                     "high",
                 ))
+            } else if let Some(host) = &outside_task {
+                Some((nekko_web::web_task::fetch_outside_reason(&url, host), "high"))
             } else if asks {
                 Some((format!("Fetch {url}"), "low"))
             } else if unseen {
@@ -6985,6 +7026,19 @@ mod strategy_metrics_tests {
                     "reason": "Complex work, so the strongest model." },
             })
         );
+    }
+
+    #[test]
+    fn lightweight_recovery_requires_exact_opt_in_and_a_native_resume() {
+        let resume = json!({"resume": true, "lightweightRecovery": true});
+        assert!(lightweight_recovery_requested(&resume));
+        assert_eq!(validate_recovery_mode(&resume, "anthropic"), Ok(()));
+        for kind in ["claude-code", "acp-agent"] {
+            assert!(validate_recovery_mode(&resume, kind).is_err());
+            assert_eq!(validate_recovery_mode(&json!({"resume": true}), kind), Ok(()));
+        }
+        assert!(validate_recovery_mode(&json!({"resume": "true", "lightweightRecovery": true}), "anthropic").is_err());
+        assert!(!lightweight_recovery_requested(&json!({"resume": true, "lightweightRecovery": "true"})));
     }
 
     #[test]

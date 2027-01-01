@@ -301,3 +301,21 @@ main { min-width: 0; padding: 40px 56px 96px; }
 @media (prefers-reduced-motion: reduce) {
   .sidebar, body.nav-open .sidebar { transition: none; }
 }
+
+/* Keep the comparison answer first; options are columns on desktop and rows on phones. */
+.compare-page h1 { margin-bottom: 20px; }
+.compare-page .compare-lead { font-size: 1.125rem; color: var(--ink-2); }
+.compare-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  margin: 0 0 20px;
+  padding-block: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.compare-choices:has(> :nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.compare-choices dt { font-weight: 700; color: var(--ink); }
+.compare-choices dd { margin: 4px 0 0; color: var(--ink-2); }
+@media (max-width: 680px) {
+  .compare-choices, .compare-choices:has(> :nth-child(3)) { grid-template-columns: minmax(0, 1fr); }
+}

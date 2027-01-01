@@ -5,8 +5,7 @@ import { formatModelPriceLabel, isLocalProvider, limitsKeyFor, modelPricing } fr
 import { useProviderLimitsPortfolio } from '../useLimits.js';
 import { useStore } from '../store.js';
 import { Group, Row, StatusDot, Toggle } from '../components/primitives/index.js';
-import { accountFamilies, accountScopeLine, identityLine, loginEntries, sharedEmail, useAccountIdentities, type AccountFamily, type AccountIdentity } from '../providerAccounts.js';
-import { AddLoginAccount } from '../components/claude/AddLoginAccount.js';
+import { accountFamilies, accountScopeLine, connectedTwice, identityLine, loginEntries, sharedEmail, useAccountIdentities, type AccountFamily, type AccountIdentity } from '../providerAccounts.js';
 import { ProviderMark, providerMarkKind } from '../components/providers/ProviderMark.js';
 import type { ProviderSetupKind } from '../components/providers/providerPresets.js';
 import { matchesModelQuery } from '../components/agent-console/modelPickerInteractions.js';
@@ -20,8 +19,8 @@ import { tx, useTexts } from '../texts.js';
  * lists the accounts that come with it, then the models those accounts offer,
  * each naming which accounts have it. One login is one connection: a Claude
  * email with a personal plan and an organization seat reads as that email,
- * with its two accounts under it, each with its own usage and switch, and a
- * way to add the other account on it. An account's sign-in and connection
+ * with its two accounts under it, each with its own usage and switch. The
+ * family's one + Add account adds any other. An account's sign-in and connection
  * controls open under its row.
  * Quiet surfaces: no cards; families are told apart by space and heading
  * size, in a responsive grid of up to three columns (docs/design-system.md).
@@ -105,6 +104,7 @@ function FamilySection({ family, identities, limits, onAdd, renderDetails }: {
               identity={idOf(p)}
               sharedEmail={login ?? email}
               inLogin={!!login}
+              twice={connectedTwice(family.providers, p)}
               limits={limits[limitsKeyFor(p) ?? '']}
               open={openAccounts.has(p.id)}
               onToggleOpen={() => toggleAccount(p.id)}
@@ -123,7 +123,6 @@ function FamilySection({ family, identities, limits, onAdd, renderDetails }: {
                 data-login-row
               />
               {entry.providers.map((p) => account(p, entry.email))}
-              <AddLoginAccount email={entry.email} />
             </div>
           );
         })}
@@ -146,7 +145,7 @@ export function busiestWindow(limits?: SubscriptionLimits): { text: string; tone
   return { text: `${w.label} ${Math.round(w.usedPercent)}%`, tone: w.status === 'rate_limited' ? 'danger' : w.status === 'warning' ? 'warning' : null };
 }
 
-function AccountRow({ provider, identity, sharedEmail: loginEmail, inLogin, limits, open, onToggleOpen, details }: {
+function AccountRow({ provider, identity, sharedEmail: loginEmail, inLogin, twice, limits, open, onToggleOpen, details }: {
   provider: ProviderConfig;
   identity: AccountIdentity;
   limits?: SubscriptionLimits;
@@ -154,6 +153,8 @@ function AccountRow({ provider, identity, sharedEmail: loginEmail, inLogin, limi
   sharedEmail?: string;
   /** One account of a login: indented under its email, saying which account it is. */
   inLogin?: boolean;
+  /** The same login as an account above it. */
+  twice?: boolean;
   open: boolean;
   onToggleOpen: () => void;
   details: React.ReactNode;
@@ -194,7 +195,7 @@ function AccountRow({ provider, identity, sharedEmail: loginEmail, inLogin, limi
   const which = inLogin ? accountScopeLine(identity) : '';
   const words = [which || identity.hint, identity.email && identity.email.toLowerCase() !== loginEmail?.toLowerCase() ? identity.email : ''].filter(Boolean).join(' · ');
   const usageText = usage?.text ?? (enabled && provider.kind === 'claude-code' && identity.plan ? tx('No usage reported yet') : '');
-  const detail = usageText ? <>{words}{words ? ' · ' : ''}<span style={usage?.tone ? { color: `var(--${usage.tone})` } : undefined} data-account-usage>{usageText}</span></> : words;
+  const detail = twice ? <span className="text-warning-text" data-account-twice>{tx('Same account as above. Open it to remove one.')}</span> : usageText ? <>{words}{words ? ' · ' : ''}<span style={usage?.tone ? { color: `var(--${usage.tone})` } : undefined} data-account-usage>{usageText}</span></> : words;
   return (
     <div className={`min-w-0${inLogin ? ' pl-5' : ''}`} id={`provider-${provider.id}`} data-account-row={provider.id}>
       <Row

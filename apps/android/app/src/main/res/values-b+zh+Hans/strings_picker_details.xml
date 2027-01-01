@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picker_auto">自动</string>
+    <string name="picker_info">模型详情：%1$s</string>
+    <string name="picker_params">参数量</string>
+    <string name="picker_active">激活参数量</string>
+    <string name="picker_context">上下文窗口</string>
+    <string name="picker_configured">已配置的上下文长度</string>
+    <string name="picker_quant">量化</string>
+    <string name="picker_gpu">GPU 层数</string>
+    <string name="picker_cache">KV 缓存</string>
+    <string name="picker_slots">并行槽位</string>
+    <string name="picker_draft">草稿模型</string>
+    <string name="picker_spec">推测解码</string>
+    <string name="picker_size">文件大小</string>
+    <string name="picker_path">文件路径</string>
+    <string name="picker_id">模型 ID</string>
+    <string name="picker_on">开</string>
+    <string name="picker_off">关</string>
+</resources>

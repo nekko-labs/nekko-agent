@@ -54,6 +54,19 @@ import com.nekko.protocol.RelayState
 @Composable
 fun ComputersSection(deps: SettingsDeps) {
     val c by deps.repo.state.collectAsStateWithLifecycle()
+    c.active?.let { pc ->
+        SectionHeader(stringResource(R.string.settings_milestones))
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Text(pc.name, color = Nekko.palette.ink, style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.settings_paired_milestone), color = Nekko.palette.success)
+            if (c.summariesLoaded) {
+                val count = c.summaries.size
+                Text(stringResource(if (count > 0) R.string.settings_first_chat else R.string.settings_start_chat), color = Nekko.palette.ink)
+                Text(stringResource(R.string.settings_chat_progress, count.coerceAtMost(50)), color = Nekko.palette.inkSoft)
+                androidx.compose.material3.LinearProgressIndicator(progress = { count.coerceAtMost(50) / 50f }, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
     SectionHeader(stringResource(R.string.settings_computers))
     Column(Modifier.padding(horizontal = 16.dp)) {
         c.computers.forEach { pc ->
@@ -76,17 +89,14 @@ internal fun ComputerAvatarRow(pc: Computer, c: ComputersState, onClick: () -> U
         RelayState.DENIED -> p.danger
         RelayState.IDLE -> p.inkFaint
     }
-    // The active computer's route in use; another computer's paired address.
-    val route = RelayRoute.of((if (pc.id == c.activeId) c.route else null) ?: pc.relayUrl)
+    val route = c.liveRoute(pc.id)?.let { connectionName(it) }
     AvatarRow(
         title = pc.name,
-        detail = "${stringResource(stateName(state))} · ${routeLabel(route)}",
+        detail = listOfNotNull(stringResource(stateName(state)), route).joinToString(" · "),
         modifier = Modifier.testTag("settings.computer.${pc.id}"),
         onClick = onClick,
-        avatar = {
-            if (computerIconRes(pc.icon) != null) ComputerIcon(pc.icon, size = 22.dp, tint = p.ink)
-            else Icon(Icons.Outlined.Computer, contentDescription = null, tint = p.ink, modifier = Modifier.size(20.dp))
-        },
+        avatar = { HardwareArt(pc.icon, pc.platform, Modifier.size(56.dp)) },
+        size = 56.dp,
         badge = dot,
     )
 }
@@ -116,7 +126,7 @@ internal fun AvatarRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box {
-            Box(Modifier.size(size).background(p.surface2, CircleShape), contentAlignment = Alignment.Center) { avatar() }
+            Box(Modifier.size(size), contentAlignment = Alignment.Center) { avatar() }
             if (badge != null) {
                 Box(Modifier.align(Alignment.BottomEnd).size(10.dp).border(1.5.dp, p.paper, CircleShape).background(badge, CircleShape))
             }

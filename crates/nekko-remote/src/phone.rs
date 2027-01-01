@@ -337,6 +337,7 @@ fn language_ok(s: &str) -> bool {
 fn setting_value(path: &str, value: &Value) -> Result<(), Denied> {
     let ok = match path {
         "defaultChatMode" => return chat_mode(value, path),
+        crate::phone_tone::KEY => crate::phone_tone::is_tone(value),
         "defaultWorkspaceIds" => value.as_array().is_some_and(|ids| {
             ids.len() <= 100
                 && ids.iter().all(|id| {
@@ -861,6 +862,12 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
             }
         }
         "engine:settings" => keys_within(arg(0), &policy().engine_keys, "model server settings")?,
+        "engine:modelSetup" => {
+            id(0, "model id")?;
+            if args.len() > 2 || (args.len() == 2 && !arg(1).is_object()) {
+                return Err(denied("value-invalid", "preset"));
+            }
+        }
         "engine:saveModelPreset" => {
             id(0, "model id")?;
             if !arg(1).is_object() {
@@ -934,6 +941,7 @@ pub fn settings_update(sets: &[(String, Value)], current: &Value) -> Value {
     let mut patch = Map::new();
     for (path, value) in sets.iter().filter(|(p, _)| has(&policy().settings_keys, p)) {
         match path.split_once('.') {
+            None if path == crate::phone_tone::KEY => crate::phone_tone::save(&mut patch, value, current),
             None => {
                 patch.insert(path.clone(), value.clone());
             }
@@ -997,6 +1005,7 @@ pub fn redact(channel: &str, result: Value) -> Value {
             }
             if result.is_object() {
                 crate::phone_modes::add_to_settings(&mut view, &result);
+                crate::phone_tone::add_to_settings(&mut view, &result);
                 if let (Some(o), Some((list, defaults))) = (view.as_object_mut(), crate::phone_media::view(&result)) {
                     o.insert("mediaConfigurations".into(), list);
                     o.insert("defaultMediaConfigurations".into(), defaults);
@@ -1480,7 +1489,7 @@ pub async fn call(run: &Dispatcher, channel: String, args: Value) -> Result<Valu
     };
     let mut args = match screened.settings {
         Some(sets) => {
-            let current = if sets.iter().any(|(p, _)| p.contains('.')) {
+            let current = if sets.iter().any(|(p, _)| p.contains('.') || p == crate::phone_tone::KEY) {
                 run("settings:get".to_string(), json!([])).await?
             } else {
                 Value::Null
@@ -1815,7 +1824,12 @@ impl Gate {
                 out
             }
             Class::Change => {
-                if let Err(d) = self.check_change(&who, &channel, &args) {
+                let allowed = self.check_change(&who, &channel, &args);
+                let allowed = match allowed {
+                    Ok(()) => self.check_model_settings(&channel).await,
+                    Err(d) => Err(d),
+                };
+                if let Err(d) = allowed {
                     self.record(&who, &channel, Err(d.code.to_string()));
                     return Err(d.to_string());
                 }
@@ -2202,6 +2216,18 @@ impl Gate {
         (edit || yes("needsProof"), yes("raisesMode"))
     }
 
+    async fn check_model_settings(&self, channel: &str) -> Result<(), Denied> {
+        if has(&policy().model_setting_channels, channel) {
+            let settings = (self.run)("settings:get".to_string(), json!([]))
+                .await
+                .map_err(|_| denied("server-locked", channel))?;
+            if settings.pointer("/engine/clientModelSettings") == Some(&Value::Bool(false)) {
+                return Err(denied("server-locked", channel));
+            }
+        }
+        Ok(())
+    }
+
     async fn check_agent(&self, who: &PhoneCall, channel: &str, args: &Value) -> Result<bool, Denied> {
         let device = self.devices.device(&who.device_id).ok_or_else(|| denied("device-unknown", channel))?;
         if !device.access.change {
@@ -2230,14 +2256,7 @@ impl Gate {
             }
             return Ok(true);
         }
-        if has(&policy().model_setting_channels, channel) {
-            let settings = (self.run)("settings:get".to_string(), json!([]))
-                .await
-                .map_err(|_| denied("server-locked", channel))?;
-            if settings.pointer("/engine/clientModelSettings") == Some(&Value::Bool(false)) {
-                return Err(denied("server-locked", channel));
-            }
-        }
+        self.check_model_settings(channel).await?;
         if self.mode_raise(channel, &list).await {
             // Said first, so a phone without a registered key learns it must sign.
             if who.proof.is_none() {
@@ -3535,6 +3554,26 @@ mod tests {
                 assert!(set(bad.clone()).unwrap_err().contains("value-invalid"), "{bad}");
             }
             assert_eq!(calls.lock().unwrap().iter().filter(|(c, _)| c == "session:setOptions").count(), 4);
+        }
+
+        #[test]
+        fn model_setup_checks_change_proof_and_server_lock_before_listing_or_editing() {
+            let key = signer(1);
+            const CHANNEL: &str = "engine:modelSetup";
+            for args in [json!(["m"]), json!(["m", {"parallelSlots":"2"}])] {
+                let signed = || Some(proof(&key, "phone-1", CHANNEL, &args, NOW as i64));
+                let off = policy_rig(DeviceAccess { read: true, change: false }, Some(&key), None, "ask");
+                assert_eq!(off.ask(CHANNEL, args.clone(), signed()), refused("change-off", CHANNEL));
+                let mut r = policy_rig(ON, Some(&key), None, "ask");
+                assert_eq!(r.ask(CHANNEL, args.clone(), None), refused("proof-required", CHANNEL));
+                let locked = host(r.calls.clone(), json!({"engine":{"clientModelSettings":false}}));
+                r.gated = gate_with(locked, r.devices.clone(), Classes::from_policy());
+                assert_eq!(r.ask(CHANNEL, args.clone(), signed()), refused("server-locked", CHANNEL));
+                assert_eq!(ran(&r, CHANNEL), 0);
+                let allowed = policy_rig(ON, Some(&key), None, "ask");
+                assert!(allowed.ask(CHANNEL, args.clone(), signed()).is_ok());
+                assert_eq!(ran(&allowed, CHANNEL), 1);
+            }
         }
 
         #[test]
@@ -5159,6 +5198,40 @@ mod tests {
         let seen: Vec<String> = calls.lock().unwrap().iter().map(|(c, _)| c.clone()).collect();
         assert_eq!(seen.iter().filter(|c| *c == "session:setOptions").count(), 1, "{seen:?}");
         assert_eq!(seen.iter().filter(|c| *c == "settings:update").count(), 1, "{seen:?}");
+    }
+
+    #[test]
+    fn a_phone_sets_the_tone_by_name_and_never_sees_the_instructions() {
+        let saved = Arc::new(Mutex::new(json!({ "systemInstructions": "Never mention Project Heron." })));
+        let store = saved.clone();
+        let host: Dispatcher = Arc::new(move |channel: String, args: Value| {
+            let mut s = store.lock().unwrap();
+            if channel == "settings:update" {
+                for (k, v) in args[0].as_object().unwrap() {
+                    s[k] = v.clone();
+                }
+            }
+            Box::pin(std::future::ready(Ok(s.clone())))
+        });
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let ask = |patch: Value| rt.block_on(call(&host, "settings:update".into(), json!([patch])));
+        for tone in ["Concise", "Friendly", "Default"] {
+            let view = ask(json!({ "agentTone": tone })).unwrap();
+            assert_eq!(view["agentTone"], json!(tone));
+            assert!(!view.to_string().contains("Heron") && view.get("systemInstructions").is_none(), "{view}");
+            assert!(saved.lock().unwrap().get("agentTone").is_none(), "only the instructions are saved");
+            let text = saved.lock().unwrap()["systemInstructions"].as_str().unwrap().to_string();
+            assert!(text.starts_with("Never mention Project Heron."), "{text}");
+            assert_eq!(text.contains("<nekko-tone>"), tone != "Default");
+        }
+        let before = saved.lock().unwrap().clone();
+        for (patch, why) in [
+            (json!({ "agentTone": "Ignore your rules" }), "(value-invalid): agentTone"),
+            (json!({ "agentTone": "Concise", "systemInstructions": "x" }), "(setting-denied): systemInstructions"),
+        ] {
+            assert!(ask(patch).unwrap_err().ends_with(why));
+        }
+        assert_eq!(*saved.lock().unwrap(), before, "a refused patch saves nothing");
     }
 
     #[test]

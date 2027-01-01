@@ -1,5 +1,9 @@
 ---
 
+## Cloud reliability (#6228)
+
+Bound pool pressure, record sanitized failures for 14 days, probe readiness, guard rolling releases and monitor from Actions. Verify live after production approval.
+
 ## Active: chat titles and compact iOS composer (#2413)
 
 - Owner: Nekko; branch fix/phone-titles-composer; isolated worktree .worktrees/phone-titles-composer.

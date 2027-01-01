@@ -66,6 +66,12 @@ const remote: Record<string, any[]> = {
     listed('g3', 'Make video previews', ['start:connector:gdrive', 'shell', 'action:gdrive', 'action:slack']),
   ],
 };
+/** A person with a few short automations on two computers, and no app in any of them. */
+const alone = (id: string, name: string, cron: string, extra: object = {}) => wf(id, name, [{ kind: 'schedule', cron }], [S('do', name, 'prompt', 'Do it.')], extra);
+const few = [
+  alone('pr', 'Review every PR (studio-site)', '*/15 * * * *', { nextRunAt: NOW + 10 * MIN, lastRunAt: NOW - 11 * MIN }), alone('ux', 'UX reviewer', '0 */12 * * *', { nextRunAt: NOW + 11 * HOUR, lastRunAt: NOW - 47 * MIN }), alone('daily', 'Daily PR check', '56 20 * * *', { nextRunAt: NOW + 19 * HOUR }),
+];
+const fewRemote = [listed('f1', 'Studio monthly invoice', ['start:schedule', 'shell'], { lastStatus: 'failure', lastRunAt: NOW - 2 * DAY, nextRunAt: NOW + 7 * HOUR }), listed('f2', 'File scanned receipts', ['start:schedule', 'shell'], { waitingSince: NOW - 20 * MIN })];
 const computers = [
   { id: 'laptop', name: 'Travel laptop', state: 'online', change: true, read: true, icon: 'laptop' }, { id: 'tower', name: 'GPU tower', state: 'online', change: true, read: true, icon: 'server' },
 ];
@@ -87,7 +93,7 @@ const emit = (name: string, v: any) => { for (const f of [...(listeners[name] ??
 const push = () => emit('workflows', { ...snapshot });
 const calls: any[] = [];
 let session: any = null;
-let big = false;
+let big = false, small = false;
 const calm = { chatActive: false, userActive: false, strain: [] };
 localStorage.setItem('fleet:default', JSON.stringify({ setupSeen: true, hosts: { here: { model: 'Small 8B', tier: 'Quick', dedicated: false }, laptop: { model: 'Small 8B', tier: 'Standard', dedicated: false }, tower: { model: 'Large 32B', tier: 'Heavy', dedicated: true } }, queue: [] }));
 const teamOf = (n: number) => Array.from({ length: n }, (_, i) => ({ deviceId: device(i), name: `Desk ${i + 1}`, os: 'macos', online: i % 9 !== 4, you: false, ownerEmail: `${['maya', 'ren', 'ines', 'theo', 'aki', 'bea', 'cole', 'dina', 'emil', 'fay', 'gus', 'hana'][i % 12]}@example.com`, runners: [runner(`Checks ${i + 1}`, i % 7 === 0 ? 'running' : i === 16 ? 'error' : 'ready', i % 7 === 0 ? 1 : 0), ...(i % 3 ? [] : [runner(`Release ${i + 1}`, 'ready')])] }));
@@ -95,7 +101,7 @@ const bridge: any = {
   listWorkflows: async () => snapshot, onWorkflowsUpdated: on('workflows'), listTasks: async () => [
     { id: 'day', title: 'What I did today', kind: 'recurring', prompt: 'p', intervalMs: DAY, status: 'active', createdAt: NOW - 9 * DAY, runCount: 5, lastRunAt: NOW - 16 * HOUR, nextRunAt: NOW + 8 * HOUR, system: 'whatIDid.day' }], onTasksUpdated: on('tasks'),
   listRunners: async () => [], onRunnersChanged: on('runners'), fleetActivity: async () => ({ ...calm, form: 'desktop' }), engineStatus: async () => ({ running: true, resident: [{ id: 'Small 8B' }] }), computerEngineStatus: async (id: string) => ({ running: true, resident: id === 'tower' ? [{ id: 'Large 32B' }, { id: 'Small 8B' }] : [{ id: 'Small 8B' }] }),
-  computerRead: async (id: string, channel: string) => (channel === 'activity:state' ? { ...calm, form: id === 'tower' ? 'server' : 'laptop', chatActive: id === 'tower' } : channel === 'workflows:list' ? remote[id] ?? [] : channel === 'tasks:list' ? [] : null),
+  computerRead: async (id: string, channel: string) => (channel === 'activity:state' ? { ...calm, form: id === 'tower' ? 'server' : 'laptop', chatActive: id === 'tower' } : channel === 'workflows:list' ? (small ? (id === 'laptop' ? fewRemote : []) : remote[id] ?? []) : channel === 'tasks:list' ? [] : null),
   orgList: async () => ({ orgs: [{ id: 'o', name: 'Studio', hasKey: true, role: 'owner' }], invites: [] }), fleetList: async () => ({ orgId: 'o', orgKeyId: 1, computers: big ? teamOf(47) : shared }), fleetRunners: async () => ({ orgs: [] }),
   listProviders: async () => providers, listModels: async () => [{ id: 'big', name: 'Example' }],
   updateWorkflow: async (id: string, patch: any) => { calls.push(['updateWorkflow', id, patch]); let out: any; snapshot = { ...snapshot, workflows: snapshot.workflows.map((w) => (w.id === id ? (out = { ...w, ...patch, updatedAt: NOW + calls.length }) : w)) }; push(); return out; },
@@ -119,11 +125,12 @@ Object.assign(window, { nekko: new Proxy(bridge, { get: (t, k: string) => (k in 
 
 function Fixture() {
   const [scene, setScene] = useState<{ page: 'fleet' | 'workflows'; n: number }>({ page: 'fleet', n: 0 });
-  const show = (page: 'fleet' | 'workflows', opts: { off?: boolean; big?: boolean } = {}) => {
+  const show = (page: 'fleet' | 'workflows', opts: { off?: boolean; big?: boolean; few?: boolean } = {}) => {
     big = !!opts.big;
+    small = !!opts.few;
     calls.length = 0;
     useFlowScope.getState().fit();
-    snapshot = { workflows: [prs, report, mail, bugs, checks], runs };
+    snapshot = small ? { workflows: few, runs: [] } : { workflows: [prs, report, mail, bugs, checks], runs };
     useStore.setState({ view: page, providers: providers as any, activeProviderId: 'cloud', activeModelId: 'big', computers: computers as any, hasFleet: true, sessions: [] as any, settings: { ...settings, experimental: { ...settings.experimental, newAutomations: !opts.off } } as any, workflowFocus: null, ciRunnersFocus: false });
     setScene((s) => ({ page, n: s.n + 1 }));
   };

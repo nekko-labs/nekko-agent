@@ -147,6 +147,7 @@ export const IpcChannels = {
   engineInstallLatest: 'engine:installLatest',
   engineUninstall: 'engine:uninstall',
   engineSettingsSave: 'engine:settings',
+  engineModelSetup: 'engine:modelSetup',
   engineModels: 'engine:models',
   engineImportModel: 'engine:importModel',
   engineDeleteModel: 'engine:deleteModel',
@@ -1477,7 +1478,7 @@ export interface NekkoApi {
   abortChat(sessionId: string): Promise<void>;
   stopTask(sessionId: string, toolUseId: string): Promise<void>;
   backgroundTask(sessionId: string, toolUseId: string): Promise<void>;
-  compactSession(sessionId: string, opts?: { newChat?: boolean }): Promise<Session>;
+  compactSession(sessionId: string, opts?: { newChat?: boolean; preserveLastTurn?: boolean }): Promise<Session>;
   cancelSessionCompaction(sessionId: string): Promise<void>;
   /** Append a prompt to a chat's run-queue (runs when the current turn ends). */
   queuePrompt(sessionId: string, input: string | import('./chat.js').QueuePayload): Promise<Session | null>;
@@ -1532,7 +1533,7 @@ export interface NekkoApi {
     sessionId: string,
     callId: string,
     answers: import('./ask.js').AskAnswer[],
-  ): Promise<void>;
+  ): Promise<boolean | null>; // false if already answered; older engines return null.
   /**
    * Answer a `request_secret` call from the chat's secret box (#2594): the
    * value goes to the engine, which sets it for the chat's commands and tells
@@ -1756,6 +1757,14 @@ export interface NekkoApi {
   listAgentItems?(): Promise<import('./storage.js').AgentItems>;
   /** Remove one unused item from that list (checked again first; only Docker data and temp folders). */
   removeAgentItem?(item: { kind: import('./storage.js').AgentItemKind; name: string }): Promise<{ freed: number }>;
+  /** Desktop only: the sites the browser that keeps web task sign-ins holds something for. Absent in the Local Web UI. */
+  webTaskSites?(): Promise<string[]>;
+  /** Desktop only: forget one site's sign-in in that browser, or every site's. */
+  webTaskSignOut?(site?: string): Promise<void>;
+  /** Desktop only: what a chat's web task is doing, for the strip above the composer. */
+  webTaskState?(sessionId: string): Promise<import('./web-task.js').WebTaskState>;
+  /** Desktop only: the person pauses or resumes the chat's web task, takes its window or hands it back. */
+  webTaskControl?(sessionId: string, op: import('./web-task.js').WebTaskControl): Promise<import('./web-task.js').WebTaskState>;
   /** Desktop only: clear the app's browser caches (not sign-ins, local storage or chats). Absent in the Local Web UI. */
   clearAppCaches?(): Promise<void>;
   /** Desktop only: clear all the app's windows keep, and open it as on a new computer. The page goes away. */

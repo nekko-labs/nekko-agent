@@ -587,7 +587,18 @@ fn keep_clip(result: &Value, kept: &std::path::Path, project: Option<&str>) -> R
     Ok(paths)
 }
 
-/// The first frame a native call names: a workspace picture, or `last`. A
+/// The photo a Video chat's latest message came with: the one on its stage, which the clip starts from.
+fn sent_photo(session: &Value) -> Option<String> {
+    if session.get("chatType").and_then(Value::as_str) != Some("video") {
+        return None;
+    }
+    let messages = session.get("messages").and_then(Value::as_array)?;
+    let asked = messages.iter().rev().find(|m| m.get("role").and_then(Value::as_str) == Some("user"))?;
+    asked.get("images")?.as_array()?.first()?.as_str().filter(|s| s.starts_with("data:image/")).map(str::to_string)
+}
+
+/// The first frame a native call names: a workspace picture, or `last` (the photo just sent, in a Video
+/// chat, else the newest one made here). A Video chat's photo is used when the call names none. A
 /// picture outside the chat's folders is asked about first (`gate_folders`).
 pub async fn native_frame(
     call: &ToolCall,
@@ -596,8 +607,11 @@ pub async fn native_frame(
     ctx: &ToolContext,
 ) -> Result<Option<String>, String> {
     match input.get("image").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
-        None => Ok(None),
-        Some("last") => last_picture(session).map(Some).ok_or_else(|| "No picture was made in this chat yet.".into()),
+        None => Ok(sent_photo(session)),
+        Some("last") => sent_photo(session)
+            .or_else(|| last_picture(session))
+            .map(Some)
+            .ok_or_else(|| "No picture was made in this chat yet.".into()),
         Some(p) => {
             let full = nekko_tools::resolve_path(Some(&json!(p)), ctx)?;
             nekko_tools::gate_folders(call, ctx, std::slice::from_ref(&full), nekko_tools::assert_readable).await?;
@@ -625,11 +639,20 @@ pub async fn gate_pictures(call: &ToolCall, ctx: &ToolContext, input: &Value) ->
     nekko_tools::gate_folders(call, ctx, &paths, nekko_tools::assert_readable).await
 }
 
-/// The first frame a Claude Code call names: a picture in the chat's folders, or `last`.
-pub fn bridge_frame(input: &Value, folders: &Folders<'_>, saved: &std::path::Path) -> Result<Option<String>, String> {
+/// The first frame a Claude Code call names: a picture in the chat's folders, or `last`,
+/// with a Video chat's own photo as in [`native_frame`].
+pub fn bridge_frame(
+    session: &Value,
+    input: &Value,
+    folders: &Folders<'_>,
+    saved: &std::path::Path,
+) -> Result<Option<String>, String> {
     match input.get("image").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
-        None => Ok(None),
-        Some("last") => newest_saved(saved).map(Some).ok_or_else(|| "No picture was made in this chat yet.".into()),
+        None => Ok(sent_photo(session)),
+        Some("last") => sent_photo(session)
+            .or_else(|| newest_saved(saved))
+            .map(Some)
+            .ok_or_else(|| "No picture was made in this chat yet.".into()),
         Some(p) => read_picture(p, &inside(folders, p)?.to_string_lossy()).map(Some),
     }
 }
@@ -1323,6 +1346,28 @@ mod tests {
         };
         assert_eq!(long(81), json!({ "videoFrames": 81 }));
         assert_eq!((long(80), long(125)), (json!({}), json!({})));
+    }
+
+    #[test]
+    fn a_video_chats_clip_starts_from_the_photo_just_sent() {
+        let photo = |n: &str| format!("data:image/png;base64,{n}");
+        let chat = |kind: &str, latest: Value| {
+            json!({ "chatType": kind, "messages": [
+                { "role": "user", "content": "one", "images": [photo("AA")] },
+                { "role": "assistant", "content": "done" },
+                latest,
+                { "role": "assistant", "content": "", "toolCalls": [] },
+            ] })
+        };
+        let dir = std::env::temp_dir();
+        let folders = Folders { roots: &[], open: false };
+        let frame = |s: &Value, input: Value| bridge_frame(s, &input, &folders, &dir.join("no-pictures-here"));
+        let sent = chat("video", json!({ "role": "user", "content": "two", "images": [photo("BB"), photo("CC")] }));
+        assert_eq!(frame(&sent, json!({})), Ok(Some(photo("BB"))));
+        assert_eq!(frame(&sent, json!({ "image": "last" })), Ok(Some(photo("BB"))));
+        // An earlier message's photo is not this clip's, and other chats name theirs.
+        assert_eq!(frame(&chat("video", json!({ "role": "user", "content": "two" })), json!({})), Ok(None));
+        assert_eq!(frame(&chat("agent", sent["messages"][2].clone()), json!({})), Ok(None));
     }
 
     #[test]

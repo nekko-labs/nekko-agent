@@ -40,10 +40,26 @@ function makeSession(afterMessageId: string) {
 
 let record: any = makeSession('t1');
 const calls: any[] = [];
+let compactResult = 'ok';
+let refuseSend = false;
+let refuseProbe = false;
+let releaseCompaction: (() => void) | null = null;
+let pendingSend: Promise<void> | null = null;
+let releaseSend: (() => void) | null = null;
+function recoveryRecord() {
+  const s = makeSession('t1');
+  return { ...s, turnFailure: { ...s.turnFailure, message: 'Stopped' }, messages: [
+    { id: 'older-u', role: 'user', content: 'Compare swipe gestures in both builds.', createdAt: at - 4000 },
+    { id: 'older-a', role: 'assistant', content: 'I found a difference in the gesture thresholds.', createdAt: at - 3000 },
+    { id: 'recent-u', role: 'user', content: 'Check the left swipe next.', createdAt: at - 2000 },
+    { id: 'recent-a', role: 'assistant', content: 'Both builds are open.', createdAt: at - 1000 },
+    ...s.messages,
+  ] };
+}
 const bridge: any = {
   getSession: async () => record, listModels: async () => models, listSessionSummaries: async () => [], listTerminals: async () => [],
   getUsageSummary: async () => ({ totalInput: 0, totalOutput: 0, totalCost: 0, byModel: {}, byProvider: {}, bySession: {}, bySessionCost: {}, daily: [] }),
-  pendingInput: async () => ({}), runningSessions: async () => [], listTasks: async () => [], listShells: async () => [], listChanges: async () => [], listFiles: async () => [],
+  pendingInput: async () => ({}), runningSessions: async () => { if (refuseProbe) throw new Error('Unavailable'); return []; }, listTasks: async () => [], listShells: async () => [], listChanges: async () => [], listFiles: async () => [],
   previewContext: async () => ({ items: [], totalTokens: 0, budget: 128000 }), getGitStatus: async () => ({ repo: false }),
   getAppInfo: async () => ({ version: '0.0.0-fixture', platform: 'win32' }), getUpdateInfo: async () => null,
   listTools: async () => [], getMcpStatus: async () => [], listSkills: async () => [], getLimitsProblem: async () => null, getLimits: async () => null,
@@ -56,7 +72,25 @@ const bridge: any = {
       ? { installed: true, version: '2.1.333', loggedIn: true, auth: 'subscription', email: 'philip@example.com', subscriptionType: 'max' }
       : { installed: true, version: '2.1.333', loggedIn: false };
   },
-  sendChat: async (opts: any) => { calls.push({ sendChat: opts }); },
+  compactSession: async (...args: unknown[]) => {
+    calls.push({ compact: args });
+    const before = record;
+    await new Promise<void>(resolve => { releaseCompaction = resolve; });
+    if (compactResult === 'error') throw new Error('Fixture summary failed.');
+    if (compactResult === 'wrong-chat') return { ...before, id: 'other' };
+    if (compactResult === 'unchanged') return before;
+    const marker = { id: 'compact-1', role: 'assistant', content: 'Earlier gesture comparisons found a threshold difference.', createdAt: at - 3000, compaction: { summarized: 2 } };
+    const landed = { ...before, updatedAt: at + 5000, messages: [...before.messages.slice(0, 2), marker, ...before.messages.slice(2)] };
+    if (compactResult === 'moved') { record = { ...landed, modelId: 'other-model' }; return landed; }
+    record = landed;
+    return landed;
+  },
+  sendChat: async (opts: any) => { calls.push({ sendChat: opts }); if (refuseSend) throw new Error('Fixture send failed.'); await pendingSend; },
+  queuePrompt: async (id: string, payload: unknown) => {
+    calls.push({ queuePrompt: [id, payload] });
+    record = { ...record, queue: [...(record.queue ?? []), payload] };
+    return record;
+  },
   truncateSession: async (id: string, messageId: string) => { calls.push({ truncate: [id, messageId] }); return record; },
   createTerminal: async (opts: any) => { calls.push({ createTerminal: opts }); return { id: 'term-signin', title: opts.title, cwd: '', shell: 'fixture', status: 'running' }; },
   runInTerminal: async (id: string, command: string) => { calls.push({ runInTerminal: [id, command] }); },
@@ -70,12 +104,27 @@ function Fixture() {
     clearLiveRun('alpha');
     record = next;
     calls.length = 0;
+    compactResult = 'ok';
+    refuseSend = refuseProbe = false;
+    releaseCompaction = null;
+    releaseSend?.();
+    releaseSend = null;
+    pendingSend = null;
     localStorage.clear();
     useStore.setState({ view: 'chat', providers: [active], models, activeProviderId: 'fixture', sessions: [], terminals: [], workspaces: [], activeWorkspaceId: null, activeSessionId: 'alpha', activeProjectId: null, settings: { providers: [active], workspaces: [] } } as never);
     putCachedSession(record);
     setEpoch(e => e + 1);
   };
   Object.assign(window, { integration: {
+    recovery: (mode: string, kind?: string) => {
+      const s = recoveryRecord();
+      open({ ...s, ...(mode === 'incognito' ? { incognito: true } : {}), ...(mode === 'archived' ? { archivedAt: at } : {}) }, kind ? { ...provider, kind } : provider);
+    },
+    resolveCompaction: (result: string) => { compactResult = result; releaseCompaction?.(); },
+    holdSend: () => { pendingSend = new Promise<void>(resolve => { releaseSend = resolve; }); },
+    finishSend: () => releaseSend?.(),
+    refuseSend: () => { refuseSend = true; },
+    refuseProbe: () => { refuseProbe = true; },
     failed: () => open(makeSession('t1')),
     movedOn: () => { const s = makeSession('t1'); open({ ...s, messages: [...s.messages, { id: 'a2', role: 'assistant', content: 'Both builds are checked.', createdAt: at + 3000 }] }); },
     stopped: () => { const s = makeSession('t1'); open({ ...s, turnFailure: { ...s.turnFailure, message: 'Stopped' } }); },

@@ -452,8 +452,9 @@ impl Table {
             &["chat:answer"],
             handler!(|ctx, channel, args| {
                 let (sid, cid) = (str_arg(&args, 0).unwrap_or_default(), str_arg(&args, 1).unwrap_or_default());
-                ctx.turns.pending.answer(sid, cid, arg(&args, 2).clone());
-                Ok(Value::Null)
+                let accepted = ctx.turns.pending.answer(sid, cid, arg(&args, 2).clone());
+                // Only clients requesting an acknowledgement expect a boolean. Older clients expect null.
+                Ok(if arg(&args, 3) == &Value::Bool(true) { json!(accepted) } else { Value::Null })
             }),
         );
         // #2594: the chat's secret box. The value goes into the chat's secrets
@@ -830,6 +831,9 @@ impl Table {
         t.add(
             crate::library::CHANNELS,
             handler!(|ctx, channel, args| {
+                if channel == "engine:modelSetup" {
+                    return ctx.library.model_setup(&args, ctx.server.status().await).await;
+                }
                 // A loaded model's file is open in its server, and Windows will not
                 // delete an open file (os error 32), so it is unloaded first.
                 if channel == "engine:deleteModel" {

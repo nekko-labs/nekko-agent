@@ -29,6 +29,7 @@ import { tx } from '../../texts.js';
  */
 export const MessageBubble = memo(function MessageBubble({
   message,
+  pendingPrompt,
   voice,
   likelyNote,
   basePath,
@@ -47,6 +48,8 @@ export const MessageBubble = memo(function MessageBubble({
   stamp,
 }: {
   message: ChatMessage;
+  /** A first prompt awaiting receipt: do not mount Markdown resources yet. */
+  pendingPrompt?: boolean;
   /** Its time, shown when the reader swipes the transcript left. Only text outside a transcript row (the live turn) needs it: a row carries its own. */
   stamp?: string;
   /** How this text reads in its turn: a note, something left for the reader, or the reply. */
@@ -123,7 +126,7 @@ export const MessageBubble = memo(function MessageBubble({
                 const missing = missingPicture(image);
                 return missing
                   ? <PictureNotHere key={`missing-${i}`} why={missing} className="h-12 w-12 rounded-md" />
-                  : <img key={`${image.slice(0, 24)}-${i}`} src={image} alt={`Attached image ${i + 1}`} className="h-12 w-12 rounded-md object-cover" />;
+                  : <img decoding="async" key={`${image.slice(0, 24)}-${i}`} src={image} alt={`Attached image ${i + 1}`} className="h-12 w-12 rounded-md object-cover" />;
               })}
             </div>
           ) : null}
@@ -150,7 +153,7 @@ export const MessageBubble = memo(function MessageBubble({
           <div className="msg-ai" data-voice={voice} data-likely-note={likelyNote || undefined}>
             {!entering && claudeCode && <ClaudeCodeSpeaker />}
             {voice === 'working' && <ThoughtIcon className="msg-voice-icon" />}
-            <div data-chat-search-text ref={textRef}><ReplyArtifactCards.Provider value={cards ?? null}><ReplyChoicesMessage.Provider value={choicesId}><Markdown basePath={basePath} text={replyText} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></ReplyChoicesMessage.Provider></ReplyArtifactCards.Provider></div>
+            <div data-chat-search-text className={fading ? 'word-fade' : undefined} ref={textRef}><ReplyArtifactCards.Provider value={cards ?? null}><ReplyChoicesMessage.Provider value={choicesId}><Markdown basePath={basePath} text={replyText} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></ReplyChoicesMessage.Provider></ReplyArtifactCards.Provider></div>
             {/* A note between steps is not the end of anything. */}
             {!entering && <DoneRow done={!message.interrupted && !message.toolCalls?.length && voice !== 'working' && voice !== 'attention'} stats={message.turnStats} />}
             {!entering && !message.interrupted && <ReplyChoicesMessage.Provider value={message.id}><UntestedRow untested={message.turnStats?.untested} /></ReplyChoicesMessage.Provider>}
@@ -216,6 +219,7 @@ export const MessageBubble = memo(function MessageBubble({
                 <img
                   key={`${image.slice(0, 24)}-${i}`}
                   src={image}
+                  loading="lazy" decoding="async"
                   alt={`Attached image ${i + 1}`}
                   className="h-[104px] w-[104px] cursor-pointer rounded-lg object-cover"
                   onClick={() => onImageClick?.(image)}
@@ -232,7 +236,9 @@ export const MessageBubble = memo(function MessageBubble({
         {/* Your own messages render as markdown too: people type dashed lists and
             `code` in the composer and expect them to come out formatted. */}
         {message.transcript && <TranscriptReply transcript={message.transcript} text={message.content} entering={entering} />}
-        {displayText && !message.transcript && <div data-chat-search-text><ReplyArtifactCards.Provider value={isUser ? null : cards ?? null}><ReplyChoicesMessage.Provider value={choicesId}><Markdown basePath={basePath} text={isUser ? displayText : replyText} runnable={!isUser} /></ReplyChoicesMessage.Provider></ReplyArtifactCards.Provider></div>}
+        {displayText && !message.transcript && (pendingPrompt
+          ? <div data-chat-search-text className="whitespace-pre-wrap break-words">{displayText}</div>
+          : <div data-chat-search-text><ReplyArtifactCards.Provider value={isUser ? null : cards ?? null}><ReplyChoicesMessage.Provider value={choicesId}><Markdown basePath={basePath} text={isUser ? displayText : replyText} runnable={!isUser} /></ReplyChoicesMessage.Provider></ReplyArtifactCards.Provider></div>)}
         {message.toolCalls?.map((c) => <ToolCard key={c.id} call={c} />)}
         {!isUser && !entering && <DoneRow done={!message.interrupted && !message.toolCalls?.length} stats={message.turnStats} />}
         {!isUser && !entering && !message.interrupted && <ReplyChoicesMessage.Provider value={message.id}><UntestedRow untested={message.turnStats?.untested} /></ReplyChoicesMessage.Provider>}
@@ -537,6 +543,7 @@ function GeneratedImages({ message, entering, onImageClick, onImageContextMenu }
       ) : (
         <img
           key={`${message.id}-${i}`}
+          loading={g ? 'lazy' : 'eager'} decoding="async"
           src={image}
           alt={g ? `Generated ${g.video ? 'clip' : 'image'}, ${g.width}×${g.height}` : 'Generated image'}
           className={`h-auto w-full ${large ? 'max-w-[200px]' : 'max-w-[512px]'} cursor-pointer rounded-xl border ${large && large.id === message.id ? 'border-accent' : 'border-line'}`}

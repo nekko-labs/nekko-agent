@@ -9,40 +9,50 @@ struct FeedbackSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
+    /// A crash written up by the app (`CrashReport`): only the note shows, filled in, with app info on.
+    private let crash: Bool
     @State private var copied = false
-    @State private var note = ""
-    @State private var includeInfo = false
+    @State private var note: String
+    @State private var includeInfo: Bool
     @State private var sending = false
     @State private var sent = false
     @State private var error: String?
+
+    init(crashNote: String? = nil) {
+        crash = crashNote != nil
+        _note = State(initialValue: crashNote ?? "")
+        _includeInfo = State(initialValue: crash)
+    }
 
     var body: some View {
         let info = feedbackAppInfo
         let prompt = Feedback.agentPrompt(info)
         NavigationStack {
             Form {
-                Section {
-                    // What is copied, as it is copied: the agent reads English.
-                    ScrollView {
-                        Text(verbatim: prompt)
-                            .font(.caption.monospaced()).foregroundStyle(palette.inkSoft)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
+                if !crash {
+                    Section {
+                        // What is copied, as it is copied: the agent reads English.
+                        ScrollView {
+                            Text(verbatim: prompt)
+                                .font(.caption.monospaced()).foregroundStyle(palette.inkSoft)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                        }
+                        .frame(maxHeight: 140)
+                        .accessibilityIdentifier("feedback.prompt")
+                        Button {
+                            UIPasteboard.general.string = prompt
+                            copied = true
+                            AccessibilityNotification.Announcement("Copied").post()
+                            Task { try? await Task.sleep(nanoseconds: 2_000_000_000); copied = false }
+                        } label: {
+                            Label(copied ? "Copied" : "Copy for an agent", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        }
+                        .accessibilityIdentifier("feedback.copy")
+                    } header: { SectionHeader("Copy for an agent") } footer: {
+                        Text("Paste it into Claude Code, Codex or Nekko Agent on your computer. It asks what happened, checks for an existing issue, and files one only after you approve it.")
+                            .foregroundStyle(palette.inkSoft)
                     }
-                    .frame(maxHeight: 140)
-                    .accessibilityIdentifier("feedback.prompt")
-                    Button {
-                        UIPasteboard.general.string = prompt
-                        copied = true
-                        AccessibilityNotification.Announcement("Copied").post()
-                        Task { try? await Task.sleep(nanoseconds: 2_000_000_000); copied = false }
-                    } label: {
-                        Label(copied ? "Copied" : "Copy for an agent", systemImage: copied ? "checkmark" : "doc.on.doc")
-                    }
-                    .accessibilityIdentifier("feedback.copy")
-                } header: { SectionHeader("Copy for an agent") } footer: {
-                    Text("Paste it into Claude Code, Codex or Nekko Agent on your computer. It asks what happened, checks for an existing issue, and files one only after you approve it.")
-                        .foregroundStyle(palette.inkSoft)
                 }
                 Section {
                     if sent {
@@ -103,14 +113,16 @@ struct FeedbackSheet: View {
                     Text("Goes straight to Nekko Labs through Nekko Cloud, with no account. Leave out names, keys and chat contents.")
                         .foregroundStyle(palette.inkSoft)
                 }
-                Section {
-                    Link(destination: Feedback.newIssueURL) {
-                        Label("Open GitHub issues", systemImage: "arrow.up.right.square")
+                if !crash {
+                    Section {
+                        Link(destination: Feedback.newIssueURL) {
+                            Label("Open GitHub issues", systemImage: "arrow.up.right.square")
+                        }
+                        .accessibilityIdentifier("feedback.github")
+                    } header: { SectionHeader("GitHub") } footer: {
+                        Text("Report a bug or suggest an idea in public, and follow what happens to it.")
+                            .foregroundStyle(palette.inkSoft)
                     }
-                    .accessibilityIdentifier("feedback.github")
-                } header: { SectionHeader("GitHub") } footer: {
-                    Text("Report a bug or suggest an idea in public, and follow what happens to it.")
-                        .foregroundStyle(palette.inkSoft)
                 }
             }
             .navigationTitle("Send feedback")
@@ -120,6 +132,37 @@ struct FeedbackSheet: View {
             }
             .keyboardDoneButton()
         }
+    }
+}
+
+/// After a crash, on the next open: *Send report* opens Send feedback with the crash
+/// written up, to read, add to and send. Asked once per crash, and never over the app lock.
+struct CrashOffer: ViewModifier {
+    @Environment(AppModel.self) private var app
+    var covered: Bool
+    @State private var asking = false
+    @State private var sending: Report?
+    private struct Report: Identifiable { let id = UUID(); let note: String }
+
+    func body(content: Content) -> some View {
+        content
+            // Once the opening animation is over: an alert opened while the first screen is
+            // still going up is dropped. The lock hides the question without answering it.
+            .task(id: app.crashNote != nil && !covered) {
+                asking = false
+                guard app.crashNote != nil, !covered, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+                asking = true
+            }
+            .alert("Nekko Agent stopped unexpectedly", isPresented: $asking) {
+                Button("Send report") {
+                    sending = app.crashNote.map(Report.init(note:))
+                    app.crashNote = nil
+                }
+                Button("Not now", role: .cancel) { app.crashNote = nil }
+            } message: {
+                Text("Help us fix it. You can read and change the report before you send it. None of your chats are in it.")
+            }
+            .sheet(item: $sending) { FeedbackSheet(crashNote: $0.note) }
     }
 }
 

@@ -118,12 +118,6 @@ fun AccountScreen(
     // Capture strings for use inside coroutines (stringResource() is composable-only).
     val errFallback = stringResource(R.string.cloud_failed)
     val downloadChooserTitle = stringResource(R.string.account_download_data)
-    val planLabel = when (account.plan) {
-        "pro" -> stringResource(R.string.account_plan_pro)
-        "team" -> stringResource(R.string.account_plan_enterprise)
-        "trial" -> stringResource(R.string.account_plan_trial)
-        else -> stringResource(R.string.account_plan_free)
-    }
 
     // Profile state: loaded once on entry.
     var marketing by remember { mutableStateOf(false) }
@@ -220,12 +214,7 @@ fun AccountScreen(
             // Plan: read-only name plus Manage billing link.
             SectionHeader(stringResource(R.string.account_section_plan))
             NCard(modifier = Modifier.padding(horizontal = 16.dp)) {
-                Text(
-                    planLabel,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = p.ink,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
-                )
+                com.nekko.android.ui.settings.Membership(account.plan, expanded = true)
                 RowDivider()
                 AccountRow(
                     title = stringResource(R.string.account_manage_billing),

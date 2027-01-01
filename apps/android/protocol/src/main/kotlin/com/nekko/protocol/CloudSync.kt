@@ -835,13 +835,48 @@ class CloudSync(
         return true
     }
 
+    // Keep ordinary deltas and empty-cache restores to one HTTP request. On a replay with
+    // offline pictures, resolve the entire page before committing even the first sequence.
+    private suspend fun pullPage(t: String, replay: Boolean): JsonObject {
+        val url = "/v1/sync/pull?since=${state.cursor}&limit=200"
+        val skip = !libraryOn() || library == null
+        val defer = skip || replay
+        val page = request("GET", path(if (defer) "$url&previews=defer" else url), token = t)
+        if (!defer || skip || page.bool("previewBatches") != true) return page
+        val rows = page.arr("objects").filterIsInstance<JsonObject>()
+        val markers = rows.filter { it.str("collection") == "library-preview" && it.str("blob") == null }
+        val missing = markers.filter { row ->
+            val id = row.str("objectId")
+            val entry = previewKeys[id]?.let { libraryEntries[it] }
+            entry == null || !entry.hasThumb || entry.previewRevision != row.long("revision") ||
+                rows.any { it.str("collection") == "library" && it.str("objectId") == id && it.long("revision") != state.revisions[id] }
+        }
+        if (missing.isEmpty()) return page
+        val filled = mutableMapOf<JsonObject, JsonObject>()
+        for (chunk in missing.chunked(32)) {
+            val body = buildJsonObject { put("objectIds", buildJsonArray { chunk.forEach { add(JsonPrimitive(it.str("objectId"))) } }) }
+            val batch = request("POST", path("/v1/sync/previews"), body, token = t).arr("objects").filterIsInstance<JsonObject>()
+            for (marker in chunk) {
+                // A concurrent replacement or deletion can win between requests. Refetch
+                // the normal page at the same cursor, never skip a missing offline still.
+                val match = batch.firstOrNull { candidate ->
+                    candidate.str("blob") != null && marker.all { (k, v) -> candidate[k] == v }
+                } ?: return request("GET", path(url), token = t)
+                filled[marker] = match
+            }
+        }
+        return JsonObject(page + ("objects" to JsonArray(rows.map { filled[it] ?: it })))
+    }
+
     /** Pull and apply everything new. False when it stopped at a record under a newer key epoch than this phone holds (it stays unread until then). */
     private suspend fun pull(t: String): Boolean {
         val accountId = state.account?.id ?: return true
         val byId = chats.associateBy { it.id }.toMutableMap()
+        val replay = state.cursor == 0L && libraryEntries.values.any { it.hasThumb && it.previewRevision > 0 }
         try {
             while (true) {
-                val page = request("GET", path("/v1/sync/pull?since=${state.cursor}&limit=200"), token = t)
+                val page = pullPage(t, replay)
+                if (state.account?.id != accountId) return false
                 val objects = page.arr("objects")
                 for (e in objects) {
                     val o = e as? JsonObject ?: continue

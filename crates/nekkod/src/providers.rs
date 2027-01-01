@@ -58,10 +58,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             if p.is_null() {
                 return Err("Cannot read properties of undefined (reading 'id')".into());
             }
-            let mut list: Vec<Value> =
-                providers(ctx).await.into_iter().filter(|x| x.get("id") != p.get("id")).collect();
-            list.push(p);
-            save(ctx, list).await
+            save_provider(ctx, p).await
         }
         "providers:remove" => {
             let target = id(0);
@@ -151,6 +148,29 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             })
         }
         other => Err(format!("{other} is not a providers channel")),
+    }
+}
+
+async fn save_provider(ctx: &Ctx, provider: Value) -> Result<Value, String> {
+    // Keep the original profile's store even if the user switches profiles while Claude Code runs.
+    let settings = crate::settings::active(ctx);
+    loop {
+        let current = crate::settings::route(&settings, "settings:get", &[]).await?;
+        let saved = current.get("providers").filter(|v| !v.is_null());
+        let list = saved.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        crate::claude_policy::refuse_second_copy(ctx, list, &provider).await?;
+        let next = Value::Array(
+            list.iter().filter(|p| p.get("id") != provider.get("id")).cloned().chain([provider.clone()]).collect(),
+        );
+        let (store, expected, updated) = (settings.store.clone(), saved.cloned(), next.clone());
+        // No settings lock is held during auth checks. If the checked list changed, validate again.
+        let committed =
+            tokio::task::spawn_blocking(move || store.compare_set_key("providers", expected.as_ref(), Some(&updated)))
+                .await
+                .map_err(|e| e.to_string())??;
+        if committed {
+            return Ok(next);
+        }
     }
 }
 

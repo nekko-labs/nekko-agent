@@ -56,11 +56,14 @@ data class Computer(
      */
     val accountRoutes: List<String> = emptyList(),
 ) {
+    /** All known addresses, in pairing order followed by any the account added. */
+    val allRoutes: List<String> get() = (listOf(relayUrl) + alts + accountRoutes).distinct()
+
     /**
      * The addresses this phone dials, in the pairing's order then any the account added: [routeChoice]'s kinds,
      * or all when that leaves none.
      */
-    val routes: List<String> get() = routeChoice.filter((listOf(relayUrl) + alts + accountRoutes).distinct())
+    val routes: List<String> get() = routeChoice.filter(allRoutes)
 }
 
 /** Secret half of a pairing, kept in [SecureStore] only. */
@@ -154,6 +157,13 @@ data class ComputersState(
     }
 
     /** A computer's connection state, active or not. */
+    /** A pairing address is not evidence of which socket connected. */
+    fun liveRoute(id: String): String? = when {
+        connOf(id) != RelayState.ONLINE -> null
+        id == activeId -> route
+        else -> peers[id]?.route
+    }
+
     fun connOf(id: String): RelayState = if (id == activeId) conn else peers[id]?.conn ?: RelayState.IDLE
 
     /** The relay keeps closing on a bad pairing key: not a denial (it isn't sealed), but worth asking to pair again. */
@@ -165,6 +175,7 @@ data class ComputersState(
 
 /** What the phone knows about one paired computer that isn't the active one. */
 data class Peer(
+    val route: String? = null,
     val conn: RelayState = RelayState.CONNECTING,
     val detail: String? = null,
     val denied: DenyReason? = null,

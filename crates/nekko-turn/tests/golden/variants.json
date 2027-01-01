@@ -2515,7 +2515,8 @@
         "inputTokens": 200,
         "outputTokens": 20,
         "sessionId": "s",
-        "auth": "apiKey"
+        "auth": "apiKey",
+        "callKind": "compaction"
       }
     },
     {
@@ -2543,7 +2544,8 @@
         "cacheWriteTokens": 1,
         "outputTokens": 0,
         "sessionId": "s2",
-        "auth": "subscription"
+        "auth": "subscription",
+        "callKind": "compaction"
       }
     },
     {
@@ -2567,7 +2569,8 @@
         "inputTokens": 0,
         "cacheReadTokens": 0,
         "outputTokens": 7,
-        "sessionId": "s3"
+        "sessionId": "s3",
+        "callKind": "compaction"
       }
     }
   ],

@@ -113,6 +113,11 @@ final class Talk {
             guard let self, !asking else { return }
             voice.heard(formatSpokenPunctuation(words.text))
         }
+        capture.onIncompleteTurn = { [weak self, weak capture] partial in
+            guard let self, capture === dictation else { return }
+            let message = String(localized: "Part of your speech couldn’t be transcribed. Nothing sent.")
+            voice.fail(partial.isEmpty ? message : message + "\n" + partial)
+        }
         capture.onTalking = { [weak self] in self?.voice.talking($0) }
         capture.onPreview = { [weak self] in self?.voice.hearing($0) }
         capture.onCaptureState = { [weak self] on in if !on { self?.reopen(capture, store: store) } }

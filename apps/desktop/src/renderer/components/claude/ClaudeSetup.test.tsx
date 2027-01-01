@@ -1,8 +1,9 @@
 import React from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { ProviderConfig } from '@nekko-agent/shared';
-import { ClaudeHowItWorks, ClaudeSetup, claudeCodeScreen, claudeFlowStep, claudeInstallCommand, claudeSourceLine, claudeIdentityLine, claudeWizardProgress, nextAccountFolder } from './ClaudeSetup.js';
+import type { ClaudeCodeStatus, ProviderConfig } from '@nekko-agent/shared';
+import { ClaudeHowItWorks, ClaudeSetup, claudeCodeScreen, claudeFlowStep, claudeInstallCommand, claudeSourceLine, claudeIdentityLine, claudeSignInCommand, claudeWizardProgress } from './ClaudeSetup.js';
+import { ClaudeAccounts, addableLogins, findClaudeLogins, signInEmail } from './ClaudeAccounts.js';
 
 const noop = () => {};
 const setup = (props: Partial<React.ComponentProps<typeof ClaudeSetup>> = {}) =>
@@ -94,11 +95,64 @@ describe('Claude subscription steps', () => {
     expect(claudeWizardProgress('account', true)).toBe(3);
   });
 
-  it('signs another account in to a folder of its own, never one already tried', () => {
-    const p = (account?: string) => ({ id: account ?? 'usual', kind: 'claude-code' as const, label: 'x', baseUrl: '', enabled: true, ...(account ? { claudeCode: { account } } : {}) });
-    expect(nextAccountFolder([p()])).toBe('account-2');
-    expect(nextAccountFolder([p(), p('account-2')])).toBe('account-3');
-    expect(nextAccountFolder([p()], ['account-2'])).toBe('account-3');
+  describe('adding another account', () => {
+    const p = (account?: string): ProviderConfig => ({ id: account ?? 'usual', kind: 'claude-code', label: 'x', baseUrl: '', enabled: true, ...(account ? { claudeCode: { account } } : {}) });
+    const work = { ...signedIn, email: 'me@work.example', orgId: 'org-work', orgName: 'Acme', subscriptionType: 'team' } as const;
+    const read = (logins: Record<string, ClaudeCodeStatus>) => async (folder: string | null) => logins[folder ?? 'usual'] ?? signedOut;
+
+    it('signs in to a folder nobody uses, and finds logins already on this computer', async () => {
+      expect(await findClaudeLogins([p()], read({}))).toEqual({ found: [], free: 'account-2' });
+      expect(await findClaudeLogins([p(), p('account-2')], read({}))).toEqual({ found: [], free: 'account-3' });
+      // Signed in, but not connected: offered, and never signed over.
+      expect(await findClaudeLogins([p()], read({ 'account-2': work }))).toEqual({ found: [{ folder: 'account-2', status: work }], free: 'account-3' });
+      // The usual login was removed from Nekko: it comes first.
+      expect(await findClaudeLogins([p('account-2')], read({ usual: signedIn }))).toEqual({ found: [{ folder: null, status: signedIn }], free: 'account-3' });
+      expect(await findClaudeLogins([p('account-2')], read({}))).toEqual({ found: [], free: null });
+    });
+
+    it('checks the last folder and never uses an owned, signed-in, or unchecked fallback', async () => {
+      const occupied = [p(), ...Array.from({ length: 12 }, (_, i) => p(`account-${i + 2}`))];
+      expect(await findClaudeLogins(occupied, read({}))).toEqual({ found: [], free: 'account-14' });
+      expect(await findClaudeLogins(occupied, read({ 'account-14': work }))).toEqual({
+        found: [{ folder: 'account-14', status: work }], free: undefined,
+      });
+      const probe = vi.fn(read({}));
+      expect(await findClaudeLogins([...occupied, { ...p('ACCOUNT-14'), enabled: false }], probe))
+        .toEqual({ found: [], free: undefined });
+      expect(probe).not.toHaveBeenCalled();
+      expect(await findClaudeLogins(occupied, async () => { throw new Error('no answer'); })).toEqual({ found: [], free: undefined });
+      expect(await findClaudeLogins(occupied, read({ 'account-14': { ...signedOut, message: 'auth status did not answer' } })))
+        .toEqual({ found: [], free: undefined });
+      expect(await findClaudeLogins(occupied, read({ 'account-14': missing }))).toEqual({ found: [], free: undefined });
+    });
+
+    it('never offers a login that is connected, or one login twice', () => {
+      const found = [{ folder: 'account-2', status: signedIn }, { folder: 'account-3', status: work }, { folder: 'account-4', status: work }];
+      expect(addableLogins(found, [{ email: 'ME@example.com', subscriptionType: 'max' }]).map((f) => f.folder)).toEqual(['account-3']);
+    });
+
+    it('aims the sign-in at an email, and never passes on what a shell could run', () => {
+      expect(claudeSignInCommand('me+x@work.example')).toBe('claude auth login --claudeai --email me+x@work.example');
+      expect(claudeSignInCommand()).toBe('claude auth login --claudeai');
+      for (const bad of ['me@work.example; calc', '$(calc)@work.example', '-x@work.example', 'a b@work.example', '`x`@work.example', 'me@work', 'me@work.example\ncalc']) {
+        expect(signInEmail(bad)).toBeUndefined();
+        expect(claudeSignInCommand(bad)).toBe('claude auth login --claudeai');
+      }
+    });
+
+    it('shows what is connected, what can be added without signing in, and who to sign in as', () => {
+      const html = renderToStaticMarkup(<ClaudeAccounts connected={[p()]} statuses={{ usual: signedIn }} addable={[{ folder: 'account-2', status: work }]} email="" onEmail={noop} onUse={noop} onSignedInAgain={noop} />);
+      expect(html).toContain('Connected now');
+      expect(html).toContain('me@example.com');
+      expect(html).toContain('Already signed in on this computer');
+      expect(html).toContain('Acme · Team');
+      expect(html).toContain('>Add</button>');
+      const same = renderToStaticMarkup(<ClaudeAccounts connected={[p()]} statuses={{ usual: signedIn }} addable={[]} email="me@example.com" onEmail={noop} onUse={noop} onSignedInAgain={noop} />);
+      expect(same).toContain('This email is connected.');
+      expect(same).not.toContain('Already signed in on this computer');
+      // Signed out is fixed in place, not by adding the account again.
+      expect(renderToStaticMarkup(<ClaudeAccounts connected={[p()]} statuses={{ usual: signedOut }} addable={[]} email="" onEmail={noop} onUse={noop} onSignedInAgain={noop} />)).toContain('Sign in again');
+    });
   });
 });
 

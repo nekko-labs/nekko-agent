@@ -71,4 +71,14 @@ class TurnStepsTest {
         assertEquals(true, s.running)
         assertEquals(null, s.durationMs)
     }
+
+    @Test fun `without reasoning only the tool calls are steps, and thoughts stay out of an open turn`() {
+        fun ids(rows: List<Row<Block>>) = rows.map { if (it is Row.Summary) "steps:${it.steps}" else (it as Row.Item).item.id }
+        fun quiet(open: Set<String>) = TurnSteps.fold(turn, { it }, { it.id }, running = false, open = open, reasoning = false)
+        assertEquals(listOf("u1", "steps:2", "a2", "u2", "a3"), ids(quiet(emptySet())))
+        assertEquals(listOf("u1", "steps:2", "t1", "t2", "a2", "u2", "a3"), ids(quiet(setOf("t1"))))
+        // A turn that only thought has nothing to open.
+        val thought = listOf(Block.User("u1", "Hi"), Block.Assistant("a1", "", reasoning = "Say hello."), Block.Assistant("a2", "Hello."))
+        assertEquals(listOf("u1", "a2"), ids(TurnSteps.fold(thought, { it }, { it.id }, running = false, open = emptySet(), reasoning = false)))
+    }
 }

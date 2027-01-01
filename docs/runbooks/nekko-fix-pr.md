@@ -5,13 +5,15 @@ When `queue-repair.yml` can't land a ready PR by rule (a code conflict, or `gate
 1. It accepts a notice from the configured GitHub App for the exact head commit, claims the PR, and takes the label off. Older notices are read for their marker only.
 2. It checks the head out detached in `.worktrees/nekko-fix-<n>`.
 3. It builds the brief on the worker from the repair kind, PR metadata and any local instructions, then runs one Nekko chat there. The default is Claude Code with Sonnet 5.5, unattended (`--approve yolo`). Same-repo PRs only.
-4. It pushes the agent's commits to the PR branch with a plain push (never a force-push), or labels the PR `needs-human`. Both updates use fixed status text; details stay in the worker's Nekko chat.
+4. It seals the agent's work into one commit by `nekko-agent[bot]`, stages it at `refs/nekko-fix/<n>`, and starts [`nekko-review.yml`](../../.github/workflows/nekko-review.yml). That workflow holds the App's key: it checks that the commit builds on the PR's head and changes no workflow file, then moves the branch to it (never a force-push). With nothing to push, the PR gets `needs-human`. Every update uses fixed status text; details stay in the worker's Nekko chat.
 
 If no machine pushes within an hour, queue repair labels the PR `needs-human` itself. Each PR gets at most three hand-offs.
 
-## Set it up on a Mac (Philip's, for this repo)
+## Run it
 
-The machine needs this repo's checkout on `main`, with `npm install` already run, Nekko Agent running with a Claude Code account signed in, and Hypergate's GitHub credential.
+[Review every PR](review-every-pr.md) runs this first on each pass, so a computer with that automation needs nothing more. To run the fixer alone:
+
+The machine needs this repo's checkout on `main`, with `npm install` already run, Nekko Agent running with the account to use signed in, and Hypergate's GitHub credential.
 
 Try one pass by hand first:
 
@@ -38,6 +40,6 @@ This change does not remove earlier public comments. A maintainer can remove old
 
 ## Limits until Cloud dispatch (phases 2 and 3)
 
-- Pushes and comments come from the machine owner's GitHub account, not `nekko-agent[bot]`. Phase 3's token broker changes that.
+- Labels, and the push that stages a fix, still use the machine owner's GitHub account. Reviews, comments and the PR's branch use `nekko-agent[bot]`.
 - Pickup polls every 15 minutes. In phase 2, Cloud sends the run request to the machine as soon as the PR is handed off.
 - The agent can't change `.github/workflows/` (the App has no Workflows permission). A fix that needs a workflow change ends as `needs-human`.

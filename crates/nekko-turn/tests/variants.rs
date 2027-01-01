@@ -327,6 +327,17 @@ fn an_image_turn_with_pictures_edits_them_and_keeps_them_in_the_transcript() {
         (json!("user"), json!("make the sky orange"), json!([photo]))
     );
 
+    // `once`: another model makes this one picture, and the chat keeps its own.
+    let mut kept = json!({ "id": "s", "title": "New chat", "messages": [], "modelId": "own", "imageParams": { "modelId": "own", "steps": 20 } });
+    let mut once = opts.clone();
+    once["once"] = json!(true);
+    let started = start_image_turn(&mut kept, &once, 1_000, 42).unwrap();
+    assert_eq!(started.request["modelId"], json!("m"));
+    assert_eq!(
+        (kept["modelId"].clone(), kept["imageParams"].clone()),
+        (json!("own"), json!({ "modelId": "own", "steps": 20 }))
+    );
+
     // Without pictures, nothing about the turn changes.
     let mut plain = json!({ "id": "s", "title": "New chat", "messages": [] });
     let started =

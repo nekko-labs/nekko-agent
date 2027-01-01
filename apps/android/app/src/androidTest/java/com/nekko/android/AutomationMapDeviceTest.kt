@@ -84,7 +84,24 @@ class AutomationMapDeviceTest {
         override fun remove(computerId: String) { lists.remove(computerId) }
     }
 
+    /** Rows that need their person, each for another reason, in place of the usual ones. */
+    @Volatile private var needing = false
+    private val found = "Two numbers are missing.\\n" + (1..24).joinToString("\\n") { "$it. Line $it matches." } + "\\nThat is all of it."
+    private fun needingRows() = """[
+        {"id":"report","name":"Send the monthly invoice","enabled":true,"stepCount":2,"shape":["start:schedule","prompt","action:gmail"],"why":["needs:hypergate","needs:connector:gmail"]},
+        {"id":"backup","name":"Nightly backup","enabled":${signed.isNotEmpty()},"lastStatus":"failure","lastRunAt":${System.currentTimeMillis() - 7 * 3_600_000},"stepCount":2,"shape":["start:schedule","shell"],"why":${if (signed.isEmpty()) """["paused"]""" else "[]"}},
+        {"id":"news","name":"News digest","enabled":true,"lastStatus":"failure","lastRunAt":${System.currentTimeMillis() - 3_600_000},"stepCount":1,"shape":["start:schedule","prompt"],"why":["run:network"]}]"""
+    private fun invoice() = """{"workflow":{"id":"report","name":"Send the monthly invoice","updatedAt":1,"enabled":true,"modelId":"qwen3-14b","triggers":[{"id":"t","kind":"schedule","cron":"0 9 1 * *"}],
+        "needs":[{"kind":"hypergate","label":"gmail-app-password","stepIds":["send"]},{"kind":"connector","label":"Gmail","app":"gmail","access":true,"stepIds":["read","send"]}],
+        "steps":[{"id":"read","kind":"prompt","name":"Add up the hours","run":"Read this month's hours and add them up."},{"id":"send","kind":"action","name":"Send it","run":"gmail.createDraft","params":{"to":"billing@example.com"}}]},
+        "runs":[{"id":"r","status":"success","startedAt":1,"steps":[{"stepId":"read","status":"success","attempt":2,"startedAt":${System.currentTimeMillis() - 3_600_000},"endedAt":${System.currentTimeMillis() - 3_528_000},"output":"$found","sessionId":"s9"}]}]}"""
+    private fun backup() = """{"workflow":{"id":"backup","name":"Nightly backup","updatedAt":1,"enabled":${signed.isNotEmpty()},"triggers":[{"id":"t","kind":"schedule","cron":"0 2 * * *"}],
+        ${if (signed.isEmpty()) """"autoPaused":{"at":1,"failures":5,"since":${System.currentTimeMillis() - 5 * 86_400_000L}},""" else ""}
+        "steps":[{"id":"copy","kind":"shell","name":"Copy the photos","run":"rsync -a ~/Pictures /Volumes/Backup","cwd":"~/Pictures","timeoutSec":600},{"id":"tell","kind":"prompt","name":"Say what was copied","run":"Say it."}]},
+        "runs":[{"id":"r","status":"failure","startedAt":1,"steps":[{"stepId":"copy","status":"failure","attempt":1,"startedAt":1,"error":"rsync: /Volumes/Backup is not there"}]}]}"""
+
     private fun workflows(): String {
+        if (needing) return needingRows()
         val base = listOf(
             """{"id":"report","name":"Monthly report","enabled":true,"lastStatus":"success","lastRunAt":${System.currentTimeMillis() - 3_600_000},"stepCount":4,"shape":["start:schedule","prompt","action:gmail","approve"]}""",
             """{"id":"watch","name":"Watch the board","enabled":true,"lastStatus":"running","stepCount":2,"shape":["start:connector:linear","action:slack"]}""",
@@ -122,7 +139,7 @@ class AutomationMapDeviceTest {
             Channels.TASKS_LIST -> WireJson.parseToJsonElement("""[{"id":"day","title":"Daily wrap","status":"active","nextRunAt":${System.currentTimeMillis() + 86_400_000},"waitingSince":${System.currentTimeMillis() - 120_000}}]""")
             Channels.WORKFLOWS_LIST -> WireJson.parseToJsonElement(workflows())
             Channels.AUTOMATIONS_WAITING -> WireJson.parseToJsonElement("[]")
-            Channels.AUTOMATIONS_FLOW -> WireJson.parseToJsonElement(flow())
+            Channels.AUTOMATIONS_FLOW -> WireJson.parseToJsonElement(if (!needing) flow() else if (args.first().toString().contains("backup")) backup() else invoice())
             Channels.SESSION_CREATE -> WireJson.parseToJsonElement("""{"id":"s1","messages":[]}""")
             Channels.SESSION_SET_OPTIONS -> { options += args.joinToString("|"); JsonNull }
             Channels.PROVIDERS_LIST -> WireJson.parseToJsonElement("""[{"id":"anthropic","kind":"anthropic","label":"Claude API","enabled":true}]""")
@@ -215,6 +232,40 @@ class AutomationMapDeviceTest {
         shots("map-app-tag")
         compose.onNodeWithTag("map.tag.app.remove").performClick()
         awaitTag("map.row.watch")
+    }
+
+    @Test fun aMissingKeySaysWhatItIsAndWhereToConnectIt() {
+        needing = true
+        open()
+        compose.onNodeWithTag("map.row.report").assertContentDescriptionContains("Needs a key or a sign-in", substring = true)
+        shots("map-needs-list")
+        compose.onNodeWithTag("map.row.report").performClick()
+        awaitTag("map.problem")
+        compose.onNodeWithText("2 things to connect").assertExists()
+        compose.onNodeWithText("Connect it on Studio Mac.", substring = true).assertExists()
+        compose.onNodeWithText("Allow it on Studio Mac.", substring = true).assertExists()
+        shots("map-needs-open")
+        compose.onNodeWithTag("map.stop.s:read").performScrollTo().performClick()
+        awaitTag("map.stop.output")
+        compose.onNodeWithTag("map.stop.output").assertTextContains("That is all of it.", substring = true)
+        compose.waitForIdle()
+        compose.onNodeWithText("qwen3-14b").assertIsDisplayed()
+        compose.onNodeWithText("qwen3-14b").assertExists()
+        shots("map-step-in-full")
+    }
+
+    @Test fun onePausedByItselfIsTurnedBackOnByAPress() {
+        needing = true
+        open()
+        compose.onNodeWithTag("map.row.backup").performClick()
+        awaitTag("map.turn_back_on")
+        compose.onNodeWithText("It paused itself after 5 failed runs in a row").assertExists()
+        shots("map-paused-itself")
+        assertTrue("only a press turns it on", signed.isEmpty())
+        compose.onNodeWithTag("map.turn_back_on").performClick()
+        compose.waitUntil(5_000) { signed.isNotEmpty() }
+        assertEquals("""workflow:update ["backup",{"enabled":true}]""", signed.single())
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("map.turn_back_on").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test fun anAutomationOpenedAndAStopTagged() {

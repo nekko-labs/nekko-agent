@@ -5,6 +5,8 @@
     <!-- Passkeys for the Nekko Cloud account (#4648): the relying party is nekkoagent.com, confirmed by /.well-known/apple-app-site-association. -->
     <key>com.apple.developer.associated-domains</key>
     <array><string>webcredentials:nekkoagent.com</string></array>
+    <!-- The Side button in Japan opens the app listening (App/Platform/Shortcuts.swift). -->
+    <key>com.apple.developer.side-button-access.allow</key><true/>
     <key>aps-environment</key><string>development</string>
     <!-- Shared with the widget extension: the status widget's snapshot. -->
     <key>com.apple.security.application-groups</key>

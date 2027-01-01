@@ -27,6 +27,7 @@ mod billing;
 mod dependency_manager;
 mod energy;
 mod recovery;
+mod web_task_report;
 
 mod boot;
 mod builds;
@@ -97,6 +98,7 @@ mod media_tools;
 mod messaging;
 mod model_feed;
 mod model_server;
+mod model_setup;
 mod model_tunnel;
 mod native;
 mod nekko_app_offers;

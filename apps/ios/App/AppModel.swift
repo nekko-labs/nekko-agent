@@ -90,6 +90,9 @@ final class AppModel {
     var chatStart: ChatStart?
     /// Text shared from another app (the share extension), waiting for New chat to take it.
     var sharedText: String?
+    /// The last crash, written up and waiting for an answer (`CrashOffer`). Kept on disk: iOS hands it
+    /// over once, and that can be a launch in the background that nobody sees.
+    var crashNote = UserDefaults.standard.string(forKey: "crashNote") { didSet { UserDefaults.standard.set(crashNote, forKey: "crashNote") } }
     /// `nekko-agent://library/shared?id=&k=` (a share page's Open in Nekko Agent): show Library once, where the
     /// shared file's card and then the file itself show.
     var openLibrary = false

@@ -187,6 +187,8 @@ let shapedFor = '';
 /** What the box holds for the stage, and what the stage can do to it. */
 export interface StagePhotos {
   photos: readonly string[];
+  /** Whether the stage is drawing its photos: false while setup stands in for it, and once it is gone. */
+  onShown?: (shown: boolean) => void;
   onAdd: () => void;
   onRemove: (index: number) => void;
   /** Put this photo first: an edit takes the first one's shape. */
@@ -266,6 +268,13 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
     void choose(listed.find((m) => m.id === lastModel.get(mine))?.id ?? listed[0].id);
   }, [library, kind, params.modelId]);
 
+  const onShown = stage?.onShown;
+  const needsModel = !!listed && !listed.length;
+  useLayoutEffect(() => {
+    onShown?.(!needsModel);
+    return () => onShown?.(false);
+  }, [onShown, needsModel]);
+
   const companions = (params.modelId && statuses[params.modelId]) || null;
   useEffect(() => setFetching(false), [params.modelId]);
   useEffect(() => {
@@ -306,7 +315,7 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
     return () => { live = false; };
   }, [photo, kind]);
 
-  if (listed && !listed.length) {
+  if (needsModel) {
     return (
       <ConfigPanelFrame kind={kind} busy={busy} onFold={onFold}>
         <div className="config-setup" data-photo-setup-card>

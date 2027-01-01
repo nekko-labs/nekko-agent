@@ -72,6 +72,7 @@ app.whenReady().then(async () => {
     await sleep(2500);
     await win.webContents.insertCSS('*,*::before,*::after{animation:none!important;transition:none!important}');
     if (viewerMode) {
+      assert.doesNotMatch(await run('document.body.innerText'), /Cannot use 'in' operator to search for 'error' in null/, 'Invalid fixture bridge response');
       if (thumbnailOnly) {
         const reads = await run('window.evidenceReads');
         assert.equal(reads.originals.length, 0, 'loading the chat must not read any original');

@@ -393,6 +393,7 @@ pub fn compaction_usage_record(config: &Value, model: &str, session_id: &str, it
     if let Some(a) = config.get("auth").filter(|v| !v.is_null()) {
         m.insert("auth".into(), a.clone());
     }
+    m.insert("callKind".into(), json!("compaction"));
     Value::Object(m)
 }
 
@@ -461,18 +462,21 @@ pub fn start_image_turn(session: &mut Value, opts: &Value, now: u64, seed: u64) 
         s.insert("titleAuto".into(), json!(true));
     }
     s.insert("chatType".into(), json!("image"));
-    let mut image_params = params.as_object().cloned().unwrap_or_default();
-    image_params.insert("seed".into(), params.get("seed").cloned().unwrap_or(Value::Null));
-    if params.get("seed").is_none() {
-        image_params.shift_remove("seed");
-    }
-    s.insert("imageParams".into(), Value::Object(image_params));
-    match params.get("modelId").filter(|v| !v.is_null()) {
-        Some(id) => {
-            s.insert("modelId".into(), id.clone());
+    // `once`: a model or settings for this picture only, so the chat never saves them as its own.
+    if opts.get("once") != Some(&json!(true)) {
+        let mut image_params = params.as_object().cloned().unwrap_or_default();
+        image_params.insert("seed".into(), params.get("seed").cloned().unwrap_or(Value::Null));
+        if params.get("seed").is_none() {
+            image_params.shift_remove("seed");
         }
-        None => {
-            s.shift_remove("modelId");
+        s.insert("imageParams".into(), Value::Object(image_params));
+        match params.get("modelId").filter(|v| !v.is_null()) {
+            Some(id) => {
+                s.insert("modelId".into(), id.clone());
+            }
+            None => {
+                s.shift_remove("modelId");
+            }
         }
     }
     let mut request = Map::new();

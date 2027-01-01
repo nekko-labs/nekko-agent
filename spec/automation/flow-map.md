@@ -9,7 +9,9 @@ area: automation
 
 **User intent (Philip, 2026-12-31).** On Allocation: "fit into the new map design. I'm aiming for the visual design can be used for everything." On direction: "I want to have it show horizontal flows instead of vertical. (we can make this a setting)". On Kitt: "see the details of each workflow step without it coming from kitt. Kitt should be talking in reference to the content, not be the main talker."
 
-**Status: `[implemented 2026-12-31 behind the switch, desktop and Local Web UI; unit tests and a hidden capture with made-up data, not yet used against real computers or a real model]`.** **Android:** `[implemented 2026-12-31 behind the same switch; unit and emulator tests with a made-up computer]`. The iPhone app has a design only.
+**User intent (Philip, 2027-01-01).** On Automations: "we need to have some visual separate for automations, and groupings for items. cards can be used, but should avoid overuse and cards in cards in cards."
+
+**Status: `[implemented 2026-12-31 behind the switch, desktop and Local Web UI; unit tests and a hidden capture with made-up data; used with a real model, and with a copy of one Mac's own automations (#6179); not yet with linked computers]`.** **Android:** `[implemented 2026-12-31 behind the same switch; unit and emulator tests with a made-up computer]`. **iPhone and iPad:** `[implemented 2026-12-31 behind the same switch; unit tests, and iPhone and iPad simulator tests with a made-up computer]`.
 
 - The switch: Settings > Developer > Experimental > **New automations**. Off, Fleet and Automations are as they were.
 - Work: #5815 (opening one shows its flow), #5811 (the flow can be changed), #5812 (a chat beside it), part of #5799.
@@ -18,16 +20,17 @@ area: automation
 ## What is on it
 
 - **Everything at once**: people, their computers, what runs there, and the apps it uses. An app stands on the map **once**. Everything that uses it has a line to it, so what two automations or two people share is seen without looking for it.
-- **Lines and names, not boxes.** The only raised surfaces are the message box, what Kitt says, and the zoom buttons.
+- **Lines and names, not boxes.** The only raised surfaces are the message box, what Kitt says, the zoom buttons and, on Automations, one panel for each computer.
+- **One panel for each computer, on Automations** (2027-01-01, desktop and Local Web UI). A computer and everything that runs on it stand on one panel, with a hairline between one automation and the next. That is the only level: an automation, a step or an app never gets a surface of its own. Fleet's map, the folded people of a large company and an automation opened left to right have none.
 - **Fleet** is the broad map: scheduled automations, ones that start on an event, CI runners, the built-in ones, and chats at work, one line each. It is Fleet's **Map** tab.
 - **Automations** is the same map without chats, with more said about each: its steps, named, from left to right on one line that ends at its apps, its last result, and what starts it next. With more than six steps the last place counts the rest. In this direction every person stands on one side. **Map | List** switches to the list, which keeps history, categories and built-in ones.
 - **Something that runs has dots travelling along its lines.** With reduced motion, or out of sight, nothing travels.
-- With many people, the ones where nothing needs a look are folded to a name, their computers and a count. Tapping one opens it.
+- With many people, the ones where nothing needs a look are folded to a name, their computers and a count. On desktop and the Local Web UI, tapping a fold opens that person’s matching automations, even when there are too many matches to unfold automatically.
 
 ## Direction
 
 - Steps run **left to right**. **Left to right** beside the zoom turns them **Top to bottom**, on both pages, and the choice is kept on this computer (`nekko.flowDirection`).
-- Left to right, the open automation stands by itself: its computer, its line and every stop beside the next. Top to bottom, it opens in place among the others.
+- Left to right, the open automation stands by itself: its computer, its line and every stop beside the next. Top to bottom, it opens in place among the others. When no automation uses an app, the map leaves out the app column when placing the panels and fitting them to the canvas.
 - In one column (under 720 px) steps always stand under each other, and there is nothing to turn.
 
 ## Tapping is the scope
@@ -89,11 +92,23 @@ Under 720 px (a phone's browser, a narrow pane) it is one column: people and com
 - **Undo | Keep** (or **Not now | Turn on**) stand above the message box. Keep reads the automation again first and refuses when it changed since the draft. A press is sent once, never repeated or kept for later.
 - A draft with a hidden part, or one a phone may not send, can be answered at the computer only, and says so.
 - The other computers are drawn from the last list this phone read, dimmed, with when that was. They cannot be changed until the phone is connected to them.
-- **Not there:** Undo after Keep, words that only move the map ("what uses Gmail?"), and what a stopped automation needs: the computer tells a phone that it needs the person, not why.
+- Where there is room the list stands beside the open automation. On an iPhone on its side the message box sits under the open automation, so it does not cover the list.
+- An answer with no words and no draft says so. After Undo, Keep or Stop, words still arriving stay in the chat.
+- **Every step in full.** A tapped step says everything it does, uncut: its instructions or command, an action's values, files, model, what it may do, when it runs, retries, when it gives up and what happens if it fails. Beneath it is its last run: how it went, how long it took, everything it made that the computer kept, its error, and **Open chat**. A tapped step low on the screen moves up just enough to be read; one taller than the screen starts at its top. Where the list stands beside the open automation every step is in full without a tap. A phone keeps steps top to bottom.
+- **An iPad** has the list and the open automation side by side both ways up. In half of a split screen, or at the largest text sizes on an upright iPad, it is one column as on an iPhone.
+- **Not there:** Undo after Keep, and words that only move the map ("what uses Gmail?"). An action is named as the file names it (`gmail.createDraft`), not by its label.
+
+### What a stopped one needs
+
+- **In the list**, the row says it in a few words: **Needs a key or a sign-in**, **Needs Gmail**, **Paused itself**. A lost connection, a closed app or a full queue is nobody's to put right, so that row does not say **Needs you**.
+- **Opened**, the reason stands above the steps, with the one thing to do and where: "gmail-app-password. For: Send it. Connect it on Studio Mac." A step that waits for something says so on the line.
+- **A phone never connects an account or sees a key.** It names what is missing and the computer to do it on. The automation starts by itself once that is done.
+- **Paused itself** says after how many failures and since when. **Turn it back on** is one signed change, under the same rules as any other ([What a phone may change](automations-made-by-asking.md#what-a-phone-may-change-5832)).
+- How it travels: `workflows:list` carries `why`, fixed words only (`paused`, `needs:hypergate`, `needs:connector:gmail`, `run:network`), so a list another computer or phone reads never names a key or an account. `automations:flow`, for the one that is opened, adds `needs` with each name (never a value; a name that looks like a key is `[hidden]`), `autoPaused`, and the run's `reason`. The newest run carries all the output the engine keeps of a step (4,000 characters), older runs 600. A computer from before this says only that it stopped.
 
 ## Privacy
 
-- **Other computers of your own** send each automation's name, state, times and **shape**: a fixed set of words such as `start:schedule`, `prompt`, `action:slack`, at most 12. Never a step's name, prompt, command, address or parameters. An app is named only when it is one of the catalog (`shapeApps` in `phone-access.json`, one list for both languages), so free text in a step cannot come through. `automationShape` (packages/shared) and `shape` (crates/nekko-remote) make the same words.
+- **Other computers of your own** send each automation's name, state, times and **shape**: a fixed set of words such as `start:schedule`, `prompt`, `action:slack`, at most 12. Never a step's name, prompt, command, address or parameters. Why one needs its person travels the same way (`why`, [above](#what-a-stopped-one-needs)). An app is named only when it is one of the catalog (`shapeApps` in `phone-access.json`, one list for both languages), so free text in a step cannot come through. `automationShape` (packages/shared) and `shape` (crates/nekko-remote) make the same words.
 - So another computer's automation can be opened here and not changed. An older version sends no shape and shows no stops.
 - **Other people's computers** show what their organization already shares with you: the computer, whether it is on, and its CI runners. Not their automations, apps or chats.
 - Reading words like "what uses Gmail?" never leaves the computer.

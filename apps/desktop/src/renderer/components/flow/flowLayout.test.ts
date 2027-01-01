@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cameraFor, FOLD_AT, GAP, LANE, layoutFlow, linesOf, zoomBy, type LayoutInput } from './flowLayout.js';
+import { CAMERA, cameraFor, FOLD_AT, GAP, LANE, layoutFlow, PANEL, linesOf, zoomBy, type LayoutInput } from './flowLayout.js';
 import type { FlowComputer, FlowItem, FlowPerson } from './flowModel.js';
 
 const measure = (t: string) => t.length * 7;
@@ -73,6 +73,38 @@ describe('the flow map', () => {
     expect(row.x + row.w).toBeLessThan(l.spineX);
     expect(layoutFlow(base({ across: true })).lanes).toBe(false);
   });
+  it('Automations stands each computer and its automations on one panel, with a line between them', () => {
+    const items = [item('one', 'a1', 'a', ['gmail']), item('two', 'a1', 'a', [], { stops }), item('three', 'a1', 'a'), item('four', 'b1', 'b')];
+    for (const across of [true, false]) for (const open of across ? [null] : [null, 'two']) {
+      const l = layoutFlow(base({ page: 'automations', across, open, items }));
+      expect(l.panels.map((p) => [p.id, p.rules.length])).toEqual([['a1', 2], ['b1', 0]]);
+      for (const p of l.panels) {
+        const rows = l.rows.filter((r) => r.item.computer === p.id), art = l.computers.find((c) => c.id === p.id)!;
+        for (const r of rows) {
+          expect(r.x).toBeGreaterThanOrEqual(p.x + PANEL.pad);
+          expect(r.x + r.w).toBeLessThanOrEqual(p.x + p.w - PANEL.pad);
+          expect(r.y).toBeGreaterThanOrEqual(p.y);
+          expect(r.y + r.h).toBeLessThanOrEqual(p.y + p.h);
+        }
+        expect(art.x).toBeGreaterThanOrEqual(p.x + PANEL.pad);
+        expect(rows.slice(1).map((r) => r.y - p.y)).toEqual(p.rules);
+      }
+    }
+    expect(layoutFlow(base({ items })).panels).toEqual([]);
+  });
+  it('keeps no room for apps when nothing uses one', () => {
+    const l = layoutFlow(base({ page: 'automations', across: true, people: [person('a')], items: [item('one', 'a1', 'a')] }));
+    expect(l.width).toBe(l.panels[0].w);
+  });
+  it('keeps both wings visible on Fit at 725px with no apps', () => {
+    const size = { width: 725, height: 600 };
+    const l = layoutFlow(base({ page: 'automations', width: size.width, items: [item('one', 'a1', 'a'), item('two', 'b1', 'b')] }));
+    const [left, right] = l.panels;
+    expect(l.computers.map((c) => c.side)).toEqual([0, 1]);
+    expect(right.x - (left.x + left.w)).toBe(2 * GAP.min);
+    expect(l.width).toBe(right.x + right.w);
+    expect(cameraFor(l, size).z).toBeGreaterThanOrEqual(CAMERA.far);
+  });
   it('lights what matches and only the tagged app\'s lines', () => {
     const l = layoutFlow(base({ scoped: true, app: 'gmail', lit: (i) => i.key === 'two' }));
     const look = (k: string) => l.wires.find((w) => w.key === k)?.look;
@@ -86,6 +118,16 @@ describe('the flow map', () => {
     const some = layoutFlow(base({ ...c, scoped: true, lit: (i) => i.person === 'p3' }));
     expect(some.folds).toHaveLength(11);
     expect(some.rows.filter((r) => !r.folded).map((r) => r.item.person)).toEqual(['p3', 'p3', 'p3', 'p3']);
+  });
+  it('unfolds an explicitly tagged person with 30 short left-to-right automations', () => {
+    const own = Array.from({ length: 30 }, (_, n) => item(`Job ${n}`, 'a1', 'a', [], { stops: [stops[0]] }));
+    const input = base({ page: 'automations', across: true, items: [...own, item('Other', 'b1', 'b')] });
+    expect(layoutFlow(input).folds.map((f) => f.person)).toEqual(['a', 'b']);
+    const scoped = { ...input, scoped: true, lit: (i: FlowItem) => i.person === 'a' };
+    expect(layoutFlow(scoped).folds.map((f) => f.person)).toEqual(['a', 'b']);
+    const selected = layoutFlow({ ...scoped, person: 'a' });
+    expect(selected.folds.map((f) => f.person)).toEqual(['b']);
+    expect(selected.rows.filter((r) => !r.folded).map((r) => r.item)).toEqual(own);
   });
   it('stands closer together in a smaller window', () => {
     expect(layoutFlow(base({ width: 1000 })).spineX).toBeLessThan(layoutFlow(base({ width: 2000 })).spineX);
