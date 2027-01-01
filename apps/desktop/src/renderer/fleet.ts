@@ -111,14 +111,14 @@ const persistChoices = ({ profile, preference, hosts }: FleetState) => {
 
 /**
  * Save a change for every window and phone. One that is refused goes back to
- * what is saved. The first one holds everything: until an app gave what it
- * kept here, the engine has no Allocation and phones are shown none, so no
- * phone writes over choices that were not moved yet.
+ * what is saved. Until an app gave what it kept here (`start`), the engine has
+ * no Allocation and phones are shown none, so no phone writes over choices
+ * that were not moved yet.
  */
 function share(change: FleetAllocationChange): void {
-  const { preference, hosts } = useFleet.getState();
+  const { preference, hosts, profile } = useFleet.getState();
   const first = !useStore.getState().settings?.fleetAllocation;
-  window.nekko?.fleetSetAllocation?.(first ? { preference, hosts } : change).catch(() => {
+  window.nekko?.fleetSetAllocation?.({ ...(profile && profile !== 'default' ? { profile } : {}), ...(first ? { start: { preference, hosts } } : {}), ...change }).catch(() => {
     const saved = useStore.getState().settings?.fleetAllocation;
     if (saved) useFleet.getState().follow(saved);
   });
@@ -134,7 +134,7 @@ export const useFleet = create<FleetState>((set, get) => ({
     const { preference, hosts } = get();
     if (shared) { set({ preference: shared.preference, hosts: shared.hosts }); persistChoices(get()); }
     // A browser tab has its own storage, which says nothing of what the app keeps: it gives only what was chosen in it.
-    else if ((hasAppChrome && useStore.getState().settings?.experimental?.fleet) || preference !== 'Balanced' || Object.keys(hosts).length) share({ preference, hosts });
+    else if ((hasAppChrome && useStore.getState().settings?.experimental?.fleet) || preference !== 'Balanced' || Object.keys(hosts).length) share({});
   },
   setPreference: (preference) => { set({ preference }); persistChoices(get()); share({ preference }); },
   setHost: (id, patch) => {
@@ -232,7 +232,7 @@ export function useSharedAllocation(): void {
     useFleet.getState().load(profile);
     useFleet.getState().follow(shared);
   }, [known, profile, shared, on]);
-  useEffect(() => window.nekko.onFleetAllocation?.((fleetAllocation) => {
-    useStore.setState((s) => (s.settings ? { settings: { ...s.settings, fleetAllocation } } : {}));
+  useEffect(() => window.nekko.onFleetAllocation?.(({ profile, allocation: fleetAllocation }) => {
+    useStore.setState((s) => (s.settings && (s.settings.activeProfileId ?? profile) === profile ? { settings: { ...s.settings, fleetAllocation } } : {}));
   }), []);
 }

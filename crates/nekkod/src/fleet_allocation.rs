@@ -38,22 +38,33 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             let _one = WRITING.lock().await;
             let profile = ctx.profiles.active();
             let mut change = args.first().cloned().unwrap_or(Value::Null);
-            // A phone says whose Allocation it was looking at: `here` is a part in every profile.
+            // Said by every window and phone: `here` is a part in every profile.
             let meant = change.as_object_mut().and_then(|c| c.shift_remove("profile"));
             if meant.is_some_and(|p| p != profile.as_str()) {
                 return Err("Another profile is active on this computer now. Look again.".into());
             }
+            // What an app kept from before this setting (fleet.ts): where it starts, and nothing once it has started.
+            let start = change.as_object_mut().and_then(|c| c.shift_remove("start"));
             let now = crate::settings::current_for(ctx, &profile).await;
-            // Until an app gave what it kept (fleet.ts), a part alone would read as all there is.
-            if now[KEY].is_null() && (change["preference"].is_null() || change["hosts"].is_null()) {
-                return Err("Open Nekko Agent on this computer first.".into());
-            }
-            let next = changed(&now[KEY], &change)?;
+            let from = match (&now[KEY], start) {
+                (Value::Null, None) => return Err("Open Nekko Agent on this computer first.".into()),
+                (Value::Null, Some(start)) => changed(&Value::Null, &start)?,
+                (saved, _) => saved.clone(),
+            };
+            let next = changed(&from, &change)?;
             let settings = ctx.profiles.stores(&profile).settings.clone();
             crate::settings::route(&settings, "settings:update", &[json!({ KEY: next })]).await?;
-            ctx.hub.publish(CHANGED, next.clone(), false);
+            ctx.hub.publish(CHANGED, json!({ "profile": profile, "allocation": next }), false);
             Ok(next)
         }
+    }
+}
+
+/// A phone with the page still open changes nothing once Fleet is off here, as it is shown nothing then.
+pub async fn admit_phone(ctx: &Ctx) -> Result<(), String> {
+    match crate::settings::current(ctx).await["experimental"]["fleet"] == true {
+        true => Ok(()),
+        false => Err("Fleet is turned off on this computer.".into()),
     }
 }
 
