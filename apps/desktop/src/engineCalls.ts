@@ -187,7 +187,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     photoReceipts: async () => {
       try { return (await call(IpcChannels.photoReceipts)) === true; }
       catch (error) {
-        if (String(error).includes('unknown channel chat:photoReceipts')) return false;
+        if (/unknown channel:? chat:photoReceipts$/i.test(String(error))) return false;
         throw error;
       }
     },

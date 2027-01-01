@@ -289,3 +289,5 @@ The local daemon saves the Photo receipt with the prompt. Reopening clears only 
 The desktop asks the connected host whether it accepts Photo receipts. Older hosts receive ordinary turns without a receipt. Parked drafts remember the send type independently of the current chat mode.
 
 An unchanged Photo retry already recorded by the host returns a duplicate acknowledgement. The desktop exits generation and reloads the saved reply without waiting for a second completion event.
+
+The host claims the generation slot before reading receipts. Both desktop and Local Web UI unknown-channel responses select legacy requests. Animate changes mode only after the chosen frame is first in the committed tray.

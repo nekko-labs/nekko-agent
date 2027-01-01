@@ -51,7 +51,7 @@ import { CHATGPT_SIGN_IN_REQUIRED, isChatGptSignInRequired } from './providers/c
 import { needsProviderSetup } from './providers/providerSetup.js';
 import { revealEditorCaret } from './agent-console/editorCaret.js';
 import React, { Suspense, lazy, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { DictationButton } from './DictationButton.js';
 import { FirstChatCoach, FirstChatStarters } from './FirstPromptIntro.js';
 import { interpretLabel, voiceComposer } from '../voiceActions.js';
@@ -122,7 +122,7 @@ import { RUNNABLE_VOICE_TASKS, VOICE_TASKS, isRecording, mediaPathsOf, voicePara
 import { convertSource, fileName as convertFileName, isConvertTarget } from './agent-console/VoiceConvert.js';
 import { PhotoModelSetup } from './agent-console/PhotoModelSetup.js';
 import { EditModelOffer } from './agent-console/EditModelOffer.js';
-import { MAX_EDIT_PHOTOS, excessPhotos, editSize, photoFiles, photoSize, readPhoto } from './agent-console/photoEdit.js';
+import { MAX_EDIT_PHOTOS, stageFirstPhoto, excessPhotos, editSize, photoFiles, photoSize, readPhoto } from './agent-console/photoEdit.js';
 import { ImageLiveTurn } from './agent-console/ImageLiveTurn.js';
 import { PictureCanvas, Pictures, type PictureActions } from './agent-console/PictureResult.js';
 import { stageWrite, awaitStage, againSize, captureFlight, clipShapeFrom, editChoice, lastPictureTime, pictureVersions, playFlight, readPictureModels, switchedParams, type PictureVersion } from './agent-console/photoStage.js';
@@ -4020,8 +4020,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const pictureToStage = (src: string, flight: ReturnType<typeof captureFlight>) => {
     return readPhoto(src).then((photo) => {
       // First, so the edit takes its shape and a clip starts from it.
-      setPendingImages((current) => current.length >= MAX_EDIT_PHOTOS && !current.includes(photo)
-        ? current : [photo, ...current.filter((p) => p !== photo)]);
+      if (paneRef.current?.dataset.sessionId !== sessionId) return false;
+      flushSync(() => setPendingImages((current) => stageFirstPhoto(current, photo)));
+      if (latestDraft.current.images[0] !== photo) {
+        useStore.getState().pushToast('info', tx('There are already 4 photos below the chat. Remove the one you want to replace, then try again.'));
+        return false;
+      }
       playFlight(flight, () => paneRef.current?.querySelector('[data-stage-frame] .stage-photo') ?? null);
       composerRef.current?.focus();
       return true;

@@ -89,6 +89,10 @@ impl ImageTurns {
         let say = |event: Value| ctx.hub.publish("agent:event", event, false);
         let fail = |message: &str| say(json!({ "type": "error", "sessionId": session_id, "message": message }));
         let (store, server) = (ctx.sessions_of(&session_id), ctx.server.clone());
+        // Claim before loading: an earlier turn may have saved this receipt before releasing the slot.
+        let Some((cancel, _running)) = self.claim(&session_id) else {
+            return Err("This chat is already generating an image.".into());
+        };
         let (st, id) = (store.clone(), session_id.clone());
         let session = tokio::task::spawn_blocking(move || st.get(&id)).await.map_err(|e| e.to_string())?;
         let Some(mut session) = session else {
@@ -110,9 +114,6 @@ impl ImageTurns {
         if crate::worktrees::execution_mode(&session) == "sandbox" {
             return Err("Image generation is unsupported in sandbox sessions. Use scoped container file and bash tools. No host fallback.".into());
         }
-        let Some((cancel, _running)) = self.claim(&session_id) else {
-            return Err("This chat is already generating an image.".into());
-        };
         let receipt = nekko_store::client_ids::client_message_id_of(opts.get("clientMessageId"));
         if nekko_store::client_ids::has_client_message_id(session.get("clientMessageIds"), receipt) {
             return Ok(json!({ "duplicate": true }));

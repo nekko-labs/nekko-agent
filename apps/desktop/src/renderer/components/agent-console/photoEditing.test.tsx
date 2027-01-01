@@ -5,7 +5,7 @@ vi.mock('../Markdown.js', () => ({ Markdown: ({ text }: { text: string }) => <p>
 vi.mock('./rowState.js', () => ({ useRowState: (_key: string, value: unknown) => [value, vi.fn()] }));
 vi.mock('./ToolCard.js', () => ({ ToolCard: () => <div>Tool</div> }));
 import type { ChatMessage, ImageCompanionStatus, ImageRecommendedOption, LocalModel, Recommendations } from '@nekko-agent/shared';
-import { MAX_PHOTO_EDGE, editSize, fitWithin, photoFiles } from './photoEdit.js';
+import { MAX_PHOTO_EDGE, stageFirstPhoto, editSize, fitWithin, photoFiles } from './photoEdit.js';
 import { EditableList, editableModels } from './EditModelOffer.js';
 import { PhotoSetupSteps, photoSetupPhase } from './PhotoModelSetup.js';
 import { MessageBubble } from './MessageBubble.js';
@@ -144,4 +144,10 @@ describe('a clip with incomplete details', () => {
     expect(html).toContain('· clip');
     expect(html).not.toMatch(/null|NaN/);
   });
+});
+
+it('rejects a new Animate frame if the tray filled during decoding, but promotes an existing one', () => {
+  const full = ['a', 'b', 'c', 'd'];
+  expect(stageFirstPhoto(full, 'new')).toBe(full);
+  expect(stageFirstPhoto(full, 'c')).toEqual(['c', 'a', 'b', 'd']);
 });
