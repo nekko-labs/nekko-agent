@@ -126,7 +126,7 @@ app.whenReady().then(async () => {
       await run('document.querySelectorAll("[data-video-play]").forEach((b) => b.click())');
       await run('document.querySelector("[data-video-card]").scrollIntoView({ block: "start" })');
       check('every recording is ready', await until(`document.querySelectorAll('[data-video-state="ready"] video').length === ${files.length}`), await run('[...document.querySelectorAll("[data-video-state]")].map((e) => e.dataset.videoState)'));
-      check('Play starts them', await run('[...document.querySelectorAll("[data-video-card] video")].every((v) => !v.paused || v.ended)'));
+      check('Play starts them', await until('[...document.querySelectorAll("[data-video-card] video")].every((v) => !v.paused || v.ended)'));
       check('each has a length', await until('[...document.querySelectorAll("[data-video-card] video")].every((v) => Number.isFinite(v.duration) && v.duration > 0)'), await run('[...document.querySelectorAll("[data-video-card] video")].map((v) => v.duration)'));
       await run('document.querySelectorAll("[data-video-card] video").forEach((v) => { v.pause(); v.currentTime = 0; })');
       await wait(2000);
