@@ -1,4 +1,4 @@
-import type { ImportBatch, ImportedSource, ImportPreview, ImportReceipt, ImportRequest, ImportUndoResult } from '@nekko-agent/shared';
+import type { ImportBatch, ImportedSource, ImportPreview, ImportReceipt, ImportRequest, ImportUndoResult, MemoryEntry } from '@nekko-agent/shared';
 
 const PROVIDER_NAMES: Record<string, string> = { grok: 'Grok', chatgpt: 'ChatGPT', claude: 'Claude' };
 
@@ -23,6 +23,14 @@ export function importedBlock(source: ImportedSource): string {
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** The messages left out for having no text. Only ChatGPT's export says what they were: reasoning
+ *  and tool calls (crates/nekko-import/src/chatgpt.rs). Grok's and Claude's just have no text. */
+function noTextLine(provider: string, n: number): string {
+  const what = provider.trim().toLowerCase() === 'chatgpt' ? (n === 1 ? ' (reasoning or a tool step)' : ' (reasoning and tool steps)') : '';
+
+  return `${count(n, 'message', 'messages')} with no text${what} ${n === 1 ? 'was' : 'were'} left out.`;
+}
+
 /** The receipt in words: what came in, then each thing left out. Nothing is said about a zero. */
 export function importReceiptLines(r: ImportReceipt): string[] {
   const from = providerName(r.provider);
@@ -39,7 +47,7 @@ export function importReceiptLines(r: ImportReceipt): string[] {
     r.offBranchMessages ? `${count(r.offBranchMessages, 'message', 'messages')} on other branches of a chat ${r.offBranchMessages === 1 ? 'was' : 'were'} left out.` : '',
     r.otherSenderMessages ? `${count(r.otherSenderMessages, 'system message was', 'system messages were')} left out.` : '',
     r.missingAttachments ? `${count(r.missingAttachments, 'attachment was', 'attachments were')} not brought over.` : '',
-    r.noTextMessages ? `${count(r.noTextMessages, 'message', 'messages')} with no text (tool steps) ${r.noTextMessages === 1 ? 'was' : 'were'} left out.` : '',
+    r.noTextMessages ? noTextLine(r.provider, r.noTextMessages) : '',
     r.empty ? `${count(r.empty, 'empty chat was', 'empty chats were')} skipped.` : '',
     unread ? `${count(unread, 'chat', 'chats')} could not be read.` : '',
     r.rejectedEntries ? `${count(r.rejectedEntries, 'file in the archive was', 'files in the archive were')} refused.` : '',
@@ -115,10 +123,22 @@ export function importUndoneLine(u: ImportUndoResult): string {
   ].filter(Boolean).join(' ');
 }
 
+const brought = (b: ImportBatch) =>
+  [b.chats ? count(b.chats, 'chat', 'chats') : '', b.memories ? count(b.memories, 'memory note', 'memory notes') : ''].filter(Boolean).join(' and ');
+
+/** What Undo asks before it removes an import. */
+export function importUndoAsk(b: ImportBatch): string {
+  return `Remove ${brought(b) || 'this import'}?`;
+}
+
+/** The memory notes an import brought: each is tagged with its batch (crates/nekko-workspace/src/memory.rs). */
+export function importedNotes(notes: MemoryEntry[], batchId: string): MemoryEntry[] {
+  return notes.filter((n) => n.tags.includes(`import-${batchId}`));
+}
+
 /** One earlier import, as a line in the list: where from, what it brought, when. */
 export function importBatchLine(b: ImportBatch): string {
-  const brought = [b.chats ? count(b.chats, 'chat', 'chats') : '', b.memories ? count(b.memories, 'memory note', 'memory notes') : ''].filter(Boolean).join(' and ');
-  const what = b.interrupted ? 'stopped before it finished, nothing kept' : brought;
+  const what = b.interrupted ? 'stopped before it finished, nothing kept' : brought(b);
 
   return [providerName(b.provider) || 'Import', what, b.importedAt ? new Date(b.importedAt).toLocaleDateString() : ''].filter(Boolean).join(' · ');
 }
