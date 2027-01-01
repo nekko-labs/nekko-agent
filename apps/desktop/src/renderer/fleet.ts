@@ -258,7 +258,18 @@ export async function allocationReady(): Promise<boolean> {
     const current = await window.nekko.getSettings();
     if (at !== revision) return !stale;
     const settings = useStore.getState().settings;
-    if (!settings || activeProfile(settings).id !== activeProfile(current).id || !current.experimental?.fleet || !current.fleetAllocation) return false;
+    if (!settings) return false;
+    if (activeProfile(settings).id !== activeProfile(current).id) {
+      // Adopt the new profile, but never continue a placement started in the old one.
+      revision++;
+      useStore.setState({ settings: current });
+      useFleet.getState().load(current.activeProfileId ?? 'default');
+      if (current.fleetAllocation) useFleet.getState().follow(current.fleetAllocation);
+      void useStore.getState().refreshSessions();
+      void useStore.getState().refreshComputers();
+      return false;
+    }
+    if (!current.experimental?.fleet || !current.fleetAllocation) return false;
     useStore.setState({ settings: { ...settings, fleetAllocation: current.fleetAllocation } });
     useFleet.getState().follow(current.fleetAllocation);
     stale = false;

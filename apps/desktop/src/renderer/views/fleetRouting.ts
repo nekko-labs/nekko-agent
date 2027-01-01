@@ -80,7 +80,10 @@ export async function dispatch(api: NekkoApi, hosts: Host[], text: string, effor
   const local = host.id === here;
   const session = local ? await api.createSession() : await api.createSessionOn(host.id);
   const providerId = local ? 'nekko-engine' : '@' + host.id + ':nekko-engine';
-  if (!current()) throw new FleetBusy();
+  if (!current()) {
+    await api.deleteSession(session.id, { onlyIfNoComposerDraft: true }).catch(() => {});
+    throw new FleetBusy();
+  }
   // Never retry a turn: the remote may already have started it.
   try {
     await api.sendChat({ sessionId: session.id, providerId, modelId: host.model, text });

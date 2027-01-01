@@ -35,9 +35,12 @@ describe('stopped service transport', () => {
     const api = createEngineSocket(async () => ({ url: 'http://127.0.0.1:1', token: 'test' }));
     await Promise.resolve();
     const call = expect(api.call('sessions:create', [])).rejects.toThrow('restarted');
+    const recovered = vi.fn();
+    api.on('daemon:lagged', recovered);
     sockets[0].onclose(); await call;
     await vi.advanceTimersByTimeAsync(100);
     sockets[1].onopen();
+    expect(recovered).toHaveBeenCalledOnce();
     expect(sockets[1].send).not.toHaveBeenCalled();
     vi.clearAllTimers();
   });

@@ -79,3 +79,11 @@ it('sizes each prompt by the router, never by a choice', async () => {
   await sendThroughFleet({ sessionId: 's2', text: 'hello', attachments: 0, clear: () => {} });
   expect(useFleet.getState().queue.map((q) => q.effort)).toEqual(['Heavy', 'Quick']);
 });
+
+it('cleans up a blank chat when routing changes during creation', async () => {
+  activity = { box: idle };
+  api.createSessionOn.mockImplementationOnce(async () => { useFleet.getState().load('other'); return { id: 'blank' }; });
+  await sendThroughFleet({ sessionId: 's', text: 'private', attachments: 0, clear: vi.fn() });
+  expect(api.deleteSession).toHaveBeenCalledWith('blank', { onlyIfNoComposerDraft: true });
+  expect(api.sendChat).not.toHaveBeenCalled();
+});

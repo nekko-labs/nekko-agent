@@ -139,3 +139,5 @@ Revisiting Automations while a computer is still answering should not queue anot
 - A chat at work shows no app lines: which apps a chat used is not recorded in a form the map can read.
 - Another person's automations: they would need that person to agree to share them, which is not designed.
 - Dragging a stop to reorder it. Say it, or use Edit.
+
+A retry after a failed first connection refreshes Allocation too. If another window switched profiles, Fleet loads that profile without moving pending prompts. It removes an unused chat only if no composer draft has been saved.
