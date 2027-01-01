@@ -77,8 +77,9 @@ app.whenReady().then(async () => {
     }
     if (!before) {
       // The stage folded: a clip still takes its photo's shape.
-      await open({ type: 'video', open: false }); await run('Object.assign(photoStage.record.imageParams, { width: 576, height: 1024 })');
+      await open({ type: 'video', open: false }); await run('photoStage.record.imageParams = { ...photoStage.record.imageParams, width: 576, height: 1024, videoFrames: 97, modelId: "newer" }');
       await paste(0); await sleep(900);
+      await check('a folded stage keeps another window’s length and model', 'photoStage.record.imageParams.videoFrames === 97 && photoStage.record.imageParams.modelId === "newer"');
       await check('a folded stage still takes the shape of the photo', `!document.querySelector('.photo-stage') && photoStage.record.imageParams.width === 1024 && photoStage.record.imageParams.height === 576`);
       // Turning the offer down keeps the photo, as it says.
       await open({ edit: false }); await paste(0); await sleep(900); await press('Not now'); await sleep(200);
@@ -95,6 +96,9 @@ app.whenReady().then(async () => {
       await check('Photo waits for the configuration', ' !photoStage.calls.some(c => c.turn)');
       await until('photoStage.calls.some(c => c.turn)', 'Photo after configuration');
       await check('Photo uses the committed steps', 'photoStage.calls.find(c => c.turn)?.turn.params.steps === 27');
+      await open({ pictures: 2, missing: true, open: false }, 1400, 860);
+      await shot('again-missing');
+      await check('Again explains incomplete inputs', '[...document.querySelectorAll(".picture-act")].some(b => b.textContent === "Again" && b.disabled && b.title.includes("source"))');
       await open({ duplicate: true }); await type('Retry saved turn'); await click('[data-composer-action="send"]');
       await until('photoStage.calls.some(c => c.turn?.clientMessageId)', 'retry sent'); await sleep(500);
       await check('duplicate reloads the saved reply and exits generation without an event', `document.body.innerText.includes("Previously saved result") && !document.querySelector('[data-composer-action="stop"]')`);

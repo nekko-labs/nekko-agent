@@ -522,3 +522,15 @@ fn a_fork_keeps_what_protects_its_transcript() {
     assert_eq!(fork["privacy"]["mode"], "redact");
     let _ = std::fs::remove_dir_all(data);
 }
+
+#[test]
+fn first_frame_only_changes_dimensions_after_another_window_saves() {
+    let dir = std::env::temp_dir().join(format!("nekko-frame-{}", std::process::id()));
+    let store = SessionStore::new(&dir);
+    let first = store.create(None).unwrap();
+    let id = first["id"].as_str().unwrap();
+    store.set_options(id, &json!({"imageParams":{"modelId":"newer","videoFrames":97}})).unwrap();
+    let saved = store.set_options(id, &json!({"imageShape":{"width":1024,"height":576}})).unwrap().unwrap();
+    assert_eq!(saved["imageParams"], json!({"modelId":"newer","videoFrames":97,"width":1024,"height":576}));
+    std::fs::remove_dir_all(dir).unwrap();
+}

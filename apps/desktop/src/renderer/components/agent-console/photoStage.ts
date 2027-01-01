@@ -94,6 +94,7 @@ export interface PictureVersion {
   prompt: string;
   /** The photos the reply was made from; the first is what it is compared with. */
   from: string[];
+  missingSource?: boolean;
   meta?: GeneratedImageMeta;
 }
 
@@ -109,7 +110,7 @@ export function pictureVersions(messages: readonly ChatMessage[]): PictureVersio
     if (m.role !== 'assistant' || !m.generated) continue;
     const from = (asked?.images ?? []).filter((p) => !missingPicture(p));
     const prompt = typeof asked?.content === 'string' ? asked.content : '';
-    m.images?.forEach((src, i) => { if (!missingPicture(src)) out.push({ id: pictureId(m.id, i), src, prompt, from, meta: m.generated }); });
+    m.images?.forEach((src, i) => { if (!missingPicture(src)) out.push({ id: pictureId(m.id, i), src, prompt, from, missingSource: from.length !== (asked?.images?.length ?? 0), meta: m.generated }); });
   }
   return out;
 }

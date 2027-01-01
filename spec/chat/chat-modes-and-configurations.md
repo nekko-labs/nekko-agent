@@ -293,3 +293,5 @@ An unchanged Photo retry already recorded by the host returns a duplicate acknow
 The host claims the generation slot before reading receipts. Both desktop and Local Web UI unknown-channel responses select legacy requests. Animate changes mode only after the chosen frame is first in the committed tray.
 
 After model lookup, the daemon checks the current saved chat and appends the prompt and receipt together under its write lock. One-off pictures preserve settings saved by another window during lookup.
+
+Again is disabled when any original source photo is unavailable. Folded Video sends only first-frame dimensions; the host merges them under the chat lock. Older hosts may ignore the new shape patch.

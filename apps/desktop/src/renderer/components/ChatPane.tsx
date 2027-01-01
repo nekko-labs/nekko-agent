@@ -4053,7 +4053,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         setSession(s);
       }).catch((e: Error) => useStore.getState().pushToast('error', e.message));
     },
-    onAgain: (v) => { void sendImage(v.prompt, false, undefined, v).catch((e) => turnFailed(e)); },
+    onAgain: (v) => { if (v.missingSource) return; void sendImage(v.prompt, false, undefined, v).catch((e) => turnFailed(e)); },
     onSave: (v) => { void saveImageItem({ src: v.src }); },
   };
   const pictureActions = useMemo<PictureActions | null>(() => imageMode ? {
@@ -4091,9 +4091,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       const now = shapeNow.current;
       const shape = live && now?.id === sessionId ? clipShapeFrom(sessionId, clipPhoto, size) : null;
       if (!now || !shape) return;
-      const imageParams = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...now.imageParams, ...shape };
-      setSession((prev) => (prev ? { ...prev, imageParams } : prev));
-      if (await window.nekko.setSessionOptions(sessionId, { imageParams })) clipShapeFrom(sessionId, clipPhoto, size, true);
+      const saved = await window.nekko.setSessionOptions(sessionId, { imageShape: shape });
+      if (!saved || !live || saved.imageParams?.width !== shape.width || saved.imageParams.height !== shape.height) return;
+      setSession((prev) => prev?.id === sessionId ? { ...prev, imageParams: saved.imageParams } : prev);
+      clipShapeFrom(sessionId, clipPhoto, size, true);
     }).catch(() => {});
     return () => { live = false; };
   }, [clipPhoto, sessionId]);

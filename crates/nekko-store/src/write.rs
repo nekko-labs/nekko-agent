@@ -1626,6 +1626,15 @@ impl SessionStore {
                 patch.shift_remove("orchestrate");
                 s.shift_remove("orchestrate");
             }
+            // A decoded first frame owns only the shape, not a stale window's model or length.
+            if let Some(shape) = patch.shift_remove("imageShape") {
+                let params = s.entry("imageParams").or_insert_with(|| json!({}));
+                let params = params.as_object_mut().ok_or("Invalid image settings")?;
+                for key in ["width", "height"] {
+                    let value = shape[key].as_u64().filter(|v| (1..=16384).contains(v)).ok_or("Invalid image shape")?;
+                    params.insert(key.into(), json!(value));
+                }
+            }
             // Only the options this signature names: the patch arrives over the wire.
             for (k, v) in &patch {
                 // Added to the ones there: a phone and the computer may answer different cards at once (#5804).

@@ -28,7 +28,7 @@ export function PictureActionRow({ version, actions, comparing, onCompare }: { v
       {!clip && version.from[0] && <button type="button" className="picture-act" aria-pressed={comparing} onClick={() => onCompare(!comparing)} title="Drag across the picture to see what changed">Compare</button>}
       {!clip && <button type="button" className="picture-act" disabled={actions.busy} onClick={(e) => actions.onEdit(version, pictureOf(e))} data-edit-image title="Put this picture on the stage, then say what to change">Edit</button>}
       {!clip && <button type="button" className="picture-act" disabled={actions.busy} onClick={(e) => actions.onAnimate(version, pictureOf(e))} title="Make a clip that starts from this picture">Animate</button>}
-      <button type="button" className="picture-act" disabled={actions.busy} onClick={() => actions.onAgain(version)} title="The same words and settings, another try">Again</button>
+      <button type="button" className="picture-act" disabled={actions.busy || version.missingSource} onClick={() => actions.onAgain(version)} title={version.missingSource ? 'Again needs all source photos on this computer.' : 'The same words and settings, another try'}>Again</button>
       <button type="button" className="picture-act" onClick={() => actions.onSave(version)}>Save</button>
     </div>
   );
