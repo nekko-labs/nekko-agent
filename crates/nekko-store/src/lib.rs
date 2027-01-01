@@ -519,6 +519,17 @@ impl SessionStore {
         held.lock().unwrap_or_else(|e| e.into_inner()).get("messages").cloned()
     }
 
+    /// Receipt checks need neither message bodies nor their picture blobs.
+    pub fn photo_receipt_ids(&self, id: &str) -> Option<Value> {
+        let held = self.incognito.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned();
+        if let Some(session) = held
+            && let Some(ids) = session.lock().unwrap_or_else(|e| e.into_inner()).get("clientMessageIds")
+        {
+            return Some(ids.clone());
+        }
+        self.meta(id)?.fields.remove("clientMessageIds")
+    }
+
     /// Release the held transcript and its admission receipts together.
     pub(crate) fn release_incognito(&self, id: &str) -> Option<(Value, Option<Value>)> {
         let held = self.incognito.lock().unwrap_or_else(|e| e.into_inner()).remove(id)?;

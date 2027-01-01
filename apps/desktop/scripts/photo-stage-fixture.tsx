@@ -71,6 +71,8 @@ const bridge: any = {
     calls.push({ chat: opts });
     if (scene.clipOffline) throw new Error('Offline');
   },
+  uploadAttachment: async () => { calls.push({ upload: true }); throw new Error('Unexpected upload'); },
+  photoReceiptIds: async () => record.clientMessageIds,
   photoSettings: async () => ({ chatType: record.chatType, imageParams: { ...record.imageParams } }),
   photoFields: async () => !scene.legacy,
   photoReceipts: async () => !scene.legacy,

@@ -2135,6 +2135,9 @@ async fn session_op(
             // `nekko-blob:` references where pictures are (decision 0072, `session:blob`).
             // Every other caller, the phones, CLI and MCP included, gets data URLs as ever.
             "session:get" if arg(&args, 1).get("pictures").and_then(Value::as_str) == Some("refs") => {
+                if arg(&args, 1).get("photoReceipts") == Some(&Value::Bool(true)) {
+                    return Ok(json!({"clientMessageIds":store.photo_receipt_ids(id).unwrap_or_else(|| json!([]))}));
+                }
                 if arg(&args, 1).get("photoSettings") == Some(&Value::Bool(true)) {
                     return Ok(store.meta(id).map_or(
                         Value::Null,

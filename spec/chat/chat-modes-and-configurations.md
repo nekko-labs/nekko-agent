@@ -321,3 +321,5 @@ Paired computers may submit validated imageFields and imageShape patches through
 Older paired computers without field patches disable Video Length, and full settings omit videoFrames. Switching a paired chat to Photo leaves the owner’s model unchanged. Photo admission uses the current Incognito setting under the chat lock, with private receipts held in memory. Live pairing remains unverified.
 
 Saved Video configurations use field patches on current paired computers, resetting an omitted length to the default. Older paired computers receive settings without videoFrames. Leaving Incognito retains receipts with kept messages. The preflight uses metadata before locked admission. Live mixed-version pairing remains unverified.
+
+Video refuses photos that cannot stay inline instead of attaching or uploading them as files. Photo progress checks local receipt IDs from held Incognito state or metadata, and request one newest message on paired hosts. Live paired transfer remains unverified.

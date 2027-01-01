@@ -299,6 +299,7 @@ fn incognito_photo_retry_reads_held_receipt_without_persisting_it() {
     let mut retry = store.get("s_img").unwrap();
     assert!(admit(&mut retry, &opts).unwrap().is_none());
     assert_eq!(retry["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(store.photo_receipt_ids("s_img").unwrap()[0], opts["clientMessageId"]);
     assert_eq!(store.get_refs("s_img").unwrap()["clientMessageIds"][0], opts["clientMessageId"]);
     store.save_whole(&mut retry).unwrap();
     let reopened = nekko_store::SessionStore::new(root.path()).get("s_img").unwrap();
@@ -306,6 +307,7 @@ fn incognito_photo_retry_reads_held_receipt_without_persisting_it() {
     assert_eq!(reopened["messages"], json!([]));
     store.set_options("s_img", &json!({"incognito":false})).unwrap();
     let after = nekko_store::SessionStore::new(root.path());
+    assert_eq!(after.photo_receipt_ids("s_img").unwrap()[0], opts["clientMessageId"]);
     assert!(admit_saved(&after, "s_img", &opts).unwrap().1.is_none());
     assert_eq!(after.get("s_img").unwrap()["messages"].as_array().unwrap().len(), 1);
 }

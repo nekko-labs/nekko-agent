@@ -1532,7 +1532,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const off = window.nekko.onAgentEvent((e: AgentEvent) => {
       if (e.sessionId !== sessionId) return;
       if (e.type === 'image_status') {
-        void draftSync.current?.checkPhotoReceipt(async () => (await loadSession(sessionId))?.clientMessageIds).catch(() => {});
+        void draftSync.current?.checkPhotoReceipt(async () => {
+          if (isRemoteChat(sessionId)) return (await window.nekko.getSessionPage(sessionId, null, 1))?.clientMessageIds;
+          return window.nekko.photoReceiptIds?.(sessionId);
+        }).catch(() => {});
       }
       // A reply may start host-side (a queued follow-up, or a task-driven run):
       // reflect it as streaming even though this pane didn't call send().
@@ -3604,6 +3607,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       try {
         const path = window.nekko.pathForFile(file);
         const plan = planAttachment(file, path, mediaSupport);
+        // A first frame must never fall back to an attachment, even when it has a path.
+        const privateFrame = videoMode && (plan.kind === 'image' || file.type.startsWith('image/') || isHeicPhoto(file) || mediaKindOf(file.name) === 'image');
+        if (privateFrame && plan.kind !== 'image') throw new Error('Choose a smaller supported photo for the private first frame.');
         if (remote && (plan.kind === 'path' || plan.kind === 'import')) { await send(file); continue; }
         if (plan.kind === 'path') { paths.push({ path: plan.path, note: plan.note }); continue; }
         if (file.size > MAX_ATTACHMENT_BYTES) throw new Error('Use a file under 18 MB or attach it from desktop.');
@@ -3612,6 +3618,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
           const fits = isHeicPhoto(file) || Math.ceil(file.size / 3) * 4 <= remaining;
           const url = fits ? await readComposerImage(file, readImage, window.nekko.normalizeHeic) : null;
           if (!url || url.length > remaining) {
+            if (privateFrame) throw new Error('Choose a smaller photo for the private first frame.');
             if (remote) { await send(file); continue; }
             if (!path) throw new Error('Send fewer photos or videos together.');
             paths.push({ path, note: 'Preview limit reached: attached as a file' });

@@ -209,6 +209,10 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
         throw error;
       }
     },
+    photoReceiptIds: async (id) => {
+      const result = await call(IpcChannels.sessionGet, id, { pictures: 'refs', photoReceipts: true });
+      return result?.clientMessageIds;
+    },
     photoReceipts: async () => {
       try { return (await call(IpcChannels.photoReceipts)) === true; }
       catch (error) {

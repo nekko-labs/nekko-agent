@@ -41,3 +41,9 @@ it('requests only Photo settings without expanding picture blobs', async () => {
   await engineCalls(call).photoSettings('s');
   expect(call).toHaveBeenCalledExactlyOnceWith(IpcChannels.sessionGet, 's', { pictures: 'refs', photoSettings: true });
 });
+
+it('checks Photo admission without requesting inline history', async () => {
+  const call = vi.fn(async () => ({ clientMessageIds: ['saved'] }));
+  expect(await engineCalls(call).photoReceiptIds('s')).toEqual(['saved']);
+  expect(call).toHaveBeenCalledExactlyOnceWith(IpcChannels.sessionGet, 's', { pictures: 'refs', photoReceipts: true });
+});
