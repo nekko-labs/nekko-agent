@@ -91,8 +91,10 @@ class FleetAllocationControllerTest {
         reopened.change(Change.Takes("box", When.OFF))
         advanceTimeBy(1_000)
         assertEquals(listOf(json("""{"profile":"p_home","hosts":{"box":{"when":"off"}}}""")), h.sent())
+        reopened.change(Change.InHours("box", Hours(setOf(1), 60, 0)))
         val next = opened(h)
         assertTrue(session.forLink("mac", 2) { next } === next)
+        assertEquals(AllocationNotice.Offline, next.state.value.notice)
     }
 
     @Test fun rapidChangesWaitForThePreviousWrite() = runTest(UnconfinedTestDispatcher()) {

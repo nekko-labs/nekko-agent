@@ -255,7 +255,7 @@ export async function allocationReady(placement = false): Promise<boolean> {
   if (!stale && !placement) return true;
   const at = revision;
   try {
-    const current = await window.nekko.getSettings();
+    let current = await window.nekko.getSettings();
     if (at !== revision) return false;
     const settings = useStore.getState().settings;
     if (!settings) return false;
@@ -273,9 +273,19 @@ export async function allocationReady(placement = false): Promise<boolean> {
     if (!current.fleetAllocation) {
       // Only an explicit unsupported-channel response permits the legacy local choices.
       const supported = await window.nekko.fleetAllocationSupported?.();
-      if (supported !== false || revision !== at || disconnected || settings.fleetAllocation) return false;
-      stale = false;
-      return true;
+      if (revision !== at || disconnected || settings.fleetAllocation) return false;
+      if (supported === false) {
+        stale = false;
+        return true;
+      }
+      const { profile, hosts, preference } = useFleet.getState();
+      const owner = activeProfile(current).id;
+      if (!supported || !window.nekko.fleetSetAllocation || profile !== (current.activeProfileId ?? 'default')) return false;
+      // A concurrent migration wins. Never replay a patch over it.
+      await window.nekko.fleetSetAllocation({ profile: owner, start: { hosts, preference } });
+      current = await window.nekko.getSettings();
+      if (revision !== at || disconnected || activeProfile(current).id !== owner || !current.fleetAllocation ||
+          !viewEnabled('fleet', current) || useFleet.getState().profile !== profile) return false;
     }
     useStore.setState({ settings: { ...settings, fleetAllocation: current.fleetAllocation } });
     useFleet.getState().follow(current.fleetAllocation);

@@ -119,6 +119,15 @@ describe('the setting every window and phone shares (#6197)', () => {
     expect(await allocationReady()).toBe(true);
     expect(useFleet.getState().preference).toBe('Balanced');
   });
+  it('retries only the seed and follows the authoritative read', async () => {
+    const current = { experimental: { fleet: true }, activeProfileId: 'p', profiles: [{ id: 'p', name: 'Work' }] };
+    useStore.setState({ settings: current as never });
+    window.nekko.fleetAllocationSupported = vi.fn().mockResolvedValue(true);
+    window.nekko.getSettings = vi.fn().mockResolvedValueOnce(current).mockResolvedValue({ ...current, fleetAllocation: { preference: 'Balanced', hosts: {} } });
+    expect(await allocationReady(true)).toBe(true);
+    expect(Object.keys(sent.at(-1) as object).sort()).toEqual(['profile', 'start']);
+    expect(window.nekko.getSettings).toHaveBeenCalledTimes(2);
+  });
   it('uses local choices only on a confirmed older daemon', async () => {
     useStore.setState({ settings: {} as never });
     window.nekko.getSettings = vi.fn().mockResolvedValue({ experimental: { fleet: true } });

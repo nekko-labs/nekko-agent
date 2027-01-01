@@ -252,7 +252,7 @@ pub async fn serve(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     }
     .and_then(|o| o.get("profileId"))
     .filter(|id| !id.is_null());
-    if named.is_none() && channel == "settings:get" {
+    if named.is_none() && !ctx.profiles.is_bound() && channel == "settings:get" {
         // The registry is replicated into each store. Never label an old store's Allocation with a new id.
         for _ in 0..2 {
             let id = ctx.profiles.active();

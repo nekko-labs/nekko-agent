@@ -51,6 +51,12 @@ class FleetAllocationController(
     private val writes = Mutex()
     private val turning = HashMap<String, Pair<Int, Job>>()
 
+    internal fun warnIfPending(previous: FleetAllocationController) {
+        if (previous.unanswered.isNotEmpty() || previous.state.value.notice == AllocationNotice.Offline) {
+            _state.update { it.copy(notice = AllocationNotice.Offline) }
+        }
+    }
+
     suspend fun load() {
         if (!host.online() || unanswered.isNotEmpty()) return
         val at = changes
@@ -121,6 +127,10 @@ class AllocationSession {
     fun forLink(id: String?, epoch: Long, create: () -> FleetAllocationController): FleetAllocationController {
         val next = id to epoch
         if (key == next) current?.let { return it }
-        return create().also { current = it; key = next }
+        return create().also { replacement ->
+            if (key?.first == id) current?.let { replacement.warnIfPending(it) }
+            current = replacement
+            key = next
+        }
     }
 }

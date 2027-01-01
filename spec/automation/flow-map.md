@@ -153,3 +153,5 @@ Organization membership enables desktop Fleet independently of the experimental 
 Android keeps a single Allocation controller per active connection. Reopening joins pending edits. Changes enter the write queue on the main dispatcher in tap order.
 
 Active settings reads retry once if the store, returned profile and current profile disagree. A second mismatch leaves work queued.
+
+Bound clients read their own store. A missing initial Allocation retries the seed only, then reads the winning settings. Android carries the offline notice across reconnects to the same computer.
