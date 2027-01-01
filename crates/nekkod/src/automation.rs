@@ -607,11 +607,12 @@ impl WorkflowHost for Engine {
         nekko_automation::workflow_rules::next_scheduled_run(&chrono::Local, wf, from)
     }
 
-    fn pr_checkout(&self, folder: &str, number: &str, run_id: &str) -> BoxFut<'_, Result<Value, String>> {
+    fn pr_checkout(&self, folder: &str, repo: &str, number: &str, run_id: &str) -> BoxFut<'_, Result<Value, String>> {
         let dir = self.store.dir().parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-        let (folder, number, run_id) = (folder.to_string(), number.to_string(), run_id.to_string());
+        let (folder, repo) = (folder.to_string(), repo.to_string());
+        let (number, run_id) = (number.to_string(), run_id.to_string());
         Box::pin(async move {
-            tokio::task::spawn_blocking(move || crate::pr_checkouts::make(&dir, &folder, &number, &run_id))
+            tokio::task::spawn_blocking(move || crate::pr_checkouts::make(&dir, &folder, &repo, &number, &run_id))
                 .await
                 .map_err(|e| e.to_string())?
         })
