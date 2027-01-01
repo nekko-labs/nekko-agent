@@ -44,8 +44,9 @@ export function refusedDraft(
   kept: ComposerContents,
   current: ComposerContents | null,
   beforePhoto?: ReadonlySet<string>,
+  activeRun = false,
 ): ComposerContents | null {
-  if (blank(kept)) return null;
+  if (blank(kept) || (activeRun && !beforePhoto)) return null;
   if (beforePhoto) {
     // An older identical prompt is not a receipt for this send.
     if (saved.some((m) => !beforePhoto.has(m.id) && m.role === 'user' && m.content === sent.content &&

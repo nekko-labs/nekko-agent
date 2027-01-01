@@ -57,6 +57,8 @@ describe('refusedDraft', () => {
     const draft = { ...kept, images: next.images, paths: [] };
     const before = new Set([prior.id]);
     expect(refusedDraft([prior], next, draft, empty, before)).toBe(draft);
+    expect(refusedDraft([prior], next, draft, empty, before, true)).toBe(draft);
+    expect(refusedDraft([], next, draft, empty, undefined, true)).toBeNull();
     expect(refusedDraft([{ ...prior, images: next.images }], next, draft, empty, before)).toBe(draft);
     expect(refusedDraft([prior, { ...next, id: 'after' }], next, draft, empty, before)).toBeNull();
   });

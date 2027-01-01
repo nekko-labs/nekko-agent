@@ -2263,7 +2263,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         images = images.slice(0, 1);
       }
       // Again is made at the size the picture was, whatever the chat's shape is now.
-      if (images.length) size = again?.meta && !again.meta.video ? againSize(again.meta) : editSize(await photoSize(images[0]), params);
+      if (images.length) size = again?.meta && (!again.meta.video || again.meta.video.requested) ? againSize(again.meta) : editSize(await photoSize(images[0]), params);
     } catch {
       useStore.getState().pushToast('error', tx('Could not check image setup. Try again or open Model Server.'));
       return false;
@@ -2720,11 +2720,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
    */
   const putBackRefused = async (sent: ChatMessage, kept: ComposerContents, skills: SkillDef[], origin: typeof draftSync.current, beforePhoto?: ReadonlySet<string>) => {
     const fresh = await loadSession(sessionId).catch(() => null);
-    if (!fresh || fresh.activeRun || origin?.finished || origin?.paused) return;
+    if (!fresh || origin?.finished || origin?.paused) return;
     const here = paneRef.current?.dataset.sessionId === sessionId;
     const parked = loadDraft(sessionId);
     const current = liveDraft(sessionId) ?? (here ? latestDraft.current : parked && { text: parked.text, images: parked.images, videos: parked.videos, paths: parked.paths });
-    const back = refusedDraft(fresh.messages, sent, kept, current, beforePhoto);
+    const back = refusedDraft(fresh.messages, sent, kept, current, beforePhoto, !!fresh.activeRun);
     if (!back) return;
     if (skills.length && !(useStore.getState().activeSkillsBySession[sessionId]?.length)) useStore.getState().setActiveSkills(sessionId, skills);
     restoreHostDraft(sessionId, back);
