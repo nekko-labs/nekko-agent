@@ -67,6 +67,14 @@ app.whenReady().then(async () => {
       await run(`(() => { const i = document.querySelector('.stage-length'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '5'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(300);
       await check('Length is saved in frames', `photoStage.record.imageParams.videoFrames === 81`);
       await shot('video-5s');
+      // A second window commits a length while the open stage's shape write is in flight.
+      await open({ type: 'video' });
+      await run('photoStage.slow = 600; photoStage.calls.length = 0');
+      await paste(0);
+      await until('photoStage.calls.some(c => c.imageShape || c.imageParams)', 'open frame sizing');
+      await run('photoStage.record.imageParams = { ...photoStage.record.imageParams, videoFrames: 97 }');
+      await sleep(950);
+      await check('open frame sizing preserves the other window’s length', 'photoStage.record.imageParams.videoFrames === 97 && photoStage.record.imageParams.width === 1024 && photoStage.record.imageParams.height === 576');
       // A photo's shape and a length picked while it loads are both kept, however slowly the chat saves.
       await open({ type: 'video' }); await run('photoStage.slow = 300; Object.assign(photoStage.record.imageParams, { width: 1024, height: 1024 })');
       await paste(0);

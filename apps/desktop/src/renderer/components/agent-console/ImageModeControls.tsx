@@ -223,7 +223,9 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
   const latest = useRef(session);
   latest.current = session;
   const saves = useRef(0);
-  const save = (patch: Partial<ImageChatParams>, queued = false) => {
+  const save = (change: Partial<ImageChatParams> | { imageShape: { width: number; height: number } }) => {
+    const measuredShape = 'imageShape' in change ? change.imageShape : undefined;
+    const patch = 'imageShape' in change ? change.imageShape : change;
     const before = latest.current;
     const imageParams = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...before.imageParams, ...patch };
     const mine = ++saves.current;
@@ -231,6 +233,8 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
     // Shown at once, so the slider and the frame follow the hand; the saved chat follows, unless a newer change is on its way.
     show({ ...before, imageParams });
     const write = async () => {
+      // Measurement already owns the stage queue. Only the dimensions belong to this write.
+      if (measuredShape) return window.nekko.setSessionOptions(session.id, { imageShape: measuredShape });
       // A frame decode or preset ahead of this edit may have changed every other field.
       const saved = await window.nekko.getSession(session.id);
       if (!saved) throw new Error('This chat could not be saved.');
@@ -238,9 +242,10 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
         imageParams: { ...DEFAULT_IMAGE_CHAT_PARAMS, ...saved.imageParams, ...patch },
       });
     };
-    return (queued ? write() : stageWrite(session.id, write)).then((s) => {
+    return (measuredShape ? write() : stageWrite(session.id, write)).then((s) => {
       if (!s) throw new Error('This chat could not be saved.');
       if (mine === saves.current) show(s);
+      if (measuredShape && (s.imageParams?.width !== measuredShape.width || s.imageParams.height !== measuredShape.height)) return false;
       return true;
     }).catch((e: Error) => { if (mine === saves.current) show(before); pushToast('error', e.message); });
   };
@@ -322,7 +327,7 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
       if (!live) return;
       setOwn({ src: photo, ...size });
       const shape = kind === 'video' ? clipShapeFrom(session.id, photo, size) : null;
-      if (shape && await save(shape, true)) clipShapeFrom(session.id, photo, size, true);
+      if (shape && await save({ imageShape: shape })) clipShapeFrom(session.id, photo, size, true);
     };
     void (kind === 'video' ? stageWrite(session.id, measure) : measure()).catch(() => {});
     return () => { live = false; };
