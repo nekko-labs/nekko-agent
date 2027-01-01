@@ -101,6 +101,34 @@ final class ModelTabsTests: XCTestCase {
         XCTAssertEqual(local.isSelected, picked)
     }
 
+    func testEnginePreviewKeepsCompatibleEditsAndRequiresDiscard() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES",
+                               "-theme", "computer", "-AppleLanguages", "(en)", "-uiTestModelTabs", "-uiTestModelSetup"]
+        app.launch()
+        let configure = app.buttons["modelPicker.configure"].firstMatch
+        XCTAssertTrue(configure.waitForExistence(timeout: 5))
+        configure.tap()
+        let slots = app.descendants(matching: .any)["setup.parallelSlots"].firstMatch
+        XCTAssertTrue(slots.waitForExistence(timeout: 5))
+        slots.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
+        XCTAssertEqual(slots.value as? String, "8")
+        let context = app.descendants(matching: .any)["setup.contextTokens"].firstMatch
+        context.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
+        let engine = app.buttons["setup.engine"].firstMatch
+        engine.tap()
+        app.buttons["Bloomery"].firstMatch.tap()
+        let discard = app.buttons["Discard incompatible edits"]
+        XCTAssertTrue(discard.waitForExistence(timeout: 5))
+        XCTAssertFalse(slots.exists)
+        XCTAssertFalse(app.buttons["setup.draftModelId"].firstMatch.exists)
+        let save = app.buttons["setup.save"].firstMatch
+        XCTAssertFalse(save.isEnabled)
+        XCTAssertEqual(context.value as? String, "128k")
+        discard.tap()
+        XCTAssertTrue(save.isEnabled)
+    }
+
     private func row(_ name: String, in app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
     }

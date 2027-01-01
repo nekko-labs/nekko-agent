@@ -64,7 +64,31 @@ fn draft_runs_on(runtime: &str, draft: &Value) -> bool {
     }
 }
 
-pub fn edit(rows: &[Value], engines: &[Value], id: &str, patch: Option<&Value>) -> Result<(Value, Value), String> {
+/// A preview is a distinct request, not a patch; older hosts reject the unknown key.
+pub fn request(
+    rows: &[Value],
+    engines: &[Value],
+    id: &str,
+    input: Option<&Value>,
+) -> Result<(Value, Option<Value>), String> {
+    if let Some(engine) = input.and_then(|v| v.get("previewEngine")) {
+        if input.and_then(Value::as_object).is_none_or(|p| p.len() != 1) {
+            return Err(INVALID.into());
+        }
+        let (view, _) = controls(rows, engines, id, None, Some(engine))?;
+        return Ok((view, None));
+    }
+    let (view, preset) = controls(rows, engines, id, input, None)?;
+    Ok((view, input.map(|_| preset)))
+}
+
+fn controls(
+    rows: &[Value],
+    engines: &[Value],
+    id: &str,
+    patch: Option<&Value>,
+    preview: Option<&Value>,
+) -> Result<(Value, Value), String> {
     let base = rows
         .iter()
         .find(|r| {
@@ -96,7 +120,7 @@ pub fn edit(rows: &[Value], engines: &[Value], id: &str, patch: Option<&Value>) 
     let changes = patch.map(|p| p.as_object().ok_or(INVALID)).transpose()?;
     // Resolve the patched engine first, including Auto, before building the
     // whitelist used by both the view and the rest of the patch.
-    if let Some(engine) = changes.and_then(|p| p.get("engine")) {
+    if let Some(engine) = preview.or_else(|| changes.and_then(|p| p.get("engine"))) {
         match engine.as_str() {
             Some("") => {
                 preset.remove("engine");
@@ -213,7 +237,13 @@ pub fn edit(rows: &[Value], engines: &[Value], id: &str, patch: Option<&Value>) 
             if current == "" || preset.get("speculative") == Some(&Value::Bool(false)) {
                 "none".into()
             } else {
-                current.as_str().map(token).unwrap_or_default()
+                let selected = current.as_str().filter(|s| !s.is_empty()).map(token).unwrap_or_default();
+                if preview.is_some() && !selected.is_empty() && !drafts.contains_key(&selected) {
+                    field["requiresResolution"] = json!(true);
+                    String::new()
+                } else {
+                    selected
+                }
             }
         } else if let Some(s) = current.as_str() {
             if field["choices"].get(s).is_some() { s.to_owned() } else { String::new() }
@@ -224,12 +254,16 @@ pub fn edit(rows: &[Value], engines: &[Value], id: &str, patch: Option<&Value>) 
         };
         field["value"] = json!(text);
     }
-    Ok((json!({"fields":fields}), Value::Object(preset)))
+    Ok((json!({"fields":fields, "supportsEnginePreview":true}), Value::Object(preset)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn edit(rows: &[Value], engines: &[Value], id: &str, patch: Option<&Value>) -> Result<(Value, Value), String> {
+        controls(rows, engines, id, patch, None)
+    }
     #[test]
     fn engine_and_draft_must_work_together() {
         let engines = [
@@ -261,6 +295,59 @@ mod tests {
 
     fn field<'a>(view: &'a Value, key: &str) -> Option<&'a Value> {
         view["fields"].as_array().unwrap().iter().find(|f| f["key"] == key)
+    }
+
+    #[test]
+    fn engine_preview_is_read_only_and_keeps_patch_validation() {
+        let engines = [
+            json!({"id":"llama","name":"llama.cpp","installed":true,"state":"usable"}),
+            json!({"id":"flyx","name":"flyx","installed":true,"state":"usable"}),
+            json!({"id":"bloomery","name":"Bloomery","installed":true,"state":"usable","inUse":true}),
+        ];
+        let rows = [json!({"id":"base","architecture":"qwen3","preset":{"engine":"llama","parallelSlots":2}})];
+        for engine in ["flyx", "bloomery", ""] {
+            let (view, write) = request(&rows, &engines, "base", Some(&json!({"previewEngine":engine}))).unwrap();
+            assert!(write.is_none());
+            assert_eq!(field(&view, "engine").unwrap()["value"], engine);
+            assert!(field(&view, "parallelSlots").is_none());
+            assert!(request(&rows, &engines, "base", Some(&json!({"engine":engine,"parallelSlots":"4"}))).is_err());
+            let (_, write) =
+                request(&rows, &engines, "base", Some(&json!({"engine":engine,"contextTokens":"4096"}))).unwrap();
+            assert_eq!(write.unwrap()["parallelSlots"], 2);
+        }
+        for bad in [json!({"previewEngine":"unknown"}), json!({"previewEngine":"llama","engine":"flyx"})] {
+            assert!(request(&rows, &engines, "base", Some(&bad)).is_err());
+        }
+    }
+
+    #[test]
+    fn preview_exposes_an_explicit_clear_when_leaving_bloomery_with_a_removed_draft() {
+        let engines = [
+            json!({"id":"llama","name":"llama.cpp","installed":true,"state":"usable"}),
+            json!({"id":"flyx","name":"flyx","installed":true,"state":"usable"}),
+            json!({"id":"bloomery","name":"Bloomery","installed":true,"state":"usable"}),
+        ];
+        let rows = [
+            json!({"id":"base","architecture":"qwen3","preset":{"engine":"bloomery","draftModelId":"/private/removed"}}),
+        ];
+        let (view, _) = request(&rows, &engines, "base", None).unwrap();
+        assert!(field(&view, "draftModelId").is_none());
+        for engine in ["llama", "flyx"] {
+            let (view, write) = request(&rows, &engines, "base", Some(&json!({"previewEngine":engine}))).unwrap();
+            assert!(write.is_none());
+            assert!(!view.to_string().contains("/private/removed"));
+            let draft = field(&view, "draftModelId").unwrap();
+            assert_eq!(draft["requiresResolution"], true);
+            assert_eq!(draft["value"], "");
+            assert_eq!(draft["choices"], json!({"none":"None"}));
+            assert!(request(&rows, &engines, "base", Some(&json!({"engine":engine}))).is_err());
+            let (_, write) =
+                request(&rows, &engines, "base", Some(&json!({"engine":engine,"draftModelId":"none"}))).unwrap();
+            let saved = write.unwrap();
+            assert_eq!(saved["engine"], engine);
+            assert_eq!(saved["draftModelId"], "");
+            assert_eq!(saved["speculative"], false);
+        }
     }
 
     #[test]

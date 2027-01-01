@@ -114,6 +114,8 @@ and links Microsoft's 25 MB redistributable.
 
 ### Engines
 
+On a paired iPhone or Android phone, changing **Engine** in a model’s settings updates the controls without saving. Compatible edits stay pending. To resolve incompatible edits, switch back or choose **Discard incompatible edits**. If a retained draft is unavailable for the new engine, choose **None** or a compatible draft before tapping **Save for next load**.
+
 An engine is the program that runs a model. **Models > Local model server > Engines** lists every engine Nekko knows, one group per kind of model. It starts folded and names the engine in use; click it, or **Engines** in the side menu, to open it.
 
 | Engine | Runs on | Runs |

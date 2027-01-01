@@ -4,6 +4,9 @@
     <string name="setup_configure">Configure: %1$s</string>
     <string name="setup_apply">Save for next load</string>
     <string name="setup_failed">Settings unavailable. Check access on the computer.</string>
+    <string name="setup_incompatible_edits">Some edits don’t apply to this engine.</string>
+    <string name="setup_discard_incompatible">Discard incompatible edits</string>
+    <string name="setup_resolve_draft">Choose None or a compatible draft model.</string>
     <string name="setup_none">None</string>
     <string name="setup_more">More controls</string>
     <string name="setup_engine">Engine</string>
