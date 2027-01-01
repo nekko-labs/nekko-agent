@@ -10,7 +10,7 @@ name: Queue sweeper
 # Every 15 minutes this looks at every ready PR into main and:
 #
 #   - arms auto-merge (squash) when its head's `gate` is green, it has no
-#     conflicts and auto-merge is not already armed;
+#     conflicts and auto-merge is not already armed or waiting for the review;
 #   - re-runs the failed jobs of a red `gate` once (attempt 1 only), so a
 #     flake heals itself and a real failure stays red for the author.
 #
@@ -112,6 +112,10 @@ jobs:
             case "$gate" in
               SUCCESS)
                 if [ "$(jq -r .armed <<<"$pr")" = true ]; then echo "#$n: gate is green and auto-merge is armed."; continue; fi
+                # auto-merge.yml still going on this head: it is holding the PR for its review, and arms it after.
+                holding=$(GH_TOKEN="$ACTIONS_TOKEN" gh run list --workflow auto-merge.yml --commit "$head" --limit 20 --json status \
+                  -q '[.[] | select(.status != "completed")] | length') || continue
+                if [ "${holding:-0}" != 0 ]; then echo "#$n: gate is green; auto-merge.yml is waiting for its review."; continue; fi
                 if gh pr merge --auto --squash "$n"; then
                   echo "#$n: gate is green and auto-merge was not armed; armed it."
                 else
