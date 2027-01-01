@@ -151,3 +151,5 @@ A daemon that explicitly lacks shared Allocation uses this profile’s local cho
 Organization membership enables desktop Fleet independently of the experimental setting. Pending Android hours saves survive navigation but not a link change. Phone saves check the Fleet flag under the settings lock.
 
 Android keeps a single Allocation controller per active connection. Reopening joins pending edits. Changes enter the write queue on the main dispatcher in tap order.
+
+Active settings reads retry once if the store, returned profile and current profile disagree. A second mismatch leaves work queued.
