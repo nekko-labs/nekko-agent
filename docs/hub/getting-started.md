@@ -493,7 +493,7 @@ Under each tab, **Like this feature?** takes a thumb up or down and, if you like
 
 ### System automations
 
-Automations the app sets up for you, such as the What I did summaries, are listed apart from your own under **Automations > System automations**, so you can always see what runs on your behalf. Each row says what it does, when it last ran and when it runs next. **Run now**, **Pause** and **Remove** work as they do for your own; removing one keeps the summaries it already wrote.
+Automations the app sets up for you, such as the What I did summaries, are on the Automations map under **Built in**, so you can always see what runs on your behalf. Open one to see what it does, when it last ran and when it runs next. **Run now**, **Pause** and **Remove** work as they do for your own; removing one keeps the summaries it already wrote.
 
 **Review agent work.** The brief previews unfinished chats and optional suggestions separately. A stopped turn stays for a week. Open plan steps and explicit follow-ups from the latest reply can stay longer. These are clues from the conversation, not a live check of whether a feature shipped. Suggestions never add to-dos. Click a title to read the chat, or choose **Draft recovery** or **Draft follow-up** to prepare a message there. Review and send it yourself.
 

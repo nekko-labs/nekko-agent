@@ -24,7 +24,6 @@ const nekko = {
 (window as unknown as { nekko: object }).nekko = nekko;
 
 const { WhatIDidTab } = await import('./WhatIDidTab.js');
-const { SystemAutomations } = await import('./SystemAutomations.js');
 
 // An hour ago, but never before midnight: run just after midnight, an hour ago is yesterday.
 const daily: AutomationTask = {
@@ -74,19 +73,5 @@ describe('What I did', () => {
     expect(button('Refresh').disabled).toBe(true);
     expect(host.querySelector('.next-up__did-summary')).not.toBeNull();
     expect(nekko.getSession).not.toHaveBeenCalledWith('s2');
-  });
-
-  it('lists system automations apart, and each can be paused or removed', async () => {
-    tasks = [daily, { ...daily, id: 'mine', title: 'My nightly report', system: undefined, digestMs: undefined }];
-    await render(<SystemAutomations onOpenChat={vi.fn()} />);
-    const rows = host.querySelectorAll('[data-system-automation]');
-    expect(rows).toHaveLength(1);
-    expect(rows[0].textContent).toContain('What I did today');
-    expect(rows[0].textContent).toContain('Writes What I did for the last 24 hours from your chats, every day.');
-    expect(host.textContent).not.toContain('My nightly report');
-    button('Pause').click();
-    expect(nekko.updateTask).toHaveBeenCalledWith('t1', { status: 'paused' });
-    await act(async () => { button('Remove').click(); });
-    expect(nekko.deleteTask).toHaveBeenCalledWith('t1');
   });
 });

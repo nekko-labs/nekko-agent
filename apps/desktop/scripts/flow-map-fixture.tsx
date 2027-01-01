@@ -1,6 +1,7 @@
 import './wall-polish-chrome';
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { DEFAULT_RUNNER_SETTINGS } from '@nekko-agent/shared';
 import { useStore } from '../src/renderer/store';
 import { FleetView } from '../src/renderer/views/FleetView';
 import { WorkflowsView } from '../src/renderer/views/WorkflowsView';
@@ -87,6 +88,18 @@ const shared = [
 const settings = { providers: [], defaultProviderId: 'cloud', defaultModelId: 'big', workspaceFolders: [], workspaces: [], monitors: {}, theme: 'dark', experimental: { fleet: true } };
 const providers = [{ id: 'cloud', kind: 'anthropic', baseUrl: '', enabled: true, label: 'Example model', auth: 'none' }];
 
+/** This Mac's own CI runner, as the daemon lists it. */
+const ciJob = (repo: string, workflow: string, job: string, jobId: number) => ({ repo, runId: jobId, jobId, workflow, job });
+const ownRunner = {
+  config: { id: 'r1', scope: { kind: 'org', org: 'studio' }, label: 'nekko-cloud-mac', settings: { ...DEFAULT_RUNNER_SETTINGS, enabled: true, macosSlots: 2, linuxSlots: 1 } },
+  state: 'running', reasons: [], available: 2, limit: null, awake: true, error: null, today: { jobs: 4, seconds: 3120 }, repos: ['studio/app', 'studio/site'], forkApprovalOpen: false, suggestedSize: null,
+  host: { ramMb: 65536, cores: 16, recommendedMemoryMb: 16384, runnerMemoryMb: 24576, cpusPerVm: 6, onBattery: false, batteryPct: 100, networkId: 'studio', networkTrusted: true },
+  slots: [{ state: 'running', since: NOW / 1000 - 300, drainEndsAt: null, job: { ...ciJob('studio/app', 'iOS', 'Build and test', 2), steps: { done: 4, total: 8, current: 'Run the tests' } } }],
+  queue: [{ ...ciJob('studio/site', 'Checks', 'Screenshots', 3), createdAt: new Date(NOW - 2 * MIN).toISOString(), declined: false, accepted: false }],
+  recent: [1, 2, 3].map((n) => ({ ts: NOW / 1000 - n * 3600, runnerId: 'r1', repo: n === 2 ? 'studio/site' : 'studio/app', workflow: n === 2 ? 'Checks' : 'iOS', job: n === 2 ? 'Screenshots' : 'Build and test', result: 'finished', seconds: n * 260, reason: [] })),
+};
+let ci = false;
+
 const listeners: Record<string, Set<(v: any) => void>> = {};
 const on = (name: string) => (cb: (v: any) => void) => { (listeners[name] ??= new Set()).add(cb); return () => listeners[name].delete(cb); };
 const emit = (name: string, v: any) => { for (const f of [...(listeners[name] ?? [])]) f(v); };
@@ -100,7 +113,7 @@ const teamOf = (n: number) => Array.from({ length: n }, (_, i) => ({ deviceId: d
 const bridge: any = {
   listWorkflows: async () => snapshot, onWorkflowsUpdated: on('workflows'), listTasks: async () => [
     { id: 'day', title: 'What I did today', kind: 'recurring', prompt: 'p', intervalMs: DAY, status: 'active', createdAt: NOW - 9 * DAY, runCount: 5, lastRunAt: NOW - 16 * HOUR, nextRunAt: NOW + 8 * HOUR, system: 'whatIDid.day' }], onTasksUpdated: on('tasks'),
-  listRunners: async () => [], onRunnersChanged: on('runners'), fleetActivity: async () => ({ ...calm, form: 'desktop' }), engineStatus: async () => ({ running: true, resident: [{ id: 'Small 8B' }] }), computerEngineStatus: async (id: string) => ({ running: true, resident: id === 'tower' ? [{ id: 'Large 32B' }, { id: 'Small 8B' }] : [{ id: 'Small 8B' }] }),
+  listRunners: async () => (ci ? [ownRunner] : []), onRunnersChanged: on('runners'), fleetActivity: async () => ({ ...calm, form: 'desktop' }), engineStatus: async () => ({ running: true, resident: [{ id: 'Small 8B' }] }), computerEngineStatus: async (id: string) => ({ running: true, resident: id === 'tower' ? [{ id: 'Large 32B' }, { id: 'Small 8B' }] : [{ id: 'Small 8B' }] }),
   computerRead: async (id: string, channel: string) => (channel === 'activity:state' ? { ...calm, form: id === 'tower' ? 'server' : 'laptop', chatActive: id === 'tower' } : channel === 'workflows:list' ? (small ? (id === 'laptop' ? fewRemote : []) : remote[id] ?? []) : channel === 'tasks:list' ? [] : null),
   orgList: async () => ({ orgs: [{ id: 'o', name: 'Studio', hasKey: true, role: 'owner' }], invites: [] }), fleetList: async () => ({ orgId: 'o', orgKeyId: 1, computers: big ? teamOf(47) : shared }), fleetRunners: async () => ({ orgs: [] }),
   listProviders: async () => providers, listModels: async () => [{ id: 'big', name: 'Example' }],
@@ -125,9 +138,10 @@ Object.assign(window, { nekko: new Proxy(bridge, { get: (t, k: string) => (k in 
 
 function Fixture() {
   const [scene, setScene] = useState<{ page: 'fleet' | 'workflows'; n: number }>({ page: 'fleet', n: 0 });
-  const show = (page: 'fleet' | 'workflows', opts: { big?: boolean; few?: boolean } = {}) => {
+  const show = (page: 'fleet' | 'workflows', opts: { big?: boolean; few?: boolean; ci?: boolean } = {}) => {
     big = !!opts.big;
     small = !!opts.few;
+    ci = !!opts.ci;
     calls.length = 0;
     useFlowScope.getState().fit();
     snapshot = small ? { workflows: few, runs: [] } : { workflows: [prs, report, mail, bugs, checks], runs };

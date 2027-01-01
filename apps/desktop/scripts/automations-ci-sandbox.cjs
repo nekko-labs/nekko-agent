@@ -40,8 +40,8 @@ app.whenReady().then(async () => {
     }
     await run('integration.show()'); await sleep(300);
     await run('integration.full()'); await sleep(400);
-    // The runners are their own page in the Automations sub-navigation; a baseline without it shows them in the list.
-    await click('CI runners', '[data-workflows-subnav] button'); await sleep(300);
+    // The runners are a page of their own, one step in from the map.
+    await click('CI runners', '[data-runners-open]'); await sleep(300);
     for (const width of [1000, 390]) {
       win.setContentSize(width, 1100); await sleep(250);
       await run("document.querySelector('[data-ci-runners]').scrollIntoView({block:'start',behavior:'instant'})"); await sleep(800);
@@ -90,22 +90,22 @@ app.whenReady().then(async () => {
       await check('push removes runner cards', "!document.querySelector('[data-runner-card]')");
       win.setContentSize(1000, 1100);
       await run("localStorage.setItem('nekko.chatMode','simple'); integration.show(); integration.full()"); await sleep(400);
-      await check('Simple keeps CI runners while this Mac is a runner', "!!document.querySelector('[data-workflows-subnav]') && document.body.innerText.includes('CI runners')");
+      await check('Simple keeps CI runners while this Mac is a runner', "!!document.querySelector('[data-runners-open]')");
       await capture('simple-subnav-1000');
       await run("integration.show('empty'); integration.full()"); await sleep(400);
-      await check('Simple leaves CI runners out with no runner', "![...document.querySelectorAll('[data-workflows-subnav] button')].some(b=>b.textContent.includes('CI runners')) && !document.querySelector('[data-ci-runners]')");
+      await check('Simple leaves CI runners out with no runner', "!document.querySelector('[data-runners-open]') && !document.querySelector('[data-ci-runners]')");
       await run("localStorage.setItem('nekko.chatMode','expert')");
       for (const scene of ['empty', 'error', 'unsupported']) {
         await run(`integration.show(${js(scene)})`); await sleep(250);
         await check(scene, scene === 'empty' ? "document.body.innerText.includes('No CI runners connected')" : scene === 'error' ? "document.body.innerText.includes('Service disconnected')" : "!document.querySelector('[data-ci-runners]')");
         if (scene === 'unsupported') {
           await run('integration.full()'); await sleep(300);
-          await check('no runner channel keeps the sub-navigation', "!!document.querySelector('[data-workflows-subnav]')");
-          await run("[...document.querySelectorAll('[data-workflows-subnav] button')].find(b=>b.textContent.includes('CI runners')).click()"); await sleep(300);
+          await check('no runner channel keeps the way in', "!!document.querySelector('[data-runners-open]')");
+          await run("document.querySelector('[data-runners-open]').click()"); await sleep(300);
           await check('no runner channel explains where runners live', "!!document.querySelector('[data-ci-runners-elsewhere]') && document.body.innerText.includes('Needs a Mac with Apple silicon') && document.querySelector('[data-runner-option=macos]')?.getAttribute('aria-disabled')==='true'");
           await capture('unsupported-ci-page-1000');
           await run("localStorage.setItem('nekko.chatMode','simple'); integration.show('unsupported'); integration.full()"); await sleep(400);
-          await check('Simple keeps the explanation too', "!!document.querySelector('[data-workflows-subnav]')");
+          await check('Simple keeps the explanation too', "!!document.querySelector('[data-runners-open]')");
           await run("localStorage.setItem('nekko.chatMode','expert'); integration.show('unsupported'); integration.full()"); await sleep(400);
         }
         await check(`${scene} subscriptions cleaned up`, 'integration.listenerCount()===1');

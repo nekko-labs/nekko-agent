@@ -14,7 +14,7 @@ useProfile(app, out);
 /** What the fixture can be asked to show. */
 const SHOW = {
   fleet: `void flow.show('fleet')`, workflows: `void flow.show('workflows')`, 'fleet big': `void flow.show('fleet', { big: true })`,
-  'workflows few': `void flow.show('workflows', { few: true })`,
+  'workflows few': `void flow.show('workflows', { few: true })`, 'workflows ci': `void flow.show('workflows', { ci: true })`,
 };
 const report = { captures: [], checks: [], errors: [] };
 app.whenReady().then(async () => {
@@ -48,7 +48,7 @@ app.whenReady().then(async () => {
     await win.loadFile(path.join(out, 'index.html'));
     for (let i = 0; i < 100 && !(await run('!!window.flow')); i++) await sleep(100);
     await run(theme === 'light' ? `document.documentElement.dataset.theme='light'` : `document.documentElement.dataset.theme='dark'`);
-    await run(SHOW[page + (opts.big ? ' big' : opts.few ? ' few' : '')]);
+    await run(SHOW[page + (opts.big ? ' big' : opts.few ? ' few' : opts.ci ? ' ci' : '')]);
     await sleep(700);
     // Fleet's introduction opens on the first visit.
     if (await run(`!!document.querySelector('.fleet-guide')`)) await press('[data-fleet-setup-open]', 500);
@@ -82,6 +82,24 @@ app.whenReady().then(async () => {
       await shot(`automations-1-all-${at}`);
       await load(width, theme, 'workflows', { few: true });
       await shot(`automations-8-few-${at}`);
+      await load(width, theme, 'workflows', { ci: true });
+      await shot(`automations-9-with-runner-${at}`);
+      if (!wide) await run(`document.querySelector('[data-flow-item="here/ci:r1"]').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      await press('[data-flow-item="here/ci:r1"]');
+      await check(`a CI runner opens to what it does ${at}`, `document.querySelectorAll('[data-flow-stop]').length === 4`);
+      await shot(`automations-10-runner-${at}`);
+      if (!wide) { await run(`document.querySelector('[data-flow-stop="t:job"]').scrollIntoView({ block: 'center', behavior: 'instant' })`); await sleep(200); }
+      await press('[data-flow-stop="t:job"]');
+      await check(`its first stop names the repositories it listens to ${at}`, `document.querySelector('[data-flow-full]').innerText.includes('studio/site')`);
+      await shot(`automations-11-runner-listens-${at}`);
+      await load(width, theme, 'workflows');
+      await press('[data-flow-item="here/checks"]');
+      await press('[data-flow-stop="t:checks-t0"]');
+      await check(`a trigger names its repository ${at}`, `document.querySelector('[data-flow-full]').innerText.includes('studio/site')`);
+      await shot(`automations-12-trigger-${at}`);
+      await press('[data-flow-stop="t:checks-t0"]');
+      await run(`document.querySelector('.flow-runs').scrollIntoView({ block: 'end' })`);
+      await shot(`automations-13-history-${at}`);
       await load(width, theme, 'workflows');
       await press('[data-flow-item="here/prs"]');
       if (wide) {

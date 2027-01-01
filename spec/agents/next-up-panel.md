@@ -47,11 +47,13 @@ area: agents
 - **Periods:** Today, Week, Month, Year (quiet tabs), each a rolling window (24 hours, 7, 30 and 365 days).
 - **Not set up:** one line on what it writes and from what, one on how it runs (a system automation, the default model, waits until you step away on a local model, no incognito chats), and **Set it up**, which creates that period's automation only. Nothing runs until the person asks.
 - **Set up:** a status line (Writing…, Last ran today at 09:12 · next tomorrow, Paused, Waiting until you step away, or the error) with **Refresh** (run now; off while writing), then the latest summary as Markdown with **Open chat**, **Copy** and **Save to computer** (`what-i-did-today-2026-12-19.md`). A run under way keeps the last summary on screen until the new one is done.
-- A footer link opens Automations > System automations.
+- A footer link opens the Automations map on its **Built in** kind, or says where to set one up when there is none.
 
 **How it runs.** Each period is a recurring automation task (`tasks.json`) with `system: 'whatIDid.<period>'`, `intervalMs` and `digestMs` equal to the period, and a fixed prompt (`whatIDid.ts`): one or two sentences on what mattered most, then "You", "Agents for you" and "Carried over", bullets, PRs linked, only from the activity given, no tools. On each run the engine appends a digest of the period to the prompt (`crates/nekko-automation/src/digest.rs`) and writes in a fresh chat titled "What I did today · Dec 19", so every summary stays its own chat and one chat never grows by a period's activity per run. The digest comes from the chat list's summaries (no transcript is read): your chats updated in the period, newest first, each with whether it is new, what you asked first, the newest reply, its PRs and how many sub-agents it used; then the automations and workflows that ran with their last reply. Incognito chats, training runs and the What I did chats themselves are left out. It is capped at 24,000 characters (about 6,000 tokens) and says how many it left out. The run policy is the automation's usual one (`background-automations-yield-to-the-user.md`).
 
 ### System automations
+
+> **Since 2027-01-01** they are the **Built in** kind on the Automations map, with the same facts and actions ([Only the map](../automation/flow-map.md#only-the-map)). The page described here is gone.
 
 Automations > **System automations** (computer icon, in the page's rail after Scheduled tasks and CI runners) lists the tasks with a `system` field, apart from the person's own: title, what it does ("Writes What I did for the last 24 hours from your chats, every day. Shown in Next up."), cadence and state. **Open latest**, **Run now**, **Pause**/**Resume** and **Remove** (Undo sets it up again; summaries already written stay). Empty, it says where to set one up. The engine keeps `system` and `digestMs` on create; nothing else treats a system task differently.
 
