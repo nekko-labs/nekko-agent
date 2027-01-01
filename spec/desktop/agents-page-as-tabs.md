@@ -11,7 +11,7 @@ User intent: a way to show the Agents page like an editor shows files. Open chat
 
 ## Behaviour
 
-- **The setting.** `agentsView: board | tabs`, in Settings › Look and layout › Layout › Open chats. Default `board`. The engine keeps it in `customizations.json` next to the chosen plugin layout (`layout`). It is the same on every computer that syncs (since 2026-12-31) and never exports.
+- **The setting.** `agentsView: board | tabs`, in Settings › Look and layout › Open chats. Default `board`. The engine keeps it in `customizations.json` next to the chosen plugin layout (`layout`). It is the same on every computer that syncs (since 2026-12-31) and never exports.
 - **A tab is a chat window of the board.** Tabs are the chat windows of the saved wall in its reading order, and the active tab is the wall's focused chat. Nothing about open chats is stored twice, so switching to the board and back shows the same chats, and the Agents panel, Ctrl+Tab and the board's own shortcuts keep working. The board's layout (Multi-agent, zones, snap) is kept while tabs are on and comes back untouched.
 - **Each tab** shows our status glyph (`StatusIcon`: working, needs you, stopped on an error, done, watching) and the chat's title. The tab that shows is on a wash.
 - **× closes the tab.** The window leaves the wall; the chat stays in the Agents panel and the chat list, and nothing is stopped (a working chat keeps working, as when a zone is closed). Closing the tab that shows opens the next, else the previous. Closing the last one starts a new chat, as an empty board does.

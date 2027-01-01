@@ -57,6 +57,28 @@ extension FleetTests {
         XCTAssertEqual(s.attentionCount, 0)
     }
 
+    func testASubagentThatWaitsShowsOnItsParentAndOpensFromItsTag() async throws {
+        let s = makeStore()
+        s.load()
+        _ = try await s.pair(link("aaaa"))
+        let c = try XCTUnwrap(connections.last)
+        c.replies[Channels.sessionsSummaries] = { _ in [["id": "top", "title": "Top", "updatedAt": 1],
+                                                        ["id": "kid", "title": "Kid", "updatedAt": 1, "parentSessionId": "top"]] }
+        c.replies[Channels.chatPending] = { _ in ["kid": ["question": ["callId": "q", "questions": []]]] }
+        c.replies[Channels.automationsWaiting] = { _ in [] }
+        c.online()
+        await settle()
+        for computer in [nil, s.activeId] {
+            XCTAssertEqual(s.listActivity(on: computer)["top"], .needsYou)
+            XCTAssertNil(s.activity(on: computer)["top"])
+        }
+        XCTAssertEqual(s.chat(tag: E2E.activityTag("kid")), "kid")
+        XCTAssertEqual(s.chat(tag: E2E.activityTag("top")), "top")
+        XCTAssertNil(s.chat(tag: E2E.activityTag("unlisted")))
+        let tags = await s.waitingTags(on: try XCTUnwrap(s.activeId))
+        XCTAssertEqual(tags, [E2E.activityTag("kid")])
+    }
+
     func testNewestFirstResolutionRetainsNeedsYouAndRejectsStaleReadsOnActiveAndFleet() async throws {
         for fleet in [false, true] {
             for kind in ["approval", "question"] {

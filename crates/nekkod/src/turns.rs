@@ -178,6 +178,8 @@ struct PendingInner {
     /// Who answered each approval (`{ via, device? }`), for the chat's audit
     /// trail; taken by the waiting turn.
     answered_by: HashMap<String, Value>,
+    /// Chats another program started (`apiCreated`): their entries say so.
+    api_runs: HashSet<String>,
 }
 
 impl PendingInner {
@@ -188,6 +190,9 @@ impl PendingInner {
             _ => {
                 let mut m = Map::new();
                 m.insert("sessionId".into(), json!(session_id));
+                if self.api_runs.contains(session_id) {
+                    m.insert("apiCreated".into(), json!(true));
+                }
                 m
             }
         };
@@ -208,6 +213,15 @@ impl PendingInner {
 }
 
 impl Pending {
+    fn mark_api_run(&self, session_id: &str, api_run: bool) {
+        let mut p = lock(&self.inner);
+        if api_run {
+            p.api_runs.insert(session_id.into());
+        } else {
+            p.api_runs.remove(session_id);
+        }
+    }
+
     fn park_approval(&self, session_id: &str, call: &Value, reason: &str, severity: &Value) -> oneshot::Receiver<bool> {
         self.park_detailed_approval(session_id, call, reason, severity, None)
     }
@@ -481,6 +495,9 @@ struct Shared {
     worker_reply: Mutex<Option<ReplyOutcome>>,
     /// A workflow run's chat (`unattended`): nobody is there to answer.
     unattended: Unattended,
+    /// A chat another program started through the API server (`apiCreated`):
+    /// the apps do not list it, so its waits say so (`emit`).
+    api_run: std::sync::atomic::AtomicBool,
     /// The turn is under way: a Claude Agent turn only once it has the
     /// chat's Claude Code child (it may wait for a wake-up turn to end), so
     /// a permission prompt goes to the turn that is reading that child.
@@ -598,7 +615,12 @@ fn note_error(slot: &Mutex<Option<String>>, event: &Value) {
 }
 
 impl Shared {
-    fn emit(&self, event: Value) {
+    fn emit(&self, mut event: Value) {
+        if self.api_run.load(std::sync::atomic::Ordering::Relaxed)
+            && matches!(str_at(&event, "type"), Some("tool_approval_required" | "question" | "secret_request"))
+        {
+            event["apiCreated"] = json!(true);
+        }
         let _ = self.events.send(Out::Event(event));
     }
 
@@ -1726,6 +1748,7 @@ impl Turns {
             last_error: Arc::default(),
             worker_reply: Mutex::default(),
             unattended: Unattended::default(),
+            api_run: Default::default(),
             active: std::sync::atomic::AtomicBool::new(!claude_code),
             turn_id: turn_id.clone(),
             audit_to: Mutex::new(None),
@@ -2061,6 +2084,9 @@ impl Turns {
         if agent_app && sandbox {
             return early("Agent app chats run the app on this computer, so they cannot use a sandbox.");
         }
+        let api_run = loaded.get("apiCreated") == Some(&Value::Bool(true));
+        shared.api_run.store(api_run, std::sync::atomic::Ordering::Relaxed);
+        self.pending.mark_api_run(&session_id, api_run);
         if js::truthy(loaded.get("unattended")) {
             shared.unattended.on.store(true, std::sync::atomic::Ordering::Relaxed);
             *lock(&shared.unattended.policy) = json!({

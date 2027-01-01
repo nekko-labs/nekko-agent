@@ -20,7 +20,7 @@ An evening of work left a pile of "Your task finished" on the Lock Screen, none 
 | A chat finished, others still work | The one entry updates: "7 chats finished, 1 stopped with an error" | Silent |
 | A chat stopped with an error | The one entry updates | Lights up, no sound |
 | Nothing has worked or waited for 60 seconds | The one entry: "All done. 7 chats finished, 1 stopped with an error" | Lights up, with sound |
-| An approval or a question | That chat's own notification; a newer one from the same chat replaces it | Lights up, with sound |
+| An approval or a question | The computer's one needs-you notification, which counts the chats and automations that wait ([details](mobile-attention-notifications.md)) | Lights up, with sound |
 
 - It counts chats, not runs: a chat that finishes three times is one, as it last ended.
 - Each paired computer has its own entry.
@@ -34,7 +34,7 @@ An evening of work left a pile of "Your task finished" on the Lock Screen, none 
 - A chat that still watches something (a pull request, a background job), until it stops watching. If the watch wakes it, that run says how it ended.
 - A chat already on its next message.
 
-Approvals and questions are never filtered, including a sub-agent's.
+Nor do chats another program started through the API server. Approvals and questions are told for every chat the phone lists, including a sub-agent's.
 
 ## How it works
 

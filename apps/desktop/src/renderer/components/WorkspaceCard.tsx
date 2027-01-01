@@ -491,7 +491,7 @@ function WorkspaceCardImpl({
       {showMetadata && <>
       {prLine === 'title' && tagsLine}
       {prLine === 'model' && tagsLine}
-      {modelLine && <div className="mt-0.5 flex items-center gap-1 pl-3 text-2xs leading-[15px] text-ink-faint">
+      {modelLine && <div className="agent-chip-model mt-0.5 flex items-center gap-1 pl-3 text-2xs leading-[15px] text-ink-faint">
         {chatProfile && <ProfileMark profile={chatProfile} size={12} title={`Profile: ${chatProfile.name}`} />}
         {chatProfile && (computerShown || showModel) && <span aria-hidden>·</span>}
         {computerShown && <ComputerChip computer={computer ?? syncedHome} dim={!!computer && computer.state !== 'online'} showIcon={showComputerIcons} />}

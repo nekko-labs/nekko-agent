@@ -1,13 +1,44 @@
-import React, { createContext, useContext } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import { ChevronIcon } from '../icons.js';
 import { PanelTitle } from './SettingsSection.js';
-import { keepInPlace, useSettingsPanels } from './settingsPanels.js';
+import { goToSettingsPanel, keepInPlace, leaveSettingsPanel, useSettingsPanels } from './settingsPanels.js';
+import { tx } from '../texts.js';
 
 /** True while Settings is being searched: every panel shows what it holds. */
 export const SearchingSettings = createContext(false);
 
 /** The Settings page the panels inside are on. One panel of a page is open at a time. */
 export const SettingsPageId = createContext('');
+
+/** Set on a hub page (Account, Look and layout): its own name, for the way back from a nested page. */
+const HubName = createContext<string | null>(null);
+
+/** Pages a hub page cannot show now (Privacy and data, signed out). One left open counts as closed. */
+const Unavailable = createContext<readonly string[]>([]);
+const NONE: readonly string[] = [];
+
+/**
+ * A page whose panels are pages of their own (decision 0210): it shows its
+ * overview and a list, and a panel opens in its place with a way back. The
+ * panels keep their ids, so links and search reach them as on any other page.
+ */
+export function SettingsHub({ name, unavailable = NONE, children }: { name: string; unavailable?: readonly string[]; children: React.ReactNode }) {
+  const page = useContext(SettingsPageId);
+  const nested = useSettingsPanels((s) => !!s[page] && !unavailable.includes(s[page]));
+  // Coming back slides in from the other side; the first look at the page does not move.
+  const [been, setBeen] = useState(false);
+  useEffect(() => { if (nested) setBeen(true); }, [nested]);
+  return <HubName.Provider value={name}><Unavailable.Provider value={unavailable}><div className="settings-hub" data-hub-back={(been && !nested) || undefined}>{children}</div></Unavailable.Provider></HubName.Provider>;
+}
+
+/** What a hub page shows besides its list: gone while one of its pages is open. */
+export function SettingsHubHome({ children, className = '' }: { children: React.ReactNode; className?: string }) {
+  const page = useContext(SettingsPageId);
+  const searching = useContext(SearchingSettings);
+  const unavailable = useContext(Unavailable);
+  const nested = useSettingsPanels((s) => !!s[page] && !unavailable.includes(s[page]));
+  return <div className={`settings-hub-home ${className}`} hidden={nested && !searching}>{children}</div>;
+}
 
 /** Whether a panel is open by choice (a search opening them all does not count). */
 export function useSettingsPanelOpen(id: string, byDefault = false): boolean {
@@ -20,13 +51,39 @@ export function useSettingsPanelOpen(id: string, byDefault = false): boolean {
  * state in a word or two, and a chevron. Opening one closes the page's other one.
  * `settings-<id>` is its anchor.
  */
-export function SettingsPanel({ id, title, line, attention = false, Icon, openByDefault = false, children }: {
+export function SettingsPanel({ id, title, line, attention = false, Icon, openByDefault = false, row = true, children }: {
   id: string; title: string; line?: string; attention?: boolean; Icon: (p: { className?: string }) => React.JSX.Element;
-  openByDefault?: boolean; children: React.ReactNode;
+  openByDefault?: boolean;
+  /** On a hub page: whether the list has a row for it. A tile opens it otherwise. */
+  row?: boolean;
+  children: React.ReactNode;
 }) {
   const page = useContext(SettingsPageId);
+  const hub = useContext(HubName);
   const shown = useSettingsPanelOpen(id, openByDefault);
-  const open = useContext(SearchingSettings) || shown;
+  const searching = useContext(SearchingSettings);
+  const unavailable = useContext(Unavailable);
+  const other = useSettingsPanels((s) => !!s[page] && s[page] !== id && !unavailable.includes(s[page]));
+  const open = searching || shown;
+  if (hub !== null && !searching) {
+    return (
+      <section id={`settings-${id}`} className={shown ? 'settings-nested' : undefined} data-settings-panel={id} data-nested={shown || undefined} hidden={!shown && (other || !row)}>
+        {shown ? (
+          <div className="settings-nested-head">
+            <button type="button" className="btn btn-ghost" aria-label={tx('Back to {page}', { page: hub })} onClick={() => leaveSettingsPanel(page)} data-settings-back><span aria-hidden="true">←</span>{hub}</button>
+            <h3 className="settings-group-title">{title}</h3>
+          </div>
+        ) : (
+          <button type="button" className="settings-go" onClick={() => goToSettingsPanel(id, page)} data-settings-open={id}>
+            <span className="font-medium">{title}</span>
+            {line && <span className={`ml-auto min-w-0 truncate text-xs ${attention ? 'text-warning-text' : 'text-ink-faint'}`}>{line}</span>}
+            <ChevronIcon className={`settings-fold-chevron ${line ? '' : 'ml-auto'}`} />
+          </button>
+        )}
+        <div id={`settings-${id}-body`} hidden={!shown}><PanelTitle.Provider value={title}>{children}</PanelTitle.Provider></div>
+      </section>
+    );
+  }
   return (
     <section id={`settings-${id}`} className="settings-fold" data-settings-panel={id}>
       <h3>

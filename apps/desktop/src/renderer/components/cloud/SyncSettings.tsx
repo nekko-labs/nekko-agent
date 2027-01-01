@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { type CloudStatus, type SyncDevice, type SyncKind, cloudError } from '@nekko-agent/shared';
 import { Toggle } from '../primitives/Toggle.js';
-import { StatusDot } from '../primitives/index.js';
+import { BannerCat } from '../look/BannerCat.js';
 import { SettingRow, SettingsSection } from '../SettingsSection.js';
 import { RecoveryKeyDialog } from './RecoveryKeyDialog.js';
 import { SyncVisual } from './SyncVisual.js';
 import { useDevicePoll } from './devicePoll.js';
+import '../account/account.css';
+import '../look/look.css';
 import './cloud.css';
 import { tx, useTexts } from '../../texts.js';
 
@@ -74,10 +76,9 @@ export function SyncSettings() {
     <>
       {/* Everything below needs an account: it appears once you sign in. */}
       {signedIn && (
-        <SettingsSection bare id="sync" title={tx('Sync')} aria-label={tx('Sync')} data-testid="sync-settings"
-          help={tx('Your chats on every device.')}
-          meta={<PhasePill status={status} />}>
-          <div className="sync-card-hero mt-(--q-inline)"><SyncVisual phase={phase} others={others} /></div>
+        <SettingsSection bare id="sync" title={tx('Sync')} aria-label={tx('Sync')} data-testid="sync-settings">
+          <SyncBanner status={status} />
+          <SyncVisual phase={phase} devices={status.sync.devices.filter((d) => !d.revoked && (d.trusted || d.thisDevice))} />
 
           {phase === 'needs-plan' && (
             <div className="sync-row">
@@ -106,8 +107,8 @@ export function SyncSettings() {
               )}
               <div className="sync-row" ref={shownRef}>
                 <div className="text-sm">
-                  <div className="font-medium text-ink">{syncLine(status)}</div>
-                  <div className="mt-(--q-tight) text-xs text-ink-faint">{detailLine(status)}</div>
+                  <div className="font-medium text-ink">{tx('Sync this computer')}</div>
+                  {tooLarge(status) && <div className="mt-(--q-tight) text-xs text-ink-faint">{tooLarge(status)}</div>}
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <button className="btn btn-ghost py-1! text-xs!" disabled={phase === 'syncing' || !status.sync.enabled} onClick={() => void act('now', () => window.nekko.syncNow())} data-testid="sync-now">{tx('Sync now')}</button>
@@ -206,7 +207,7 @@ export function SyncKinds({ status, busy, act }: { status: CloudStatus; busy: bo
         onChange={(v) => void act(`kind-${kind}`, () => window.nekko.syncSetKind(kind, v))} />} />
   );
   return (
-    <div className="sync-row flex-col items-stretch!" data-testid="sync-kinds">
+    <div className="sync-row mt-(--q-group) flex-col items-stretch!" data-testid="sync-kinds">
       <div className="quiet-group-label">{tx('What syncs')}</div>
       {row('chats', tx('Chats'),
         <>Every chat except incognito ones. To keep one chat here, turn off <strong className="font-medium text-ink-soft">Sync</strong> beside the message box in that chat.</>,
@@ -226,7 +227,7 @@ function Devices({ devices, pending, busy, act }: { devices: SyncDevice[]; pendi
   const live = devices.filter((d) => !d.revoked);
   if (!live.length) return null;
   return (
-    <div className="sync-row flex-col items-stretch!">
+    <div className="sync-row mt-(--q-group) flex-col items-stretch!">
       <div className="quiet-group-label">{tx('Devices')}</div>
       {pending.length > 0 && (
         <p className="mt-(--q-tight) text-xs text-ink-soft">A device is waiting to join. Approve it only if it's yours: type the code its screen shows.</p>
@@ -277,22 +278,44 @@ function ApproveWithCode({ device, busy, act }: { device: SyncDevice; busy: bool
   );
 }
 
-function PhasePill({ status }: { status: CloudStatus | null }) {
-  const phase = status?.sync.phase ?? 'signed-out';
-  const [tone, text] = ({
-    'signed-out': ['neutral', tx('Signed out')],
-    'needs-plan': ['neutral', tx('Not included')],
-    off: ['neutral', tx('Off')],
-    'needs-join': ['warning', tx('Add this computer')],
-    'awaiting-approval': ['warning', tx('Waiting for approval')],
-    syncing: ['info', status?.sync.progress ? tx('Syncing {done}/{total}', { done: status.sync.progress.done, total: status.sync.progress.total }) : tx('Syncing')],
-    idle: ['success', tx('Up to date')],
-    paused: ['neutral', tx('Paused')],
-    error: ['danger', tx('Needs attention')],
+const CATS = 3;
+
+/** How sync is, with a cat for each device. */
+export function SyncBanner({ status }: { status: CloudStatus }) {
+  const { phase, devices, chats, usage } = status.sync;
+  const on = devices.filter((d) => !d.revoked && d.trusted).length;
+  const resting = ['off', 'paused', 'needs-plan', 'signed-out'].includes(phase);
+  const waiting = phase === 'needs-join' || phase === 'awaiting-approval' || phase === 'error';
+  const synced = ['idle', 'syncing', 'paused', 'error'].includes(phase);
+  const stats = synced ? [
+    { value: on.toLocaleString(), label: on === 1 ? tx('device') : tx('devices') },
+    { value: chats.toLocaleString(), label: chats === 1 ? tx('chat') : tx('chats') },
+    ...(usage ? [{ value: bytes(usage.bytes), label: tx('of {total}', { total: bytes(usage.limit) }) }] : []),
+  ] : [];
+  return (
+    <div className="member-card sync-banner" data-plan="sync" data-resting={resting || undefined}>
+      {Array.from({ length: CATS }, (_, i) => i >= CATS - Math.min(CATS, Math.max(1, on)) ? <BannerCat key={i} className="sync-cat" eyes={resting ? 'shut' : waiting ? 'open' : 'happy'} /> : <svg key={i} className="sync-cat" aria-hidden="true" />)}
+      <div className="member-plan">{tx('Your chats on every device.')}</div>
+      <div className="member-name" data-testid="sync-phase">{phaseWords(status)}</div>
+      {synced && <div className="member-line">{syncLine(status)}</div>}
+      <div className="member-foot"><dl>{stats.map((s) => <div key={s.label}><dt>{s.label}</dt><dd>{s.value}</dd></div>)}</dl></div>
+    </div>
+  );
+}
+
+function phaseWords(status: CloudStatus): string {
+  const { phase, progress } = status.sync;
+  return ({
+    'signed-out': tx('Signed out'),
+    'needs-plan': tx('Not included'),
+    off: tx('Off'),
+    'needs-join': tx('Add this computer'),
+    'awaiting-approval': tx('Waiting for approval'),
+    syncing: progress ? tx('Syncing {done}/{total}', { done: progress.done, total: progress.total }) : tx('Syncing'),
+    idle: tx('Up to date'),
+    paused: tx('Paused'),
+    error: tx('Needs attention'),
   } as const)[phase];
-  // A dot and a word; the word takes the state's colour only when it needs you.
-  const word = tone === 'warning' ? 'text-warning-text' : tone === 'danger' ? 'text-danger-text' : 'text-ink-soft';
-  return <span className={`inline-flex items-center gap-1.5 ${word}`} data-testid="sync-phase"><StatusDot tone={tone} pulse={tone === 'info'} size={7} />{text}</span>;
 }
 
 function syncLine(s: CloudStatus) {
@@ -302,12 +325,9 @@ function syncLine(s: CloudStatus) {
   return tx('Synced {ago}', { ago: ago(s.sync.lastSyncAt) });
 }
 
-function detailLine(s: CloudStatus) {
-  const parts = [s.sync.chats === 1 ? tx('1 chat') : tx('{n} chats', { n: s.sync.chats })];
-  if (s.sync.usage) parts.push(tx('{used} of {limit} encrypted storage', { used: bytes(s.sync.usage.bytes), limit: bytes(s.sync.usage.limit) }));
-  const tooLarge = s.sync.skipped.tooLarge ?? 0;
-  if (tooLarge) parts.push(tx('{n} over 16 MB, not synced', { n: tooLarge }));
-  return parts.join(' · ');
+function tooLarge(s: CloudStatus) {
+  const n = s.sync.skipped.tooLarge ?? 0;
+  return n ? tx('{n} over 16 MB, not synced', { n }) : '';
 }
 
 function ago(ms: number) {

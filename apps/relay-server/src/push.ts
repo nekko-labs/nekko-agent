@@ -39,6 +39,12 @@ export interface Tally {
  */
 export const finishedId = (room: string) => createHash('sha256').update(`nekko-finished:${room.toLowerCase()}`).digest('hex').slice(0, 32);
 
+/** The id of a room's one "needs you" notification (`E2E.needsYouId` on the iPhone). */
+export const needsYouId = (room: string) => createHash('sha256').update(`nekko-needs-you:${room.toLowerCase()}`).digest('hex').slice(0, 32);
+
+/** How many of a computer's agents wait for an answer: a count, never which or why. */
+export const needsYouBody = (waiting: number) => (waiting > 1 ? `${waiting} agents are waiting for you` : 'Your computer has something for you to look at');
+
 /** "7 chats finished, 1 stopped with an error". From counts only: the relay knows no names. */
 export function finishedBody({ finished, failed }: Tally, allDone = false): string {
   const chats = (n: number) => (n === 1 ? '1 chat' : `${n} chats`);
@@ -52,16 +58,16 @@ export function alertPayload(payload: PushPayload) {
   const aps: Record<string, unknown> = { alert: { title: payload.title, body: payload.body } };
   if (payload.silent) aps['interruption-level'] = payload.silent;
   else aps.sound = 'default';
-  const thread = payload.tag ?? payload.collapse;
+  const thread = payload.collapse ?? payload.tag;
   if (thread) aps['thread-id'] = thread;
   if (validBadge(payload.badge)) aps.badge = payload.badge;
   return { aps, ...(payload.kind ? { kind: payload.kind } : {}), ...(payload.tag ? { tag: payload.tag } : {}) };
 }
 
 /**
- * What a push replaces (exported for tests). Finished chats share one per room; a runner
- * alert replaces an earlier one with the same tag, as every Mac in the organization sends
- * it from its own room; and a chat's newest approval or question replaces its last.
+ * What a push replaces (exported for tests). Finished chats share one per room, and so do
+ * the chats that need an answer; a runner alert replaces an earlier one with the same tag,
+ * as every Mac in the organization sends it from its own room.
  */
 export const apnsCollapseId = (payload: PushPayload) =>
   payload.collapse ?? (payload.kind === 'runner' || payload.kind === 'needs-you' ? payload.tag : undefined);

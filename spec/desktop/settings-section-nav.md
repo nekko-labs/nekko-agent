@@ -7,6 +7,22 @@ area: desktop
 
 User intent: find the QR code that links a phone without hunting through one long Settings page, and see Settings split into clear sections.
 
+## Pages with pages inside, and a live example (#6338)
+
+`[implemented 2027-01-01; desktop and engine unit tests, and every page rendered in the full App in a hidden renderer: dark, light, 1100 and 360 wide, with recordings of the motion. Not checked: the packaged app, the Local Web UI in a browser, a second computer receiving the synced density]`
+
+**User intent (Philip, 2026-12-31):** no folds inside folds, whitespace, pictures of the app instead of menus for visual choices, notifications as a page of their own, and motion chosen for each change. Design: [settings and navbar v5](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/settings-and-navbar-design-v5.html), decision [0210](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0210-some-settings-pages-open-pages-not-panels.md). Where it differs from the next section, this one is current.
+
+- **Eleven pages.** **Notifications** comes after General.
+- **[Account](account-page.md) and Look and layout** show an overview, then a list; each row or tile opens its page in place, with **← Account** or **← Look and layout** at the top. Going back returns to the row you pressed, where the list was. The other pages keep their panels.
+- **Look and layout**, from the top: the theme's banner with Light and Dark; every installed theme in one row; a drawing of the Agents page from the app's own colours, icons and fonts (`LookPreview`), which follows each choice; **Density**, **Open chats** and **Message box**; text size. Then the pages: Fonts, What shows in a chat (with the plan display), Working steps, Sidebar and places, Agents page (wall, where new agents open, layout), Motion and fun, Tone, Get more themes (Plugins), Your look.
+- **Density** (`density`: `comfortable` or `compact`; unset follows the theme's own). Compact tightens spacing by a quarter everywhere but the rail, and folds the line under each chat in the Agents panel that names its model. Pointing at a chat or focusing it shows the line, which takes no clicks; a chat with a pull request keeps it, and a device without hover keeps every line. A plugin theme that sets Compact gets this same tighter Compact (it was 3.5px steps with the line shown); picking Comfortable undoes it. It follows your profile to other computers.
+- **Notifications** shows the notices you would get over that drawing. **Desktop notifications** is Everything, When I’m needed (`notifyWhenNeeded`: approvals, questions and failures, not finished replies or runs) or Off. Billing notifications stays a switch of its own while they are on. **On your phone** opens Phone and computers.
+- Motion is in [the design system's table](../../docs/design-system.md#motion): a different one for each kind of change, fades only under reduced motion.
+- Every older anchor and palette entry opens the page that holds its setting. Search still shows everything on one page.
+
+Privacy and safety: two new preferences, nothing sent that was not. No default changes: with neither set, spacing and notifications are as before. Phones are unchanged.
+
 ## Pages of panels (#5880)
 
 `[implemented 2026-12-25; desktop unit tests, and every page rendered in the full App in a hidden renderer: dark, light, German, 1180 and 400 wide. Not checked: the packaged app, the Local Web UI in a browser, live services behind the panels]`
