@@ -19,7 +19,7 @@ const models = (id: string) => ['personal', 'work'].includes(id)
 const calls: unknown[] = [];
 // Folders the sandbox has "signed in", and who the next sign-in turns out to be.
 const signedIn: Record<string, string> = {};
-const fx: { next: string | null } = { next: null };
+const fx: { next: string | null; installed: boolean } = { next: null, installed: true };
 const people: Record<string, object> = {
   same: { email: 'alex@example.test', orgName: 'Personal', orgId: 'org-personal', subscriptionType: 'max' },
   northwind: { email: 'alex@northwind.test', orgName: 'Northwind', orgId: 'org-northwind', subscriptionType: 'team' },
@@ -32,6 +32,8 @@ Object.assign(window, { nekko: {
   getLimitsProblem: async () => null,
   onLimitsUpdated: () => () => {},
   getClaudeCodeStatus: async (id?: string, account?: string) => {
+    calls.push({ status: { id, account } });
+    if (!fx.installed) return { installed: false };
     if (account === 'client-a') return { ...status('work'), orgId: 'client-a', orgName: 'Previous organization' };
     if (account === 'client-b') await new Promise(resolve => setTimeout(resolve, 900));
     if (account && signedIn[account]) return { ...status(), ...people[signedIn[account]] };
