@@ -1001,7 +1001,7 @@ export const PHONE_OPTION_VALUES = {
 export const PHONE_ENGINE_KEYS = ['autoStart', 'autoload', 'idleTtlSeconds', 'jitLoad', 'maxLoaded', 'overloadGuard'] as const;
 export const PHONE_MODEL_SERVER_VIEW = [...PHONE_ENGINE_KEYS, 'clientModelSettings', 'shareWithComputers', 'overloadReserveMB'] as const;
 /** Refused with `server-locked` while the Model Server sets its own. */
-export const PHONE_MODEL_SETTING_CHANNELS = ['engine:modelSetup', 'engine:saveModelPreset', 'engine:settings', 'engine:unloadAll', 'model:load'] as const;
+export const PHONE_MODEL_SETTING_CHANNELS = ['engine:modelSetup', 'engine:saveModelPreset', 'engine:settings', 'engine:unloadAll', 'model:load', 'model:recover'] as const;
 /** A preset's keys that name files on the machine, which stay there. */
 export const PHONE_PRESET_PATH_KEYS = ['clip_g', 'clip_l', 'llm', 'llm_vision', 't5xxl', 'taesd', 'vae'] as const satisfies readonly ImageCompanionRole[];
 // A new companion role fails to compile here until a phone is refused its path too.

@@ -1232,7 +1232,8 @@
   "engine:saveModelPreset",
   "engine:settings",
   "engine:unloadAll",
-  "model:load"
+  "model:load",
+  "model:recover"
  ],
  "presetPathKeys": [
   "clip_g",
