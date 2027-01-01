@@ -17,7 +17,7 @@ const draw = (look: keyof typeof LOOKS, width = 1024, height = 576) => {
   return c.toDataURL('image/jpeg', 0.9);
 };
 const pictures = [draw('day'), draw('dusk'), draw('snow')];
-const generated = (n: number) => scene.oldClip ? { modelId: 'wan', width: 480, height: 832, video: { frames: 33, fps: 16 }, steps: 20, cfgScale: 5, seed: 41, ms: 18000 } : ({ modelId: n ? 'klein' : 'qwen', width: 1024, height: 576, steps: 20, cfgScale: 4, seed: 41 + n, ms: 18000 });
+const generated = (n: number) => scene.oldClip ? { modelId: 'wan', width: 480, height: 832, video: { frames: 33, fps: 16 }, steps: 20, cfgScale: 5, seed: 41, ms: 18000 } : ({ modelId: scene.removed ? 'removed' : n ? 'klein' : 'qwen', width: 1024, height: 576, steps: 20, cfgScale: 4, seed: 41 + n, ms: 18000 });
 const asks = ['A quiet valley at midday, soft light', 'Make it dusk, with a low orange sun', 'Now cover it in snow'];
 const messages = pictures.slice(0, scene.pictures).flatMap((src, i) => [
   { id: `u${i}`, role: 'user', content: asks[i], createdAt: now - 9e5 + i * 6e4, ...(i ? { images: scene.missing ? ['nekko-blob:pending', pictures[i - 1]] : [pictures[i - 1]] } : {}) },
@@ -50,7 +50,7 @@ const bridge: any = {
   pendingInput: async () => ({}), runningSessions: async () => [], listTasks: async () => [],
   listInstalledSkills: async () => [], listExternalSkills: async () => [], listTools: async () => [], getMcpStatus: async () => [], listSkills: async () => [], listShells: async () => [], listChanges: async () => [], listFiles: async () => [], getUsageSummary: async () => null,
   previewContext: async () => ({ items: [], totalTokens: 0, budget: 128000 }), getGitStatus: async () => ({ repo: false }),
-  setSessionOptions: async (_id: string, patch: any) => { calls.push(patch); await wait((window as any).photoStage.slow ?? 0); if (scene.legacy && (patch.imageShape || patch.imageFields)) return { ...record }; if (patch.imageShape || patch.imageFields) record.imageParams = { ...record.imageParams, ...(patch.imageShape ?? patch.imageFields) }; else Object.assign(record, patch); return { ...record, messages: [...record.messages] }; },
+  setSessionOptions: async (_id: string, patch: any) => { calls.push(patch); if (patch.imageShape && scene.failShape) throw new Error("Shape refused"); await wait((window as any).photoStage.slow ?? 0); if (scene.legacy && (patch.imageShape || patch.imageFields)) return { ...record }; if (patch.imageShape || patch.imageFields) record.imageParams = { ...record.imageParams, ...(patch.imageShape ?? patch.imageFields) }; else Object.assign(record, patch); return { ...record, messages: [...record.messages] }; },
   engineStatus: async () => (await wait((window as any).photoStage?.slowCheck ?? 0), { install: { available: [] }, diffusionInstall: { available: [], binPath: '/engine/sd-server' }, running: false, resident: [], log: [], port: 11500, settings: {} }),
   engineModels: async () => library, engineDownloads: async () => [], machineRecommendations: async () => null,
   engineImageCompanions: async (id: string) => (can[id] ? { label: id, ready: true, files: [], missingBytes: 0, capabilities: can[id][0], defaults: { steps: can[id][1], cfgScale: can[id][2] } } : null),
@@ -111,7 +111,7 @@ import('@nekko-agent/shared').then(async ({ summarizeSession }) => {
   document.documentElement.dataset.theme = 'dark';
   document.documentElement.dataset.preset = 'x-plum-dark';
   putCachedSession(record);
-  useStore.setState({ providers: [provider], models: [chatModel], sessions: [summarizeSession(record)], settings, activeSessionId: record.id, running: new Set() } as any);
+  useStore.setState({ pushToast: (_kind: string, toast: string) => calls.push({ toast }), providers: [provider], models: [chatModel], sessions: [summarizeSession(record)], settings, activeSessionId: record.id, running: new Set() } as any);
   const el = React.createElement;
   createRoot(document.getElementById('root')!).render(
     el('div', { className: 'panel', style: { display: 'grid', height: '100vh', background: 'var(--paper)' } },

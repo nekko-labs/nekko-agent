@@ -2246,6 +2246,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         window.nekko.engineStatus(),
         window.nekko.engineImageCompanions(params.modelId),
       ]);
+      if (again && (!own?.ready || (images.length && !own.capabilities?.some(c => c === 'edit' || c === 'video')))) {
+        useStore.getState().pushToast('error', 'Again needs the original model. Restore it in Model Server and try again.');
+        return false;
+      }
       let setup = own;
       // A photo the chat's model cannot change goes to one here that can, for this turn (the stage says so);
       // with none, offer one rather than ignore the photo.
@@ -2540,7 +2544,21 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       } catch (e) { useStore.getState().pushToast('error', String((e as Error).message ?? e)); return false; }
     }
     const input = override ?? draft;
-    if (videoMode) await awaitStage(sessionId);
+    if (videoMode) {
+      if (pendingImages.length > 1) {
+        useStore.getState().pushToast('info', 'Choose one photo for the first frame. Remove the others before sending.');
+        return false;
+      }
+      await awaitStage(sessionId);
+      if (pendingImages[0]) {
+        try {
+          await stageWrite(sessionId, () => sizeFrame(pendingImages[0]));
+        } catch {
+          frameWarning();
+          return false;
+        }
+      }
+    }
     if (imageMode) return input.trim() ? sendImage(input.trim(), override === undefined, admitted) : false;
     // Run on > Fleet (#5130): a blank chat's first prompt goes to a computer that can handle it, as a new chat there, or waits in Fleet's queue.
     const onFleet = !!useFleet.getState().chosen[sessionId];
@@ -4103,19 +4121,23 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const clipPhoto = videoMode && !configurationsOpen ? pendingImages[0] : undefined;
   const shapeNow = useRef(session);
   shapeNow.current = session;
+  const frameWarning = () => useStore.getState().pushToast('error', 'Could not size the first frame. Your draft is kept. Send again to retry.');
+  const sizeFrame = async (photo: string, live = () => true) => {
+    const size = await photoSize(photo);
+    if (!live()) return;
+    if (shapeNow.current?.id !== sessionId || latestDraft.current.images[0] !== photo) throw new Error('First frame changed');
+    const shape = clipShapeFrom(sessionId, photo, size);
+    if (!shape) return;
+    const saved = await saveStageFields(sessionId, shape, shape);
+    if (!live()) return;
+    if (!saved || saved.imageParams?.width !== shape.width || saved.imageParams.height !== shape.height) throw new Error('Shape not saved');
+    setSession((prev) => prev?.id === sessionId ? { ...prev, imageParams: saved.imageParams } : prev);
+    clipShapeFrom(sessionId, photo, size, true);
+  };
   useLayoutEffect(() => {
     if (!clipPhoto) return;
     let live = true;
-    void stageWrite(sessionId, async () => {
-      const size = await photoSize(clipPhoto);
-      const now = shapeNow.current;
-      const shape = live && now?.id === sessionId ? clipShapeFrom(sessionId, clipPhoto, size) : null;
-      if (!now || !shape) return;
-      const saved = await saveStageFields(sessionId, shape, shape);
-      if (!saved || !live || saved.imageParams?.width !== shape.width || saved.imageParams.height !== shape.height) return;
-      setSession((prev) => prev?.id === sessionId ? { ...prev, imageParams: saved.imageParams } : prev);
-      clipShapeFrom(sessionId, clipPhoto, size, true);
-    }).catch(() => {});
+    void stageWrite(sessionId, () => sizeFrame(clipPhoto, () => live)).catch(() => { if (live) frameWarning(); });
     return () => { live = false; };
   }, [clipPhoto, sessionId]);
   const stagePhotos: StagePhotos = {
