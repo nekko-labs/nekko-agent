@@ -15,7 +15,8 @@ A chat made through the API server (`apiCreated`, such as a pull request review 
 - One entry per chat, the longest wait first: the chat's name, then the same question, approval or secret box a chat shows. Above the map the entries scroll by themselves and take at most half the height.
 - An answer goes to the chat as it would from its own pane, and the entry leaves. An answer from the program that started the chat removes it too.
 - `chat:pending` marks these entries `apiCreated`. For the app's window and the Local Web UI it adds the chat's `title`, which their chat lists lack.
-- A desktop notification for one opens Automations (`nekko-agent://automations`), not a chat the window cannot list.
+- A desktop notification for one opens Automations → List → Scheduled tasks (`nekko-agent://automations`), even from another Automations section, not a chat the window cannot list.
+- Folder and repository choices use the normal chat controls: only after the person confirms the action does the app add it to the waiting chat and send the answer. Cancelling a folder picker leaves the question open.
 
 ## Later
 

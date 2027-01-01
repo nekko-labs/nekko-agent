@@ -2,7 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { openWorkflowRun } from '../notifications';
+import { AUTOMATIONS_LINK } from '../../notificationPolicy';
+import { DeepLinkListener } from '../components/DeepLink';
+import { openWorkflowRun, startDesktopNotifications } from '../notifications';
 import { useStore } from '../store';
 import { WorkflowsView } from './WorkflowsView';
 
@@ -13,6 +15,9 @@ const workflow = { id: 'w', name: 'Review pull requests', enabled: true, categor
 const cancelWorkflowRun = vi.fn(async () => {});
 let push: (next: unknown) => void = () => {};
 let runs: ReturnType<typeof run>[];
+let deepLink: (url: string) => void;
+let agentEvent: (event: unknown) => void;
+const initial = useStore.getState();
 let root: Root;
 let host: HTMLElement;
 
@@ -30,6 +35,11 @@ beforeEach(async () => {
     listWorkflows: async () => ({ workflows: [workflow], runs }),
     onWorkflowsUpdated: (cb: typeof push) => { push = cb; return () => {}; },
     cancelWorkflowRun,
+    onDeepLink: (cb: typeof deepLink) => { deepLink = cb; return () => {}; },
+    onAgentEvent: (cb: typeof agentEvent) => { agentEvent = cb; return () => {}; },
+    pendingInput: async () => ({ bot: { sessionId: 'bot', apiCreated: true, approval: {
+      call: { id: 'c', name: 'bash', input: {} }, reason: 'Awaiting permission', severity: 'low', requestedAt: 1,
+    } } }),
   }, {
     get(t: Record<string, unknown>, k: string) {
       if (k in t) return t[k];
@@ -38,15 +48,15 @@ beforeEach(async () => {
       return async () => null;
     },
   }) as never;
-  useStore.setState({ settings: { providers: [], workspaces: [], mcpServers: [] }, workflowFocus: null } as never);
+  useStore.setState({ view: 'workflows', settings: { providers: [], workspaces: [], mcpServers: [] }, workflowFocus: null } as never);
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
-  await act(async () => { root.render(<WorkflowsView />); });
+  await act(async () => { root.render(<><WorkflowsView /><DeepLinkListener /></>); });
   await act(async () => {});
   await act(async () => [...host.querySelectorAll<HTMLElement>('[role=tab]')].find((b) => b.textContent === 'List')!.click());
   await act(async () => host.querySelector<HTMLElement>('[data-workflow-row="w"] button[aria-expanded]')!.click());
 });
-afterEach(() => { act(() => root.unmount()); host.remove(); vi.clearAllMocks(); });
+afterEach(() => { act(() => root.unmount()); host.remove(); useStore.setState(initial, true); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 
 const cancels = () => [...host.querySelectorAll<HTMLButtonElement>('[data-cancel-waiting]')];
 
@@ -77,6 +87,39 @@ describe('runs waiting their turn (#5946)', () => {
     await act(async () => openWorkflowRun({ workflowId: 'w', runId: 'old-3' }));
     expect(host.querySelector('[data-run-id="old-3"]')?.className).toContain(' bg-(--surface)');
     expect(useStore.getState().workflowFocus).toBeNull();
+  });
+
+  it.each(['native link', 'browser notification'] as const)('reveals the prompts from another section via %s', async (clickPath) => {
+    const from = clickPath === 'native link' ? 'System automations' : 'CI runners';
+    if (clickPath === 'native link') {
+      await act(async () => [...host.querySelectorAll<HTMLButtonElement>('[data-workflows-subnav] button')].find((b) => b.textContent?.trim() === from)!.click());
+    } else {
+      await act(async () => useStore.setState({ ciRunnersFocus: true }));
+    }
+    expect(host.querySelector('[data-workflows-subnav] [aria-current=page]')?.textContent?.trim()).toBe(from);
+    expect(host.querySelector('[data-program-questions]')).toBeNull();
+
+    if (clickPath === 'native link') {
+      await act(async () => deepLink(AUTOMATIONS_LINK));
+    } else {
+      let notice: TestNotification | undefined;
+      class TestNotification {
+        static permission = 'granted';
+        onclick?: () => void;
+        constructor() { notice = this; }
+        close() {}
+      }
+      vi.stubGlobal('Notification', TestNotification);
+      vi.spyOn(window, 'focus').mockImplementation(() => {});
+      const stop = startDesktopNotifications();
+      try {
+        agentEvent({ type: 'tool_approval_required', sessionId: 'bot', apiCreated: true, call: { id: 'c', name: 'bash', input: {} }, reason: 'Awaiting permission', severity: 'low' });
+        await act(async () => notice!.onclick!());
+      } finally { stop(); }
+    }
+    expect(host.querySelector('[data-workflows-subnav] [aria-current=page]')?.textContent?.trim()).toBe('Scheduled tasks');
+    expect(host.querySelector('[data-program-question=bot]')?.textContent).toContain('Awaiting permission');
+    expect(useStore.getState().programQuestionsFocus).toBe(false);
   });
 
   it('shows neither when nothing waits', async () => {

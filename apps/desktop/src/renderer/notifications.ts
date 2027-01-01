@@ -66,7 +66,7 @@ export function startDesktopNotifications(): () => void {
         window.focus();
         const run = notice.link ? parseWorkflowRunLink(notice.link) : null;
         if (run) openWorkflowRun(run);
-        else if (notice.link === AUTOMATIONS_LINK) useStore.getState().setView('workflows');
+        else if (notice.link === AUTOMATIONS_LINK) openProgramQuestions();
         else openNotifiedChat(notice.sessionId);
         n.close();
       };
@@ -122,6 +122,12 @@ function openNotifiedChat(sessionId: string): void {
   const s = useStore.getState();
   s.setActiveSession(sessionId);
   s.focusChatOnWall(sessionId, { keepLayout: true });
+}
+
+/** Show the waiting prompts even if Automations is already on another section. */
+export function openProgramQuestions(): void {
+  useStore.setState({ programQuestionsFocus: true });
+  useStore.getState().setView('workflows');
 }
 
 /** Show a workflow run: the Workflows view opens with that run selected. */

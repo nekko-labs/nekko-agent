@@ -130,6 +130,7 @@ export function WorkflowsView() {
   const [section, setSection] = useState<'tasks' | 'ci' | 'system'>(ciRunnersFocus ? 'ci' : systemFocus ? 'system' : 'tasks');
   const [runners, setRunners] = useState<RunnerPresence>('none');
   const workflowFocus = useStore((s) => s.workflowFocus);
+  const programQuestionsFocus = useStore((s) => s.programQuestionsFocus);
   // The flow map comes first (#5815); the list keeps history, categories and the rest.
   const [listed, setListed] = useState(ciRunnersFocus || systemFocus);
   const mapped = !listed;
@@ -193,6 +194,14 @@ export function WorkflowsView() {
     useFlowScope.setState({ open: `here/${workflowFocus.workflowId}`, tags: {}, step: null, saying: null, draft: null, camera: null });
     useStore.setState({ workflowFocus: null });
   }, [workflowFocus]);
+
+  useEffect(() => {
+    if (!programQuestionsFocus) return;
+    setSection('tasks');
+    setListed(true);
+    if (contentRef.current) contentRef.current.scrollTop = 0;
+    useStore.setState({ programQuestionsFocus: false });
+  }, [programQuestionsFocus]);
 
   // Scroll once, when the row exists (the snapshot may still be loading), then let go.
   useEffect(() => {

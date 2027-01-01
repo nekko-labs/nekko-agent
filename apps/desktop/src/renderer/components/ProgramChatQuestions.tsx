@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { parseSystemPermissionAsk, parseWebTaskAsk, type AgentEvent, type PendingInput } from '@nekko-agent/shared';
+import { environmentActions } from '../environmentActions.js';
 import { useStore } from '../store.js';
 import { tx } from '../texts.js';
 import { ApprovalBar } from './agent-console/ApprovalBar.js';
@@ -91,6 +92,12 @@ function Ask({ wait, onAnswered }: { wait: PendingInput; onAnswered: () => Promi
         <QuestionCard
           key={question.callId}
           request={question}
+          actions={environmentActions(sessionId, async () => {
+            // These chats are not in the session list. Read their current folders before each add.
+            const chat = await window.nekko.getSession(sessionId, { pictures: 'refs' });
+            if (!chat) throw new Error(tx('Could not open this chat.'));
+            return chat;
+          })}
           onAnswer={async (answers) => { await window.nekko.answerQuestion(sessionId, question.callId, answers); await onAnswered(); }}
           onSkip={async () => { await window.nekko.answerQuestion(sessionId, question.callId, []); await onAnswered(); }}
         />
