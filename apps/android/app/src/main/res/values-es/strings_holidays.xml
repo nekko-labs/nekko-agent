@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="holiday_new_year">¡Feliz Año! ¿Qué va primero?</string>
+    <string name="holiday_lunar_new_year">¡Feliz Año Nuevo Lunar!</string>
+    <string name="holiday_eid">¡Eid Mubarak!</string>
+    <string name="holiday_diwali">¡Feliz Diwali! A brillar.</string>
+    <string name="holiday_hanukkah">¡Feliz Janucá!</string>
+    <string name="holiday_valentines">¡Feliz Día de San Valentín!</string>
+    <string name="holiday_cat_day">¡Es el Día del Gato! Miau.</string>
+    <string name="holiday_easter">¡Felices Pascuas!</string>
+    <string name="holiday_halloween">¡Bu! ¡Feliz Halloween!</string>
+    <string name="holiday_thanksgiving">¡Feliz Acción de Gracias!</string>
+    <string name="holiday_christmas">¡Feliz Navidad!</string>
+    <string name="holiday_new_years_eve">¿Una idea más este año?</string>
+</resources>

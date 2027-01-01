@@ -43,6 +43,7 @@ Design: [nekko-designs/iphone-new-chat-design.html](https://github.com/nekko-lab
 - **First pick and switching models (#4554, iPhone and Android):** read the selected computer and provider immediately when the model is first picked or changes, even within the same provider. Do not carry the previous selection's result into the new one. The tightest shared window or window explicitly scoped to the selected model family wins; without a concrete model, show only shared windows. Keep the existing read-only, provider-scoped request and the computer's cache/throttle. An account-wide window still applies; never infer a model quota from a label or duration. Implemented with focused regression coverage; live provider and physical devices not verified.
 - **Phone chats:** the per-minute token and request budget from the rate-limit headers of the provider's last answer (OpenAI `x-ratelimit-*`, Anthropic `anthropic-ratelimit-*`, #2920), kept in memory only. A budget past its reset reads as unused. Nothing shows before the first answer.
 - No line, never a guess, while nothing is known.
+- Over Agents the line sits at the top of New chat, and only while there is room for it above Nekko `[2027-01-01]`.
 
 ## Model picker: size, context, folded snapshots and limits (#2925)
 

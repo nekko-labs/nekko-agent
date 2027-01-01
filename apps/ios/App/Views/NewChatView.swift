@@ -71,8 +71,9 @@ struct NewChatView: View {
     /// The same screen, opened from the Configurations sheet, which must present it itself.
     /// The message box's text view, so a swipe that starts on it can scroll it instead of minimizing.
     @State private var editor = MarkdownEditorState()
-    /// Where a swipe that scrolls the message box began: that whole swipe is the text's.
-    @State private var textSwipe: CGPoint?
+    /// Where a swipe that belongs to a scroller began, even if it later leaves the viewport.
+    @State private var scrollSwipe: CGPoint?
+    @State private var notesFrame = FieldFrame()
     @State private var glowBox = GlowBox()
     @State private var fieldFrame = FieldFrame()
     @State private var restored = false
@@ -261,34 +262,44 @@ struct NewChatView: View {
     private func anchoredBody(_ morph: ComposerMorph) -> some View {
         ZStack(alignment: .bottom) {
             ChatGlow(agentTurn: false, listening: dictation.recording, box: glowBox).follows(morph) { $0 }.ignoresSafeArea()
-            // Offline and limit notes fill the empty space at the top, so the composer never jumps.
-            VStack(spacing: 14) {
-                notes
-                limitLine.padding(.horizontal, 12)
-                Spacer(minLength: 0)
+            NotesOverComposer {
+                // With a tall draft the quota line gives way to the scrolling notes; the model chip still shows
+                // usage. The credit notice stays on the composer shelf, outside this height-limited area.
+                ViewThatFits(in: .vertical) {
+                    VStack(spacing: 14) {
+                        notes
+                        limitLine.padding(.horizontal, 12)
+                    }
+                    ScrollView { VStack(spacing: 14) { notes } }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .accessibilityIdentifier("newChat.notesScroll")
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { notesFrame.rect = $0 }
+                        .onDisappear { notesFrame.rect = .zero }
+                }
+                .frame(maxWidth: 600).padding(.horizontal, 16).padding(.top, 8)
+                .follows(morph) { ($0 - 0.6) * 2.5 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                composer
+                    // Grows with the panel: 4 pt as the slim bar on Agents, 12 pt open, so it never touches the keyboard's bar.
+                    .padding(.horizontal, 16).modifier(MorphFoot(morph: morph))
+                    .frame(maxWidth: 600 + 32)
             }
-            .frame(maxWidth: 600).padding(.horizontal, 16).padding(.top, 8)
-            .follows(morph) { ($0 - 0.6) * 2.5 }
-            .frame(maxHeight: .infinity, alignment: .top)
-            composer
-                // Grows with the panel: 4 pt as the slim bar on Agents, 12 pt open, so it never touches the keyboard's bar.
-                .padding(.horizontal, 16).modifier(MorphFoot(morph: morph))
-                .frame(maxWidth: 600 + 32)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                .clearsKeyboardBar()
+            .clearsKeyboardBar()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .coordinateSpace(name: Self.addMenuSpace)
         .contentShape(Rectangle())
         .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged { v in
-                if !morph.held && editor.scrollsBack(from: v.startLocation) { textSwipe = v.startLocation }
-                guard textSwipe != v.startLocation, morph.held || (v.translation.height > 8 && v.translation.height > abs(v.translation.width)) else { return }
+                if !morph.held && (notesFrame.rect.contains(v.startLocation) || editor.scrollsBack(from: v.startLocation)) {
+                    scrollSwipe = v.startLocation
+                }
+                guard scrollSwipe != v.startLocation, morph.held || (v.translation.height > 8 && v.translation.height > abs(v.translation.width)) else { return }
                 if !morph.held { typing = false }
                 morph.drag(dy: v.translation.height)
             }
             .onEnded { v in
-                textSwipe = nil
+                scrollSwipe = nil
                 guard morph.held else { return }
                 // Sprung back open, the keyboard stays down: the swipe put it away.
                 morph.release(velocity: v.velocity.height / 1000) { minimize() }
@@ -538,9 +549,16 @@ struct NewChatView: View {
                 startButton
             }
             .follows(morph, tappable: true) { ($0 - 0.45) * 2.5 }
-            options
-                .follows(morph, tappable: true) { ($0 - 0.6) * 2.8 }
-                .environment(\.inComposerDrawer, true)
+            VStack(alignment: .leading, spacing: 8) {
+                if !onPhone && !imageChat && !videoChat && !voiceChat,
+                   let notice = ComputerPlanNotice.read(store: store, providerId: model?.0, modelId: model?.1),
+                   notice.kind == "on-credits" {
+                    ComputerPlanNotice(notice: notice).padding(.top, 8)
+                }
+                options
+            }
+            .follows(morph, tappable: true) { ($0 - 0.6) * 2.8 }
+            .environment(\.inComposerDrawer, true)
         }
         // Nekko and his greeting come up from behind the panel's top edge, which clips them.
         .overlay(alignment: .top) {
@@ -906,7 +924,7 @@ struct NewChatView: View {
         } else if onPhone, let provider = phoneModel?.0 {
             PhoneLimitLine(providerId: provider) { pickingPhoneModel = true }
         } else if !onPhone, let provider = model?.0 {
-            ComputerLimitLine(providerId: provider, modelId: model?.1) { showModels = true }
+            ComputerLimitLine(providerId: provider, modelId: model?.1, showsCreditNotice: !anchored) { showModels = true }
         }
     }
 
@@ -1525,7 +1543,7 @@ struct NewChatView: View {
 }
 
 /// The desktop's rotating clean-start question beside the peeking Nekko (CleanStartGreeting.tsx).
-/// Local copy only; it holds still while there's a draft, or with Reduce Motion.
+/// On a holiday his wish for the day comes first. Local copy only; it holds still while there's a draft, or with Reduce Motion.
 struct NewChatGreeting: View {
     var paused = false
     var name: String?
@@ -1534,6 +1552,7 @@ struct NewChatGreeting: View {
     @Environment(\.palette) private var palette
     @Environment(\.reduceMotion) private var reduceMotion
     @State private var index = 0
+    @State private var holiday = Holiday.today
 
     static let questions: [LocalizedStringResource] = [
         "What should we work on?", "What would you like to make?", "What can we figure out together?",
@@ -1543,6 +1562,8 @@ struct NewChatGreeting: View {
     ]
 
     private var question: LocalizedStringResource {
+        // In place of the first question, so the turn is the same length every day.
+        if index == 0, let holiday { return holiday.greeting }
         guard let name else { return Self.questions[index] }
         switch index {
         case 0: return "What’s next, \(name)?"

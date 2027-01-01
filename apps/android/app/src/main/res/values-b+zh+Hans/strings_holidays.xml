@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="holiday_new_year">新年快乐！先做什么？</string>
+    <string name="holiday_lunar_new_year">春节快乐！</string>
+    <string name="holiday_eid">开斋节快乐！</string>
+    <string name="holiday_diwali">排灯节快乐！</string>
+    <string name="holiday_hanukkah">光明节快乐！</string>
+    <string name="holiday_valentines">情人节快乐！</string>
+    <string name="holiday_cat_day">今天是猫咪日！喵。</string>
+    <string name="holiday_easter">复活节快乐！</string>
+    <string name="holiday_halloween">嘘！万圣节快乐！</string>
+    <string name="holiday_thanksgiving">感恩节快乐！</string>
+    <string name="holiday_christmas">圣诞快乐！</string>
+    <string name="holiday_new_years_eve">今年再来一个点子？</string>
+</resources>

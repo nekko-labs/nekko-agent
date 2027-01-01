@@ -193,6 +193,27 @@ struct ComposerMorphLayout: Layout {
     }
 }
 
+/// New chat's notes, and the composer at the bottom. The notes get only the room above Nekko's perch, so a tall
+/// draft never pushes him up into them; the composer's place never depends on the notes.
+struct NotesOverComposer: Layout {
+    /// How far Nekko's head stands above the panel's top edge (`NekkoPerch`); the greeting beside him is lower.
+    static let perch: CGFloat = 64
+
+    static func notesHeight(room: CGFloat, composer: CGFloat) -> CGFloat { max(0, room - composer - perch) }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let room = ProposedViewSize(bounds.size)
+        let composer = subviews[1].sizeThatFits(room).height
+        subviews[0].place(at: bounds.origin, anchor: .topLeading,
+                          proposal: .init(width: bounds.width, height: Self.notesHeight(room: bounds.height, composer: composer)))
+        subviews[1].place(at: CGPoint(x: bounds.midX, y: bounds.maxY), anchor: .bottom, proposal: room)
+    }
+}
+
 // These read `p` on their own, so a swipe redraws them and not all of New chat.
 
 /// The panel's children, laid out for where the swipe is.
@@ -256,17 +277,14 @@ struct NekkoHead: View {
             for x in [11, 20] as [CGFloat] {
                 if happy {
                     // The laugh of `GreetingCatFace`.
-                    var eye = Path()
-                    eye.addLines([CGPoint(x: x - 1, y: 17), CGPoint(x: x + 1, y: 15), CGPoint(x: x + 3, y: 17)])
-                    eye.closeSubpath()
-                    context.stroke(eye, with: .color(palette.ink), lineWidth: 1)
+                    context.fill(NekkoSparkles.happyEye(x - 1), with: .color(palette.ink))
                 } else if asleep {
                     context.fill(Path(CGRect(x: x - 1, y: 18, width: 4, height: 1)), with: .color(palette.ink))
                 } else {
                     context.fill(Path(CGRect(x: x + eyeShift, y: 16, width: 2, height: 3)), with: .color(palette.ink))
                 }
             }
-            if happy || speaking { context.fill(Path(CGRect(x: 14, y: 20, width: 4, height: 3)), with: .color(palette.ink)) }
+            if speaking { context.fill(Path(CGRect(x: 14, y: 20, width: 4, height: 3)), with: .color(palette.ink)) }
         }
         .accessibilityHidden(true)
     }

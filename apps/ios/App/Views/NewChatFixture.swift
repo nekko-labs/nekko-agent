@@ -76,15 +76,30 @@ private struct DraftSelectionFixture: View {
                 store.load()
                 // `-uiTestManyChats 1500`: that many chats on each of three computers, and an unsent message with a photo (#5956).
                 let many = UserDefaults.standard.integer(forKey: "uiTestManyChats")
-                if many > 0 {
+                let scrollableNotes = ProcessInfo.processInfo.arguments.contains("-uiTestScrollableNewChatNotes")
+                if many > 0 || scrollableNotes {
                     prefs.firstPromptIntroSeen = true
-                    prefs.firstMessageSent = true
-                    store.seedManyChatsFixture(each: many)
+                    if !scrollableNotes { prefs.firstMessageSent = true }
+                    store.seedManyChatsFixture(each: scrollableNotes ? 0 : many)
                     let photo = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 900)).jpegData(withCompressionQuality: 0.8) { c in
                         UIColor.systemIndigo.setFill()
                         c.fill(CGRect(x: 0, y: 0, width: 600, height: 900))
                     }
-                    store.drafts.set(DraftStore.newChat, Draft(images: ["data:image/jpeg;base64," + photo.base64EncodedString()], providerId: "personal", modelId: "claude-opus-5-6"))
+                    let text = scrollableNotes ? (1...12).map { "Draft line \($0)" }.joined(separator: "\n") : ""
+                    let onCredits = ProcessInfo.processInfo.arguments.contains("-uiTestFableOnCredits")
+                    let modelId = onCredits ? "claude-fable-5-1" : "claude-opus-5-6"
+                    store.drafts.set(DraftStore.newChat, Draft(text: text, images: ["data:image/jpeg;base64," + photo.base64EncodedString()], providerId: "personal", modelId: modelId))
+                    if onCredits {
+                        store.seedModelsForUITest(providers: [["id": "personal", "kind": "claude-code", "label": "Claude subscription", "enabled": true,
+                                                               "account": ["signedIn": true, "plan": "pro"]]],
+                                                  models: ["personal": [["id": .string(modelId), "name": "Claude Fable 5.1"]]])
+                    } else if let spent = UserDefaults.standard.object(forKey: "uiTestLimits").flatMap({ Double("\($0)") }) {
+                        // `-uiTestLimits 72`: the account's session is that much spent, for the limit line over a tall draft.
+                        store.seedModelsForUITest(providers: [["id": "personal", "kind": "anthropic", "label": "Claude API", "enabled": true]],
+                                                  models: ["personal": [["id": "claude-opus-5-6", "name": "Claude Opus 5.6"]]],
+                                                  limits: ["personal": ["windows": [["id": "session", "label": "Current session", "usedPercent": .double(spent),
+                                                                                     "resetAt": .int(Int64(Date().timeIntervalSince1970 * 1000) + 5_160_000), "status": "allowed"]]]])
+                    }
                     return
                 }
                 store.seedParityFixture()

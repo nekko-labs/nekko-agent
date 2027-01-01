@@ -200,31 +200,36 @@ private fun Modifier.blockTouchesUnless(open: () -> Boolean): Modifier = pointer
 /** Nekko and the greeting beside him, in the perch above the panel. */
 @Composable
 private fun NekkoPerch(morph: ComposerMorph, eyeShift: Float, greeting: @Composable () -> Unit) {
-    // A tap makes him laugh, as the iPhone's GreetingCat: it bounces, or with animations off only smiles.
+    // A tap makes him laugh, as the iPhone's GreetingCat: ^ ^ eyes and twinkling sparkles, and a
+    // bounce. With animations off he only smiles, and the sparkles are still.
     val still = rememberReduceMotion()
     var laughs by remember { mutableIntStateOf(0) }
     var laughing by remember { mutableStateOf(false) }
-    var lifted by remember { mutableStateOf(false) }
+    var beat by remember { mutableIntStateOf(0) }
     LaunchedEffect(laughs) {
         if (laughs == 0) return@LaunchedEffect
         laughing = true
-        repeat(10) {
-            lifted = !still && it % 2 == 0
-            delay(120)
+        repeat(12) {
+            beat = if (still) 0 else it + 1
+            delay(100)
         }
+        beat = 0
         laughing = false
     }
     val hello = stringResource(R.string.mascot_say_hello)
     val state = stringResource(if (laughing) R.string.mascot_hello else R.string.chats_idle)
+    val pal = Nekko.palette
     Box(Modifier.fillMaxWidth().height(96.dp)) {
         NekkoHead(
             eyeShift,
             // The chin (5 dp) stays behind the edge until a laugh lifts him.
             Modifier.align(Alignment.BottomStart).padding(start = 9.dp).offset(y = 5.dp).size(80.dp, 67.5.dp)
-                .graphicsLayer { translationY = (1f - min(morph.frame.n, 1f)) * 64.dp.toPx() - if (lifted) 3.dp.toPx() else 0f }
+                .graphicsLayer { translationY = (1f - min(morph.frame.n, 1f)) * 64.dp.toPx() - if (beat % 2 == 1) 3.dp.toPx() else 0f }
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button) { laughs++ }
                 .semantics { contentDescription = hello; stateDescription = state }
-                .testTag("newChat.mascot"),
+                .testTag("newChat.mascot")
+                // Outside the head's own clip: they reach past it. The two colours swap every 200 ms.
+                .drawBehind { if (laughing) drawSparkles(if (beat / 2 % 2 == 1) pal.inkSoft else pal.accent) },
             happy = laughing,
         )
         Box(
@@ -236,6 +241,17 @@ private fun NekkoPerch(morph: ComposerMorph, eyeShift: Float, greeting: @Composa
                 },
             contentAlignment = Alignment.CenterStart,
         ) { greeting() }
+    }
+}
+
+/**
+ * The desktop's five sparkles (`PEEK_SPARKLES`, GreetingNekko.tsx) on his 32-wide grid. Three sit closer in than
+ * the desktop's, clear of the perch's edge and the greeting.
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSparkles(color: androidx.compose.ui.graphics.Color) {
+    val u = size.width / 32f
+    for ((x, y) in listOf(-2 to 2, 31 to 3, 1 to 14, 26 to -2, 17 to -5)) {
+        for ((dx, dy) in listOf(0 to -1, -1 to 0, 1 to 0, 0 to 1)) drawRect(color, Offset((x + dx) * u, (y + dy) * u), Size(u, u))
     }
 }
 
@@ -258,12 +274,13 @@ internal fun NekkoHead(eyeShift: Float, modifier: Modifier = Modifier, happy: Bo
             drawPath(face, pal.ink, style = Stroke(width = 2f, join = StrokeJoin.Miter))
             for (x in listOf(11f, 20f)) {
                 if (happy) {
-                    val eye = Path().apply { moveTo(x - 1, 17f); lineTo(x + 1, 15f); lineTo(x + 3, 17f); close() }
-                    drawPath(eye, pal.ink, style = Stroke(width = 1f))
+                    // The desktop's ^: two legs and a wide top.
+                    drawRect(pal.ink, Offset(x, 14f), Size(2f, 2f))
+                    for (leg in listOf(x - 1, x + 2)) drawRect(pal.ink, Offset(leg, 15f), Size(1f, 2f))
                 } else if (asleep) drawRect(pal.ink, Offset(x - 1, 18f), Size(4f, 1f))
                 else drawRect(pal.ink, Offset(x + eyeShift, 16f), Size(2f, 3f))
             }
-            if (happy || speaking) drawRect(pal.ink, Offset(14f, 20f), Size(4f, 3f))
+            if (speaking) drawRect(pal.ink, Offset(14f, 20f), Size(4f, 3f))
         }
     }
 }

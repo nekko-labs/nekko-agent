@@ -87,9 +87,10 @@ struct ChatMascot: View {
 }
 
 /// The desktop's greeting cat (GreetingNekko.tsx): a face peeking over the new chat's
-/// composer, its paws on the box's top edge. Tapping laughs locally. `face` draws it, laughing or not.
+/// composer, its paws on the box's top edge. Tapping laughs locally: ^ ^ eyes and pixel sparkles around his head. `face` draws it, laughing or not.
 struct GreetingCat<Face: View>: View {
     @ViewBuilder var face: (Bool) -> Face
+    @Environment(\.palette) private var palette
     @Environment(\.reduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var laughing = false
@@ -107,10 +108,15 @@ struct GreetingCat<Face: View>: View {
             laughing = true
             laughID += 1
         } label: {
-            TimelineView(.animation(minimumInterval: 0.12, paused: !laughing || motionDisabled || scenePhase != .active)) { timeline in
-                let lifted = Int(timeline.date.timeIntervalSinceReferenceDate * 8) % 2 == 0
+            TimelineView(.animation(minimumInterval: 0.1, paused: !laughing || motionDisabled || scenePhase != .active)) { timeline in
+                let moving = laughing && !motionDisabled && scenePhase == .active
+                let beat = Int(timeline.date.timeIntervalSinceReferenceDate * 10)
                 face(laughing)
-                    .offset(y: laughing && !motionDisabled && scenePhase == .active && lifted ? -3 : 0)
+                    .overlay {
+                        // The desktop's twinkle: the two colours swap every 200 ms.
+                        if laughing { NekkoSparkles().fill(moving && beat / 2 % 2 == 1 ? palette.inkSoft : palette.accent).allowsHitTesting(false) }
+                    }
+                    .offset(y: moving && beat % 2 == 0 ? -3 : 0)
             }
             .contentShape(Rectangle())
         }
@@ -125,6 +131,30 @@ struct GreetingCat<Face: View>: View {
                 laughing = false
             } catch { /* A new tap restarts the laugh; leaving cancels it. */ }
         }
+    }
+}
+
+/// The desktop's five sparkles (`PEEK_SPARKLES`, GreetingNekko.tsx) on his 32-wide grid. A shape, so they may
+/// reach past his frame. Three sit closer in than the desktop's, clear of the perch's edge and the greeting.
+struct NekkoSparkles: Shape {
+    nonisolated func path(in rect: CGRect) -> Path {
+        let u = rect.width / 32
+        var path = Path()
+        for (x, y) in [(-2, 2), (31, 3), (1, 14), (26, -2), (17, -5)] as [(CGFloat, CGFloat)] {
+            for (dx, dy) in [(0, -1), (-1, 0), (1, 0), (0, 1)] as [(CGFloat, CGFloat)] {
+                path.addRect(CGRect(x: rect.minX + (x + dx) * u, y: rect.minY + (y + dy) * u, width: u, height: u))
+            }
+        }
+        return path
+    }
+
+    /// The happy ^ of one eye, in grid units; `x` is its left edge.
+    static func happyEye(_ x: CGFloat) -> Path {
+        var eye = Path()
+        for (dx, y) in [(0, 15), (0, 16), (1, 14), (2, 14), (3, 15), (3, 16)] as [(CGFloat, CGFloat)] {
+            eye.addRect(CGRect(x: x + dx, y: y, width: 1, height: y == 14 ? 2 : 1))
+        }
+        return eye
     }
 }
 
@@ -161,13 +191,10 @@ struct GreetingCatFace: View {
             // No colored mouth or nose.
             for x in [11, 20] {
                 if happy {
-                    head.stroke(polygon([(CGFloat(x) - 1, 17), (CGFloat(x) + 1, 15), (CGFloat(x) + 3, 17)]), with: .color(palette.ink), lineWidth: 1)
+                    head.fill(NekkoSparkles.happyEye(CGFloat(x) - 1), with: .color(palette.ink))
                 } else {
                     head.fill(Path(CGRect(x: CGFloat(x), y: 16 + eyeOffset + (blink ? 1 : 0), width: 2, height: blink ? 1 : 3)), with: .color(palette.ink))
                 }
-            }
-            if happy {
-                head.fill(Path(CGRect(x: 14, y: 20, width: 4, height: 3)), with: .color(palette.ink))
             }
             // Flip around the edge (y = 25), putting the small toes at the bottom.
             context.translateBy(x: 0, y: 50)

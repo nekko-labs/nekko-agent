@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="holiday_new_year">Bonne année ! Par où commencer ?</string>
+    <string name="holiday_lunar_new_year">Bonne année lunaire !</string>
+    <string name="holiday_eid">Aïd Moubarak !</string>
+    <string name="holiday_diwali">Joyeux Diwali ! Que ça brille.</string>
+    <string name="holiday_hanukkah">Joyeux Hanoucca !</string>
+    <string name="holiday_valentines">Joyeuse Saint-Valentin !</string>
+    <string name="holiday_cat_day">C’est la journée du chat !</string>
+    <string name="holiday_easter">Joyeuses Pâques !</string>
+    <string name="holiday_halloween">Bouh ! Joyeux Halloween !</string>
+    <string name="holiday_thanksgiving">Joyeux Thanksgiving !</string>
+    <string name="holiday_christmas">Joyeux Noël !</string>
+    <string name="holiday_new_years_eve">Encore une idée cette année ?</string>
+</resources>

@@ -341,10 +341,10 @@ private val GREETING_QUESTIONS = intArrayOf(
 /**
  * The desktop's clean-start greeting (CleanStartGreeting.tsx, the iPhone's `NewChatGreeting`):
  * Nekko beside a question that turns every 8 s. It holds still while there's a draft
- * ([paused]) or with animations off.
+ * ([paused]) or with animations off. On a holiday his wish for the day takes the first question's place.
  */
 @Composable
-fun NewChatGreeting(paused: Boolean, modifier: Modifier = Modifier, showsCat: Boolean = true, firstName: String? = null) {
+fun NewChatGreeting(paused: Boolean, modifier: Modifier = Modifier, showsCat: Boolean = true, firstName: String? = null, holiday: com.nekko.android.Holiday? = remember { com.nekko.android.Holiday.on() }) {
     val p = Nekko.palette
     val still = paused || com.nekko.android.ui.simple.rememberReduceMotion()
     var index by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
@@ -365,14 +365,15 @@ fun NewChatGreeting(paused: Boolean, modifier: Modifier = Modifier, showsCat: Bo
         androidx.compose.animation.Crossfade(
             index, modifier = Modifier.weight(1f), animationSpec = androidx.compose.animation.core.tween(600), label = "greeting",
         ) { i ->
-            val namedQuestion = if (firstName == null) null else when (i) {
+            val wish = holiday?.greeting?.takeIf { i == 0 }
+            val namedQuestion = if (firstName == null || wish != null) null else when (i) {
                 0 -> R.string.newchat_q_next_named
                 3 -> R.string.newchat_q_mind_named
                 8 -> R.string.newchat_q_start_named
                 else -> null
             }
             BasicText(
-                if (namedQuestion != null) stringResource(namedQuestion, firstName.orEmpty()) else stringResource(GREETING_QUESTIONS[i]),
+                if (namedQuestion != null) stringResource(namedQuestion, firstName.orEmpty()) else stringResource(wish ?: GREETING_QUESTIONS[i]),
                 style = style.copy(color = p.ink),
                 modifier = Modifier.semantics { heading() },
                 autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = style.fontSize, stepSize = 1.sp),

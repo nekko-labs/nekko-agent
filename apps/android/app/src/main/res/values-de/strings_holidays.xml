@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="holiday_new_year">Frohes neues Jahr! Was zuerst?</string>
+    <string name="holiday_lunar_new_year">Frohes Mondneujahr!</string>
+    <string name="holiday_eid">Eid Mubarak!</string>
+    <string name="holiday_diwali">Frohes Diwali! Lass es leuchten.</string>
+    <string name="holiday_hanukkah">Frohes Chanukka!</string>
+    <string name="holiday_valentines">Alles Liebe zum Valentinstag!</string>
+    <string name="holiday_cat_day">Heute ist Katzentag! Miau.</string>
+    <string name="holiday_easter">Frohe Ostern! Was brüten wir aus?</string>
+    <string name="holiday_halloween">Buh! Happy Halloween!</string>
+    <string name="holiday_thanksgiving">Frohes Thanksgiving!</string>
+    <string name="holiday_christmas">Frohe Weihnachten!</string>
+    <string name="holiday_new_years_eve">Noch eine Idee dieses Jahr?</string>
+</resources>

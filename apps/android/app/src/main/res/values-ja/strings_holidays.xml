@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="holiday_new_year">明けましておめでとう！</string>
+    <string name="holiday_lunar_new_year">旧正月おめでとう！</string>
+    <string name="holiday_eid">イード・ムバラク！</string>
+    <string name="holiday_diwali">ハッピー・ディワリ！</string>
+    <string name="holiday_hanukkah">ハッピー・ハヌカ！</string>
+    <string name="holiday_valentines">ハッピーバレンタイン！</string>
+    <string name="holiday_cat_day">今日は猫の日！にゃん。</string>
+    <string name="holiday_easter">ハッピーイースター！</string>
+    <string name="holiday_halloween">ばあ！ハッピーハロウィン！</string>
+    <string name="holiday_thanksgiving">ハッピーサンクスギビング！</string>
+    <string name="holiday_christmas">メリークリスマス！</string>
+    <string name="holiday_new_years_eve">今年最後のアイデアは？</string>
+</resources>
