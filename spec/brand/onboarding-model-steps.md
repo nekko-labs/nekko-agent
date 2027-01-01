@@ -24,3 +24,5 @@ Build 2 of the v8 onboarding ([design](https://github.com/nekko-labs/nekko-brain
 **Privacy.** Nothing is written until setup starts. A key is only typed into the provider's own key flow; it never appears on screen or in a log. Nothing downloads before the person presses the button that names what will be set up.
 
 **Not yet.** Moving found models into Nekko (needs an engine operation); a real Auto routing default.
+
+Ready names the cloud account from the same provider record it checks before saving consent. An installed model takes precedence over an older failed download once the engine can use it.

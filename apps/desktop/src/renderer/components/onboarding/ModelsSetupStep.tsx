@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ProviderConfig } from '@nekko-agent/shared';
 import { resolveCatalogLabel } from '../engine/catalogLabel.js';
-import { useAccountIdentities } from '../../providerAccounts.js';
+import { accountIdentity } from '../../providerAccounts.js';
 import { forgetSetup } from '../../lastSetup.js';
 import { useStore } from '../../store.js';
 import { CheckIcon, WarningIcon } from '../../icons.js';
@@ -165,8 +165,8 @@ export interface ReadyProps {
 /** Ready to run: each model named; with local and cloud both, what new chats start on. */
 export function ModelsReady({ c: picked, pending, failed = {}, startOn, account, onStartOn }: ReadyProps) {
   // Which account: two can share a service.
-  const accounts = useMemo(() => (account ? [account] : []), [account]);
-  const identity = useAccountIdentities(accounts)[account?.id ?? ''];
+  // The label and the consent key must describe the same provider snapshot.
+  const identity = account && accountIdentity(account);
   const who = [identity?.email, (identity?.organization || !identity?.email) && identity?.name].filter(Boolean).join(' · ') || undefined;
   const c = readyChosen(withoutFailed(picked, failed));
   const names = readyNames(c);
@@ -258,7 +258,7 @@ export function failedNames(c: Chosen, failed: Record<string, string>): Array<{ 
 const cloudAccount = (c: Chosen | null, providers: ProviderConfig[]) => (c?.connected[0] ? providers.find(cloudOption(c.connected[0]).matches) : undefined);
 
 /** One login in one organization: another can sign in under the same provider, and under the same email. */
-const accountKey = (p: ProviderConfig | undefined) => p && [p.id, p.accountId, p.claudeCode?.account, p.account?.email, p.account?.orgId].join('|');
+const accountKey = (p: ProviderConfig | undefined) => p && [p.id, p.accountId, p.claudeCode?.account, p.account?.email, p.account?.orgId, p.account?.name, p.label].join('|');
 
 // ----- the step -----
 

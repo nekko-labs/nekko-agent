@@ -176,6 +176,12 @@ describe('setting up', () => {
     const after = m.setupRows(inputs({ jobs: [done], providers: [prov('claude-code'), prov('anthropic')] }));
     expect(m.allDone(after)).toBe(true);
   });
+  it('accepts an imported model despite a previous download failure', () => {
+    const failed = job({ id: `model:${pick.repo}:${pick.quant}`, state: 'failed' });
+    const models = [lm('copy', 'local', { path: pick.files[0] })];
+    const rows = m.setupRows(inputs({ jobs: [failed], models, failures: { [`dl:${pick.key}`]: 'No space' } }));
+    expect(rows[1].status.kind).toBe('done');
+  });
   it('waits on the engine, and says why a download failed', () => {
     const rows = m.setupRows(inputs({ engineReady: false, failures: { [`dl:${pick.key}`]: 'No space left' } }));
     expect(rows[0].status).toEqual({ kind: 'working', label: 'Connecting…' });

@@ -465,8 +465,9 @@ export function setupRows(i: SetupInputs): SetupRow[] {
   for (const p of i.chosen.picks) {
     const key = `dl:${p.key}`;
     const g = downloadFor(p, i.jobs);
-    const failure = i.failures[key] ?? (g?.state === 'failed' ? stoppedReason(g.message ?? 'The download stopped.') : undefined) ?? engineFailed;
-    const done = g?.state === 'done' || (inLibrary(p, i.models) && !(g && isActive(g.state)));
+    const installed = inLibrary(p, i.models) && !(g && isActive(g.state));
+    const failure = installed ? engineFailed : i.failures[key] ?? (g?.state === 'failed' ? stoppedReason(g.message ?? 'The download stopped.') : undefined) ?? engineFailed;
+    const done = g?.state === 'done' || installed;
     const percent = groupPercent(g);
     rows.push({
       key,
