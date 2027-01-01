@@ -115,7 +115,7 @@ export function AccountPage({ settings, update, active, goTo }: {
   const usage = status?.sync.usage;
   const name = profile?.displayName || settings.userName?.trim() || '';
   const editName = () => {
-    goToSettingsPanel('data');
+    goToSettingsPanel('profile');
     requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[data-testid="account-name-edit"]')?.click());
   };
 

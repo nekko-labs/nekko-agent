@@ -62,7 +62,7 @@ A passkey is exactly as strong as the email code and no stronger: it signs you i
 
 ## Signed-in devices
 
-In **Settings > Account > Your profile**, you can edit your display name, check your sign-in email and device count, or **Sign out** on this computer.
+In **Settings > Account > Your profile**, you can edit your display name, check your sign-in email and device count, or **Sign out** on this computer. Select **Edit** on the membership card to open the display-name editor directly.
 
 **Settings > Account > Privacy and data > Signed-in devices** lists every device with an active session. You can sign out of any single device or sign out of all others from this screen.
 
