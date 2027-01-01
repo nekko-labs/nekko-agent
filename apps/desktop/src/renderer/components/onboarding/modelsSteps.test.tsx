@@ -15,7 +15,7 @@ vi.mock('../../store.js', async (importOriginal) => {
 const m = await import('./modelsSetup.js');
 const { LocalModelsPane, modestNote } = await import('./LocalModelsStep.js');
 const { CloudModelsPane, CLOUD_LEAD, CLOUD_LEAD_MODEST } = await import('./CloudModelsStep.js');
-const { ModelsSettingUp, ModelsReady, setupLine, readySub } = await import('./ModelsSetupStep.js');
+const { ModelsSettingUp, ModelsReady, onlyCloudLeft, setupLine, readySub } = await import('./ModelsSetupStep.js');
 
 const recs = fixture as unknown as Record<'rtx4060' | 'cpu', Recommendations>;
 const prov = (kind: ProviderConfig['kind'], extra: Partial<ProviderConfig> = {}): ProviderConfig => ({ id: kind, kind, label: kind, baseUrl: 'https://x', enabled: true, ...extra }) as ProviderConfig;
@@ -122,6 +122,10 @@ describe('cloud models', () => {
     expect(html).toMatch(/<button[^>]*disabled[^>]*data-cloud="chatgpt"/);
   });
   it('knows which saved provider is which', () => {
+    expect(m.cloudConnected('claude-code', [prov('claude-code', { enabled: false })])).toBe(false);
+    const ollama = prov('openai-compat', { baseUrl: 'https://ollama.com/v1' });
+    expect(m.cloudConnected('ollama-cloud', [ollama])).toBe(true);
+    expect(m.cloudConnected('ollama-cloud', [{ ...ollama, enabled: false }])).toBe(false);
     expect(m.cloudConnected('anthropic', [prov('anthropic')])).toBe(true);
     expect(m.cloudConnected('openai', [prov('chatgpt')])).toBe(false);
     expect(m.cloudConnected('gemini', [prov('openai-compat', { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai' })])).toBe(true);
@@ -175,6 +179,20 @@ describe('setting up', () => {
     expect(m.allDone(rows)).toBe(false);
     const after = m.setupRows(inputs({ jobs: [done], providers: [prov('claude-code'), prov('anthropic')] }));
     expect(m.allDone(after)).toBe(true);
+  });
+  it('accepts an imported model despite a previous download failure', () => {
+    const failed = job({ id: `model:${pick.repo}:${pick.quant}`, state: 'failed' });
+    const models = [lm('copy', 'local', { path: pick.files[0] })];
+    const rows = m.setupRows(inputs({ jobs: [failed], models, failures: { [`dl:${pick.key}`]: 'No space' } }));
+    expect(rows[1].status.kind).toBe('done');
+  });
+  it('keeps a saved server pending until the connection test succeeds', () => {
+    const config = prov('ollama');
+    const server = { id: 'box', baseUrl: 'http://localhost:11434', label: 'Box', config };
+    const input = inputs({ chosen: { ...c, servers: [server] }, providers: [config] });
+    const status = (serversSaved: string[]) => m.setupRows({ ...input, serversSaved }).find(r => r.key === 'server:box')?.status.kind;
+    expect(status([])).toBe('working');
+    expect(status(['box'])).toBe('done');
   });
   it('waits on the engine, and says why a download failed', () => {
     const rows = m.setupRows(inputs({ engineReady: false, failures: { [`dl:${pick.key}`]: 'No space left' } }));
@@ -230,6 +248,47 @@ describe('ready to run', () => {
   });
 });
 
+describe('what could not be set up', () => {
+  const pick = m.localPicks(recs.rtx4060)[0];
+  const claude = [{ id: 'c1', kind: 'claude-code' }] as unknown as ProviderConfig[];
+  const local = m.chosen({ foundOff: [], serversOff: [], picks: [pick], cloud: [] }, [], [], []);
+  const both = m.chosen({ foundOff: [], serversOff: [], picks: [pick], cloud: [] }, [], [], claude);
+  const failed = { [`dl:${pick.key}`]: 'Not enough disk space.' };
+  const ready = (c: typeof local, pending = {}) => renderToStaticMarkup(<ModelsReady c={c} pending={pending} failed={failed} startOn="local" onStartOn={vi.fn()} />);
+
+  it('says a failed model failed and why, never that it is ready or downloading', () => {
+    const html = ready(local);
+    expect(html).toContain('Almost there');
+    expect(html).toContain('Qwen3.5 9B couldn’t be set up. Try again any time in Models.');
+    expect(html).toContain('Not enough disk space.');
+    expect(html).not.toContain('still downloading');
+    expect(html).not.toContain('runs on this computer');
+  });
+  it('still promises what did work, and asks before new chats move to the cloud', () => {
+    const html = ready(both);
+    expect(html).toContain('Almost there');
+    expect(html).toContain('Claude is connected, but not used yet.');
+    expect(html).toContain('Start new chats on Claude?');
+    expect(html).not.toContain('data-start-on-option="local"');
+    expect(onlyCloudLeft(m.withoutFailed(both, failed), {}, 'local')).toBe(true);
+    expect(onlyCloudLeft(both, failed, 'local')).toBe(true);
+    expect(onlyCloudLeft(both, failed, 'cloud')).toBe(false);
+    expect(onlyCloudLeft(both, {}, 'local')).toBe(false);
+  });
+  it('counts a model with no engine to run it as failed, until the engine is there', () => {
+    const done = job({ id: `model:${pick.repo}:${pick.quant}`, state: 'done', receivedBytes: 5, totalBytes: 5 });
+    const rows = (engineReady: boolean) => m.setupRows({ chosen: local, cloudIds: [], providers: [], jobs: [done], models: [], engineReady, serversSaved: [], failures: { engine: 'No engine for this computer.' } });
+    expect(m.failedRows(rows(false))).toEqual({ [`dl:${pick.key}`]: 'No engine for this computer.' });
+    const pending = { chosen: local, cloudIds: [], providers: [], jobs: [done], models: [], engineReady: false, serversSaved: [], failures: {} };
+    expect(m.allDone(m.setupRows(pending))).toBe(false);
+    const stopped = m.setupRows({ ...pending, engineReady: true, jobs: [{ ...done, state: 'cancelled' }] });
+    expect(m.failedRows(stopped)).toHaveProperty('dl:' + pick.key);
+    const cancelled = job({ kind: 'engine', id: 'install', state: 'cancelled' });
+    expect(m.failedRows(m.setupRows({ ...pending, engineJobId: 'install', jobs: [done, cancelled] }))).toHaveProperty('dl:' + pick.key);
+    expect(m.allDone(rows(true))).toBe(true);
+  });
+});
+
 describe('catalogLabelFor', () => {
   it('asks for the catalog build the recommendation means, variant and all', async () => {
     const { catalogLabelFor } = await import('../engine/catalogLabel.js');
@@ -259,4 +318,15 @@ describe('one model picked for several jobs', () => {
     expect(rows[0].bytes).toBe(3.4e9);
     expect(rows[0].tight).toBe(true);
   });
+});
+
+it('does not pass an email-less API login off as a Claude plan', () => {
+  expect(m.cloudConnected('claude-code', [{ ...prov('claude-code'), account: { signedIn: true } }])).toBe(false);
+});
+
+it('does not hide a failed second shard behind the first library entry', () => {
+  const split = { files: ['model-00001-of-00002.gguf', 'model-00002-of-00002.gguf'] };
+  const models = split.files.map(path => ({ path }));
+  expect(m.inLibrary(split, models.slice(0, 1))).toBe(false);
+  expect(m.inLibrary(split, models)).toBe(true);
 });

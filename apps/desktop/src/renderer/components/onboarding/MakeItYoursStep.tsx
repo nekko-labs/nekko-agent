@@ -2,15 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { telemetryChoice, type AppSettings } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { useOnboardingT } from '../../onboardingMessages.js';
+import { forgetSetup } from '../../lastSetup.js';
 import { useStore } from '../../store.js';
 import { ThemePresetPicker } from '../ThemePresetPicker.js';
 import { Toggle } from '../primitives/Toggle.js';
 import { SETUP_NEKKO_SIZE, SetupNekko } from './AboutYouSteps.js';
+import { localOnlyDefault, startsOffline } from './offlineDefault.js';
 
 type CommitRef = React.MutableRefObject<(() => Promise<void | boolean>) | null>;
-
-/** The saved mode (Local only, decision on `saved-modes.ts`) new chats start in while the internet switch is off. */
-export const OFFLINE_MODE_ID = 'local';
 
 /**
  * What the two switches write when setup finishes. Internet on leaves the
@@ -18,9 +17,9 @@ export const OFFLINE_MODE_ID = 'local';
  * Nekko team (on unless someone said no before) records the choice through
  * `telemetryChoice`, so the terms version and install id are stored too.
  */
-export function makeItYoursPatch(settings: Pick<AppSettings, 'telemetry'>, internet: boolean, help: boolean): Partial<AppSettings> {
+export function makeItYoursPatch(settings: Pick<AppSettings, 'telemetry' | 'savedModes' | 'defaultSavedModeId'>, internet: boolean, help: boolean): Partial<AppSettings> {
   const patch: Partial<AppSettings> = {};
-  if (!internet) patch.defaultSavedModeId = OFFLINE_MODE_ID;
+  if (!internet) Object.assign(patch, localOnlyDefault(settings));
   const enabled = settings.telemetry?.enabled;
   if (help && enabled !== true) patch.telemetry = telemetryChoice(true);
   else if (!help && enabled !== false) patch.telemetry = telemetryChoice(false);
@@ -48,7 +47,7 @@ function Row({ title, body, on, onChange }: { title: string; body: string; on: b
 export function MakeItYoursStep({ commitRef }: { commitRef: CommitRef }) {
   const t = useOnboardingT();
   const { settings, applyTheme } = useStore(useShallow((s) => ({ settings: s.settings, applyTheme: s.applyTheme })));
-  const [internet, setInternet] = useState(() => settings?.defaultSavedModeId !== OFFLINE_MODE_ID);
+  const [internet, setInternet] = useState(() => !startsOffline(settings));
   // On unless the person already said no (a replayed setup keeps that).
   const [help, setHelp] = useState(() => settings?.telemetry?.enabled !== false);
 
@@ -58,6 +57,7 @@ export function MakeItYoursStep({ commitRef }: { commitRef: CommitRef }) {
       if (!current) return;
       const patch = makeItYoursPatch(current, internet, help);
       if (Object.keys(patch).length) useStore.setState({ settings: await window.nekko.updateSettings(patch) });
+      if (!internet) forgetSetup();
     };
     return () => { commitRef.current = null; };
   }, [commitRef, internet, help]);
