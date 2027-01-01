@@ -86,6 +86,7 @@ async function mount() {
 }
 
 const rowIds = () => [...host.querySelectorAll('[data-storage-row]')].map((r) => r.getAttribute('data-storage-row'));
+const banner = () => host.querySelector('[data-storage-banner]') as HTMLElement;
 const row = (id: string) => host.querySelector(`[data-storage-row="${id}"]`) as HTMLElement;
 const button = (text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === text) as HTMLButtonElement;
 const checkbox = (i: number) => host.querySelector<HTMLInputElement>(`input[data-worktree="${preview.idle[i].root}"]`)!;
@@ -146,7 +147,8 @@ describe('Settings → Storage', () => {
   it('shows the disk and each category largest first, unmeasured last', async () => {
     api({ getStorageUsage: vi.fn(async () => usage({ history: null })) });
     await mount();
-    expect(host.textContent).toContain('14 GB free of 2 TB');
+    expect(banner().textContent).toContain('14 GB free');
+    expect(banner().textContent).toContain('of 2 TB. Nekko uses 369 GB.');
     expect(rowIds()).toEqual(['worktrees', 'runners', 'models', 'caches', 'other', 'history']);
     expect(row('worktrees').textContent).toContain('180 GB');
     expect(row('worktrees').textContent).toContain('158 checkouts · 135 GB of it is build output');
@@ -160,7 +162,7 @@ describe('Settings → Storage', () => {
     api({ getStorageUsage: vi.fn(async () => u) });
     await mount();
     expect(row('models').textContent).toContain('2 TB on another disk');
-    expect(host.textContent).toContain('Nekko 370 GB');
+    expect(host.textContent).toContain('Nekko uses 370 GB.');
   });
 
   it('hides runner images when there are none, and app caches outside the desktop app', async () => {
@@ -394,7 +396,12 @@ describe('Settings → Storage', () => {
     await click(button('Remove 3 worktrees'));
     expect(host.textContent).toContain('Removing 1 of 3…');
     expect(host.querySelector('[data-worktree-state="removing"]')).not.toBeNull();
-    expect(button('Hide').disabled).toBe(true);
+    // Going back while it runs keeps it going, one press from its progress.
+    await click(host.querySelector('[data-settings-back]')!);
+    expect(host.querySelector('[data-storage-row]')!.closest('[hidden]')).toBeNull();
+    expect(host.querySelector('[data-idle-worktrees="removing"]')!.closest('[hidden]')).not.toBeNull();
+    await click(button('Removing… See progress'));
+    expect(host.querySelector('[data-idle-worktrees="removing"]')!.closest('[hidden]')).toBeNull();
     expect((host.querySelector('[data-storage-refresh]') as HTMLButtonElement).disabled).toBe(true);
     await act(async () => { pending.shift()!(); });
     expect(host.textContent).toContain('Removing 2 of 3…');
@@ -467,14 +474,30 @@ describe('Settings → Storage', () => {
     expect(a.removeRunnerImage).toHaveBeenCalledWith('old-image-tart-2026-10-29');
   });
 
-  it('confirms before clearing caches', async () => {
+  it('clears caches on a second press, and takes the question back when you look away', async () => {
     const a = api();
     await mount();
-    await click(button('Clear caches…'));
-    expect(host.textContent).toContain('Clear 1.9 GB of caches?');
+    await click(button('Clear'));
+    expect(button('Clear 1.9 GB?')).toBeTruthy();
+    expect(row('caches').textContent).toContain('You stay signed in.');
+    await act(async () => { button('Clear 1.9 GB?').dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+    expect(button('Clear 1.9 GB?')).toBeUndefined();
     expect(a.clearAppCaches).not.toHaveBeenCalled();
-    await click(button('Clear caches'));
-    expect(a.clearAppCaches).toHaveBeenCalled();
+    await click(button('Clear'));
+    await click(button('Clear 1.9 GB?'));
+    expect(a.clearAppCaches).toHaveBeenCalledTimes(1);
+    expect(a.getStorageUsage).toHaveBeenLastCalledWith(true);
+  });
+
+  it('warns on the banner only when the disk is nearly full', async () => {
+    api();
+    await mount();
+    expect(banner().dataset.tone).toBe('full');
+    unmount();
+    api({ getStorageUsage: vi.fn(async () => ({ ...usage(), disk: { total: 1e12, free: 212 * GB } })) });
+    await mount();
+    expect(banner().dataset.tone).toBe('disk');
+    expect(banner().textContent).not.toContain('Almost full');
   });
 
   it('splits Nekko Cloud storage by kind and never offers it as freeing local space', async () => {
@@ -676,19 +699,17 @@ describe('Settings → Storage, Suggestions (#5402)', () => {
   const ids = () => [...host.querySelectorAll('[data-finding]')].map((f) => f.getAttribute('data-finding'));
   const suggestion = (id: string) => host.querySelector(`[data-finding="${id}"] button`) as HTMLButtonElement;
 
-  it("lists what the page measured as suggestions, largest first, each leading to its row", async () => {
+  it("lists what the page measured as suggestions, largest first, each leading to what it is about", async () => {
     const listAgentItems = vi.fn(async () => ({ items: [], dockerChecked: true, chatsRead: 3, measuredAt: 0 }));
     api({ listAgentItems });
     await mount();
     expect(ids()).toEqual(['worktree-builds', 'runner-images', 'models-disk', 'agent-look']);
     expect(host.querySelector('[data-finding="runner-images"]')?.textContent).toContain('One old CI runner image that no runner uses takes 76 GB.');
-    const row = host.querySelector('[data-storage-row="runners"]')!;
-    const scroll = vi.spyOn(row, 'scrollIntoView');
     await click(suggestion('runner-images'));
-    await act(async () => { await new Promise(resolve => window.requestAnimationFrame(resolve)); });
-    expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
     expect(host.querySelector('[data-runner-image]')).toBeTruthy();
-    scroll.mockRestore();
+    expect(host.querySelector('[data-storage-suggestions]')!.closest('[hidden]')).not.toBeNull();
+    await click(host.querySelector('[data-settings-back]')!);
+    expect(host.querySelector('[data-runner-image]')).toBeNull();
     // Looking through chats from a suggestion is the same consent as the section's own button.
     await click(suggestion('agent-look'));
     expect(listAgentItems).toHaveBeenCalledTimes(1);

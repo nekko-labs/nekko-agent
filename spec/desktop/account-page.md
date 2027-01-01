@@ -36,7 +36,7 @@ Account replaces the pages Profile, Help out the Nekko Team, Nekko Cloud and Sto
 
 | Panel | Holds | Anchor |
 | --- | --- | --- |
-| Plan and billing (signed in) | What the plan includes, then billing | `settings-plan` |
+| Plan and billing (signed in) | [The plan's state, what you have, how you pay](#plan-and-billing), invoices | `settings-plan` |
 | Sync | The sync settings, or the invite | `settings-cloud` |
 | Fleet | The fleet's computers and people, or the invite | `settings-fleet` |
 | Server | Nekko Cloud or your own server, and what runs where | `settings-hosting` |
@@ -48,6 +48,28 @@ Account replaces the pages Profile, Help out the Nekko Team, Nekko Cloud and Sto
 Signed out, Sync's invite also sits under the pictures. Old links and the command palette open the panel their target moved to. Search in Settings opens every panel.
 
 **Sync** opens on a banner: its state, devices, chats and storage, and a cat for each device up to three, awake, waiting or asleep with the state. Under it your devices stand side by side, each joined to Nekko Cloud, with packets running both ways while it syncs.
+
+## Banners, and pages inside (2027-01-01)
+
+`[implemented; desktop unit tests, and each page in the full App in a hidden renderer: dark, light, 1100 and 360 wide, with recordings of the motion. Not checked: the packaged app, the Local Web UI in a browser, a real account or payment]`
+
+**User intent (Philip, 2026-12-31):** build Storage, Fleet, Recovery key (checked group by group) and Plan and billing as designed, with a pretend billing connection, and motion chosen for each change. Design: [settings and navbar v6](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/settings-and-navbar-design-v6.html).
+
+**Fleet.** The banner shows up to three of the fleet's computers, lit when online, with people and models counted. Sharing this computer puts it on the shelf. Opening a chat sends a parcel to that computer until it is open. An invitation has a banner of its own. A new fleet is named in place, starting from "Home". Roles are a two-way switch, Member or Admin.
+
+**Recovery key** is a page in Sync, not a dialog. Save it (print the kit, or copy it), then type it back: each of the eleven groups turns green or red as it is filled, and a paste fills them all. That check compares with the key the page still holds in memory, which is dropped once the key is confirmed, on sign-out, and when the app closes. After that, **Check my key** can only say whether the whole key is right, because this computer keeps no copy. The engine has the last word either way.
+
+### Plan and billing
+
+One page for every state: Free, trial, active, payment failed, ending and ended. Each has its own banner and one next step.
+
+- **Trial**: a cat walks along the days. Green days are the extra ones a card adds.
+- **How you pay**: Monthly or Yearly, with what the switch costs today shown before you confirm; the card, drawn as a card; billing details; invoices, which load by themselves.
+- **Cancel** and **Keep my plan** are on the page, and so is withdrawal where the law gives it.
+- Every price comes from the service. None is written in the app.
+- **Ended**: the service gives one trial to an account and cannot restart an ended plan yet, so the page offers nothing it cannot do.
+
+**Pretend billing.** Settings > Developer > **Open a state** has a Billing entry for each state. It opens this page with a pretend account that lives in the window's memory: every button works, the amounts are made up, and nothing is sent, charged or kept. **Restore** ends it. A pretend plan never unlocks anything.
 
 ## Invites
 

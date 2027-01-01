@@ -2,6 +2,8 @@ import type { AppSettings } from '@nekko-agent/shared';
 import { tx, useTexts } from '../../texts.js';
 import { useStore, viewEnabled } from '../../store.js';
 import { railItemVisible } from '../../nav-order.js';
+import { FleetBanner } from '../cloud/FleetBanner.js';
+import { ComputerArt } from '../fleet/ComputerArt.js';
 import { StatusDot } from '../primitives/index.js';
 import { Toggle } from '../primitives/Toggle.js';
 import { SettingRow, SettingsSection } from '../SettingsSection.js';
@@ -27,11 +29,16 @@ export function FleetOnOwnServer({ settings, update }: { settings: AppSettings; 
   const computers = useStore((s) => s.computers);
   const sidebar = useFleetInSidebar(settings);
   return (
-    <SettingsSection bare id="own-fleet" title={tx('Fleet')} help={tx('Your computers, through your own server.')} data-testid="own-fleet"
-      actions={sidebar.reachable ? <button type="button" className="btn btn-primary" onClick={() => useStore.getState().setView('fleet')}>{tx('Open Fleet')}</button> : undefined}>
-      <SettingRow title={tx('Show Fleet in the sidebar')} control={<Toggle label={tx('Show Fleet in the sidebar')} value={sidebar.on} onChange={(on) => void update(sidebar.patch(on))} />} />
+    <SettingsSection bare id="own-fleet" title={tx('Fleet')} data-testid="own-fleet">
+      <FleetBanner name={tx('Your computers, through your own server.')} computers={computers.map((c) => ({ id: c.id, kind: 'pc', online: c.state === 'online' }))} />
+      <div className="mt-(--q-group)"><SettingRow title={tx('Show Fleet in the sidebar')} control={<Toggle label={tx('Show Fleet in the sidebar')} value={sidebar.on} onChange={(on) => void update(sidebar.patch(on))} />} /></div>
+      <div className="mt-(--q-group) flex items-center justify-between gap-3">
+        <h4 className="text-sm font-semibold">{tx('Computers')}</h4>
+        {sidebar.reachable && <button type="button" className="btn" onClick={() => useStore.getState().setView('fleet')}>{tx('Open Fleet')}</button>}
+      </div>
       {computers.map((c) => (
-        <SettingRow key={c.id} title={c.name} control={<span className="inline-flex items-center gap-1.5 text-xs text-ink-soft"><StatusDot tone={c.state === 'online' ? 'success' : 'neutral'} size={7} />{c.state === 'online' ? tx('Online') : tx('Offline')}</span>} />
+        <SettingRow key={c.id} title={<span className="flex items-center gap-4"><ComputerArt kind="pc" state={c.state === 'online' ? 'free' : 'off'} width={48} />{c.name}</span>}
+          control={<span className="inline-flex items-center gap-1.5 text-xs text-ink-soft"><StatusDot tone={c.state === 'online' ? 'success' : 'neutral'} size={7} />{c.state === 'online' ? tx('Online') : tx('Offline')}</span>} />
       ))}
     </SettingsSection>
   );

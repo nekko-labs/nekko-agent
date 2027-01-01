@@ -143,7 +143,9 @@ export function shouldAutoOpenOnboarding(settings: AppSettings | null | undefine
 }
 
 /** A hard-to-reach screen Settings > Developer can show: someone's first chat, or a computer with no local model yet. */
-export type DevState = 'firstChat' | 'firstLocalModel';
+export type DevState = 'firstChat' | 'firstLocalModel'
+  // Settings > Account > Plan and billing with a pretend account (components/cloud/fakeBilling.ts).
+  | 'billingFree' | 'billingTrial' | 'billingActive' | 'billingFailed' | 'billingEnding' | 'billingEnded';
 
 /** A message routed into a chat's composer from another surface (editor comment, design note). */
 export interface ComposerInbox {
