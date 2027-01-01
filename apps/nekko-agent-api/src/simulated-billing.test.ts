@@ -612,6 +612,24 @@ describe("plan change", () => {
     expect(rows.map((r) => [r.total_minor, r.tax_minor])).toEqual([[quote.immediateChargeMinor, quote.taxMinor]]);
   });
 
+  it("does not charge a total the buyer was not shown", async () => {
+    await withActiveSubscription();
+    const u = await user("two-sessions@example.com");
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US", method: "visa-success" });
+    const quote = async () => (await call(u.token, "POST", "/v1/billing/change/preview", { interval: "year" })).json().immediateChargeMinor as number;
+    const change = (expectedChargeMinor: number) => call(u.token, "POST", "/v1/billing/change", { interval: "year", withdrawalWaiver: true, expectedChargeMinor });
+    const shown = await quote();
+    // Another session moves the account to a country where tax comes on top.
+    expect((await call(u.token, "PUT", "/v1/billing/details", { addressCountry: "DE" })).statusCode).toBe(200);
+    const refused = await change(shown);
+    expect([refused.statusCode, refused.json().error]).toEqual([409, "quote-changed"]);
+    expect((await call(u.token, "GET", "/v1/billing/account")).json().interval).toBe("month");
+    expect((await db.query("select 1 from sim_invoices where user_id = $1", [u.id])).rows).toHaveLength(0);
+    const now = await quote();
+    expect(now).toBeGreaterThan(shown);
+    expect((await change(now)).statusCode).toBe(200);
+  });
+
   it("says a trial is available only until the account has had one", async () => {
     const before = await withActiveSubscription();
     const fresh = await user("fresh@example.com");

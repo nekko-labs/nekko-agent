@@ -5043,5 +5043,6 @@
   "Next charge: {amount} on {date}": "次回の請求：{date} に {amount}",
   "You pay {amount} now, tax included.": "今 {amount}（税込）を支払います。",
   "Could not make the kit. Copy the key instead.": "キットを作成できませんでした。代わりにキーをコピーしてください。",
-  "Check that the file is where you want it before you go on.": "続ける前に、ファイルが目的の場所にあるか確認してください。"
+  "Check that the file is where you want it before you go on.": "続ける前に、ファイルが目的の場所にあるか確認してください。",
+  "The amount changed since you opened this, so nothing was charged. Check the new one.": "開いた後に金額が変わったため、請求は行われていません。新しい金額を確認してください。"
 }

@@ -397,10 +397,12 @@ async function createAndPayInvoice(
   pm: PmRow, settings: SimSettings,
   extraLines: { kind: string; description: string; amount_minor: number }[] = [],
   now: Date = new Date(),
+  /** The billing details a quote was checked against, so the invoice can't use newer ones. */
+  quotedFor?: DetailsRow | null,
 ): Promise<InvoiceRow> {
   const { rows: userRows } = await db.query<{ email: string }>("select email from users where id = $1", [userId]);
   const userEmail = userRows[0]?.email ?? email;
-  const details = await getDetails(db, userId);
+  const details = quotedFor !== undefined ? quotedFor : await getDetails(db, userId);
   const buyer = buyerSnapshot(details, userEmail);
   const seller = sellerSnapshot(settings);
 
@@ -1110,7 +1112,7 @@ export class SimulatedBillingProvider implements BillingProvider {
     app.post("/v1/billing/change", async (req, reply) => {
       const caller = await gate(req, reply);
       if (!caller) return reply;
-      const body = (req.body ?? {}) as { interval?: unknown; withdrawalWaiver?: unknown; termsVersion?: unknown };
+      const body = (req.body ?? {}) as { interval?: unknown; withdrawalWaiver?: unknown; termsVersion?: unknown; expectedChargeMinor?: unknown };
       const toInterval: Interval = body.interval === "year" ? "year" : "month";
       const sub = await getSubscription(db, caller.userId);
       if (!sub || sub.status === "canceled") return reply.code(409).send({ error: "no-active-subscription" });
@@ -1135,6 +1137,11 @@ export class SimulatedBillingProvider implements BillingProvider {
         const totalDays = Math.round((new Date(sub.current_period_end).getTime() - new Date(sub.current_period_start).getTime()) / 86400000);
         const credit = totalDays > 0 ? Math.round(monthlyCents * daysLeft / totalDays) : 0;
         const charged = Math.max(0, yearlyCents - credit);
+        // The buyer approved the total they were shown. Another session's new billing details, or a day gone by,
+        // can change it: then nothing happens until they have seen the new one. Older clients don't send it.
+        if (body.expectedChargeMinor !== undefined && body.expectedChargeMinor !== taxFor(changeDetails, settings, charged).totalMinor) {
+          return reply.code(409).send({ error: "quote-changed" });
+        }
         const newPeriodEnd = addYears(now, 1);
         // Set last_contract_change_at so the 14-day withdrawal window is refreshed for the new yearly contract.
         await db.query(
@@ -1147,7 +1154,7 @@ export class SimulatedBillingProvider implements BillingProvider {
         if (pm && TEST_METHODS[pm.test_method as TestMethodId]?.declines === false) {
           const updatedSub = { ...sub, interval: "year", current_period_start: now.toISOString(), current_period_end: newPeriodEnd.toISOString() };
           const lines = credit > 0 ? [{ kind: "proration", description: "Credit for unused monthly time", amount_minor: -credit }] : [];
-          await createAndPayInvoice(db, caller.userId, userRow[0]?.email ?? caller.email, updatedSub, charged, currency, pm, settings, lines, now);
+          await createAndPayInvoice(db, caller.userId, userRow[0]?.email ?? caller.email, updatedSub, charged, currency, pm, settings, lines, now, changeDetails);
         }
         await sink({ kind: "plan_changed", userId: caller.userId, email: userRow[0]?.email ?? caller.email,
           key: `${sub.id}:year:${Date.now()}`, data: { fromPlan: "pro", toPlan: "pro", fromInterval: "month", toInterval: "year", effectiveAt: now.toISOString() } }).catch(() => {});

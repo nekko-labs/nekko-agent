@@ -91,6 +91,7 @@ export function createFakeBilling(state: BillingState, now: () => number = Date.
       case 'POST /v1/billing/change': {
         if (!live()) return fail('no-active-subscription');
         if (account.requiresWithdrawalWaiver && body.withdrawalWaiver !== true) return fail('withdrawal-waiver-required');
+        if (body.interval === 'year' && body.expectedChargeMinor !== undefined && body.expectedChargeMinor !== YEARLY - credit()) return fail('quote-changed');
         if (body.interval === 'year') { bill(YEARLY - credit(), now()); account.currentPeriodEnd = later(new Date(now()), 'year').toISOString(); }
         account.interval = body.interval === 'year' ? 'year' : 'month';
         return {};

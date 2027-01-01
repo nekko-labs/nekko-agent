@@ -66,7 +66,7 @@ One page for every state: Free, trial, active, payment failed, ending and ended.
 - **Trial**: a cat walks along the days. Green days are the extra ones a card adds.
 - **How you pay**: Monthly or Yearly, with what the switch costs today shown before you confirm; the card, drawn as a card; billing details; invoices, which load by themselves.
 - **Cancel** and **Keep my plan** are on the page, and so is withdrawal where the law gives it.
-- The next charge and what a switch costs are the service's own totals, tax included, worked out as the invoice is. The price beside them is the plan's.
+- The next charge and what a switch costs are the service's own totals, tax included, worked out as the invoice is. Confirming a switch sends the total that was shown, and the service refuses it (`quote-changed`) if that is no longer what it would charge. The price beside them is the plan's.
 - Every price comes from the service. None is written in the app.
 - **Ended**: the service gives one trial to an account and cannot restart an ended plan yet, so the page offers nothing it cannot do. `trialAvailable` on `GET /v1/billing/account` tells an ended account from a new one after the notice expires. It is null until the email is verified, so nobody can learn whether an address that is not theirs had a trial.
 

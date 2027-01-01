@@ -5043,5 +5043,6 @@
   "Next charge: {amount} on {date}": "Nächste Abbuchung: {amount} am {date}",
   "You pay {amount} now, tax included.": "Du zahlst jetzt {amount}, inklusive Steuern.",
   "Could not make the kit. Copy the key instead.": "Das Kit konnte nicht erstellt werden. Kopiere stattdessen den Schlüssel.",
-  "Check that the file is where you want it before you go on.": "Prüfe, ob die Datei am richtigen Ort liegt, bevor du weitermachst."
+  "Check that the file is where you want it before you go on.": "Prüfe, ob die Datei am richtigen Ort liegt, bevor du weitermachst.",
+  "The amount changed since you opened this, so nothing was charged. Check the new one.": "Der Betrag hat sich geändert, seit du das geöffnet hast. Es wurde nichts abgebucht. Prüfe den neuen Betrag."
 }

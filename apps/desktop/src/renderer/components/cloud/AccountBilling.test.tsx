@@ -162,6 +162,37 @@ describe('Plan and billing', () => {
     expect((q('billing-change-confirm') as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('shows the new total instead of charging one that was not shown', async () => {
+    let total = 1000;
+    const sent: unknown[] = [];
+    await show('billingActive', (r) => (async (m: 'GET', p: string, b: unknown) => {
+      if (p.endsWith('/change')) { sent.push(b); if ((b as { expectedChargeMinor: number }).expectedChargeMinor !== 1190) { total = 1190; throw new Error('quote-changed'); } return {}; }
+      const a = await r<object>(m, p, b);
+      return p.endsWith('/change/preview') ? { ...a, immediateChargeMinor: total, taxMinor: total - 1000 } : a;
+    }) as BillingRequest);
+    await press(radio('Yearly'));
+    await press(q('billing-change-confirm'));
+    expect(sent).toMatchObject([{ interval: 'year', expectedChargeMinor: 1000 }]);
+    expect(host.querySelector('[role=alert]')!.textContent).toContain('nothing was charged');
+    expect(q('billing-change-preview')!.textContent).toContain('You pay $11.90 now');
+    await press(q('billing-change-confirm'));
+    expect(sent[1]).toMatchObject({ expectedChargeMinor: 1190 });
+  });
+
+  it('hides the next charge when the account cannot be read after saving details', async () => {
+    let saved = false;
+    await show('billingActive', (r) => (async (m: string, p: string, b: unknown) => {
+      if (saved && p.endsWith('/account')) throw new Error('offline');
+      if (m === 'PUT') saved = true;
+      return r(m as 'GET', p, b);
+    }) as BillingRequest);
+    expect(q('billing-upcoming')).toBeTruthy();
+    await press(q('billing-details-edit'));
+    await act(async () => { (q('billing-details-form') as HTMLFormElement).requestSubmit(); });
+    await settle();
+    expect(q('billing-upcoming')).toBeNull();
+  });
+
   it('drops the old quote even when the account cannot be read after saving details', async () => {
     let saved = false;
     await show('billingActive', (r) => (async (m: 'GET', p: string, b: unknown) => {

@@ -282,16 +282,25 @@ function HowYouPay({ billing, saves, ending, busy, setBusy, onReload }: Shared &
     setBusy('change');
     setError('');
     try {
-      await request('POST', '/v1/billing/change', { interval: want, withdrawalWaiver: billing.requiresWithdrawalWaiver && waiver ? true : undefined });
+      await request('POST', '/v1/billing/change', { interval: want, withdrawalWaiver: billing.requiresWithdrawalWaiver && waiver ? true : undefined, expectedChargeMinor: preview.immediateChargeMinor });
       await onReload();
       setWant(null); setQuote(null);
-    } catch (e) { setError(cloudError(e)); } finally { setBusy(''); }
+    } catch (e) {
+      const text = cloudError(e);
+      if (!text.includes('quote-changed')) { setError(text); return; }
+      // The total moved since it was shown: nothing was charged. Show the new one, and why.
+      await pick(want);
+      setError(tx('The amount changed since you opened this, so nothing was charged. Check the new one.'));
+    } finally { setBusy(''); }
   };
 
   const month = priceOf(billing, 'month'), year = priceOf(billing, 'year');
   const next = trialing ? billing.trialEndsAt : billing.currentPeriodEnd;
   const when = next ? fmtDate(next) : '';
-  const upcoming = want || ending ? null : billing.upcomingInvoice;
+  // Once billing details are sent, the next charge as it was last read may be wrong until the account is read again.
+  const read = useRef({ billing, saves });
+  if (read.current.billing !== billing) read.current = { billing, saves };
+  const upcoming = want || ending || read.current.saves !== saves ? null : billing.upcomingInvoice;
   const each = want || upcoming ? (shown === 'year' ? tx('each year') : tx('each month'))
     : ending || billing.status === 'past_due' || !next ? (interval === 'year' ? tx('each year') : tx('each month'))
       : trialing && !billing.paymentMethod ? (interval === 'year' ? tx('each year, if you add a card') : tx('each month, if you add a card'))
