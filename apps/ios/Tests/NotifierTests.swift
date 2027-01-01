@@ -8,6 +8,8 @@ final class NotifierTests: XCTestCase {
     final class Delivery: NotificationDelivery {
         var status = NotificationPermission(allowed: true, badges: true, sound: true)
         var requests: [UNNotificationRequest] = []
+        var delivered: [String: UNNotificationRequest] = [:]
+        var postOperations: [String] = []
         var badges: [Int] = []
         var holdBadge = false
         var gate: CheckedContinuation<Void, Never>?
@@ -18,6 +20,16 @@ final class NotifierTests: XCTestCase {
         func add(_ request: UNNotificationRequest) async throws {
             if refuses { throw UNError(.notificationsNotAllowed) }
             requests.append(request)
+            delivered[request.identifier] = request
+            postOperations.append("add")
+        }
+        func removeDelivered(where matches: (UNNotificationRequest) -> Bool) async {
+            postOperations.append("lookup")
+            let ids = delivered.values.filter(matches).map(\.identifier)
+            // The system lookup suspends; the next add must not interleave with removal.
+            await Task.yield()
+            for id in ids { delivered.removeValue(forKey: id) }
+            postOperations.append("remove")
         }
         func setBadge(_ count: Int) async throws {
             inFlight += 1
@@ -170,6 +182,41 @@ final class NotifierTests: XCTestCase {
         XCTAssertEqual(posts.map { $0.content.sound != nil }, [true, true, true, false, false])
         XCTAssertEqual(posts.last?.content.userInfo["sessionId"] as? String, "b", "a tap opens one that waits")
         XCTAssertEqual(notifier.presentation(.init(try XCTUnwrap(posts.last).content.userInfo), remote: false), [.list])
+    }
+
+    private func postQuestion(_ chat: String, using notifier: Notifier) throws {
+        let event = try XCTUnwrap(AgentEvent.from(["type": "question", "sessionId": .string(chat),
+                                                  "request": ["callId": "q", "questions": [["question": "Which?", "options": []]]]]))
+        notifier.post(event, chatTitle: chat, computer: "Mac", hideContent: false, computerId: "mac", needsYouId: "entry")
+    }
+
+    func testReplacementBeforeDismissalKeepsTheStillWaitingChat() async throws {
+        let delivery = Delivery()
+        let notifier = Notifier(delivery: delivery)
+        try postQuestion("still waiting", using: notifier)
+        try postQuestion("answered", using: notifier)
+        await notifier.finishPosts()
+        delivery.postOperations = []
+        notifier.answered(tag: E2E.activityTag("answered"))
+        await notifier.finishPosts()
+        XCTAssertEqual(delivery.postOperations, ["add", "lookup", "remove"])
+        XCTAssertEqual(delivery.delivered["entry"]?.content.title, "still waiting")
+        XCTAssertEqual(delivery.delivered["entry"]?.content.userInfo[Notifier.quietKey] as? Bool, true)
+    }
+
+    func testSnapshotRemovalBeforeReplacementKeepsTheNewNotification() async throws {
+        let delivery = Delivery()
+        // An earlier push is delivered but absent from the app's local waiting list.
+        let notifier = Notifier(delivery: delivery)
+        // Seed the delivered entry directly so there are no pending local submissions.
+        let stale = UNMutableNotificationContent()
+        stale.userInfo = ["tag": E2E.activityTag("answered")]
+        delivery.delivered["entry"] = UNNotificationRequest(identifier: "entry", content: stale, trigger: nil)
+        notifier.keepWaiting("mac", id: "entry", tags: [E2E.activityTag("still waiting")])
+        try postQuestion("still waiting", using: notifier)
+        await notifier.finishPosts()
+        XCTAssertEqual(delivery.postOperations, ["lookup", "remove", "add"])
+        XCTAssertEqual(delivery.delivered["entry"]?.content.title, "still waiting")
     }
 
     /// iOS refused a timed request just after install, and the app still said it was shown (#4581).

@@ -280,6 +280,34 @@ describe('relay authoritative attention badges', () => {
     expect(h.alerts[4].payload).toMatchObject({ body: 'Your computer needs your attention.', tag: tag(1), silent: 'passive' });
   });
 
+  it('evicts an answered chat after a missed dismiss without evicting an automation', async () => {
+    const h = await harness();
+    const { agent, phone } = await h.pair('a');
+    phone.socket.close();
+    await expect.poll(() => h.rooms.get('a')?.clients.size).toBe(0);
+    agent.send({ type: 'attention-snapshot', tags: [tag(1)] });
+    agent.send({ type: 'notify', kind: 'needs-you', tag: tag(2), automation: true });
+    agent.send({ type: 'notify', kind: 'needs-you', tag: tag(1) });
+    await expect.poll(() => h.alerts.length).toBe(2);
+    expect(h.alerts[1].payload).toMatchObject({ body: '2 agents are waiting for you.', badge: 1 });
+
+    // No dismiss for chat 1. The full snapshot is the only way to learn it was answered.
+    agent.send({ type: 'attention-snapshot', tags: [] });
+    await expect.poll(() => h.badges.at(-1)?.badge).toBe(0);
+    agent.send({ type: 'notify', kind: 'needs-you', tag: tag(3) });
+    await expect.poll(() => h.alerts.length).toBe(3);
+    expect(h.alerts[2].payload).toMatchObject({ body: '2 agents are waiting for you.', tag: tag(3), badge: 1 });
+
+    // The host normally sends the new snapshot before its matching dismiss.
+    agent.send({ type: 'attention-snapshot', tags: [] });
+    agent.send({ type: 'dismiss', tag: tag(3) });
+    await expect.poll(() => h.alerts.length).toBe(4);
+    expect(h.alerts[3].payload).toMatchObject({ body: 'Your computer needs your attention.', tag: tag(2), silent: 'passive', badge: 0 });
+    agent.send({ type: 'dismiss', tag: tag(2) });
+    await expect.poll(() => h.dismissals.length).toBe(2);
+    expect(h.alerts).toHaveLength(4);
+  });
+
   it('says nothing about the rest to a phone that was never told, or is connected', async () => {
     const h = await harness();
     const { agent, phone } = await h.pair('a');

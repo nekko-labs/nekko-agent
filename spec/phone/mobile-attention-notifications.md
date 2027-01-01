@@ -71,8 +71,9 @@ User report (2027-01-01): many needs-you notifications, a tap that opened nothin
 - A sub-agent's approval or question still counts. Its parent chat is under Needs you, and a tap opens the sub-agent.
 - Every chat and automation that waits on a computer shares one notification (`apns-collapse-id` is a hash of the room). A new question updates it with a sound: "3 agents are waiting for you."
 - It always carries the tag of a chat that still waits, so a tap opens something to answer. When that one is answered elsewhere, the relay moves it on without a sound. The last answer takes it down.
+- Full Relay snapshots replace the notification’s waiting-chat set, so a missed dismissal cannot inflate the next notification or make it open an answered chat. Automation waits are tracked separately from that snapshot.
 - Opening the app compares the notification with what waits on each computer and removes one that was answered, since iOS may hold back the silent push that says so.
-- The iPhone's own notifications use the same id. They show the newest question, with its buttons, and "2 more waiting".
+- The iPhone's own notifications use the same id. They show the newest question, with its buttons, and "2 more waiting". Local removals and replacements are ordered so a stale removal cannot take down a newer notification.
 - A chat that waits only for a secret no longer makes the badge unknown.
 
 Installed iPhone apps get the single notification from the relay. Opening a sub-agent, its parent under Needs you and the check on opening need the new app. Real pushes on an iPhone have not been seen yet.
@@ -80,7 +81,7 @@ Installed iPhone apps get the single notification from the relay. Opening a sub-
 ### A waiting automation (#5806)
 
 - A run that stops for a yes sends the same content-free needs-you `notify` as a chat, with the tag of `run:<run id>`, and a `dismiss` when it stops waiting. It is sent only for a question asked in the last two minutes, so a restart does not repeat old ones.
-- It uses the existing push path. The relay and its payloads are unchanged. On Android it is local and needs the live connection, as every notification there does.
+- It uses the existing push path, marking the Relay control as an automation wait without changing the notification payload. On Android it is local and needs the live connection, as every notification there does.
 - Opening it leads to the question in the app after unlocking. It carries no answer buttons.
 - The badge still counts chats only. A waiting automation is not in the snapshot or the number. An Android launcher may still show its dot for the notification.
 

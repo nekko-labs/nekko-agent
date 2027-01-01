@@ -12,6 +12,7 @@ struct NotificationPermission: Equatable {
 protocol NotificationDelivery: AnyObject {
     func permission() async -> NotificationPermission
     func add(_ request: UNNotificationRequest) async throws
+    func removeDelivered(where matches: (UNNotificationRequest) -> Bool) async
     func setBadge(_ count: Int) async throws
 }
 
@@ -25,6 +26,11 @@ final class SystemNotificationDelivery: NotificationDelivery {
     }
     func add(_ request: UNNotificationRequest) async throws {
         try await UNUserNotificationCenter.current().add(request)
+    }
+    func removeDelivered(where matches: (UNNotificationRequest) -> Bool) async {
+        let center = UNUserNotificationCenter.current()
+        let ids = await center.deliveredNotifications().map(\.request).filter(matches).map(\.identifier)
+        if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
     }
     func setBadge(_ count: Int) async throws {
         try await UNUserNotificationCenter.current().setBadgeCount(count)
