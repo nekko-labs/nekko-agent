@@ -140,7 +140,7 @@ function Plan({ billing, status, since, ending, busy, setBusy, onReload }: Share
   const pro = tx('Nekko Cloud Pro');
   // A plan that ended has no subscription left, so the service answers `none`. Its one trial is spent: offering another would only be refused.
   const given = billing.status === 'none' && billing.plan !== 'free';
-  const ended = billing.status === 'canceled' || (billing.status === 'none' && !given && (billing.trialAvailable === false || !!told('payment-retries-ended')));
+  const ended = billing.status === 'canceled' || (billing.status === 'none' && !given && (billing.trialAvailable == null ? !!told('payment-retries-ended') : !billing.trialAvailable));
 
   const banner = () => {
     if (ending) return <PlanBanner tone="rest" kicker={pro} title={end ? tx('Ends {date}', { date: fmtDate(end) }) : tx('Ending')} line={tx('You keep everything until then. Your chats stay on your computers.')}>{action(busy === 'resume' ? tx('One moment…') : tx('Keep my plan'), () => void send('resume'), 'billing-resume')}</PlanBanner>;
@@ -267,12 +267,13 @@ function HowYouPay({ billing, saves, ending, busy, setBusy, onReload }: Shared &
   const pick = async (next: Interval) => {
     const mine = ++asked.current;
     setError(''); setQuote(null); setWaiver(false);
-    if (next === interval) { setWant(null); return; }
+    if (next === interval) { setWant(null); return false; }
     setWant(next);
     try {
       const p = await request<ChangePreview>('POST', '/v1/billing/change/preview', { interval: next });
       if (mine === asked.current) setQuote({ for: billing, saves, preview: p });
-    } catch (e) { if (mine === asked.current) setError(cloudError(e)); }
+      return mine === asked.current;
+    } catch (e) { if (mine === asked.current) setError(cloudError(e)); return false; }
   };
   const askAgain = useRef(pick);
   askAgain.current = pick;
@@ -289,8 +290,7 @@ function HowYouPay({ billing, saves, ending, busy, setBusy, onReload }: Shared &
       const text = cloudError(e);
       if (!text.includes('quote-changed')) { setError(text); return; }
       // The total moved since it was shown: nothing was charged. Show the new one, and why.
-      await pick(want);
-      setError(tx('The amount changed since you opened this, so nothing was charged. Check the new one.'));
+      if (await pick(want)) setError(tx('The amount changed since you opened this, so nothing was charged. Check the new one.'));
     } finally { setBusy(''); }
   };
 
@@ -339,6 +339,7 @@ function HowYouPay({ billing, saves, ending, busy, setBusy, onReload }: Shared &
             </label>
           )}
           {error && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{error}</p>}
+          {error && !preview && <button type="button" className="btn mt-(--q-inline)" disabled={!!busy} onClick={() => void pick(want)} data-testid="billing-change-retry">{tx('Try again')}</button>}
         </div></div>
       )}
     </>
