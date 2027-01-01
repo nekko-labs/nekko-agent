@@ -15,7 +15,8 @@ struct AutomationsView: View {
 
     private var canShowOffice: Bool {
         guard let model else { return false }
-        return model.loaded && !model.loading && model.error == nil && model.isEmpty
+        // A computer from before these automations has to be updated first, which only the map says.
+        return model.loaded && !model.loading && model.error == nil && model.isEmpty && map?.computerIsOlder != true
     }
 
     var body: some View {

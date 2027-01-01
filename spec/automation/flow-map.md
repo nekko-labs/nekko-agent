@@ -88,7 +88,7 @@ Under 720 px (a phone's browser, a narrow pane) it is one column: people and com
 
 ## In the phone apps
 
-- It is the phone's Automations screen. Above the rows it says when automations are paused on the computer, and when the computer's Nekko Agent is too old to draft or change automations from a phone. With no automations and the welcome dismissed, **Show examples** brings the welcome back. **Fleet | Automations** switches between computers as headings and kinds as headings.
+- It is the phone's Automations screen. Above the rows it says when automations are paused on the computer, and when the computer's Nekko Agent is too old to draft or change automations from a phone (such a computer never gets the welcome, also with no automations). With no automations and the welcome dismissed, **Show examples** brings the welcome back. **Fleet | Automations** switches between computers as headings and kinds as headings.
 - The apps are a rail at the right edge. Sliding along it lights each app's automations with a tick; letting go or tapping makes it a tag.
 - An automation opens in place. What the computer hides from phones reads **Kept on the computer**.
 - **Undo | Keep** (or **Not now | Turn on**) stand above the message box. Keep reads the automation again first and refuses when it changed since the draft. A press is sent once, never repeated or kept for later.
