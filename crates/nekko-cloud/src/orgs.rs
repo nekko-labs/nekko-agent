@@ -1203,14 +1203,28 @@ impl Cloud {
 
     /// `owners`: also read the organization's members, to name who published each computer.
     async fn fleet_read(&self, org_id: &str, owners: bool) -> Result<Value, String> {
-        let token = self.token()?;
-        let soft = |key_id: u32, has_key: bool, rejected: usize, error: String| json!({ "orgId": org_id, "orgKeyId": key_id, "hasKey": has_key, "computers": [], "rejected": rejected, "error": error });
+        let soft = |key_id: u32, has_key: bool, rejected: usize, error: String, denied: bool| {
+            if denied {
+                let mut live = lock(&self.live);
+                let prefix = crate::fleet_link::target_key(org_id, "");
+                live.fleet_targets.retain(|k, _| !k.starts_with(&prefix));
+                live.fleet_opened.remove(org_id);
+            }
+            json!({ "orgId": org_id, "orgKeyId": key_id, "hasKey": has_key, "computers": [], "rejected": rejected, "error": error, "accessDenied": denied })
+        };
+        let token = match self.token() {
+            Ok(token) => token,
+            Err(err) => return Ok(soft(0, false, 0, err, true)),
+        };
         if let Err(err) = self.org_unlocked(&token).await {
-            return Ok(soft(0, false, 0, err));
+            let denied = err == LOCKED || self.keyring(self.key_id()).is_none();
+            return Ok(soft(0, false, 0, err, denied));
         }
         let failed = |err: HttpError| {
             let held = self.held_org_key(org_id).map_or(0, |(k, _)| k);
-            Ok(soft(held, held >= 1, 0, org_error(err)))
+            // The API deliberately answers not-found when this account isn't a member.
+            let denied = matches!(err.status, 401..=404);
+            Ok(soft(held, held >= 1, 0, org_error(err), denied))
         };
         let (org_key_id, mut rows) = match self.fleet_rows(&token, org_id).await {
             Ok(read) => read,
@@ -1221,7 +1235,7 @@ impl Cloud {
         }
         let ring = self.held_org_key(org_id).filter(|(k, _)| *k == org_key_id && org_key_id >= 1).map(|(_, r)| r);
         let Some(ring) = ring else {
-            return Ok(soft(org_key_id, false, rows.len(), NO_KEY.into()));
+            return Ok(soft(org_key_id, false, rows.len(), NO_KEY.into(), true));
         };
         // One look at what is open already: another read may replace it meanwhile.
         let before = lock(&self.live).fleet_opened.get(org_id).cloned().unwrap_or_default();
@@ -1551,6 +1565,56 @@ mod tests {
 
     fn ids(rows: &[Value], key: &str) -> Vec<String> {
         rows.iter().map(|r| r[key].as_str().unwrap().to_string()).collect()
+    }
+
+    #[tokio::test]
+    async fn fleet_read_marks_lost_membership_and_missing_current_key_but_not_an_outage() {
+        use std::sync::atomic::{AtomicU16, Ordering};
+        let status = Arc::new(AtomicU16::new(500));
+        let app = axum::Router::new().fallback({
+            let status = status.clone();
+            move |req: axum::extract::Request| {
+                let status = status.load(Ordering::Relaxed);
+                async move {
+                    let (status, body) = match (req.uri().path().ends_with("/fleet"), status) {
+                        (true, 200) => (200, json!({ "orgKeyId": 2, "computers": [] })),
+                        (true, 500) => (500, json!({ "error": "internal-error" })),
+                        _ => (404, json!({ "error": "not-found" })),
+                    };
+                    (axum::http::StatusCode::from_u16(status).unwrap(), axum::Json(body))
+                }
+            }
+        });
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let dir = tempfile::tempdir().unwrap();
+        let cloud = cloud(dir.path(), url);
+        let ring = Keyring::generate();
+        cloud.vault.set("token", "t").unwrap();
+        cloud.vault.set("keyring:1", &b64_encode(&ring.to_bytes())).unwrap();
+        cloud
+            .edit(|s| {
+                s.key_id = Some(1);
+                s.device_id = Some(DEV.into());
+            })
+            .unwrap();
+        lock(&cloud.live).remote = Some(json!({ "device": DEV, "currentKeyId": 1 }));
+        cloud.mark_proven("t", 1);
+        cloud.store_org_key(ORG, "Test org", 1, 1, &ring).unwrap();
+
+        let outage = cloud.fleet_list(ORG).await.unwrap();
+        assert_eq!(outage["accessDenied"], false);
+        assert_eq!(outage["hasKey"], true);
+        status.store(404, Ordering::Relaxed);
+        let removed = cloud.fleet_list(ORG).await.unwrap();
+        assert_eq!(removed["accessDenied"], true);
+        assert_eq!(removed["hasKey"], true, "a held key does not prove membership");
+        status.store(200, Ordering::Relaxed);
+        let rotated = cloud.fleet_list(ORG).await.unwrap();
+        assert_eq!(rotated["orgKeyId"], 2);
+        assert_eq!(rotated["accessDenied"], true);
+        assert_eq!(rotated["hasKey"], false);
     }
 
     #[tokio::test]

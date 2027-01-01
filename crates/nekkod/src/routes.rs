@@ -982,7 +982,15 @@ impl Table {
         );
         t.add(
             nekko_cloud::CHANNELS,
-            handler!(|ctx, channel, args| crate::profile_cloud::active(ctx).route(channel, &args).await),
+            handler!(|ctx, channel, args| {
+                let stores = ctx.profiles.active_stores().1;
+                let result = stores.cloud.route(channel, &args).await;
+                if channel == "fleet:list" && result.is_ok() {
+                    let _ = tokio::task::spawn_blocking(move || stores.computers.refresh_account_twins(&stores.cloud))
+                        .await;
+                }
+                result
+            }),
         );
         t.add(crate::ocr::CHANNELS, handler!(|ctx, channel, args| ctx.ocr.route(channel, &args).await));
         t.add(crate::voice::CHANNELS, handler!(|ctx, channel, args| ctx.voice.route(channel, &args).await));

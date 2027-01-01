@@ -15,7 +15,7 @@ export interface OrgFleets {
   orgs: OrgSummary[];
   /** Each organization's computers as last read, by organization id. */
   lists: Record<string, FleetComputerView[]>;
-  /** Why an organization's last read failed. Its computers from before stay. */
+  /** Why an organization's last read failed. Its computers stay only through transient failures. */
   errors: Record<string, string>;
   /** The organizations themselves could not be read. */
   listError: string;
@@ -33,10 +33,10 @@ export function withOrgs(s: OrgFleets, orgs: OrgSummary[]): OrgFleets {
   return { orgs, lists: only(s.lists), errors: only(s.errors), listError: '' };
 }
 
-/** One organization's answer. A failed one keeps its last computers and touches no other organization. */
+/** One organization's answer. A transient failure keeps its last computers; denial clears them. */
 export function withList(s: OrgFleets, orgId: string, got: Awaited<ReturnType<typeof loadFleet>>): OrgFleets {
   const { [orgId]: _, ...errors } = s.errors;
-  const computers = got.error && !got.fleet?.computers.length ? s.lists[orgId] : got.fleet?.computers;
+  const computers = got.fleet?.accessDenied ? [] : got.error && !got.fleet?.computers.length ? s.lists[orgId] : got.fleet?.computers;
   return { ...s, lists: computers ? { ...s.lists, [orgId]: computers } : s.lists, errors: got.error ? { ...errors, [orgId]: got.error } : errors };
 }
 
