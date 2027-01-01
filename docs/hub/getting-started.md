@@ -8,7 +8,7 @@ During desktop setup, **Dictation** lets you use an installed speech engine or d
 
 For a local model with a draft, pick the full model. The computer loads its configured draft with it. Draft helpers are not separate chat choices on paired phones.
 
-If your computer stops a local load for memory, open **Model Server** on the phone. You can unload a resident model, try a smaller context for this load, or **Review apps**. The estimate is not a guarantee. Check the name and memory use before confirming a quit request. Save prompts may need attention on the computer. No app is closed automatically.
+If your computer refuses or stops a local load for memory, open **Model Server** on the phone. You can unload a resident model, try a smaller context for this load, or **Review apps**. The estimate is not a guarantee. Check the name and memory use before confirming a quit request. Save prompts may need attention on the computer. No app is closed automatically.
 
 On iPhone and Android, the row under your message holds **Configurations**, the model, and how much of the context window is used. Tap **Configurations** to choose the computer and folder the chat runs in and what it may do without asking. Tap the model to change it: the effort slider and your account's usage limits stay at the bottom of the list. The two thin lines under the model's name are its effort and how close that account is to its limit (green, then amber, then red). The chip after **+** switches between Chat, Photo, Video and Voice. Swipe down on the message box to put it away; while a long message is scrolled, the swipe scrolls it first. Connection help appears above the composer when needed.
 

@@ -218,7 +218,7 @@ public enum Channels {
         filesList, filesSearch, filesRead, filesWrite, logsList, logsRead,
         // The Expert monitor and a chat's context gauge (Monitor.swift).
         MonitorChannels.systemStats, MonitorChannels.gpuStats, MonitorChannels.engineStatus, MonitorChannels.contextPreview,
-        MonitorChannels.modelUnload,
+        MonitorChannels.modelUnload, MonitorChannels.recover,
         // Privacy Shield's marks for the composer's draft (PrivacyMarks.swift, decision 0141).
         PrivacyChannels.preview,
         // The composer's suggested next message (#4027).
