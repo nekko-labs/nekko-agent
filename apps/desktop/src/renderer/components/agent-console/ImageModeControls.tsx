@@ -440,7 +440,7 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
         <label className="stage-row" data-clip-length={seconds}>
           <span>Length</span>
           <input type="range" className="stage-length" min={CLIP_SECONDS[0]} max={CLIP_SECONDS[CLIP_SECONDS.length - 1]} step={1} value={seconds} disabled={busy} aria-label="Clip length in seconds" aria-valuetext={`${seconds} seconds`}
-            onChange={(e) => void save({ videoFrames: Number(e.target.value) === 2 ? undefined : clipFrames(Number(e.target.value)) })} />
+            onChange={(e) => void save({ videoFrames: Number(e.target.value) === 2 ? null : clipFrames(Number(e.target.value)) })} />
           <span className="tabular-nums">{seconds} s</span>
         </label>
       )}

@@ -106,7 +106,11 @@ pub fn host_request_problem(value: &Value) -> Option<String> {
 
 fn request_problem_with(value: &Value, phone: bool) -> Option<String> {
     let Some(o) = value.as_object() else { return Some("image request".into()) };
-    for key in o.keys() {
+    for (key, v) in o {
+        // The computer's own windows make one picture with other settings than the chat's (`once`); a phone does not.
+        if key == "once" && !phone && v.is_boolean() {
+            continue;
+        }
         if !limits()["requestKeys"].as_array().is_some_and(|keys| keys.iter().any(|v| v.as_str() == Some(key))) {
             return Some(key.clone());
         }

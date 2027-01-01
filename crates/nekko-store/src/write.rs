@@ -1636,7 +1636,17 @@ impl SessionStore {
                     continue;
                 }
                 if OPTION_KEYS.contains(&k.as_str()) {
-                    s.insert(k.clone(), v.clone());
+                    let mut v = v.clone();
+                    // A phone does not know a clip's length, so one it leaves out is kept; null takes it away.
+                    if k == "imageParams"
+                        && let Some(new) = v.as_object_mut()
+                    {
+                        let kept = s.get(k).and_then(|p| p.get("videoFrames")).cloned();
+                        if let Some(frames) = new.shift_remove("videoFrames").or(kept).filter(|f| !f.is_null()) {
+                            new.insert("videoFrames".into(), frames);
+                        }
+                    }
+                    s.insert(k.clone(), v);
                 }
             }
             if mode_patch {

@@ -700,14 +700,14 @@ export interface ImageChatParams {
   /** -1 picks a fresh random seed per image; the one used is recorded on the reply. */
   seed: number;
   /** A Video chat's clip length in frames at 16 a second (`CLIP_SECONDS`); absent means 2 seconds. */
-  videoFrames?: number;
+  videoFrames?: number | null;
 }
 
 /** The clip lengths a Video chat offers, in seconds. Longer ones exist in the engine but take too long here. */
 export const CLIP_SECONDS = [1, 2, 3, 4, 5] as const;
 /** Wan packs four frames after the first, so a clip holds 4n + 1 frames at 16 a second. */
 export const clipFrames = (seconds: number): number => seconds * 16 + 1;
-export const clipSeconds = (frames: number | undefined): number => Math.max(1, Math.round(((frames ?? clipFrames(2)) - 1) / 16));
+export const clipSeconds = (frames: number | null | undefined): number => Math.max(1, Math.round(((frames ?? clipFrames(2)) - 1) / 16));
 
 export const DEFAULT_IMAGE_CHAT_PARAMS: ImageChatParams = { width: 1024, height: 1024, steps: 28, cfgScale: 4.5, seed: -1 };
 

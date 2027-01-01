@@ -1491,6 +1491,11 @@ impl Turns {
             let roots = self.live_roots(&entry.session_id, &entry.roots);
             let folders =
                 crate::media_tools::Folders { roots: &roots, open: self.bridge_open(&entry.session_id).await };
+            // With its messages: the photo just sent is in the last one, and `meta` has none.
+            let session = {
+                let (store, id) = (stores.sessions.clone(), entry.session_id.clone());
+                tokio::task::spawn_blocking(move || store.get(&id)).await.ok().flatten().unwrap_or(session)
+            };
             // A Video chat's own model and shape drive a clip the call left open.
             let input = crate::media_tools::chat_clip_input(&session, &server.ready_video_models().await, &input);
             let frame = match crate::media_tools::bridge_frame(&session, &input, &folders, &kept) {

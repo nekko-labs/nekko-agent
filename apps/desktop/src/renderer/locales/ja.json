@@ -3813,6 +3813,7 @@
   "Theme and text": "テーマと文字",
   "Themes": "テーマ",
   "Then make it repeat": "次に繰り返しにする",
+  "There are already 4 photos below the chat. Remove the one you want to replace, then try again.": "チャットの下にはすでに 4 枚の写真があります。置き換える写真を外してから、もう一度お試しください。",
   "There is no published build for this platform. Point Nekko Agent at a llama-server you built yourself.": "このプラットフォーム向けの公開ビルドはありません。自分でビルドした llama-server を Nekko Agent に指定してください。",
   "These are on disk and ready. Download the engine above to run them here.": "これらはディスクにあり、準備できています。ここで実行するには、上のエンジンをダウンロードしてください。",
   "These optional draft models can help this model reply faster. Try the model on its own first.": "この任意のドラフトモデルを使うと、返信が速くなることがあります。まずはモデル単体で試してください。",

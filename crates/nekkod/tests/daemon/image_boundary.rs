@@ -69,6 +69,16 @@ async fn image_boundary_host_api_refuses_invalid_requests_without_saving_or_load
     }, "images": [png, "data:image/jpeg;base64,/9j/4AAQ"], "size": { "width": 832, "height": 1216 } });
     let (_, desktop) = post(d.port, "chat:generateImage", json!([desktop]), Some(TOKEN)).await;
     assert_eq!(desktop["error"], "Choose an installed local image-generation model.", "{desktop}");
+    // A picture with its own settings for this once (Again, or a model that edits) passes it too.
+    for (once, error) in [
+        (json!(true), "Choose an installed local image-generation model."),
+        (json!("yes"), "Invalid image request: once"),
+    ] {
+        let mut opts = valid.clone();
+        opts["once"] = once;
+        let (_, body) = post(d.port, "chat:generateImage", json!([opts]), Some(TOKEN)).await;
+        assert_eq!(body["error"], error, "{opts}");
+    }
     let mut wrong_chat = valid.clone();
     wrong_chat["sessionId"] = json!("s_text");
     let (_, wrong_chat) = post(d.port, "chat:generateImage", json!([wrong_chat]), Some(TOKEN)).await;

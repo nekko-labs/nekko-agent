@@ -2268,7 +2268,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     // Saved before the turn, which saves the whole chat when it ends.
     if (folds) await window.nekko.setSessionOptions(sessionId, { configurationsOpen: false }).catch(() => null);
     try {
-      await window.nekko.generateImageTurn({ sessionId, prompt, params: { ...params, modelId: params.modelId as string }, ...(params !== kept ? { once: true } : {}), ...(images.length ? { images, size } : {}) });
+      // A clip's length stays with the chat: a picture has none.
+      const { videoFrames: _length, ...picture } = params;
+      await window.nekko.generateImageTurn({ sessionId, prompt, params: { ...picture, modelId: params.modelId as string }, ...(params !== kept ? { once: true } : {}), ...(images.length ? { images, size } : {}) });
     } finally {
       // `once` keeps these out of the chat. An older engine on a connected computer saves them, so they are put back.
       if (params !== kept) {
@@ -3944,6 +3946,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     ),
     [artifactBasePath, knownPaths, streaming, rowsReadOnly, preview, prByUrl, sessionId, onEditResend, onCopyToComposer, onSplit, cuts, onDelete, onRestart, openImageMenu, voiceMode, partRedo],
   );
+  /** Whether one more photo fits with the ones already attached: none of those is dropped to make room. */
+  const photoFits = (src: string): boolean => {
+    if (pendingImages.length < MAX_EDIT_PHOTOS || pendingImages.includes(src)) return true;
+    useStore.getState().pushToast('info', tx('There are already 4 photos below the chat. Remove the one you want to replace, then try again.'));
+    return false;
+  };
   /** Back to the stage: the picture moves from the reply (or the canvas) to the frame it is edited or animated in. */
   const pictureToStage = (src: string, flight: ReturnType<typeof captureFlight>) => {
     void readPhoto(src).then((photo) => {
@@ -3960,10 +3968,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const pictureHandlers = useRef<Pick<PictureActions, 'onEdit' | 'onAnimate' | 'onAgain' | 'onSave'>>(null!);
   pictureHandlers.current = {
     onEdit: (v, from) => {
+      if (!photoFits(v.src)) return;
       if (!configurationsOpen) setConfigurationsOpen(true);
       pictureToStage(v.src, captureFlight(from));
     },
     onAnimate: (v, from) => {
+      if (!photoFits(v.src)) return;
       // Copied first: the canvas goes with Photo mode.
       const flight = captureFlight(from);
       choosePanelMode(sessionId, 'video', session ?? undefined).then((s) => {

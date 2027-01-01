@@ -3813,6 +3813,7 @@
   "Theme and text": "Thème et texte",
   "Themes": "Thèmes",
   "Then make it repeat": "Puis faites-la se répéter",
+  "There are already 4 photos below the chat. Remove the one you want to replace, then try again.": "Il y a déjà 4 photos sous le chat. Retirez celle à remplacer, puis réessayez.",
   "There is no published build for this platform. Point Nekko Agent at a llama-server you built yourself.": "Aucun build n’est publié pour cette plateforme. Indiquez à Nekko Agent un llama-server que vous avez compilé vous-même.",
   "These are on disk and ready. Download the engine above to run them here.": "Ils sont sur le disque et prêts. Téléchargez le moteur ci-dessus pour les exécuter ici.",
   "These optional draft models can help this model reply faster. Try the model on its own first.": "Ces modèles d’ébauche facultatifs peuvent aider ce modèle à répondre plus vite. Essayez d’abord le modèle seul.",

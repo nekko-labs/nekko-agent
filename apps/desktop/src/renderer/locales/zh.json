@@ -3813,6 +3813,7 @@
   "Theme and text": "主题和文字",
   "Themes": "主题",
   "Then make it repeat": "然后让它重复",
+  "There are already 4 photos below the chat. Remove the one you want to replace, then try again.": "聊天下方已有 4 张照片。请移除要替换的那张，然后重试。",
   "There is no published build for this platform. Point Nekko Agent at a llama-server you built yourself.": "此平台没有已发布的版本。请让 Nekko Agent 指向你自己构建的 llama-server。",
   "These are on disk and ready. Download the engine above to run them here.": "这些模型已在磁盘上并就绪。下载上方的引擎即可在此运行。",
   "These optional draft models can help this model reply faster. Try the model on its own first.": "这些可选的草稿模型能帮助此模型更快回复。请先单独试用该模型。",

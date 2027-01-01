@@ -172,6 +172,15 @@ fn fusion_primary_survives_a_stale_turn_save_without_changing_permissions() {
     store.set_options(&id, &json!({"autoModel":true,"autoProviderSwitch":false})).unwrap();
     let primary = json!({"providerId":"my-account","modelId":"my-model"});
     store.set_options(&id, &json!({"fusionPrimary":primary})).unwrap();
+    // A clip's length stays when a phone, which does not know it, writes the shape; null takes it away.
+    let frames = |params: serde_json::Value| {
+        store.set_options(&id, &json!({ "imageParams": params })).unwrap().unwrap()["imageParams"]
+            .get("videoFrames")
+            .cloned()
+    };
+    assert_eq!(frames(json!({ "width": 1024, "videoFrames": 81 })), Some(json!(81)));
+    assert_eq!(frames(json!({ "width": 576 })), Some(json!(81)));
+    assert_eq!(frames(json!({ "width": 576, "videoFrames": null })), None);
     store.save_turn(&mut stale, None).unwrap();
     assert_eq!(stale["fusionPrimary"], primary);
     assert_eq!(stale["autoModel"], true);

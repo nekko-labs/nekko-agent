@@ -469,6 +469,10 @@ pub fn start_image_turn(session: &mut Value, opts: &Value, now: u64, seed: u64) 
         if params.get("seed").is_none() {
             image_params.shift_remove("seed");
         }
+        // A clip's length is the chat's, not a picture's: it is there when the chat goes back to Video.
+        if let Some(frames) = s.get("imageParams").and_then(|p| p.get("videoFrames")) {
+            image_params.insert("videoFrames".into(), frames.clone());
+        }
         s.insert("imageParams".into(), Value::Object(image_params));
         match params.get("modelId").filter(|v| !v.is_null()) {
             Some(id) => {

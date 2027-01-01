@@ -26,10 +26,10 @@ describe('saved configurations for Voice, Photo and Video', () => {
     expect(configPatch(none, { voiceParams: { voiceId: 'Samantha' } }).voiceParams?.voiceId).toBeUndefined();
     expect(configPatch(warm, {}).voiceParams).toMatchObject({ voiceId: 'kokoro:bf_emma', speed: 0.9 });
     const patch = configPatch(wide, { imageParams: { modelId: 'x', width: 1, height: 1, steps: 9, cfgScale: 2, seed: 3 } });
-    expect(patch.imageParams).toEqual({ modelId: 'wan', width: 1024, height: 576, steps: 9, cfgScale: 2, seed: 3 });
+    expect(patch.imageParams).toEqual({ modelId: 'wan', width: 1024, height: 576, steps: 9, cfgScale: 2, seed: 3, videoFrames: null });
     // A clip's length is saved with it, and one saved without a length does not keep the chat's.
     expect(configParamsOf('video', { imageParams: { modelId: 'm', videoFrames: clipFrames(5) } })).toMatchObject({ videoFrames: 81 });
-    expect(configPatch(wide, { imageParams: { ...DEFAULT_IMAGE_CHAT_PARAMS, videoFrames: 81 } }).imageParams).not.toHaveProperty('videoFrames');
+    expect(configPatch(wide, { imageParams: { ...DEFAULT_IMAGE_CHAT_PARAMS, videoFrames: 81 } }).imageParams?.videoFrames).toBeNull();
   });
 
   it('names the saved configuration a chat equals, and none once it moves away', () => {

@@ -37,7 +37,7 @@ export function configParamsOf(mode: MediaConfigMode, session: ParamHolder): Med
     return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined)) as Partial<VoiceChatParams>;
   }
   const all = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...session.imageParams } as Record<string, unknown>;
-  return Object.fromEntries(IMAGE_KEYS[mode].filter((k) => all[k] !== undefined).map((k) => [k, all[k]])) as Partial<ImageChatParams>;
+  return Object.fromEntries(IMAGE_KEYS[mode].filter((k) => all[k] != null).map((k) => [k, all[k]])) as Partial<ImageChatParams>;
 }
 
 /** The session patch that applies a configuration: video leaves how the chat samples as it is. */
@@ -50,7 +50,7 @@ export function configPatch(config: MediaConfiguration, session: ParamHolder): {
   }
   const own: ImageChatParams = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...session.imageParams };
   // A clip configuration with no length means the usual one, so the chat's own does not linger.
-  if (config.mode === 'video') delete own.videoFrames;
+  if (config.mode === 'video') own.videoFrames = null;
   return { imageParams: { ...own, ...(config.params as Partial<ImageChatParams>) } };
 }
 
