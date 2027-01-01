@@ -8,7 +8,7 @@
 //! - `PreToolUse` runs before a tool. Exit code 2, or stdout JSON
 //!   `{"decision":"block","reason":"..."}`, blocks the call; the reason goes
 //!   back to the model as the tool's error.
-//! - `PostToolUse` runs after a tool; what it prints is appended to the
+//! - `PostToolUse` runs after a tool; what it prints is shown alongside the
 //!   tool's output for the model.
 //! - `TurnEnd` runs when a reply ends; nothing waits on it.
 //!
@@ -380,7 +380,7 @@ pub async fn pre_tool_hooks(
     (None, notes)
 }
 
-/// `postToolHooks`: what they print is appended to the result for the model.
+/// `postToolHooks`: show what they print alongside the result for the model.
 pub async fn post_tool_hooks(rules: &[HookRule], call: &Value, result: Value, session_id: &str, cwd: &str) -> Value {
     let name = call.get("name").and_then(Value::as_str);
     let matched = matching_hooks(rules, "PostToolUse", name);
@@ -415,9 +415,27 @@ pub async fn post_tool_hooks(rules: &[HookRule], call: &Value, result: Value, se
     if untrusted {
         result["untrusted"] = Value::Bool(true);
     }
-    let output = format!("{}\n\n{}", result.get("output").map(js::display).unwrap_or_default(), notes.join("\n"));
-    result["output"] = json!(output);
+    append_tool_notes(call, &mut result, &notes);
     result
+}
+
+/// Split command output must stay parseable by the Code Mode bridge.
+pub fn append_tool_notes(call: &Value, result: &mut Value, notes: &[String]) {
+    if notes.is_empty() {
+        return;
+    }
+    let field = if call["name"] == "bash" && call["input"]["splitOutput"] == true && !js::truthy(result.get("isError"))
+    {
+        "hookNotes"
+    } else {
+        "output"
+    };
+    let notes = notes.join("\n");
+    result[field] = json!(match result.get(field) {
+        Some(existing) => format!("{}\n\n{notes}", js::display(existing)),
+        None if field == "output" => format!("\n\n{notes}"),
+        None => notes,
+    });
 }
 
 #[cfg(test)]

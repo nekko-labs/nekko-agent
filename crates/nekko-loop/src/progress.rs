@@ -28,15 +28,21 @@ pub fn loop_note(reason: &str) -> String {
     )
 }
 
+#[derive(PartialEq, Eq)]
+pub(crate) enum RecoveryKey {
+    Loop(String),
+    RepeatedFailure { tool: String, signature: String, syntax: bool },
+}
+
 /// An unrelated trip must not spend another operation's recovery opportunity.
 #[derive(Default)]
-pub(crate) struct Recovery(Vec<String>);
+pub(crate) struct Recovery(Vec<RecoveryKey>);
 impl Recovery {
-    pub(crate) fn allow(&mut self, reason: &str) -> bool {
-        if self.0.len() >= 3 || self.0.iter().any(|seen| seen == reason) {
+    pub(crate) fn allow(&mut self, key: RecoveryKey) -> bool {
+        if self.0.len() >= 3 || self.0.contains(&key) {
             return false;
         }
-        self.0.push(reason.to_owned());
+        self.0.push(key);
         true
     }
 }
@@ -53,8 +59,10 @@ fn replay_duplicate_plan_then_shell_error() {
             let call = serde_json::json!({"name":name,"input":{}});
             let result =
                 serde_json::json!({"isError":error,"output":if error {"Error: unexpected EOF"} else {"saved"}});
-            if let Some(reason) = d.push(&call, &result).or_else(|| d.failure_strategy().map(|s| s.0)) {
-                trips.push(budget.allow(&reason));
+            if let Some(key) =
+                d.push(&call, &result).map(RecoveryKey::Loop).or_else(|| d.failure_strategy().map(|s| s.0))
+            {
+                trips.push(budget.allow(key));
                 d.reset();
             }
         }
@@ -118,19 +126,19 @@ impl LoopDetector {
 
     /// Two adjacent failures are enough to ask for a different strategy. Use
     /// the latest result so a recovery later in the same batch isn't nudged.
-    pub(crate) fn failure_strategy(&self) -> Option<(String, String)> {
+    pub(crate) fn failure_strategy(&self) -> Option<(RecoveryKey, String, String)> {
         if !self.repeated_failure {
             return None;
         }
         let reason = format!("{} returned the same error on consecutive calls", self.streak_tool);
-        let text = self.last_failure.as_ref().map_or("", |(s, _)| s.as_str());
+        let (text, syntax) = self.last_failure.as_ref()?;
         let next = if text.contains("Buffer is not defined") {
             "QuickJS has no Node Buffer. Request raw text instead of base64."
         } else if text.contains("unexpected EOF") || text.contains("--jq") {
             "Avoid inline expressions. Fetch raw JSON and filter it in JavaScript."
         } else if text.contains("truncated") {
             "Read the saved result in sections instead of parsing a partial response."
-        } else if self.last_failure.as_ref().is_some_and(|(_, syntax)| *syntax) {
+        } else if *syntax {
             "Look up the exact tool signature with `search_tools`, then start with one minimal call in a plain JavaScript async body: no Markdown fences, TypeScript types or imports."
         } else {
             "Check the tool's documented inputs against the error, then test one smaller step or use a different enabled tool if it is allowed for the task."
@@ -138,7 +146,9 @@ impl LoopDetector {
         let prompt = format!(
             "Change strategy: {reason}. Do not retry the same approach with small argument edits. {next} If no permitted approach remains, stop calling tools and explain the blocker."
         );
-        Some((reason, prompt))
+        let key =
+            RecoveryKey::RepeatedFailure { tool: self.streak_tool.clone(), signature: text.clone(), syntax: *syntax };
+        Some((key, reason, prompt))
     }
 
     /// Forget the window, so a nudged model gets a clean slate.
@@ -243,7 +253,7 @@ mod tests {
             assert_eq!(d.push(&b, &failure), None);
             assert!(d.failure_strategy().is_none());
             assert_eq!(d.push(&a, &failure), None);
-            let (reason, prompt) = d.failure_strategy().unwrap();
+            let (_, reason, prompt) = d.failure_strategy().unwrap();
             assert!(reason.contains("bash returned the same error"));
             assert!(prompt.contains("one smaller step"));
             assert!(!prompt.contains("connection refused"));

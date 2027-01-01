@@ -5335,7 +5335,7 @@ impl TurnTools {
     /// so approvals, guardrails, hooks and the unattended policy see it as
     /// they would a direct call. Stop interrupts the script.
     async fn run_code(&self, code: &Arc<CodeMode>, id: &str, input: &Value) -> Value {
-        type Ask = (String, Value, std::sync::mpsc::Sender<(String, bool)>);
+        type Ask = (String, Value, std::sync::mpsc::Sender<(String, bool, String)>);
         let Some(source) = input.get("code").and_then(Value::as_str).map(str::to_string) else {
             return error(id, "run_code needs `code`: the body of an async function.");
         };
@@ -5343,16 +5343,22 @@ impl TurnTools {
         let (tx, mut rx) = mpsc::unbounded_channel::<Ask>();
         let cancel = self.shared.cancel.clone();
         let script = tokio::task::spawn_blocking(move || {
-            let ended = || ("The turn ended before this call ran.".to_string(), true);
-            let host: nekko_codemode::run::Call = Box::new(move |name, input| {
+            let ended = || ("The turn ended before this call ran.".to_string(), true, String::new());
+            let host = move |name: &str, input| {
                 let (back, answer) = std::sync::mpsc::channel();
                 if tx.send((name.to_string(), input, back)).is_err() {
                     return ended();
                 }
                 answer.recv().unwrap_or_else(|_| ended())
-            });
+            };
             let limits = nekko_codemode::Limits::default();
-            nekko_codemode::run::run(&source, &mode.wrapped, &limits, Box::new(move || cancel.is_cancelled()), host)
+            nekko_codemode::run::run_with_notes(
+                &source,
+                &mode.wrapped,
+                &limits,
+                Box::new(move || cancel.is_cancelled()),
+                host,
+            )
         });
         let mut n = 0;
         while let Some((name, input, back)) = rx.recv().await {
@@ -5368,7 +5374,11 @@ impl TurnTools {
                     "type": "tool_result", "toolCallId": nested["id"], "isError": out.get("isError"), "output": out.get("output"),
                 }),
             );
-            let _ = back.send((out.get("output").map(js::display).unwrap_or_default(), js::truthy(out.get("isError"))));
+            let _ = back.send((
+                out.get("output").map(js::display).unwrap_or_default(),
+                js::truthy(out.get("isError")),
+                str_at(&out, "hookNotes").unwrap_or_default().to_owned(),
+            ));
         }
         match script.await {
             Ok(outcome) => {
@@ -5387,7 +5397,7 @@ impl TurnTools {
 
     /// The hooks around a call, run here (hooks.ts `withToolHooks`).
     async fn run_with_hooks(&self, rules: &[nekko_tools::hooks::HookRule], call: &Value) -> Result<Value, String> {
-        use nekko_tools::hooks::{post_tool_hooks, pre_tool_hooks};
+        use nekko_tools::hooks::{append_tool_notes, post_tool_hooks, pre_tool_hooks};
         let id = str_at(call, "id").unwrap_or_default();
         let sid = &self.shared.session_id;
         let name = str_at(call, "name");
@@ -5427,19 +5437,7 @@ impl TurnTools {
         if post.get("untrusted") == Some(&Value::Bool(true)) {
             self.untrusted_hook(call);
         }
-        if !notes.is_empty() {
-            let output = format!(
-                "{}
-
-{}",
-                post.get("output").map(js::display).unwrap_or_default(),
-                notes.join(
-                    "
-"
-                )
-            );
-            post["output"] = json!(output);
-        }
+        append_tool_notes(call, &mut post, &notes);
         Ok(post)
     }
 

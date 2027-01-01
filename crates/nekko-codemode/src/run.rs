@@ -242,14 +242,37 @@ const PRELUDE: &str = r#"
 "#;
 
 /// Run `code` (the body of an async function) with `tools` bound to `specs`.
-pub fn run(code: &str, specs: &[Value], limits: &Limits, cancelled: Box<dyn Fn() -> bool>, call: Call) -> Outcome {
+pub fn run(code: &str, specs: &[Value], limits: &Limits, cancelled: Box<dyn Fn() -> bool>, mut call: Call) -> Outcome {
+    run_with_notes(code, specs, limits, cancelled, move |name, input| {
+        let (output, is_error) = call(name, input);
+        (output, is_error, String::new())
+    })
+}
+
+/// Host notes go to the model, not into the tool payload read by the script.
+pub fn run_with_notes(
+    code: &str,
+    specs: &[Value],
+    limits: &Limits,
+    cancelled: Box<dyn Fn() -> bool>,
+    mut call: impl FnMut(&str, Value) -> (String, bool, String) + 'static,
+) -> Outcome {
     let calls: Rc<RefCell<Vec<CallRecord>>> = Rc::default();
     // What the calls gave back, kept only as far as it could be shown.
     let seen: Rc<RefCell<String>> = Rc::default();
     let kept = seen.clone();
-    let mut call = call;
+    let notes: Rc<RefCell<String>> = Rc::default();
+    let kept_notes = notes.clone();
+    let max_output = limits.max_output;
     let call: Call = Box::new(move |name, input| {
-        let (output, is_error) = call(name, input);
+        let (output, is_error, note) = call(name, input);
+        if !note.is_empty() {
+            let mut notes = kept_notes.borrow_mut();
+            let remaining = max_output.saturating_add(1).saturating_sub(nekko_js::len16(&notes));
+            if remaining > 0 {
+                notes.push_str(&nekko_js::slice16(&format!("\n\n{note}"), remaining));
+            }
+        }
         let mut kept = kept.borrow_mut();
         if nekko_js::len16(&kept) <= UNRETURNED_MAX {
             let failed = if is_error { " failed" } else { "" };
@@ -259,7 +282,7 @@ pub fn run(code: &str, specs: &[Value], limits: &Limits, cancelled: Box<dyn Fn()
     });
     let result = execute(code, specs, limits, cancelled, call, calls.clone());
     let calls = calls.take();
-    let (output, is_error) = match result {
+    let (mut output, is_error) = match result {
         // A model that forgot `return` would otherwise repeat the same calls.
         Ok((value, logs)) if value == NO_RETURN && logs.is_empty() && !calls.is_empty() => {
             (format!("{NO_RETURN} What the tools gave back:{}", cap(&seen.borrow(), UNRETURNED_MAX)), false)
@@ -267,6 +290,7 @@ pub fn run(code: &str, specs: &[Value], limits: &Limits, cancelled: Box<dyn Fn()
         Ok((value, logs)) => (join(value, &logs), false),
         Err((message, logs)) => (join(message, &logs), true),
     };
+    output.push_str(&notes.borrow());
     Outcome { output: cap(&output, limits.max_output), is_error, calls }
 }
 

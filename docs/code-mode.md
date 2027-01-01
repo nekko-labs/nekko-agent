@@ -78,6 +78,7 @@ Code mode adds no new permissions:
 
 - The script runs in an embedded QuickJS engine with no direct network, filesystem, modules, or environment access. Scripts can use `setTimeout` and `clearTimeout` within the run's time limit. The only way out is a tool your chat already has.
 - Every call a script makes goes through the same checks as a direct call: the chat's tool switches, guardrails, hooks and approvals. In **Ask** mode you approve each call the script makes, one by one.
+- Successful `tools.exec` calls give the script separate stdout and stderr. Any hook notes are shown to the model alongside the script output, not mixed into the command streams.
 - A script stops after 5 minutes (time spent in tool calls counts), when you press **Stop**, if it uses more than 64 MB of memory, or after 100 tool calls. Output over 40,000 characters is cut.
 
 ## How much it saves
@@ -103,7 +104,7 @@ The figures are estimates at about 4 characters a token, the same rule the Conte
 
 - You want to watch each tool call appear in the transcript as it happens. In code mode a script's calls show up as approvals and in the script's output, not as separate rows.
 - The chat has only a handful of small tools, and replies make one or two calls.
-- The model keeps writing TypeScript annotations. Scripts must be JavaScript. After the same syntax error twice in a row, even at different lines, Nekko asks the model to look up the tool and start with one minimal JavaScript call. If the model keeps repeating the failure, it wraps up without tools. You can turn off Code mode and try again with the tool list.
+- The model keeps writing TypeScript annotations. Scripts must be JavaScript. After the same syntax error twice in a row, even at different lines, Nekko asks the model to look up the tool and start with one minimal JavaScript call. Different errors can each get one recovery prompt, with at most three recovery prompts per turn. If the model keeps repeating a failure after its prompt, it wraps up without tools. You can turn off Code mode and try again with the tool list.
 
 ## Coming next
 

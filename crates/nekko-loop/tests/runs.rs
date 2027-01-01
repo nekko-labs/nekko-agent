@@ -296,6 +296,32 @@ async fn recurring_code_mode_syntax_failure_changes_strategy_then_wraps_up() {
 }
 
 #[tokio::test]
+async fn distinct_script_failures_get_separate_recoveries() {
+    let mut responses: Vec<_> = (0..6).map(|i| json!([code_call(i)])).collect();
+    responses.push(json!([{ "text": "Blocked by the recurring shell error." }]));
+    let mut results = json!({});
+    for (i, output) in ["Error: Buffer is not defined", "Error: unexpected EOF", "Error: unexpected EOF"]
+        .into_iter()
+        .flat_map(|output| [output; 2])
+        .enumerate()
+    {
+        results[format!("c{i}")] = json!({ "isError": true, "output": output });
+    }
+    let (requests, _, events) = strategy_run(responses, results).await;
+    assert_eq!(requests.len(), 7);
+    for (index, hint) in [(2, "QuickJS has no Node Buffer"), (4, "Avoid inline expressions")] {
+        assert_eq!(requests[index]["tools"], json!(["run_code", "search_tools"]));
+        let last = requests[index]["messages"].as_array().unwrap().last().unwrap();
+        let content = last["content"].as_str().unwrap();
+        assert!(content.starts_with("Change strategy: run_code returned the same error"), "{content}");
+        assert!(content.contains(hint), "{content}");
+    }
+    assert_eq!(requests[6]["tools"], json!([]));
+    assert_eq!(events.last().unwrap()["stop"], "loop");
+    assert_eq!(events.last().unwrap()["steps"], 6);
+}
+
+#[tokio::test]
 async fn recovery_or_new_diagnostic_in_the_same_batch_needs_no_strategy_prompt() {
     for final_result in [json!({ "output": "done" }), syntax_error(2, "unexpected token")] {
         let results = json!({ "c0": syntax_error(0, "expecting '='"), "c1": syntax_error(1, "expecting '='"), "c2": final_result });

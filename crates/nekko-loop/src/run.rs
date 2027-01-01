@@ -1039,7 +1039,7 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
             let trip = tripped
                 .map(|reason| {
                     let prompt = loop_nudge(&reason);
-                    (reason, prompt)
+                    (crate::progress::RecoveryKey::Loop(reason.clone()), reason, prompt)
                 })
                 .or_else(|| {
                     if turn.calls.is_empty() || self.opts.cancel.is_cancelled() {
@@ -1047,8 +1047,8 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                     }
                     loops.failure_strategy()
                 });
-            if let Some((reason, prompt)) = trip {
-                if !recovery.allow(&reason) {
+            if let Some((key, reason, prompt)) = trip {
+                if !recovery.allow(key) {
                     break reason;
                 }
                 loops.reset();

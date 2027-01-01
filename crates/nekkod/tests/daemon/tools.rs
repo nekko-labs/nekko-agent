@@ -1129,6 +1129,46 @@ async fn a_daemon_turn_runs_its_tool_hooks_itself() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn code_mode_exec_keeps_hook_notes_out_of_command_streams() {
+    let session = json!({
+        "id": "s_exec_hook", "title": "Named", "mode": "yolo", "toolApproach": "code", "workspaceId": "w1",
+        "messages": [], "createdAt": 1, "updatedAt": 1
+    });
+    let rig = turn_rig("exec-hook", session);
+    let rules = json!([
+        { "id": "h1", "event": "PostToolUse", "name": "note", "matcher": "bash", "command": "echo checked command" },
+    ]);
+    let (status, _) = post(rig.d.port, "settings:update", json!([{ "hooks": rules }]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let script = "const {stdout, stderr, exitCode} = await tools.exec({program:'echo', args:['structured-ok']}); return {stdout:stdout.trim(), stderr, exitCode};";
+    let model =
+        scripted_model(vec![call_tool("c_exec", "run_code", json!({ "code": script })), say_text("done")]).await;
+    let mut spec = turn_spec(&rig, &model, "turn_exec_hook", "s_exec_hook", json!({}));
+    spec["facts"]["hookRules"] = json!([]);
+    let (status, _) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let (_, end) = turn_record(&rig, "turn_exec_hook", "s_exec_hook").await;
+    assert_eq!(end["stop"], "complete", "{end}");
+    let saved = saved_session(&rig, "s_exec_hook");
+    let result = saved["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|m| {
+            let r = &m["toolResult"];
+            (r["toolCallId"] == "c_exec").then_some(r)
+        })
+        .unwrap();
+    assert_ne!(result["isError"], true, "{result}");
+    let (streams, note) = result["output"].as_str().unwrap().split_once("\n\n").unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(streams).unwrap(),
+        json!({ "stdout": "structured-ok", "stderr": "", "exitCode": 0 })
+    );
+    assert_eq!(note, "[hook note]: checked command");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn classifies_commands_and_lists_tools_without_the_host() {
     let data = std::env::temp_dir().join(format!("nekkod-tooling-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data);
