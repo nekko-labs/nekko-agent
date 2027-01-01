@@ -42,6 +42,14 @@ it.each([['left alone', false], ['ticked', true]])('asks before a failed local m
       await act(async () => { expect(await commitRef.current?.()).toBe(false); });
       vi.mocked(window.nekko.getClaudeCodeStatus).mockResolvedValueOnce({ installed: true, loggedIn: true, email: 'other@example.com' } as never);
       await act(async () => { expect(await commitRef.current?.()).toBe(false); });
+      const consent = useModelsSetup.getState().startOnCloud;
+      vi.mocked(window.nekko.getClaudeCodeStatus).mockImplementationOnce(async () => {
+        useModelsSetup.getState().setStartOn('local');
+        return { installed: true, loggedIn: true, email: 'a@example.com' } as never;
+      });
+      await act(async () => { expect(await commitRef.current?.()).toBe(false); });
+      expect(updateSettings).not.toHaveBeenCalled();
+      await act(async () => useModelsSetup.getState().setStartOn('cloud', consent));
       // Someone else signed in under the same provider: the yes does not carry over.
       const [mine] = useStore.getState().providers.splice(0, 1, { id: 'c1', kind: 'claude-code', account: { signedIn: true, email: 'b@example.com', orgId: 'o2' } } as never);
       await act(async () => { expect(await commitRef.current?.()).toBe(false); });

@@ -363,6 +363,11 @@ async function startSetup(c: Chosen, engineReady: boolean, installId: string | u
       if (!existing) await window.nekko.saveProvider(v.config);
       const probe = await window.nekko.testProvider(existing?.id ?? v.config.id);
       if (!probe.ok) throw new Error(probe.message || 'Connection failed.');
+      if (!existing) {
+        const listed = await window.nekko.listProviders();
+        if (!listed.some((p) => p.id === v.config.id)) throw new Error('The server was not saved.');
+        useStore.setState({ providers: listed });
+      }
       connected(v.id);
     } catch (e) { fail(`server:${v.id}`, (e as Error).message); }
   }
@@ -401,7 +406,7 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
     setVerified([]);
     s.markStarted();
     void startSetup(c, !!data.status.install.binPath, data.status.install.recommended?.id, data.models, providers,
-      (key, reason) => { if (live) s.fail(key, reason); },
+      (key, reason) => { if (live || key.startsWith('dl:')) s.fail(key, reason); },
       (id) => { if (live) setVerified((ids) => [...ids, id]); }).then(() => data.refresh());
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -459,6 +464,8 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
           return false;
         }
       }
+      const latest = useModelsSetup.getState();
+      if (startOn === 'cloud' && (latest.startOn !== 'cloud' || latest.startOnCloud !== s.startOnCloud)) return false;
       // Never move someone to the cloud because their own model failed: that takes their say.
       if (c && onlyCloudLeft(c, failed, startOn)) {
         // Not saved, chats would still go to the cloud: the error stays on Ready, where Next tries again.
