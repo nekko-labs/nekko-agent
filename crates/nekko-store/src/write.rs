@@ -550,7 +550,10 @@ impl SessionStore {
             self.write_text(&id, &text?)?;
         } else {
             // Incognito was turned off: the transcript held for it is the chat's now.
-            if let Some(held) = self.release_incognito(&id) {
+            if let Some((held, receipts)) = self.release_incognito(&id) {
+                if let Some(ids) = receipts {
+                    s.insert("clientMessageIds".into(), ids);
+                }
                 s.insert("messages".into(), held);
             }
             self.write_text(&id, &chat_text(&self.dir, s, None)?)?;

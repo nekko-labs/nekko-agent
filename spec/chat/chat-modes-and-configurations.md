@@ -319,3 +319,5 @@ For paired stage edits the newest page from the owning computer advertises field
 Paired computers may submit validated imageFields and imageShape patches through the existing change gate; phone permissions are unchanged. Animate marks its frame private before the first draft write, even when switching modes is delayed or refused. Local settings-only reads use store metadata. Live paired transport remains unverified.
 
 Older paired computers without field patches disable Video Length, and full settings omit videoFrames. Switching a paired chat to Photo leaves the owner’s model unchanged. Photo admission uses the current Incognito setting under the chat lock, with private receipts held in memory. Live pairing remains unverified.
+
+Saved Video configurations use field patches on current paired computers, resetting an omitted length to the default. Older paired computers receive settings without videoFrames. Leaving Incognito retains receipts with kept messages. The preflight uses metadata before locked admission. Live mixed-version pairing remains unverified.

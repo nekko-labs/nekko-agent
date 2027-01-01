@@ -139,7 +139,9 @@ impl ImageTurns {
             return Err("This chat is already generating an image.".into());
         };
         let (st, id) = (store.clone(), session_id.clone());
-        let session = tokio::task::spawn_blocking(move || st.get(&id)).await.map_err(|e| e.to_string())?;
+        let session = tokio::task::spawn_blocking(move || st.meta(&id).map(|meta| Value::Object(meta.fields)))
+            .await
+            .map_err(|e| e.to_string())?;
         let Some(session) = session else {
             return Err("That chat no longer exists.".into());
         };
@@ -302,4 +304,8 @@ fn incognito_photo_retry_reads_held_receipt_without_persisting_it() {
     let reopened = nekko_store::SessionStore::new(root.path()).get("s_img").unwrap();
     assert!(reopened.get("clientMessageIds").is_none());
     assert_eq!(reopened["messages"], json!([]));
+    store.set_options("s_img", &json!({"incognito":false})).unwrap();
+    let after = nekko_store::SessionStore::new(root.path());
+    assert!(admit_saved(&after, "s_img", &opts).unwrap().1.is_none());
+    assert_eq!(after.get("s_img").unwrap()["messages"].as_array().unwrap().len(), 1);
 }

@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_VOICE_CHAT_PARAMS, type Session, type VoiceChatParams, type VoiceTask } from '@nekko-agent/shared';
-import { saveStageFields } from './photoStage.js';
+import { pairedPreset, saveStageFields } from './photoStage.js';
 import { chatModeOf, chatModesFor, ChatModePicker } from './ChatModePicker.js';
 import { ConfigurationsChip, configurationsOpenOf, panelModeOf } from './ConfigurationsPanel.js';
 import { isRecording, localeLanguage, mediaPathsOf, voiceLanguageOf, voicesForLanguage, RUNNABLE_VOICE_TASKS, suggestVoiceTask, VoiceConfigurations, VoiceTaskSettings, voiceParamsOf } from './VoiceConfigurations.js';
@@ -82,7 +82,17 @@ describe('the Configurations panel', () => {
     await expect(saveStageFields('@older:s', { videoFrames: null })).rejects.toThrow('Update the paired computer');
     await choosePanelMode('@older:s', 'image', { chatType: 'video' } as Session);
     expect(calls.at(-1)).toEqual({ chatType: 'image', configurationsOpen: false });
+    const preset = { id: 'v', name: 'Wide', mode: 'video' as const, params: { modelId: 'wan', width: 1024, height: 576 } };
+    await pairedPreset('@older:s', preset);
+    expect(calls.at(-1)).toEqual({ imageParams: preset.params });
+    await pairedPreset('@older:s', { ...preset, params: { ...preset.params, videoFrames: 81 } });
+    expect(calls.at(-1)).toEqual({ imageParams: preset.params });
     modernOwner = true;
+    await pairedPreset('@newer:s', preset);
+    expect(calls.at(-1)).toEqual({ imageFields: { ...preset.params, videoFrames: null } });
+    await pairedPreset('@newer:s', { ...preset, params: { ...preset.params, videoFrames: 81 } });
+    expect(calls.at(-1)).toEqual({ imageFields: { ...preset.params, videoFrames: 81 } });
+
     await saveStageFields('@newer:s', { width: 768, height: 512 });
     expect(calls.at(-1)).toEqual({ imageFields: { width: 768, height: 512 } });
     await Promise.all([

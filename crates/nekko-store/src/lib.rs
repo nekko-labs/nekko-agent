@@ -519,10 +519,11 @@ impl SessionStore {
         held.lock().unwrap_or_else(|e| e.into_inner()).get("messages").cloned()
     }
 
-    /// Stop holding chat `id`'s transcript, returning it.
-    pub(crate) fn release_incognito(&self, id: &str) -> Option<Value> {
+    /// Release the held transcript and its admission receipts together.
+    pub(crate) fn release_incognito(&self, id: &str) -> Option<(Value, Option<Value>)> {
         let held = self.incognito.lock().unwrap_or_else(|e| e.into_inner()).remove(id)?;
-        held.lock().unwrap_or_else(|e| e.into_inner()).get("messages").cloned()
+        let held = held.lock().unwrap_or_else(|e| e.into_inner());
+        Some((held.get("messages")?.clone(), held.get("clientMessageIds").cloned()))
     }
 
     /// A chat read from its file, with the transcript held for it in place of the file's.

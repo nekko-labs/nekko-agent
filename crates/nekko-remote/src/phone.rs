@@ -3539,7 +3539,10 @@ mod tests {
                 invalid["videoFrames"] = length;
                 assert!(ask(&computer, channel, json!(["s1",{"imageParams":invalid}])).is_err());
             }
+            ask(&computer, channel, json!(["s1",{"imageParams":{"modelId":"wan","width":1024,"height":576}}])).unwrap();
             for patch in [
+                json!({"imageFields":{"modelId":"wan","width":1024,"height":576,"videoFrames":null}}),
+                json!({"imageFields":{"modelId":"wan","width":1024,"height":576,"videoFrames":81}}),
                 json!({"imageShape":{"width":1024,"height":576}}),
                 json!({"imageFields":{"videoFrames":81,"cfgScale":4.5}}),
                 json!({"imageFields":{"modelId":null,"videoFrames":null}}),

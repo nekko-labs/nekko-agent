@@ -1,5 +1,5 @@
 import { computerIdOf, DEFAULT_IMAGE_CHAT_PARAMS } from '@nekko-agent/shared';
-import type { ChatMessage, GeneratedImageMeta, ImageChatParams, ImageCompanionStatus, LocalModel } from '@nekko-agent/shared';
+import type { MediaConfiguration, ChatMessage, GeneratedImageMeta, ImageChatParams, ImageCompanionStatus, LocalModel } from '@nekko-agent/shared';
 import { EASE_OUT } from '../../easing.js';
 import { reducedMotionQuery } from '../../motion.js';
 import { missingPicture } from './PictureNotHere.js';
@@ -221,4 +221,16 @@ export async function saveStageFields(id: string, patch: Partial<ImageChatParams
     delete imageParams.videoFrames;
   }
   return window.nekko.setSessionOptions(id, { imageParams });
+}
+
+/** Apply a preset without carrying the viewer's sampling defaults to a paired host. */
+export async function pairedPreset(id: string, config: MediaConfiguration) {
+  const owner = await stageOwner(id);
+  if (!owner) throw new Error('Expected a paired chat.');
+  const fields: Partial<ImageChatParams> = { ...(config.params as Partial<ImageChatParams>) };
+  if (config.mode === 'video') fields.videoFrames ??= null;
+  if (owner.photoFieldsSupported) return window.nekko.setSessionOptions(id, { imageFields: fields });
+  const imageParams = { ...owner.imageParams, ...fields };
+  delete imageParams.videoFrames;
+  return window.nekko.setSessionOptions(id, { imageParams: imageParams as ImageChatParams });
 }
