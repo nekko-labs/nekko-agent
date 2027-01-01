@@ -249,7 +249,7 @@ final class BeyondTests: XCTestCase {
         XCTAssertTrue(ChatSearch.matches(s.summaries, "nothing like it").isEmpty)
     }
 
-    func testAutomationsListAndRunNowOnly() async throws {
+    func testAutomationsListOnlyReads() async throws {
         let (s, c) = try await makeStore()
         let a = AutomationsModel(store: s)
         await a.load()
@@ -259,20 +259,8 @@ final class BeyondTests: XCTestCase {
         XCTAssertEqual(a.tasks[0].lastResult, "All 40 passed.")
         XCTAssertEqual(a.workflows.map(\.name), ["Review PRs"])
         XCTAssertTrue(a.paused)
-        try await a.run(task: "t1")
-        try await a.run(workflow: "w1")
-        XCTAssertEqual(c.callsTo(Channels.taskRunNow), [[.string("t1")]])
-        XCTAssertEqual(c.callsTo(Channels.workflowRun), [[.string("w1")]])
-        XCTAssertEqual(a.started, ["t1", "w1"])
-        // Only reads and Run now: nothing that makes or changes an automation.
-        XCTAssertFalse(c.calls.contains { ["task:create", "task:update", "task:delete", "workflow:update", "workflow:delete"].contains($0.0) })
-        c.status(RelayStatus(.offline))
-        await settle()
-        do {
-            try await a.run(task: "t1")
-            XCTFail("Run now is never sent later")
-        } catch {}
-        XCTAssertEqual(c.callsTo(Channels.taskRunNow).count, 1)
+        // Only reads: nothing that makes, changes or runs an automation.
+        XCTAssertFalse(c.calls.contains { ["task:create", "task:update", "task:delete", "task:runNow", "workflow:update", "workflow:delete", "workflow:run"].contains($0.0) })
     }
 
     func testPullRequestsAreReadAndGitGoesThroughTheAgent() async throws {

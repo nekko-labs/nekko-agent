@@ -11,9 +11,8 @@ area: automation
 
 **User intent (Philip, 2027-01-01).** On Automations: "we need to have some visual separate for automations, and groupings for items. cards can be used, but should avoid overuse and cards in cards in cards."
 
-**Status: `[implemented 2026-12-31 behind the switch, desktop and Local Web UI; unit tests and a hidden capture with made-up data; used with a real model, and with a copy of one Mac's own automations (#6179); not yet with linked computers]`.** **Android:** `[implemented 2026-12-31 behind the same switch; unit and emulator tests with a made-up computer]`. **iPhone and iPad:** `[implemented 2026-12-31 behind the same switch; unit tests, and iPhone and iPad simulator tests with a made-up computer]`.
+**Status: `[implemented 2026-12-31, for everyone since 2027-01-01, desktop and Local Web UI; unit tests and a hidden capture with made-up data; used with a real model, and with a copy of one Mac's own automations (#6179); not yet with linked computers]`.** **Android:** `[implemented 2026-12-31; unit and emulator tests with a made-up computer]`. **iPhone and iPad:** `[implemented 2026-12-31; unit tests, and iPhone and iPad simulator tests with a made-up computer]`.
 
-- The switch: Settings > Developer > Experimental > **New automations**. Off, Fleet and Automations are as they were.
 - Work: #5815 (opening one shows its flow), #5811 (the flow can be changed), #5812 (a chat beside it), part of #5799.
 - Design: [desktop](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/fleet-automations-canvas-design-v3.html), [phone](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/fleet-automations-phone-design.html).
 
@@ -73,12 +72,15 @@ The map does not need Kitt to be finished, and Kitt does not need to know how th
 
 ## Allocation on the same map
 
-With the switch on, Fleet's **Allocation** tab is drawn the same way: **sizes of task** (Quick, Everyday, Heavy), the **computers** large enough for each, and the **model** each uses, once however many computers use it.
+Fleet's **Allocation** tab is drawn the same way: **sizes of task** (Quick, Everyday, Heavy), the **computers** large enough for each, and the **model** each uses, once however many computers use it.
 
 - A thicker line goes to who is next in line now, by the same rules that send the work (`leaders` in `fleetRouting.ts`). Each size says it in words too: next to a computer, waits for one to be free, or no computer takes it. Next in line needs the computer to be free with its chosen model loaded.
 - Beside the map: **Who goes first** (Balanced, Favor dedicated, Favor personal). Tapping a computer puts its **Model**, **Largest task** and **Takes work** there instead. Tapping a size or a model lights what belongs to it.
 - In one column it is a list: the sizes in words, each computer opening in place, then who goes first.
 - It is the same stage (`MapStage`) and panel (`MapDetails`) as the flow map, for any later map as well.
+- **One Allocation for every window and phone** (#6197). The choices are kept by the computer running Fleet, in its profile's settings (`fleetAllocation`), not by one window. A change in one shows in the others. What an app kept before moves there once. Until the app has opened once with Fleet on and done that, phones are shown no Allocation, so none of it is lost. What an app kept only ever starts the setting; a late copy changes nothing. Every change names the profile it was made in, and is refused when another one is active on the computer by then. A phone's change is refused while Fleet is off there.
+- **On the phones** it is the first filter on **Fleet**, there only while the connected computer has Fleet on. It takes the place of the rows: where the next task of each size goes, in words, then each computer, opening in place to its **Model**, **Largest task** and **Takes work**, then **Who goes first**. The message box is not shown there. It is read every 15 seconds while it is looked at.
+- The computer works out where the next task goes; a phone only shows it (`fleet:allocation`). A change (`fleet:setAllocation`) holds only what was changed, shows at once and is sent once, never later. When the computer does not take it, the phone says why and shows what is saved. It needs the phone's Change switch, is in the activity log, and asks for no proof: it moves work between a person's own computers and gives nothing new to anyone. A phone is told computers' names and models, and no address, key or chat.
 
 ## Narrow
 
@@ -86,7 +88,7 @@ Under 720 px (a phone's browser, a narrow pane) it is one column: people and com
 
 ## In the phone apps
 
-- It takes the place of the phone's Automations screen while the connected computer has **New automations** on, and is not there otherwise. **Fleet | Automations** switches between computers as headings and kinds as headings.
+- It is the phone's Automations screen. Above the rows it says when automations are paused on the computer, and when the computer's Nekko Agent is too old to draft or change automations from a phone. With no automations and the welcome dismissed, **Show examples** brings the welcome back. **Fleet | Automations** switches between computers as headings and kinds as headings.
 - The apps are a rail at the right edge. Sliding along it lights each app's automations with a tick; letting go or tapping makes it a tag.
 - An automation opens in place. What the computer hides from phones reads **Kept on the computer**.
 - **Undo | Keep** (or **Not now | Turn on**) stand above the message box. Keep reads the automation again first and refuses when it changed since the draft. A press is sent once, never repeated or kept for later.
@@ -130,7 +132,7 @@ Revisiting Automations while a computer is still answering should not queue anot
 - [x] Steps run left to right by default, and can be turned.
 - [ ] Checked with several real computers and a real organization.
 - [ ] Kitt reads and drives the map through the join.
-- [ ] The phone apps have it ([gaps](../phone/ios-and-android-stay-in-step.md)).
+- [x] The phone apps have it, with Allocation ([gaps](../phone/ios-and-android-stay-in-step.md)). Not yet run between a real phone and a real computer.
 
 ## Not in it yet
 

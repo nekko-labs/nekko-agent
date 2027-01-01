@@ -185,12 +185,12 @@ class AutomationOfficeDeviceTest {
         awaitText("Welcome to Automations")
     }
 
-    @Test fun populatedAndErrorKeepTheOriginalList() {
+    @Test fun populatedAndErrorShowTheMap() {
         result = "populated"
         open()
         enterAutomations()
         awaitText("Nightly tests")
-        compose.onNodeWithTag("automations.run").assertExists()
+        compose.onNodeWithTag("map.body").assertExists()
         compose.onNodeWithTag("automations.office").assertDoesNotExist()
         result = "error"
         compose.onNodeWithContentDescription("Refresh").performClick()

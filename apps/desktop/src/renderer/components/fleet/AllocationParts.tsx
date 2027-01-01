@@ -4,8 +4,8 @@ import { tx } from '../../texts.js';
 import { tiers, type Tier } from '../../views/fleetRouting.js';
 import { Routing } from '../FleetSetup.js';
 import { QuietTabs, Row } from '../primitives/Quiet.js';
-import { TakesWork } from './FleetPanel.js';
-import type { FleetRow } from './fleetRows.js';
+import { nameOf, type FleetRow } from './fleetRows.js';
+import { HoursEditor, partFor, WhenPicker, whenOf } from './WhenPicker.js';
 
 /** Which computers Fleet turns to first. */
 export function RoutingPart() {
@@ -16,6 +16,18 @@ export function RoutingPart() {
       <span style={{ color: 'var(--warning-text)' }}>Favoring one group can queue work on it while the others sit idle.</span>
       <button type="button" className="font-medium text-accent hover:underline" onClick={() => setPreference('Balanced')}>Use Balanced</button>
     </p>}
+  </>;
+}
+
+/** When a computer takes work, saved as it is chosen. */
+function TakesWork({ row }: { row: FleetRow }) {
+  const setHost = useFleet((f) => f.setHost);
+  const h = row.host, name = nameOf(row);
+  if (!h?.model) return <div className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">{tx('Choose a model for it first.')}</div>;
+  const when = whenOf({ takes: !h.paused, dedicated: h.dedicated, hours: h.hours });
+  return <>
+    <WhenPicker name={name} value={when} onChange={(w) => { const p = partFor(w, h.hours); setHost(row.id, w === 'off' ? { paused: true } : { paused: false, dedicated: p.dedicated, hours: p.hours }); }} />
+    {when === 'hours' && <HoursEditor name={name} value={h.hours!} onChange={(hours) => setHost(row.id, { hours })} />}
   </>;
 }
 
