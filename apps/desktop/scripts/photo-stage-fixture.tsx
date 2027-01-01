@@ -17,7 +17,7 @@ const draw = (look: keyof typeof LOOKS, width = 1024, height = 576) => {
   return c.toDataURL('image/jpeg', 0.9);
 };
 const pictures = [draw('day'), draw('dusk'), draw('snow')];
-const generated = (n: number) => ({ modelId: n ? 'klein' : 'qwen', width: 1024, height: 576, steps: 20, cfgScale: 4, seed: 41 + n, ms: 18000 });
+const generated = (n: number) => scene.oldClip ? { modelId: 'wan', width: 480, height: 832, video: { frames: 33, fps: 16 }, steps: 20, cfgScale: 5, seed: 41, ms: 18000 } : ({ modelId: n ? 'klein' : 'qwen', width: 1024, height: 576, steps: 20, cfgScale: 4, seed: 41 + n, ms: 18000 });
 const asks = ['A quiet valley at midday, soft light', 'Make it dusk, with a low orange sun', 'Now cover it in snow'];
 const messages = pictures.slice(0, scene.pictures).flatMap((src, i) => [
   { id: `u${i}`, role: 'user', content: asks[i], createdAt: now - 9e5 + i * 6e4, ...(i ? { images: scene.missing ? ['nekko-blob:pending', pictures[i - 1]] : [pictures[i - 1]] } : {}) },

@@ -2279,7 +2279,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         images = images.slice(0, 1);
       }
       // Again is made at the size the picture was, whatever the chat's shape is now.
-      if (images.length) size = again?.meta && (!again.meta.video || again.meta.video.requested) ? againSize(again.meta) : editSize(await photoSize(images[0]), params);
+      if (images.length) size = again?.meta ? againSize(again.meta) : editSize(await photoSize(images[0]), params);
     } catch {
       useStore.getState().pushToast('error', tx('Could not check image setup. Try again or open Model Server.'));
       return false;

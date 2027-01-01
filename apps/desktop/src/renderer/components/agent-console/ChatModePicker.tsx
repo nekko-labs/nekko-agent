@@ -37,27 +37,29 @@ export function chatModeOf(session: Pick<Session, 'chatType'> | null | undefined
 /** Switch a chat's mode. Voice, Photo and Video open their Configurations panel (unless the window is short). */
 export function choosePanelMode(sessionId: string, type: ChatType, session?: Session): Promise<Session | null> {
   // A chat with no settings of its own for the mode starts with the mode's starred configuration.
-  const start = defaultStartPatch(useStore.getState().settings, type, session ?? {});
-  if (type === 'image' && session?.chatType === 'video') {
+  if (type === 'image') {
     return stageWrite(sessionId, async () => {
       const saved = await window.nekko.getSession(sessionId);
       if (!saved) throw new Error('This chat could not be saved.');
+      const start = defaultStartPatch(useStore.getState().settings, type, saved);
+      const params = saved.imageParams ?? start.imageParams;
       const { models, statuses } = await readPictureModels();
       const stills = models.filter(({ id }) => {
         const can = statuses[id]?.capabilities;
         return can && (!can.includes('video') || can.includes('create') || can.includes('edit'));
       });
-      const choice = stills.find(m => m.id === saved.imageParams?.modelId) ?? stills.find(m => statuses[m.id]?.ready) ?? stills[0];
-      if (choice && saved.imageParams && choice.id !== saved.imageParams.modelId) {
+      const choice = stills.find(m => m.id === params?.modelId) ?? stills.find(m => statuses[m.id]?.ready) ?? stills[0];
+      if (choice && params && choice.id !== params.modelId) {
         const defaults = statuses[choice.id]?.defaults;
-        start.imageParams = { ...saved.imageParams, modelId: choice.id,
+        start.imageParams = { ...params, modelId: choice.id,
           ...(defaults ? { steps: defaults.steps, cfgScale: defaults.cfgScale } : {}) };
-      } else if (!choice && saved.imageParams) {
-        start.imageParams = { ...saved.imageParams, modelId: undefined };
+      } else if (!choice && params) {
+        start.imageParams = { ...params, modelId: undefined };
       }
       return window.nekko.setSessionOptions(sessionId, { chatType: type, ...start, configurationsOpen: !choice || window.innerHeight >= CONFIGURATIONS_MIN_WINDOW_HEIGHT });
     });
   }
+  const start = defaultStartPatch(useStore.getState().settings, type, session ?? {});
   return stageWrite(sessionId, () => window.nekko.setSessionOptions(sessionId, {
     chatType: type, ...start, ...(panelModeOf(type) ? { configurationsOpen: window.innerHeight >= CONFIGURATIONS_MIN_WINDOW_HEIGHT } : {}),
   }));

@@ -45,7 +45,7 @@ describe('the Configurations panel', () => {
   });
   it('opens when the mode is switched to Voice, Photo or Video, and not for Chat', async () => {
     const calls: Array<Record<string, unknown>> = [];
-    (globalThis as { window?: unknown }).window = { innerHeight: 800, nekko: { setSessionOptions: async (_id: string, patch: Record<string, unknown>) => { calls.push(patch); return null; } } };
+    (globalThis as { window?: unknown }).window = { innerHeight: 800, nekko: { getSession: async () => ({}), engineModels: async () => [], setSessionOptions: async (_id: string, patch: Record<string, unknown>) => { calls.push(patch); return null; } } };
     const { choosePanelMode } = await import('./ChatModePicker.js');
     for (const type of ['voice', 'image', 'video', 'multimodal'] as const) await choosePanelMode('s', type).catch(() => {});
     expect(calls).toEqual([
@@ -65,6 +65,9 @@ describe('the Configurations panel', () => {
     Object.assign(window.nekko, { getSession: async () => ({ imageParams: { modelId: 'clip', width: 576, videoFrames: 81, steps: 8, cfgScale: 1 } }) });
     await choosePanelMode('s', 'image', { chatType: 'video', imageParams: { modelId: 'clip', width: 1024 } } as Session);
     expect(calls.at(-1)).toMatchObject({ chatType: 'image', imageParams: { modelId: 'other', width: 576, videoFrames: 81, steps: 28, cfgScale: 4 } });
+    await choosePanelMode('s', 'multimodal', { chatType: 'video' } as Session);
+    await choosePanelMode('s', 'image', { chatType: 'multimodal' } as Session);
+    expect(calls.at(-1)).toMatchObject({ chatType: 'image', imageParams: { modelId: 'other', width: 576, videoFrames: 81 } });
     await Promise.all([
       choosePanelMode('s', 'image', { chatType: 'video', imageParams: { modelId: 'clip' } } as Session),
       choosePanelMode('s', 'multimodal'),

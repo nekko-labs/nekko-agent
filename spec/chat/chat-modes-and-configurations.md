@@ -299,3 +299,5 @@ Again is disabled when any original source photo is unavailable. Both open and f
 Stage edits send only the changed fields for the host to merge under its chat lock. Length does not request a transcript before saving. Hosts without field patches receive a whole settings write merged with a fresh read. Concurrent writes on those older versions are not atomic. When Photo replaces a clip-only model it keeps shape and length but uses the new sampling defaults.
 
 On receipt-capable hosts ordinary sends use captured parameters for this picture only, without resaving defaults after folding. Legacy ordinary sends retain their original request format. Compare requires the original first source; a later photo cannot replace it.
+
+Every entry into Photo checks the saved model inside the queued mode change, including a switch through Chat. Again uses the original clip’s nearest shape preset when requested dimensions are absent, even with a first frame.
