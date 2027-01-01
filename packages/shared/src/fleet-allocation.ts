@@ -21,14 +21,17 @@ export interface FleetPart {
   paused?: boolean;
   hours?: FleetHours;
 }
-export interface FleetAllocation {
+export interface FleetAllocationValues {
   preference: FleetPreference;
   /** By computer id; `here` is this computer. */
   hosts: Record<string, FleetPart>;
 }
+/** Before the one-time desktop import, stored fields are sparse overrides, not a complete Allocation. */
+export type FleetAllocation = { desktopMigrated: false } | ({ desktopMigrated: true } & FleetAllocationValues);
 /** When a computer takes work, in one choice. */
 export type FleetWhen = 'always' | 'idle' | 'hours' | 'off';
-export interface FleetAllocationChange {
+export type FleetAllocationChange = { migrateDesktop: FleetAllocationValues } | FleetAllocationPatch;
+interface FleetAllocationPatch {
   preference?: FleetPreference;
   /** Only what changes. `hours: null` takes them away; `when` sets `paused`, `dedicated` and `hours` together. */
   hosts?: Record<string, Partial<Omit<FleetPart, 'hours'>> & { hours?: FleetHours | null; when?: FleetWhen }>;

@@ -78,7 +78,7 @@ interface FleetState extends FleetSaved {
   /** Why the last Fleet send from a chat did not go, shown above its composer. */
   refused: Record<string, string>;
   load: (profile: string) => void;
-  /** Take the parts and preference as the engine has them; with none there yet, give it the ones kept here. */
+  /** Follow the engine after the one-time import of the desktop parts and preference. */
   follow: (shared: FleetAllocation | undefined) => void;
   setPreference: (p: Preference) => void;
   setHost: (id: string, patch: Partial<Omit<Host, 'id' | 'name'>>) => void;
@@ -106,7 +106,7 @@ const persist = (s: FleetState) => {
 function share(change: FleetAllocationChange): void {
   window.nekko?.fleetSetAllocation?.(change).catch(() => {
     const saved = useStore.getState().settings?.fleetAllocation;
-    if (saved) useFleet.getState().follow(saved);
+    if (saved?.desktopMigrated) useFleet.getState().follow(saved);
   });
 }
 
@@ -118,8 +118,14 @@ export const useFleet = create<FleetState>((set, get) => ({
   load: (profile) => { if (get().profile !== profile) set({ ...readSaved(profile), profile, chosen: {}, refused: {} }); },
   follow: (shared) => {
     const { preference, hosts } = get();
-    if (shared) { set({ preference: shared.preference, hosts: shared.hosts }); persist(get()); }
-    else if (preference !== 'Balanced' || Object.keys(hosts).length) share({ preference, hosts });
+    if (shared?.desktopMigrated) {
+      set({ preference: shared.preference, hosts: shared.hosts });
+      persist(get());
+    } else {
+      // Do not replace the local copy with a partial Allocation. The daemon imports it once
+      // and merges any phone edits before telling the windows what to follow.
+      window.nekko?.fleetSetAllocation?.({ migrateDesktop: { preference, hosts } }).catch(() => {});
+    }
   },
   setPreference: (preference) => { set({ preference }); persist(get()); share({ preference }); },
   setHost: (id, patch) => {

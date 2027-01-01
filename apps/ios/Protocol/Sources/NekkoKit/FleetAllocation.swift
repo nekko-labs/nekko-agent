@@ -17,7 +17,7 @@ public final class FleetAllocationModel {
     /// What was read is thrown away when a change was made meanwhile: it is from before it.
     @ObservationIgnored private var changes = 0
     @ObservationIgnored private var sending = 0
-    @ObservationIgnored private var computer: String?
+    @ObservationIgnored private var selection: Int?
     @ObservationIgnored private var turning: [String: Task<Void, Never>] = [:]
     /// Turning a time wheel is many choices and one change.
     @ObservationIgnored private let settle: Duration
@@ -27,21 +27,30 @@ public final class FleetAllocationModel {
     public var activeName: String { store.active?.name ?? "your computer" }
 
     public func load() async {
-        if computer != store.activeId { computer = store.activeId; allocation = nil; notice = nil }
+        let from = store.selectionRevision
+        if selection != from {
+            turning.values.forEach { $0.cancel() }
+            turning.removeAll()
+            selection = from
+            allocation = nil
+            notice = nil
+        }
         guard store.conn == .online, sending == 0, turning.isEmpty else { return }
-        let (at, from) = (changes, store.activeId)
+        let at = changes
         do {
             let reply = try await store.remote().call(Channels.fleetAllocation, [])
-            guard at == changes, from == store.activeId else { return }
+            guard at == changes, from == store.selectionRevision else { return }
             allocation = FleetAllocation.from(reply)
         } catch {
+            guard at == changes, from == store.selectionRevision else { return }
             // A computer from before this refuses it. Any other failure keeps what was read last.
             if PhoneRefusal((error as? RelayError)?.message ?? "")?.code == "channel-denied" { allocation = nil }
         }
     }
 
     public func change(_ change: FleetAllocation.Change) {
-        guard let now = allocation else { return }
+        let from = store.selectionRevision
+        guard selection == from, let now = allocation else { return }
         guard store.conn == .online else { notice = .offline; return }
         notice = nil
         changes += 1
@@ -49,7 +58,7 @@ public final class FleetAllocationModel {
         guard case .hours(let id, _) = change else {
             // Hours still being turned would come back over a later choice of when it takes work.
             if case .when(let id, _) = change { turning.removeValue(forKey: id)?.cancel() }
-            Task { await send(change) }
+            Task { await send(change, from: from) }
             return
         }
         turning[id]?.cancel()
@@ -57,17 +66,21 @@ public final class FleetAllocationModel {
             try? await Task.sleep(for: settle)
             guard !Task.isCancelled else { return }
             turning[id] = nil
-            await send(change)
+            await send(change, from: from)
         }
     }
 
-    private func send(_ change: FleetAllocation.Change) async {
+    private func send(_ change: FleetAllocation.Change, from: Int) async {
+        // Resolve the connection only while the selection made at edit time is still active.
+        guard from == store.selectionRevision else { return }
         sending += 1
         do {
             _ = try await store.remote().call(Channels.fleetSetAllocation, [change.json])
         } catch {
-            let refusal = PhoneRefusal((error as? RelayError)?.message ?? "")
-            notice = refusal?.message(computer: activeName).map(Notice.refused) ?? .notSaved
+            if from == store.selectionRevision {
+                let refusal = PhoneRefusal((error as? RelayError)?.message ?? "")
+                notice = refusal?.message(computer: activeName).map(Notice.refused) ?? .notSaved
+            }
         }
         sending -= 1
         await load()

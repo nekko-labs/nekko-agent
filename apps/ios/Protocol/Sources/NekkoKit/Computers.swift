@@ -200,7 +200,14 @@ public final class ComputersStore {
 
     public private(set) var ready = false
     public internal(set) var computers: [Computer] = [] { didSet { fleetMemo = FleetMemo() } }
-    public private(set) var activeId: String? { didSet { fleetMemo = FleetMemo() } }
+    public private(set) var activeId: String? {
+        didSet {
+            fleetMemo = FleetMemo()
+            if activeId != oldValue { selectionRevision += 1 }
+        }
+    }
+    /// An edit from before a switch is stale even after switching back to the same id.
+    @ObservationIgnored private(set) var selectionRevision = 0
     public private(set) var conn: RelayState = .idle { didSet { fleetMemo = FleetMemo() } }
     public private(set) var connDetail: String?
     public private(set) var denied: DenyReason?

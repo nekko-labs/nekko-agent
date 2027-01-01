@@ -77,19 +77,22 @@ describe('the setting every window and phone shares (#6197)', () => {
     useFleet.getState().setPreference('Dedicated');
     expect(sent).toEqual([{ hosts: { x: { tier: 'Heavy' } } }, { hosts: { x: { dedicated: false, hours: null } } }, { preference: 'Dedicated' }]);
   });
-  it('gives the engine what was kept here once, and follows it from then on', () => {
-    useFleet.getState().follow(undefined);
-    expect(sent).toEqual([]);
-    useFleet.setState({ hosts: { x: { model: 'm', tier: 'Quick', dedicated: true } } });
-    useFleet.getState().follow(undefined);
-    expect(sent).toEqual([{ preference: 'Balanced', hosts: { x: { model: 'm', tier: 'Quick', dedicated: true } } }]);
-    useFleet.getState().follow({ preference: 'Personal', hosts: { x: { model: 'm', tier: 'Heavy', dedicated: true, paused: true } } });
+  it.each([undefined, { desktopMigrated: false, preference: 'Personal', hosts: {} } as const])('imports the local setup before following the daemon (%j)', (pending) => {
+    const hosts = { x: { model: 'm', tier: 'Quick', dedicated: true } } as const;
+    localStorage.setItem('fleet:p', JSON.stringify({ preference: 'Dedicated', hosts }));
+    useFleet.setState({ profile: null });
+    useFleet.getState().load('p');
+    useFleet.getState().follow(pending);
+    expect(sent).toEqual([{ migrateDesktop: { preference: 'Dedicated', hosts } }]);
+    expect(readSaved('p').hosts).toEqual(hosts);
+    expect(useFleet.getState().hosts).toEqual(hosts);
+    useFleet.getState().follow({ desktopMigrated: true, preference: 'Personal', hosts: { x: { model: 'm', tier: 'Heavy', dedicated: true, paused: true } } });
     expect(useFleet.getState().hosts.x.paused).toBe(true);
     expect(readSaved('p').preference).toBe('Personal');
     expect(sent).toHaveLength(1);
   });
   it('goes back to what is saved when a change is refused', async () => {
-    const saved = { preference: 'Balanced' as const, hosts: { x: { model: 'm', tier: 'Quick' as const, dedicated: false } } };
+    const saved = { desktopMigrated: true as const, preference: 'Balanced' as const, hosts: { x: { model: 'm', tier: 'Quick' as const, dedicated: false } } };
     useStore.setState({ settings: { fleetAllocation: saved } as never });
     useFleet.getState().follow(saved);
     refuse = true;

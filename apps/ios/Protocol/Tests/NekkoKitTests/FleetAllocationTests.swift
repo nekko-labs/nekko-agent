@@ -32,7 +32,7 @@ final class FleetAllocationTests: XCTestCase {
                 self.connection = c
                 return c
             },
-            deviceName: { "Test iPhone" }, deriveKey: { _, _ in Data(repeating: 7, count: 32) }, newId: { "id" }, now: { 1_000 }, summariesDebounce: 0.01, stayConnected: true)
+            deviceName: { "Test iPhone" }, deriveKey: { _, _ in Data(repeating: 7, count: 32) }, newId: { UUID().uuidString }, now: { 1_000 }, summariesDebounce: 0.01, stayConnected: true)
         s.load()
         _ = try await s.pair(PairingLink(relayUrl: "wss://relay.example", room: "aaaa", key: "00112233445566778899aabbccddeeff", hostKey: testHostKey, pair: nil))
         connection.online()
@@ -90,6 +90,41 @@ final class FleetAllocationTests: XCTestCase {
         let sent = connection.callsTo(Channels.fleetSetAllocation)
         XCTAssertEqual(sent.count, 1)
         XCTAssertEqual(sent.first?.first?["hosts"]?["box"]?["hours"]?.str("from"), "03:00")
+    }
+
+    func testUnsentHoursAreDiscardedWhenSwitchingComputers() async throws {
+        reply = Self.fleet
+        let m = try await makeModel()
+        let store = try XCTUnwrap(keep)
+        let firstId = try XCTUnwrap(store.activeId)
+        let first = try XCTUnwrap(try store.remote() as? FakeConnection)
+        let secondId = try await store.pair(PairingLink(relayUrl: "wss://relay.example", room: "bbbb", key: "00112233445566778899aabbccddeeff", hostKey: otherTestHostKey, pair: nil))
+        let second = try XCTUnwrap(try store.remote() as? FakeConnection)
+        second.online()
+        await settle()
+        store.connect(firstId)
+        await m.load()
+        XCTAssertNotNil(m.allocation)
+
+        let hours = FleetAllocation.Change.hours("here", .init(days: [1], from: 60, to: 0))
+        m.change(hours)
+        store.connect(secondId)
+        // No view reload is needed to invalidate the write.
+        await settle()
+        XCTAssertTrue(first.callsTo(Channels.fleetSetAllocation).isEmpty)
+        XCTAssertTrue(second.callsTo(Channels.fleetSetAllocation).isEmpty)
+
+        await m.load()
+        m.change(hours)
+        store.connect(firstId)
+        store.connect(secondId)
+        await settle()
+        XCTAssertTrue(second.callsTo(Channels.fleetSetAllocation).isEmpty, "switching back doesn't revive an edit")
+
+        await m.load()
+        m.change(hours)
+        await settle()
+        XCTAssertEqual(second.callsTo(Channels.fleetSetAllocation), [[hours.json]])
     }
 
     func testARefusedChangeSaysSoAndShowsWhatIsSaved() async throws {

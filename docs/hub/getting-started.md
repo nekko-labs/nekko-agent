@@ -595,7 +595,7 @@ Right-click any item (or a group) and choose **Hide** to take it off the sidebar
 
 **Fleet** shows which of your computers take work and the chats Fleet placed. It appears when you create or join a fleet under **Settings > Account > Fleet**. Its **Team** tab holds the fleet you share with people: computers, members and invitations. Sending work through Fleet needs a Nekko Cloud plan or a server of your own.
 
-The first visit shows what Fleet does and walks you through it: connect your other computer, choose whether each one works **Always on**, **When free**, **Set hours** or **Never**, and send a first job. **Set up** at the top opens those steps again. **Set hours** takes days and times, such as 18:00 to 08:00 for nights.
+The first visit shows what Fleet does and walks you through it: connect your other computer, choose whether each one works **Always on**, **When free**, **Set hours** or **Never**, and send a first job. **Set up** at the top opens those steps again. **Set hours** takes days and times, such as 18:00 to 08:00 for nights. If you edit Fleet on your phone before the desktop imports its saved setup, the phone changes take precedence only for the choices you edited. On iPhone, switching computers discards any hours edit that has not been sent yet.
 
 **Map** draws every computer as a laptop, desktop, server or VM. A lit screen is working, a green light is free, and a faded one is asleep or not taking work. Drag to move, pinch or hold Ctrl (Command on a Mac) and scroll to zoom, or use the arrow keys. Choose a computer to see its work, its automations and when it takes work.
 

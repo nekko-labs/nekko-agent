@@ -20,6 +20,13 @@ pub const CHANNELS: &[&str] = &["fleet:allocation", "fleet:setAllocation"];
 /// The windows of this computer follow the setting by this event.
 pub const CHANGED: &str = "fleet:allocationChanged";
 const KEY: &str = "fleetAllocation";
+const MIGRATED: &str = "desktopMigrated";
+// A pending “During hours” choice without explicit hours can still inherit the desktop schedule.
+const INHERIT_HOURS: &str = "inherit";
+
+fn default_hours() -> Value {
+    json!({ "days": [0, 1, 2, 3, 4, 5, 6], "from": "18:00", "to": "08:00" })
+}
 /// This computer's id in the setting.
 const HERE: &str = "here";
 const SIZES: [&str; 3] = ["Quick", "Standard", "Heavy"];
@@ -82,38 +89,81 @@ fn hours_of(v: &Value) -> Result<Value, String> {
 /// choice the pages offer (`partFor` in WhenPicker.tsx): `always`, `idle`,
 /// `hours` or `off`; hours chosen before come back.
 fn changed(now: &Value, change: &Value) -> Result<Value, String> {
-    let (mut preference, mut hosts) = saved(now);
     let change = change.as_object().ok_or("A change is required.")?;
+    let migrated = now[MIGRATED] == true;
+    if let Some(legacy) = change.get("migrateDesktop") {
+        if change.len() != 1 || !legacy.is_object() || legacy.get("migrateDesktop").is_some() {
+            return Err("The desktop allocation is required on its own.".into());
+        }
+        if migrated {
+            return Ok(now.clone());
+        }
+        // Use the normal validator on the desktop data, then layer only the fields actually changed
+        // since the upgrade over it. Do both under WRITING, so a phone edit can't be lost in between.
+        let mut base = patch_allocation(&json!({ MIGRATED: true }), legacy.as_object().unwrap(), true)?;
+        let mut overrides = now.as_object().cloned().unwrap_or_default();
+        overrides.remove(MIGRATED);
+        if let Some(hosts) = overrides.get_mut("hosts").and_then(Value::as_object_mut) {
+            for (id, host) in hosts {
+                if host["hours"] == INHERIT_HOURS {
+                    host["hours"] =
+                        base["hosts"][id.as_str()]["hours"].as_object().map_or_else(default_hours, |h| json!(h));
+                }
+            }
+        }
+        base = patch_allocation(&base, &overrides, true)?;
+        return Ok(base);
+    }
+    patch_allocation(now, change, migrated)
+}
+
+fn patch_allocation(now: &Value, change: &Map<String, Value>, migrated: bool) -> Result<Value, String> {
+    let mut preference = now.get("preference").cloned();
+    let mut hosts = now["hosts"].as_object().cloned().unwrap_or_default();
     for (key, v) in change {
         match key.as_str() {
-            "preference" => preference = v.as_str().filter(|p| is_preference(p)).ok_or("Unknown routing.")?.into(),
+            "preference" => {
+                v.as_str().filter(|p| is_preference(p)).ok_or("Unknown routing.")?;
+                preference = Some(v.clone());
+            }
             "hosts" => {
                 for (id, patch) in v.as_object().ok_or("Computers are required.")? {
                     if id.is_empty() || id.len() > 200 || (hosts.len() >= MOST && !hosts.contains_key(id)) {
                         return Err("That computer can't be saved.".into());
                     }
-                    let host = part(hosts.get(id), patch)?;
+                    let host = part(hosts.get(id), patch, migrated)?;
                     hosts.insert(id.clone(), host);
                 }
             }
             other => return Err(format!("{other} is not part of Fleet's allocation.")),
         }
     }
-    Ok(json!({ "preference": preference, "hosts": hosts }))
+    let mut result = json!({ MIGRATED: migrated, "hosts": hosts });
+    if let Some(preference) = preference.or_else(|| migrated.then(|| json!("Balanced"))) {
+        result["preference"] = preference;
+    }
+    Ok(result)
 }
 
-fn part(now: Option<&Value>, patch: &Value) -> Result<Value, String> {
-    let mut host = now
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_else(|| json!({ "model": "", "tier": "Standard", "dedicated": false }).as_object().unwrap().clone());
+fn part(now: Option<&Value>, patch: &Value, migrated: bool) -> Result<Value, String> {
+    let mut host = now.and_then(Value::as_object).cloned().unwrap_or_else(|| {
+        if migrated {
+            Map::from_iter([
+                ("model".into(), json!("")),
+                ("tier".into(), json!("Standard")),
+                ("dedicated".into(), json!(false)),
+            ])
+        } else {
+            Map::new()
+        }
+    });
     for (key, v) in patch.as_object().ok_or("A computer's part is required.")? {
         match key.as_str() {
             "model" if v.as_str().is_some_and(|m| m.len() <= 400) => {}
             "tier" if v.as_str().is_some_and(|t| SIZES.contains(&t)) => {}
             "dedicated" | "paused" if v.is_boolean() => {}
             "hours" if v.is_null() => {
-                host.remove(key);
+                clear_hours(&mut host, migrated);
                 continue;
             }
             "hours" => {
@@ -132,14 +182,27 @@ fn part(now: Option<&Value>, patch: &Value) -> Result<Value, String> {
             host.insert("paused".into(), json!(false));
             host.insert("dedicated".into(), json!(when != "idle"));
             if when == "hours" {
-                host.entry("hours").or_insert(json!({ "days": [0, 1, 2, 3, 4, 5, 6], "from": "18:00", "to": "08:00" }));
+                let hours = host
+                    .entry("hours")
+                    .or_insert_with(|| if migrated { default_hours() } else { json!(INHERIT_HOURS) });
+                if hours.is_null() {
+                    *hours = default_hours();
+                }
             } else {
-                host.remove("hours");
+                clear_hours(&mut host, migrated);
             }
         }
         None => {}
     }
     Ok(Value::Object(host))
+}
+
+fn clear_hours(host: &mut Map<String, Value>, migrated: bool) {
+    if migrated {
+        host.remove("hours");
+    } else {
+        host.insert("hours".into(), Value::Null);
+    }
 }
 
 // ------------------------------------------------------------ as it stands
@@ -304,7 +367,13 @@ async fn allocation(ctx: &Ctx) -> Result<Value, String> {
         return Ok(Value::Null);
     }
     let (preference, hosts) = saved(&settings[KEY]);
-    let part = |id: &str| hosts.get(id).cloned().unwrap_or(Value::Null);
+    let part = |id: &str| {
+        let mut host = hosts.get(id).cloned().unwrap_or(Value::Null);
+        if host["hours"] == INHERIT_HOURS {
+            host["hours"] = default_hours();
+        }
+        host
+    };
     let computers = ctx.profiles.active_stores().1.computers.clone();
     let list = computers.list().as_array().cloned().unwrap_or_default();
     let others = list.iter().filter_map(|c| {
@@ -376,10 +445,11 @@ mod tests {
 
     #[test]
     fn a_change_is_laid_over_what_is_there() {
-        let a = changed(&Value::Null, &json!({ "hosts": { "box": { "model": "m", "tier": "Heavy" } } })).unwrap();
+        let a = changed(&json!({ MIGRATED: true }), &json!({ "hosts": { "box": { "model": "m", "tier": "Heavy" } } }))
+            .unwrap();
         assert_eq!(
             a,
-            json!({ "preference": "Balanced", "hosts": { "box": { "model": "m", "tier": "Heavy", "dedicated": false } } })
+            json!({ MIGRATED: true, "preference": "Balanced", "hosts": { "box": { "model": "m", "tier": "Heavy", "dedicated": false } } })
         );
         let b = changed(&a, &json!({ "preference": "Dedicated", "hosts": { "here": { "model": "q" } } })).unwrap();
         assert_eq!(b["hosts"]["box"], a["hosts"]["box"], "the others are left alone");
@@ -390,7 +460,8 @@ mod tests {
     fn when_it_takes_work_is_one_choice() {
         let set = |now: &Value, p: Value| changed(now, &json!({ "hosts": { "a": p } })).unwrap();
         let hours = json!({ "days": [1], "from": "09:00", "to": "17:00" });
-        let a = set(&Value::Null, json!({ "model": "m", "when": "hours", "hours": hours }));
+        let migrated = json!({ MIGRATED: true });
+        let a = set(&migrated, json!({ "model": "m", "when": "hours", "hours": hours }));
         assert_eq!(a["hosts"]["a"]["hours"], hours);
         assert_eq!((&a["hosts"]["a"]["dedicated"], &a["hosts"]["a"]["paused"]), (&json!(true), &json!(false)));
         let off = set(&a, json!({ "when": "off" }));
@@ -398,8 +469,56 @@ mod tests {
         assert_eq!(set(&off, json!({ "when": "hours" }))["hosts"]["a"]["hours"], hours);
         let free = set(&off, json!({ "when": "idle" }));
         assert!(free["hosts"]["a"].get("hours").is_none() && free["hosts"]["a"]["dedicated"] == false);
-        assert_eq!(set(&Value::Null, json!({ "when": "hours" }))["hosts"]["a"]["hours"]["from"], "18:00");
+        assert_eq!(set(&migrated, json!({ "when": "hours" }))["hosts"]["a"]["hours"]["from"], "18:00");
         assert!(set(&a, json!({ "hours": null }))["hosts"]["a"].get("hours").is_none());
+    }
+
+    #[test]
+    fn desktop_import_keeps_preference_edits_and_otherwise_untouched_hosts() {
+        let pending = changed(&Value::Null, &json!({ "preference": "Balanced" })).unwrap();
+        assert_eq!(pending[MIGRATED], false);
+        let hosts = json!({ "here": { "model": "old", "tier": "Heavy", "dedicated": true } });
+        let import = json!({ "migrateDesktop": { "preference": "Dedicated", "hosts": hosts } });
+        let migrated = changed(&pending, &import).unwrap();
+        assert_eq!(migrated, json!({ MIGRATED: true, "preference": "Balanced", "hosts": hosts }));
+        let edited = changed(&migrated, &json!({ "preference": "Personal" })).unwrap();
+        assert_eq!(changed(&edited, &import).unwrap(), edited, "a second desktop can't overwrite the import");
+    }
+
+    #[test]
+    fn desktop_import_merges_host_fields_and_respects_cleared_hours() {
+        let pending = changed(
+            &Value::Null,
+            &json!({ "hosts": {
+            "a": { "when": "idle" }, "b": { "tier": "Heavy", "when": "hours" }, "here": { "when": "off" },
+            "new": { "when": "hours" }
+        } }),
+        )
+        .unwrap();
+        let hours = json!({ "days": [1], "from": "09:00", "to": "17:00" });
+        let host = json!({ "model": "old", "tier": "Quick", "dedicated": true, "hours": hours });
+        let migrated = changed(
+            &pending,
+            &json!({ "migrateDesktop": {
+            "preference": "Personal", "hosts": { "a": host, "b": host, "here": host, "untouched": host }
+        } }),
+        )
+        .unwrap();
+        assert_eq!(migrated["preference"], "Personal");
+        assert_eq!(
+            migrated["hosts"]["a"],
+            json!({ "model": "old", "tier": "Quick", "dedicated": false, "paused": false })
+        );
+        assert_eq!(
+            migrated["hosts"]["b"],
+            json!({ "model": "old", "tier": "Heavy", "dedicated": true, "paused": false, "hours": hours })
+        );
+        assert_eq!(
+            migrated["hosts"]["here"],
+            json!({ "model": "old", "tier": "Quick", "dedicated": true, "paused": true, "hours": hours })
+        );
+        assert_eq!(migrated["hosts"]["new"]["hours"], default_hours());
+        assert_eq!(migrated["hosts"]["untouched"], host);
     }
 
     #[test]
