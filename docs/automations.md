@@ -22,6 +22,12 @@ If your paired computer has no automations, **Automations** shows Nekko's office
 
 Choose **Start with this one** to edit the example's setup request, or **Make my first one** or **Start with my own** to start blank. Tap **Copy request** to use it on your computer. Nothing is saved or turned on from this screen. **Not now** dismisses the welcome on this phone; **Show examples** brings it back from the empty list. If the computer already has automations, you go straight to the list.
 
+## Choose where Fleet's work goes from your phone
+
+On the computer, turn on **Fleet** and **New automations** in **Settings > Developer > Experimental**. Then open **Automations** on the phone and choose **Allocation**. It shows the sizes of task, the computers that take each size and the model each one uses. Tap a computer to change its model, its size of task or when it takes work.
+
+Every window and phone of that computer shares one set of choices. To change them, the phone needs the **Change** permission: on the computer, open **Settings > Remote access** and choose the phone. Without it you can still look.
+
 ## Turn on a ready-made automation
 
 **Automations → New scheduled task** opens on a gallery. If this is your first task, the guide includes a 42-second overview video and a readable transcript: choose an idea, review access, try a manual run, inspect the result, then add a schedule when ready. Watching the video never creates or runs a task. An empty Automations tab shows the same cards.

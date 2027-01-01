@@ -45,10 +45,12 @@ export interface FleetSaved {
   forms: Record<string, Form>;
   /** Setup was offered (#5225): the first visit to Fleet opens it, Set up opens it again. */
   setupSeen: boolean;
+  /** What was chosen here before every window and phone shared one setting (#6197) is in that setting. */
+  moved: boolean;
 }
 
 const KEEP_PLACEMENTS = 50;
-const EMPTY: FleetSaved = { preference: 'Balanced', hosts: {}, placements: [], queue: [], forms: {}, setupSeen: false };
+const EMPTY: FleetSaved = { preference: 'Balanced', hosts: {}, placements: [], queue: [], forms: {}, setupSeen: false, moved: false };
 const isQueued = (q: unknown): q is Queued => !!q && typeof q === 'object' && typeof (q as Queued).id === 'string' && typeof (q as Queued).sessionId === 'string' && typeof (q as Queued).text === 'string';
 
 const keyFor = (profile: string) => 'fleet:' + profile;
@@ -67,6 +69,7 @@ export function readSaved(profile: string, storage: Pick<Storage, 'getItem'> = l
       forms: raw?.forms && typeof raw.forms === 'object' ? raw.forms : {},
       // Someone who set computers up before setup existed has seen enough. A saved answer wins: Settings > Developer can take it back.
       setupSeen: typeof raw?.setupSeen === 'boolean' ? raw.setupSeen : (!!raw?.hosts && typeof raw.hosts === 'object' && Object.keys(raw.hosts).length > 0),
+      moved: raw?.moved === true,
     };
   } catch { return { ...EMPTY }; }
 }
@@ -98,9 +101,30 @@ interface FleetState extends FleetSaved {
 
 const persist = (s: FleetState) => {
   if (!s.profile) return;
-  const saved: FleetSaved = { preference: s.preference, hosts: s.hosts, placements: s.placements, queue: s.queue, forms: s.forms, setupSeen: s.setupSeen };
+  const saved: FleetSaved = { preference: s.preference, hosts: s.hosts, placements: s.placements, queue: s.queue, forms: s.forms, setupSeen: s.setupSeen, moved: s.moved };
   try { localStorage.setItem(keyFor(s.profile), JSON.stringify(saved)); } catch { /* storage full: kept for this visit */ }
 };
+
+/**
+ * What was chosen here and the shared setting does not have yet. A phone may
+ * have written that setting first, with only what it changed: what it chose
+ * stays, and the rest is still at its starting value, so it comes from here.
+ */
+function leftToMove({ preference, hosts }: FleetSaved, shared: FleetAllocation): FleetAllocationChange | null {
+  const left: NonNullable<FleetAllocationChange['hosts']> = {};
+  for (const [id, mine] of Object.entries(hosts)) {
+    const theirs = shared.hosts[id];
+    if (!theirs) { left[id] = { ...mine, paused: !!mine.paused }; continue; }
+    const patch: (typeof left)[string] = {};
+    if (!theirs.model && mine.model) patch.model = mine.model;
+    if (theirs.tier === 'Standard' && mine.tier !== 'Standard') patch.tier = mine.tier;
+    // `paused` is there once someone chose when it takes work.
+    if (theirs.paused === undefined && (mine.dedicated || mine.paused || mine.hours)) Object.assign(patch, { dedicated: mine.dedicated, paused: !!mine.paused, ...(mine.hours ? { hours: mine.hours } : {}) });
+    if (Object.keys(patch).length) left[id] = patch;
+  }
+  const prefer = shared.preference === 'Balanced' && preference !== 'Balanced';
+  return prefer || Object.keys(left).length ? { ...(prefer ? { preference } : {}), ...(Object.keys(left).length ? { hosts: left } : {}) } : null;
+}
 
 /** Save a change for every window and phone. One that is refused goes back to what is saved. */
 function share(change: FleetAllocationChange): void {
@@ -117,8 +141,11 @@ export const useFleet = create<FleetState>((set, get) => ({
   refused: {},
   load: (profile) => { if (get().profile !== profile) set({ ...readSaved(profile), profile, chosen: {}, refused: {} }); },
   follow: (shared) => {
-    const { preference, hosts } = get();
-    if (shared) { set({ preference: shared.preference, hosts: shared.hosts }); persist(get()); }
+    const { preference, hosts, moved } = get();
+    // Until the engine has it all, this window keeps its own copy: the change it is told of next brings both together.
+    const left = shared && !moved ? leftToMove(get(), shared) : null;
+    if (left) window.nekko?.fleetSetAllocation?.(left).catch(() => {});
+    else if (shared) { set({ preference: shared.preference, hosts: shared.hosts, moved: true }); persist(get()); }
     else if (preference !== 'Balanced' || Object.keys(hosts).length) share({ preference, hosts });
   },
   setPreference: (preference) => { set({ preference }); persist(get()); share({ preference }); },

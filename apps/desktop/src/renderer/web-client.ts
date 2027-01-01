@@ -65,6 +65,7 @@ function makeWebClient(): NekkoApi {
   const todoCbs = new Set<(b: import('@nekko-agent/shared').TodoBook) => void>();
   const imageCbs = new Set<(view: import('@nekko-agent/shared').ImageView) => void>();
   const linuxImageCbs = new Set<(view: import('@nekko-agent/shared').LinuxImageView) => void>();
+  const allocationCbs = new Set<(now: import('@nekko-agent/shared').FleetAllocation) => void>();
   const runnerCbs = new Set<(views: import('@nekko-agent/shared').RunnerView[]) => void>();
   const githubSetupCbs = new Set<(view: import('@nekko-agent/shared').GithubSetupView) => void>();
   const oauthStatusCbs = new Set<(s: OAuthStatus) => void>();
@@ -100,6 +101,7 @@ function makeWebClient(): NekkoApi {
     else if (channel === IpcEvents.todosUpdated) todoCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.runnerImageChanged) imageCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.runnerLinuxImageChanged) linuxImageCbs.forEach((cb) => cb(payload));
+    else if (channel === IpcEvents.fleetAllocationChanged) allocationCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.runnerChanged) runnerCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.runnerGithubChanged) githubSetupCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.oauthStatus) oauthStatusCbs.forEach((cb) => cb(payload));
@@ -709,6 +711,10 @@ function makeWebClient(): NekkoApi {
     onLinuxImageChanged: (cb) => {
       linuxImageCbs.add(cb);
       return () => linuxImageCbs.delete(cb);
+    },
+    onFleetAllocation: (cb) => {
+      allocationCbs.add(cb);
+      return () => allocationCbs.delete(cb);
     },
     onRunnersChanged: (cb) => {
       runnerCbs.add(cb);

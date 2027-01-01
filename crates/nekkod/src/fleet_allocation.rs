@@ -223,11 +223,11 @@ impl Computer {
         self.model().is_some() && self.host["paused"] != true && self.tier() >= size
     }
 
-    /// Whether it could be given one now: this computer's own quick tasks may run beside its person.
+    /// Whether it could be given one now, its model known to be loaded as `available` in fleetRouting.ts asks: this computer's own quick tasks may run beside its person.
     fn free(&self, size: usize, now: DateTime<Local>) -> bool {
         let live = self.live(now);
         self.takes(size)
-            && self.loaded.as_ref().is_none_or(|l| self.model().is_some_and(|m| l.iter().any(|x| x == m)))
+            && self.loaded.as_ref().is_some_and(|l| self.model().is_some_and(|m| l.iter().any(|x| x == m)))
             && (live == "free" || (live == "person" && self.id == HERE && size == 0))
     }
 
