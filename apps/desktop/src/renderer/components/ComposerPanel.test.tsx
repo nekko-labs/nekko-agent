@@ -7,7 +7,7 @@ import { useStore } from '../store.js';
 import { __resetSessionCache } from '../sessionCache.js';
 import { __resetLiveRuns } from '../liveRuns.js';
 import { ChatPane } from './ChatPane.js';
-import { ComposerStyleSection } from './ComposerStyleSection.js';
+import { MessageBoxChoice } from './look/choices.js';
 import * as panel from '../composerPanel.js';
 import * as arrangement from '../arrangement.js';
 
@@ -217,7 +217,7 @@ describe('the Look and layout setting', () => {
     (window as unknown as { nekko: unknown }).nekko = { updateCustomizations: update };
     host = document.createElement('div');
     root = createRoot(host);
-    await act(async () => { root!.render(<ComposerStyleSection />); });
+    await act(async () => { root!.render(<MessageBoxChoice />); });
     const radio = (id: string) => [...host.querySelectorAll<HTMLElement>('[role="radio"]')][id === 'card' ? 0 : 1];
     expect(radio('card').getAttribute('aria-checked')).toBe('true');
     await act(async () => { radio('panel').click(); });

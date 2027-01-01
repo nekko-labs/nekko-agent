@@ -1,14 +1,17 @@
 import { useState } from 'react';
 import { ONBOARDING_VERSION, type AppSettings } from '@nekko-agent/shared';
-import { useStore, type DevState } from '../../store.js';
+import { useStore, viewEnabled, type DevState } from '../../store.js';
 import { EXPERIMENTAL_FLAGS, saveSettings } from '../../settingsIndex.js';
 import { SettingRow, SettingsSection } from '../SettingsSection.js';
 import { SettingsPanel } from '../SettingsPanel.js';
-import { CompassIcon, RocketIcon, SlidersIcon, WandIcon } from '../../icons.js';
+import { CompassIcon, RocketIcon, SparkleIcon, SlidersIcon, WandIcon } from '../../icons.js';
 import { Toggle } from '../primitives/Toggle.js';
 import { StatusDot } from '../primitives/Badge.js';
 import { resetPatch } from '../onboarding/onboardingReplay.js';
+import { isBillingState } from '../cloud/fakeBilling.js';
+import { openSettingsPage } from '../../settingsPage.js';
 import { changedFlagCount, DEV_STATES, flagChanged, flagsResetPatch, REPLAY_STEPS } from './developerPage.js';
+import { FIRST_VISITS, setAllSeen, type FirstVisit } from './firstVisits.js';
 
 /** Write `patch` now and offer Undo, which writes `undo` back. */
 async function saveWithUndo(patch: Partial<AppSettings>, undo: Partial<AppSettings>, message: string) {
@@ -21,7 +24,8 @@ function openState(state: DevState) {
   const { setDevState, newChat, openModelsSection, pushToast } = useStore.getState();
   setDevState(state);
 
-  if (state === 'firstChat') {
+  if (isBillingState(state)) openSettingsPage('plan');
+  else if (state === 'firstChat') {
     // No chat to show: end the state rather than leave the pill claiming one.
     void newChat().catch((e: Error) => {
       // Unless another state was opened meanwhile.
@@ -31,6 +35,61 @@ function openState(state: DevState) {
   }
   // The guided screen sits in the Local section, below the cloud list.
   else openModelsSection('local');
+}
+
+/** One row per introduction. Replay opens the page as a first visit; one that waits for its tool is only reset. */
+function FirstVisits({ settings }: { settings: AppSettings }) {
+  const [, redraw] = useState(0);
+  const change = async (work: () => void | Promise<void>) => {
+    try { await work(); } catch (e) { useStore.getState().pushToast('error', (e as Error).message); }
+    redraw((n) => n + 1);
+  };
+  const seen = FIRST_VISITS.filter((v) => v.seen());
+  const resetAll = () => change(async () => {
+    await setAllSeen(seen, false);
+    useStore.getState().pushToast('info', 'Every introduction shows again.', { action: { label: 'Undo', run: () => void change(() => setAllSeen(seen, true)) } });
+  });
+  const replay = (v: FirstVisit, view: NonNullable<FirstVisit['view']>) => change(async () => {
+    await v.setSeen(false);
+    useStore.getState().setView(view);
+  });
+
+  return (
+    <SettingsSection
+      id="dev-first-visits"
+      title="First visits"
+      help="See a page's introduction again, as someone new would. Your files, models and computers stay."
+      actions={<button type="button" className="btn btn-ghost py-1 text-xs" disabled={seen.length === 0} onClick={() => void resetAll()}>Reset all</button>}
+    >
+      <SettingRow
+        title="Models"
+        detail="Its guided start shows until a model is on this computer, so Replay simulates it."
+        control={<button type="button" className="btn btn-ghost py-1 text-xs" aria-label="Replay Models" onClick={() => openState('firstLocalModel')}>Replay</button>}
+      />
+      {FIRST_VISITS.map((v) => {
+        const { view } = v;
+        const off = !!view && !viewEnabled(view, settings);
+        const isSeen = v.seen();
+        return (
+          <SettingRow
+            key={v.id}
+            data-first-visit={v.id}
+            title={v.title}
+            disabled={off}
+            detail={off ? 'Turn it on under Experimental first.' : v.when}
+            control={
+              <>
+                <span className="text-2xs text-ink-faint">{isSeen ? 'Seen' : 'Not seen yet'}</span>
+                {view
+                  ? <button type="button" className="btn btn-ghost py-1 text-xs" aria-label={`Replay ${v.title}`} disabled={off} onClick={() => void replay(v, view)}>Replay</button>
+                  : <button type="button" className="btn btn-ghost py-1 text-xs" aria-label={`Reset ${v.title}`} disabled={!isSeen} onClick={() => void change(() => v.setSeen(false))}>Reset</button>}
+              </>
+            }
+          />
+        );
+      })}
+    </SettingsSection>
+  );
 }
 
 /**
@@ -77,6 +136,10 @@ export function DeveloperSettings({ settings }: { settings: AppSettings }) {
         </SettingsSection>
       </SettingsPanel>
 
+      <SettingsPanel id="first-visits" title="First visits" Icon={SparkleIcon}>
+        <FirstVisits settings={settings} />
+      </SettingsPanel>
+
       <SettingsPanel id="experiments" title="Experimental" Icon={WandIcon} line={changed > 0 ? `${changed} on` : undefined}>
         <SettingsSection
           id="experimental"
@@ -115,7 +178,7 @@ export function DeveloperSettings({ settings }: { settings: AppSettings }) {
               <button key={s.id} type="button" className="btn btn-ghost py-1 text-xs" aria-pressed={devState === s.id} onClick={() => openState(s.id)}>{s.label}</button>
             ))}
           </div>
-          <p className="text-xs text-ink-faint">First local model shows the guided screen whatever is installed. Downloads started from it are real.</p>
+          <p className="text-xs text-ink-faint">First local model shows the guided screen whatever is installed. Downloads started from it are real. The billing states open Plan and billing with a pretend account and made-up prices: every button works, and nothing is charged or sent.</p>
         </SettingsSection>
       </SettingsPanel>
 

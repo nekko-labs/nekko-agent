@@ -25,7 +25,7 @@ function mount(node: React.ReactElement) {
 }
 
 describe('useVisibleInterval', () => {
-  it('ticks while visible, stops while the window is hidden, and reads at once on return', () => {
+  it('ticks while visible, stops while the window is hidden, and reads after the next frame on return', () => {
     const fn = vi.fn();
     function C() { useVisibleInterval(fn, 1000); return null; }
     mount(<C />);
@@ -35,12 +35,13 @@ describe('useVisibleInterval', () => {
     act(() => { vi.advanceTimersByTime(30_000); });
     expect(fn).toHaveBeenCalledTimes(3);
     setHidden(false);
+    act(() => { vi.advanceTimersByTime(50); });
     expect(fn).toHaveBeenCalledTimes(4);
     act(() => { vi.advanceTimersByTime(1000); });
     expect(fn).toHaveBeenCalledTimes(5);
   });
 
-  it('stops while its pane is parked and reads at once when it is shown', () => {
+  it('stops while its pane is parked and reads once the frame that shows it is out', () => {
     const fn = vi.fn();
     function C() { useVisibleInterval(fn, 500); return null; }
     const view = (shown: boolean) => <PaneVisibleContext.Provider value={shown}><C /></PaneVisibleContext.Provider>;
@@ -48,9 +49,26 @@ describe('useVisibleInterval', () => {
     act(() => { vi.advanceTimersByTime(10_000); });
     expect(fn).not.toHaveBeenCalled();
     act(() => root!.render(view(true)));
+    // Not inside the switch: the frame comes first.
+    expect(fn).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(50); });
     expect(fn).toHaveBeenCalledTimes(1);
     act(() => { vi.advanceTimersByTime(1000); });
     expect(fn).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the read it owes when the pane is parked again before the frame', () => {
+    const fn = vi.fn();
+    function C() { useVisibleInterval(fn, 500); return null; }
+    const view = (shown: boolean) => <PaneVisibleContext.Provider value={shown}><C /></PaneVisibleContext.Provider>;
+    mount(view(false));
+    act(() => root!.render(view(true)));
+    act(() => root!.render(view(false)));
+    act(() => { vi.advanceTimersByTime(50); });
+    expect(fn).not.toHaveBeenCalled();
+    act(() => root!.render(view(true)));
+    act(() => { vi.advanceTimersByTime(50); });
+    expect(fn).toHaveBeenCalledTimes(1);
   });
 
   it('runs once on mount with immediate, and not at all with a null period', () => {
@@ -59,6 +77,21 @@ describe('useVisibleInterval', () => {
     mount(<C ms={null} />);
     expect(fn).not.toHaveBeenCalled();
     act(() => root!.render(<C ms={1000} />));
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for the next frame on mount with 'after-paint', and never runs if unmounted first", () => {
+    const fn = vi.fn();
+    function C() { useVisibleInterval(fn, 1000, { immediate: 'after-paint' }); return null; }
+    mount(<C />);
+    expect(fn).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(50); });
+    expect(fn).toHaveBeenCalledTimes(1);
+    act(() => root!.unmount());
+    mount(<C />);
+    act(() => root!.unmount());
+    root = undefined;
+    act(() => { vi.advanceTimersByTime(50); });
     expect(fn).toHaveBeenCalledTimes(1);
   });
 

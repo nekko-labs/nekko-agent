@@ -911,6 +911,10 @@ pub fn decide_in(
     if tool == BRIDGE_WATCH_TOOL {
         return Decision::Allow;
     }
+    // It asks the person itself, in every mode.
+    if tool == "mcp__nekko_bridge__request_system_permission" {
+        return Decision::Allow;
+    }
     // Reserving a simulator: as in a Nekko engine chat, only the modes that ask
     // about every command ask about this.
     if tool == "mcp__nekko_bridge__simulator" && matches!(mode, "guardrails" | "yolo") {
@@ -936,7 +940,11 @@ pub fn decide_in(
             home: None,
         };
         let d = nekko_tools::classify_command_scoped(command, rules, dialect, &scope);
-        let why = d.matches.iter().find(|m| m.rule_id != nekko_tools::NOT_READ_ONLY).map(|m| m.label.clone());
+        let why = d
+            .matches
+            .iter()
+            .find(|m| m.action == d.action && m.rule_id != nekko_tools::NOT_READ_ONLY)
+            .map(|m| m.label.clone());
         if d.action == Action::Deny {
             return Decision::Deny(format!("Blocked by a guardrail rule ({}).", why.unwrap_or_else(|| "deny".into())));
         }
@@ -1297,6 +1305,9 @@ mod tests {
                 assert!(matches!(x, Decision::Deny(_)), "{mode} {command:?}: {x:?}");
             }
         }
+        let input = serde_json::json!({ "command": "Remove-Item $p -Recurse -Force" });
+        let denial = d("guardrails", "PowerShell", input);
+        assert!(matches!(denial, Decision::Deny(reason) if reason.contains("starts with a variable")));
         // A chat folder in a Nekko chat worktree: an absolute path inside it runs.
         let dir = std::env::temp_dir().join(format!("nekkod-harness-delete-{}", std::process::id()));
         let wt = dir.join("repo").join(".git").join("nekko-worktrees").join("brisk-amber-otter");

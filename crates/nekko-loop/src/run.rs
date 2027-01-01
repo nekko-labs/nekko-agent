@@ -21,11 +21,9 @@ use crate::fit::{
     ELIDE_ALL, FIT_TARGET, apply_elision, elidable, elision_for, is_context_overflow, overflow_message, prompt_units,
     reported_window,
 };
-use crate::history::{
-    as_seen_by_chat_model, from_latest_compaction, latest_compaction_index, window_history, with_turn_context,
-    without_images,
-};
+use crate::history::{from_latest_compaction, latest_compaction_index, window_history};
 use crate::progress::{LOOP_WRAP_UP_PROMPT, LoopDetector, loop_note, loop_nudge};
+use crate::recovery::{model_message, prior_messages};
 use crate::resume::{INTERRUPTED_NOTE, RESUME_PROMPT, repair_interrupted_history};
 use crate::runaway::{RUNAWAY_NOTE, RunawayGuard};
 use nekko_js as js;
@@ -157,6 +155,10 @@ pub trait ToolRunner: Sync {
     /// The title of the chat's first plan step still to do (active, else
     /// pending), if it has a plan with one. A reply that only announces its
     /// next move while this is set is asked to carry on (carry_on.rs).
+    fn task_checkpoint(&self) -> String {
+        String::new()
+    }
+
     fn open_plan_step(&self) -> Option<String> {
         None
     }
@@ -494,6 +496,7 @@ fn put_reasoning(m: &mut Map<String, Value>, reasoning: String, seconds: Option<
 struct Loop<'o, 'a, C, T, E> {
     single: Option<String>,
     no_retry: bool,
+    recovery: Option<(usize, Vec<Value>)>,
     opts: &'o mut RunOptions<'a>,
     client: &'o C,
     tools: &'o T,
@@ -529,19 +532,18 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
         let mut reasoning_started: Option<Instant> = None;
         let mut text_guard = RunawayGuard::default();
         let mut reasoning_guard = RunawayGuard::default();
-        // Only a compacted transcript is copied; most are sent as they are.
-        let compacted = latest_compaction_index(self.opts.history).map(|_| from_latest_compaction(self.opts.history));
-        let sent: &[Value] = compacted.as_deref().unwrap_or(self.opts.history);
         let blind = self.opts.image_input == Some(false);
-        let mut messages: Vec<Value> = if let Some(text) = &self.single {
+        let mut messages: Vec<Value> = if let Some((before, prior)) = &self.recovery {
+            // Every request, including retries and wrap-up, uses the same
+            // bounded prefix. Work produced during this run is not prior history.
+            prior.iter().cloned().chain(self.opts.history[*before..].iter().map(|m| model_message(m, blind))).collect()
+        } else if let Some(text) = &self.single {
             vec![json!({"role":"user","content":text})]
         } else {
-            window_history(sent, self.opts.max_history_turns)
-                .iter()
-                .map(as_seen_by_chat_model)
-                .map(|m| with_turn_context(&m))
-                .map(|m| if blind { without_images(&m) } else { m })
-                .collect()
+            let compacted = latest_compaction_index(self.opts.history)
+                .map(|_| restored_plan(self.opts.history, &self.tools.task_checkpoint()));
+            let sent: &[Value] = compacted.as_deref().unwrap_or(self.opts.history);
+            window_history(sent, self.opts.max_history_turns).iter().map(|m| model_message(m, blind)).collect()
         };
         messages.extend(extra);
         let tools = if send_tools && !self.toolless { self.opts.tools.clone() } else { Vec::new() };
@@ -812,14 +814,28 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
     }
 
     async fn run(&mut self) -> ReplyOutcome {
-        // Carried provider items only matter within the turn that made them.
-        drop_carry_before_last_prompt(self.opts.history);
+        if self.recovery.is_none() {
+            // Carried provider items only matter within the turn that made them.
+            drop_carry_before_last_prompt(self.opts.history);
+            // A normal follow-up after Stop needs the same valid history as Resume.
+            repair_interrupted_history(self.opts.history);
+        }
         let mut resume_extra = Vec::new();
-        // A normal follow-up after Stop needs the same valid history as Resume.
-        repair_interrupted_history(self.opts.history);
-        if self.opts.resume
-            && self.opts.history.last().and_then(|m| m.get("role")).and_then(Value::as_str) == Some("assistant")
-        {
+        fn last_role(history: &[Value]) -> Option<&str> {
+            history.last()?.get("role")?.as_str()
+        }
+        let nudge_resume = if let Some((_, prior)) = &self.recovery {
+            // A large final work batch may not fit; resume even if the view
+            // now ends on the original user request rather than that batch.
+            match last_role(prior) {
+                Some("assistant") => true,
+                Some("user") => matches!(last_role(self.opts.history), Some("assistant" | "tool")),
+                _ => false,
+            }
+        } else {
+            last_role(self.opts.history) == Some("assistant")
+        };
+        if self.opts.resume && nudge_resume {
             resume_extra.push(user_nudge(RESUME_PROMPT));
         }
         if !self.opts.resume && self.single.is_none() {
@@ -829,7 +845,7 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
         // Loop detection (progress.rs): the first trip nudges, the second wraps up.
         let mut loops = LoopDetector::default();
         let mut loop_extra: Vec<Value> = Vec::new();
-        let mut nudged = false;
+        let mut recovery = crate::progress::Recovery::default();
         let mut steps: usize = 0;
         let mut first_pass = true;
         let mut repeats = Repeats::default();
@@ -1032,14 +1048,14 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                     loops.failure_strategy()
                 });
             if let Some((reason, prompt)) = trip {
-                if nudged {
+                if !recovery.allow(&reason) {
                     break reason;
                 }
-                nudged = true;
                 loops.reset();
-                loop_extra = vec![user_nudge(&prompt)];
+                let schedule = self.tools.task_checkpoint();
+                loop_extra = vec![user_nudge(&format!("{prompt}{schedule}"))];
             } else if steps > 0 && steps.is_multiple_of(CHECKPOINT_EVERY) && !turn.calls.is_empty() {
-                loop_extra = vec![user_nudge(&checkpoint_note(steps))];
+                loop_extra = vec![user_nudge(&format!("{}{}", checkpoint_note(steps), self.tools.task_checkpoint()))];
             } else if let Some(nudge) = carry_on {
                 continued = true;
                 loop_extra = vec![user_nudge(&nudge)];
@@ -1102,11 +1118,47 @@ pub async fn run_agent<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) 
 
 /// Apply a validated, turn-local workflow without changing the saved transcript.
 pub async fn run_workflow<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send>(
+    opts: RunOptions<'_>,
+    client: &C,
+    tools: &T,
+    emit: &mut E,
+    plan: crate::workflow::Workflow,
+) -> ReplyOutcome {
+    run(opts, client, tools, emit, plan, None).await
+}
+
+/// Resume with a bounded copy of saved history on every model request.
+pub async fn run_lightweight_recovery<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send>(
+    opts: RunOptions<'_>,
+    client: &C,
+    tools: &T,
+    emit: &mut E,
+) -> ReplyOutcome {
+    if !opts.resume {
+        emit(
+            json!({ "type": "error", "sessionId": opts.session_id, "message": "Lightweight recovery requires a resume." }),
+            opts.history,
+        );
+        return ReplyOutcome::Unknown;
+    }
+    let prior = match prior_messages(opts.history, opts.max_history_turns, opts.image_input == Some(false)) {
+        Ok(prior) => prior,
+        Err(message) => {
+            emit(json!({ "type": "error", "sessionId": opts.session_id, "message": message }), opts.history);
+            return ReplyOutcome::Unknown;
+        }
+    };
+    let recovery = Some((opts.history.len(), prior));
+    run(opts, client, tools, emit, Default::default(), recovery).await
+}
+
+async fn run<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send>(
     mut opts: RunOptions<'_>,
     client: &C,
     tools: &T,
     emit: &mut E,
     plan: crate::workflow::Workflow,
+    recovery: Option<(usize, Vec<Value>)>,
 ) -> ReplyOutcome {
     if plan.single.is_some() {
         opts.system.clear();
@@ -1125,6 +1177,7 @@ pub async fn run_workflow<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value
     Loop {
         single: plan.single,
         no_retry: plan.no_retry,
+        recovery,
         opts: &mut opts,
         client,
         tools,
@@ -1139,6 +1192,25 @@ pub async fn run_workflow<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value
     .await
 }
 
+fn restored_plan(history: &[Value], state: &str) -> Vec<Value> {
+    let mut restored = from_latest_compaction(history);
+    if !state.is_empty()
+        && let Some(first) = restored.first_mut()
+        && let Some(text) = first["content"].as_str()
+    {
+        first["content"] = json!(format!("{text}{state}"));
+    }
+    restored
+}
+#[test]
+fn checkpoint_survives_compaction_without_rewriting_history() {
+    let history =
+        [json!({"role":"assistant","compaction":true,"content":"summary"}), json!({"role":"user","content":"resume"})];
+    let restored = restored_plan(&history, "\nPending: typing latency");
+    let text = restored[0]["content"].as_str().unwrap();
+    assert!(text.contains("summary") && text.contains("resume") && text.contains("typing latency"));
+    assert_eq!(history[1]["content"], "resume");
+}
 #[cfg(test)]
 mod tests {
     use super::*;

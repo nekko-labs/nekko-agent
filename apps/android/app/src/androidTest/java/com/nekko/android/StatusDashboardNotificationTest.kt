@@ -17,34 +17,65 @@ import org.junit.runner.RunWith
 /** Constructs only. Never posts, launches an activity, or asks for permission on a user device. */
 @RunWith(AndroidJUnit4::class)
 class StatusDashboardNotificationTest {
-    private val card = LiveCardState(listOf(LiveChat("secret-id", "private-title", LiveChatState.NEEDS_YOU,
-        step = "private-command", reply = "private-transcript", callId = "private-call")), "secret-id", more = 22,
-        heard = "private-voice", counts = mapOf("working" to 3, "needsYou" to 2, "done" to 20, "failed" to 1, "watching" to 4))
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val now = 1_000.0
+    private val approval = LiveChat("a", "Ship the", LiveChatState.NEEDS_YOU, step = "Run", callId = "call", title = "Ship the release", reply = "private-reply")
+    private val question = LiveChat("q", "Docs", LiveChatState.NEEDS_YOU, step = "Which platform?", title = "Docs")
+    private fun working(id: String, title: String) = LiveChat(id, title, LiveChatState.WORKING, step = "Edit app.ts", title = title)
+    private val done = LiveChat("d", "Old", LiveChatState.DONE, finishedAt = 990.0, title = "Old")
 
-    @Test fun totalsLeadAndOnlyAppWideActionsExistAtEveryEnabledPrivacyLevel() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        for (level in listOf(LiveLevel.MINIMAL, LiveLevel.STANDARD, LiveLevel.DETAILED)) {
-            val n = Notices(context).keepAlive(KeepAlive.status(5, "Fixture Mac"), card, level)
-            assertEquals("3 Building · 2 Need input · 20 Done", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
-            assertEquals(listOf("Talk to Nekko", "Open app"), n.actions.map { it.title.toString() })
-            assertEquals(Notification.VISIBILITY_PUBLIC, n.visibility)
-            if (android.os.Build.VERSION.SDK_INT >= 31) assertTrue(n.actions.first().isAuthenticationRequired)
-            val expanded = n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString()
-            assertTrue(expanded.contains("4 Watching"))
-            assertTrue(expanded.contains("1 Failed"))
-            assertTrue(expanded.contains("Voice opens the app"))
-            val extras = n.extras.toString()
-            for (secret in listOf("private-title", "private-command", "private-transcript", "private-call", "private-voice", "secret-id")) {
-                assertFalse(extras.contains(secret))
-            }
-            assertFalse(n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+    private fun post(level: LiveLevel, vararg chats: LiveChat, fresh: Boolean = true) =
+        Notices(context).keepAlive(KeepAlive.status(5, "Fixture Mac", fresh = fresh), LiveCardState(chats.toList(), chats.firstOrNull()?.id), level, now)
+
+    private fun Notification.title() = extras.getCharSequence(Notification.EXTRA_TITLE).toString()
+    private fun Notification.line() = extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+    private fun Notification.expanded() = extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString()
+    private fun Notification.buttons() = actions.orEmpty().map { it.title.toString() }
+
+    @Test fun webTaskActionsStandAlone() {
+        for (step in listOf(
+            "Start a web task", "Spend money", "Type a password", "Send or post", "Delete or cancel",
+            "Run a script in a page", "Use another site", "Save a file", "Sign in on your computer",
+        )) {
+            assertEquals(step, post(LiveLevel.STANDARD, approval.copy(step = step)).line())
         }
+        assertEquals(context.getString(R.string.card_wants_tool, "Custom"), post(LiveLevel.STANDARD, approval.copy(step = "Custom")).line())
     }
 
-    @Test fun staleAndLegacyCountsAreHonest() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val n = Notices(context).keepAlive(KeepAlive.status(5, "Fixture Mac", fresh = false), card.copy(counts = null), LiveLevel.MINIMAL)
-        assertTrue(n.extras.getCharSequence(Notification.EXTRA_TEXT).toString().startsWith("Offline or stale"))
-        assertTrue(n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString().contains("Partial counts"))
+    @Test fun oneHeadlineInOrder() {
+        val a = post(LiveLevel.STANDARD, approval, working("w", "Login"), done)
+        assertEquals(listOf("Ship the release needs you", "Wants to run a command"), listOf(a.title(), a.line()))
+        assertEquals("Wants to run a command\n1 still working", a.expanded())
+        assertEquals(listOf("Review"), a.buttons())
+        val q = post(LiveLevel.STANDARD, question)
+        assertEquals(listOf("Docs has a question", "Which platform?"), listOf(q.title(), q.line()))
+        assertEquals(listOf("Answer"), q.buttons())
+        val stopped = LiveChat("f", "Checks", LiveChatState.FAILED, finishedAt = 990.0, title = "Checks")
+        assertEquals("Checks stopped", post(LiveLevel.STANDARD, stopped, working("w", "Login")).title())
+        assertEquals("Login", post(LiveLevel.STANDARD, stopped.copy(seen = true), working("w", "Login")).title())
+        val two = post(LiveLevel.STANDARD, working("w", "Login"), working("b", "Billing"), done)
+        assertEquals(listOf("2 chats working", "Login · Edit app.ts"), listOf(two.title(), two.line()))
+        assertTrue(two.expanded().endsWith("\n1 done"))
+        assertEquals(emptyList<String>(), two.buttons())
+        assertEquals("All done", post(LiveLevel.STANDARD, done).title())
+    }
+
+    @Test fun aHiddenLockScreenGetsNoNames() {
+        for (level in listOf(LiveLevel.STANDARD, LiveLevel.DETAILED)) {
+            val n = post(level, approval, working("w", "Login"))
+            assertEquals(Notification.VISIBILITY_PRIVATE, n.visibility)
+            assertEquals("A chat needs you", n.publicVersion.title())
+            assertFalse(n.publicVersion.extras.toString().contains("Ship the"))
+        }
+        val minimal = post(LiveLevel.MINIMAL, approval, working("w", "Login"))
+        assertEquals(Notification.VISIBILITY_PUBLIC, minimal.visibility)
+        assertEquals(listOf("Open"), minimal.buttons())
+        for (secret in listOf("Ship the", "command", "private-reply", "Login")) assertFalse(secret, minimal.extras.toString().contains(secret))
+    }
+
+    @Test fun staleIsHonest() {
+        val n = post(LiveLevel.MINIMAL, working("w", "Login"), fresh = false)
+        assertTrue(n.line().startsWith("Offline or stale"))
+        assertTrue(n.expanded().startsWith("Offline or stale"))
     }
 }

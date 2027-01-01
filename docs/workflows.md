@@ -6,26 +6,9 @@ editor, decide which model it uses and what its agent steps may do.
 
 ## Your first scheduled task
 
-If you have no scheduled tasks yet, the Automations tab walks you through your first one:
-
-1. Pick an idea under **Shopping & web browsing**, **Developer**, **Research**, or
-   **Email & productivity**, such as checking product stock, reviewing
-   new GitHub PRs, or summarizing email.
-2. Enter the page, repository, topic, or email source. Read the requirements:
-   you may need web tools, a project folder, or a connected service.
-3. Choose **Continue to editor** to review the instructions, model, tools, and
-   trigger, then explicitly create the scheduled task.
-
-These starters run **manually** at first. Creating one does not run it. Try it
-with **Run** when you are ready. To automate it, add a schedule or event trigger
-in the editor. For new-PR reviews, configure a GitHub pull-request trigger and
-repository access; choosing the example alone does not enable automatic reviews.
-The starter drafts reports and does not ask to buy products, send email, or post
-reviews. Review tool permissions, since prompt instructions do not enforce access.
-
-Use **Back to ideas** to choose something else, or **Browse all templates or start
-from scratch** to use the existing template gallery. The guide currently appears in desktop and responsive web, not the native phone
-apps.
+Press **New automation** in Automations to pick a ready-made one or start from scratch, or say what you
+want done, and when, in the message box on the map. Review the instructions, model, tools and trigger
+before you turn it on: prompt instructions do not enforce access.
 
 ## Model
 
@@ -160,6 +143,12 @@ GitHub `pr_opened` or `pr_updated` event works on the PR's own code:
   `origin` on GitHub. The run fetches `pull/<number>/head` from `origin` into a
   ref of its own and checks it out as a detached Git worktree under the app's
   data folder (`workflow-checkouts/<run>`).
+- If `origin` is not the repository the event came from, the run fails before
+  anything is fetched and says so. SSH origins, including aliases, must resolve
+  through OpenSSH to `git@github.com:22` or `git@ssh.github.com:443`. Checkout
+  refuses custom SSH commands and proxy routes it cannot verify. An event that
+  names no repository fails too; a connector event with conflicting repository
+  fields is ignored before any run starts.
 - Your checkout is never touched: no branch switch, no stash, no changed file.
 - The worktree and its ref are removed when the run ends, whether it
   succeeded, failed or was cancelled. Ones left by a crash are removed the next

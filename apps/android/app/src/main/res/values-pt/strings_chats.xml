@@ -35,7 +35,7 @@
     <string name="chats_notify_preview_desc">Prévia: uma aprovação com Negar e uma resposta concluída.</string>
     <string name="chats_notify_needs_approval">Precisa da sua aprovação</string>
     <string name="chats_notify_reply_ready">Resposta pronta</string>
-    <string name="chats_notify_preview_text">%1$s · Abra o Nekko para ver.</string>
+    <string name="chats_notify_preview_text">%1$s · Abra o Nekko para ver</string>
     <string name="chats_notify_footer">As notificações dizem só o que aconteceu, nunca o que seus chats dizem. Você pode alterá-las em Configurações.</string>
     <string name="chats_notify_now">Nekko Agent · agora</string>
     <string name="chats_deny">Negar</string>

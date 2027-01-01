@@ -57,8 +57,6 @@ export interface ExperimentalFlags {
   profiles?: boolean;
   /** Voice as a chat mode (spec/chat/chat-modes-and-configurations.md): its Configurations panel, before a voice engine exists. */
   voice?: boolean;
-  /** The new automations screens (spec/automation/automations-made-by-asking.md). Nothing reads it until the first screen lands. */
-  newAutomations?: boolean;
 }
 
 /** A built-in profile icon: one of the bundled cat faces, by id. */
@@ -437,6 +435,8 @@ export interface AppSettings {
    * There is no "never": the app does not override an OS request for less motion.
    */
   reduceMotion?: 'system' | 'always';
+  /** How close together lists and chats sit. Unset follows the theme, which is comfortable unless a plugin theme says compact. */
+  density?: 'comfortable' | 'compact';
   /** Desktop close button defaults to keeping work alive in the tray. */
   desktopCloseBehavior?: 'tray' | 'shutdown';
   trayCloseHintSeen?: boolean;
@@ -529,6 +529,8 @@ export interface AppSettings {
    * and archives ask whatever is set here.
    */
   webTaskDownloads?: { safeFiles?: boolean; sites?: string[] };
+  /** Sites a web task may never use (Settings > Browser). Hosts; a site covers its subdomains. */
+  webTaskBlockedSites?: string[];
   /**
    * Chat pane's top-right action. Undefined or 'complete' means Archive, not Delete.
    * The stored value keeps its old name so older builds and the phones still read it.
@@ -570,6 +572,8 @@ export interface AppSettings {
    * stops for an answer or an approval (default on; `false` switches off).
    */
   desktopNotifications?: boolean;
+  /** Only what needs the person: no notification for a reply or a run that finished. Needs `desktopNotifications`. */
+  notifyWhenNeeded?: boolean;
   /**
    * OS notifications for urgent billing notices (a payment that failed, retries
    * that ran out, a trial ending tomorrow with no payment method). Default on;
@@ -686,6 +690,8 @@ export interface AppSettings {
    * tree field by field on load, hence the loose type here.
    */
   commandWall?: CommandWallSetting;
+  /** Fleet's Allocation (fleet-allocation.ts). Written only by `fleet:setAllocation`; absent until it is first set. */
+  fleetAllocation?: import('./fleet-allocation.js').FleetAllocation;
   /**
    * Inbound messaging channels (Telegram bot, …). Each adapter stays off until
    * enabled with an explicit allowlist of chat ids. See messaging.ts.

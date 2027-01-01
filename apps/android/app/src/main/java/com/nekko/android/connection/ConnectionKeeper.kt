@@ -142,6 +142,9 @@ class ConnectionKeeper(
 
     fun onForeground(visible: Boolean) {
         foreground.value = visible
+        if (visible) notices.clearEnded()
+        // Whoever was in the app has seen what stopped: the card moves on.
+        else runs.update { m -> m.mapValues { (_, r) -> if (r.failed && !r.seen) r.copy(seen = true) else r } }
         // Leaving the app is the last moment Android reliably lets us start the service.
         if (!visible && _status.value != null) startService()
     }

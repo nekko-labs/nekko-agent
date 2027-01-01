@@ -362,6 +362,16 @@ class ComputersRepository(
 
     /** Work that outlives a screen (leaving a terminal after its page is gone). */
     val appScope: CoroutineScope get() = scope
+    private val allocationSession = com.nekko.android.beyond.AllocationSession()
+
+    @androidx.annotation.MainThread
+    fun allocationFor(id: String?) = allocationSession.forLink(id, linkEpoch) {
+        com.nekko.android.beyond.FleetAllocationController(
+            com.nekko.android.beyond.RepoMapHost(this, id),
+            { state.value.active?.name.orEmpty() },
+            CoroutineScope(scope.coroutineContext + Dispatchers.Main.immediate),
+        )
+    }
 
     private val _terminalEvents = MutableSharedFlow<TerminalEvent>(extraBufferCapacity = 512)
     /** The output of the terminals this phone opened on the active computer (AN-31). */
@@ -369,6 +379,7 @@ class ComputersRepository(
 
     private val lock = Mutex()
     private val connectionSequence = AtomicLong()
+    val linkEpoch: Long get() = connectionSequence.get()
     private val refreshSequence = AtomicLong()
     private val folderSequence = AtomicLong()
     private val modelSequence = ConcurrentHashMap<String, AtomicLong>()
@@ -608,7 +619,7 @@ class ComputersRepository(
         logStatus(RelayState.CONNECTING)
         _state.update {
             it.copy(
-                activeId = id, conn = RelayState.CONNECTING, denied = null, connDetail = null,
+                activeId = id, conn = RelayState.CONNECTING, route = null, denied = null, connDetail = null,
                 summaries = emptyList(), subagents = emptyMap(), summariesLoaded = false, providers = emptyList(), models = emptyMap(), modelErrors = emptyMap(), limits = emptyMap(), activity = emptyMap(), attention = AttentionState(),
                 // Another computer, or the same one later: its settings are unknown until it answers.
                 pcSettings = PcSettings(),
@@ -623,9 +634,10 @@ class ComputersRepository(
             )
         }
         if (taken != null && peer != null) {
+            val status = taken.client.status.value
             _state.update {
                 it.copy(
-                    conn = taken.client.status.value.state, summaries = peer.summaries, subagents = peer.subagents, workspaces = peer.workspaces,
+                    conn = status.state, route = status.route, summaries = peer.summaries, subagents = peer.subagents, workspaces = peer.workspaces,
                     activity = peer.activity, savedListAt = peer.savedAt,
                 )
             }
@@ -658,7 +670,10 @@ class ComputersRepository(
             launch {
                 c.status.collect { s ->
                     if (client !== c) return@collect
-                    if (s.state != RelayState.ONLINE) cancelAttention()
+                    if (s.state != RelayState.ONLINE) {
+                        if (_state.value.conn == RelayState.ONLINE) connectionSequence.incrementAndGet()
+                        cancelAttention()
+                    }
                     _state.update { it.copy(conn = s.state, connDetail = s.detail, denied = s.denied ?: it.denied, route = s.route,
                         attention = if (s.state == RelayState.ONLINE) it.attention else it.attention.invalidate()) }
                     logStatus(s.state, s.detail, s.denied)
@@ -774,7 +789,7 @@ class ComputersRepository(
         client = null
         changeCalls = null
         val peer = Peer(
-            conn = s.conn, detail = s.connDetail, denied = s.denied, summaries = s.summaries, subagents = s.subagents, activity = s.activity,
+            conn = s.conn, route = s.route, detail = s.connDetail, denied = s.denied, summaries = s.summaries, subagents = s.subagents, activity = s.activity,
             workspaces = s.workspaces, loaded = liveList, savedAt = s.savedListAt,
         )
         _state.update { it.copy(conn = RelayState.IDLE, route = null) }
@@ -858,7 +873,7 @@ class ComputersRepository(
                 c.status.collect { s ->
                     if (links[id] !== link) return@collect
                     updatePeer(id) { p ->
-                        p.copy(conn = s.state, detail = s.detail, denied = s.denied ?: p.denied.takeIf { s.state != RelayState.ONLINE })
+                        p.copy(conn = s.state, route = s.route, detail = s.detail, denied = s.denied ?: p.denied.takeIf { s.state != RelayState.ONLINE })
                     }
                     if (s.state == RelayState.ONLINE) accountRetried.remove(id)
                     if (s.state == RelayState.DENIED && computer != null) retryAccount(computer, s.denied, active = false)
@@ -1562,6 +1577,17 @@ class ComputersRepository(
             ?: throw RelayException("Your computer didn’t create the chat.")
         c.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(session.id), options)
         return session.id
+    }
+
+    suspend fun modelSetup(computer: String, model: String, patch: Map<String, String>?): JsonElement {
+        val connection = client ?: error("Not connected")
+        val args = listOf(JsonPrimitive(model)) + listOfNotNull(patch?.let { JsonObject(it.mapValues { entry -> JsonPrimitive(entry.value) }) })
+        val here = { check(client === connection && state.value.activeId == computer) { "The computer connection changed." } }
+        here()
+        val result = callChange(Channels.ENGINE_MODEL_SETUP, args, authorize = here)
+        here()
+        if (patch != null) loadPicker(true)
+        return result
     }
 
     suspend fun loadModels(providerId: String): List<ModelInfo> {

@@ -14,7 +14,7 @@ and tools always execute on **your** machine, under its guardrails; the phone is
 
 After pairing your first computer, the permissions checklist explains what Nekko uses and why. Tap an item to allow it, or **Continue** and decide later. Existing users can open **Settings → Device access → Permissions** without repeating onboarding.
 
-- **Notifications** let you know about approvals, questions, and finished or failed replies. Choose the kinds in Settings. Permission alone does not guarantee delivery: your computer and relay must also be reachable, and iOS notification settings still apply.
+- **Notifications** let you know about approvals, questions, and finished or failed replies. On iPhone, chats, sub-agents, and automations waiting on the same computer share one notification. When a wait is answered, it moves quietly to another wait or clears if none remain. Finished and failed replies share a separate notification per computer that counts the chats. Choose the kinds in Settings. Permission alone does not guarantee delivery: your computer and relay must also be reachable, and iOS notification settings still apply.
 - **Local Network** finds nearby computers and reaches local connections. Looking does not pair. iOS does not expose a simple authorization status, so no discovery result means access is not verified, not necessarily denied. Check system Settings and your computer's network visibility.
 - **Optional tools:** Live Activities, camera for QR pairing, microphone and on-device speech recognition for dictation, device authentication, and add-only access to save images to Photos. Checking authentication does not change App lock. Live Activities has a separate system setting and app content controls.
 
@@ -88,7 +88,7 @@ If you turn on step-up (Settings, Security), raising a chat's mode from a comput
 
 **Using its models from here.** Each connected computer adds its Model Server to your model picker, so a chat on this computer can use a model running there. Only that computer's Model Server is reachable this way: a Claude or ChatGPT plan stays on the computer it signed in on. To stop this, turn off *Let connected computers use these models* on the Model Server's Server tab.
 
-**Create a fleet.** With a supported plan and an unlocked account, open Settings > Account > Fleet, choose **Create a fleet** (**New fleet** once you have one), and give it a name. To show this computer in the fleet, turn on **Share this computer** separately. Creating a fleet does not share your chats or computers. If Fleet management says it cannot load your fleets, choose **Try again**. On the Fleet page, **Set up** and then **My team or company** does the same in steps: name the fleet or accept an invitation, share computers, invite people. The page's **Team** tab shows the fleet afterwards.
+**Create a fleet.** With a supported plan and an unlocked account, open Settings > Account > Fleet, choose **Create a fleet** (**New fleet** once you have one), and give it a name. Nekko Agent then asks whether to add this computer, and asks again once on each other computer you sign in on. If adding fails, the prompt returns the next time you open Nekko Agent. After **Not now**, turn on **Share this computer** there whenever you like. Creating a fleet does not share your chats or computers by itself. If Fleet management says it cannot load your fleets, choose **Try again**. On the Fleet page, **Set up** and then **My team or company** does the same in steps: name the fleet or accept an invitation, share computers, invite people. The page's **Team** tab shows the fleet afterwards.
 
 **Your account's computers, with no organization.** Sign in to the same Nekko Cloud account on two computers (Pro or Team, sync on) and turn on **Remote access** on the one you want to reach. Within a few seconds the other one lists it under Settings, Computers as *From your Nekko Cloud account* and shows its chats live in the Agents panel: you can send, approve a tool call, or answer the agent's question from either. A chat that synced over before the link opened switches to the live chat by itself. Nothing is paired and nothing is saved; the computer goes when either side signs out or locks, or Remote access goes off there. To require pairing instead, turn off **Devices on your Nekko Cloud account connect without pairing** in Remote access on the computer being reached.
 
@@ -520,10 +520,22 @@ On the iPhone a row is two lines at most, with no preview of the conversation an
 > with the shared text or link. You can edit it on the New chat screen; after you start the chat it
 > waits in the message box and you send it yourself. Nekko never sends shared text on its own, and
 > it is kept only in memory until then. Text and links only for now, up to 20,000 characters.
+> **Customize** (iPhone): **Settings → Customize**, or **Customize…** in the chat list's view menu.
+> **Theme** is a row to swipe, with **All themes** under it. **Tone** shows how each of the five
+> sounds: swipe to one and it is set on the connected computer and for chats that run on this
+> iPhone. The line under the sample reply says which of them it reaches; a computer on an older
+> version keeps its own tone until it is updated. **Working steps** shows two sample chats that open
+> and fold as you choose.
+>
 > **Customize** (Android): **Settings → Customize**, or **Customize…** at the bottom of the chat
-> list's view menu. **Experience** picks Simple or Advanced, the **Tone** of models running on this
-> phone (Default, Friendly, Professional, Concise or Explanatory; agents on your computer keep its
-> own tone) and the look. **Skills** lists your computer's skills: type `/name` in a chat to run one.
+> list's view menu. **Experience** has the **Theme** (swipe for more, with a light and dark switch for
+> themes that have both), the **Tone** of replies (Default, Friendly, Professional, Concise or
+> Explanatory, each with a sample answer), Simple or Advanced, and **Working steps**: Smart shows the
+> steps of coding requests and folds other chats, or always show or fold them. A tone you pick is saved
+> on the connected computer and for chats that run on this phone; the line under the sample says which.
+> While the computer is not connected it changes only this phone's chats, and a computer on an older
+> version says it needs an update. **Skills** lists your computer's skills: type `/name` in a chat to
+> run one.
 >
 > **Vibration** (Android): while the app is open, the phone vibrates when the agent needs your
 > approval (two pulses) or asks you a question (one long pulse). In **Settings → Vibration** you can
@@ -604,10 +616,11 @@ On the iPhone a row is two lines at most, with no preview of the conversation an
 > - **On Android** the queue's Edit and Remove, the fork (touch and hold a message, then **Edit in a
 >   new chat** or **Fork from here**), saved prompts in `/` and under **+**, and **Search chats** at
 >   the top of the chat list work the same way, and **Settings → Automations** and **Settings → Usage
->   and limits** show the same lists and Run now.
-> - **Automations:** **Computers and settings → Automations** lists the computer's tasks and
->   workflows with how each last went, and **Run now**. You set them up on the computer.
->   One that waits for your yes is at the top. Open it to see all of what it asks about, then
+>   and limits** show the same things.
+> - **Automations:** **Computers and settings → Automations** shows every computer, its
+>   automations and the apps they use on one map. Tap one to see its steps, how it last went and
+>   **Run now**. Ask in the message box to change it or make a new one, then press **Keep** or
+>   **Turn on**. One that waits for your yes is at the top. Open it to see all of what it asks about, then
 >   answer. The first time, your computer asks you to allow automation changes from that phone.
 > - **Pull requests:** a chip shows the chat's pull request and its checks. **Commit these changes**,
 >   **Open a PR** and **Fix the failing checks** send a prompt to the chat, so the agent does the git
@@ -741,7 +754,8 @@ On the iPhone a row is two lines at most, with no preview of the conversation an
 > permission) has a switch for **Approvals and questions**, **Finished replies** and **Failed
 > replies**, and sends that notification while you're out of the app. **Send a test notification**
 > shows one at once. When an approval or a question is answered elsewhere (the desktop, another phone)
-> or its run ends, its notification goes away by itself. Notifications say what happened and in which chat, never the reply, the
+> or its run ends, its notification goes away by itself. Finished and failed replies share one
+> notification: it names the chat while there is one, then counts them, and goes when you open the app. Notifications say what happened and in which chat, never the reply, the
 > command or the question; with the app lock on they don't name the chat either, and tapping one opens
 > the chat through the lock. Without push (not built yet), these only arrive while the phone is still
 > connected. If Android restricts Nekko in the background, Settings says so and opens the app's
@@ -764,17 +778,13 @@ inference or close the native apps' remaining feature and release gaps; see the
 
 **The native iPhone app** (`apps/ios`, SwiftUI) runs chats over the encrypted relay, and
 adds what only iOS can: one **Live Activity** card for all your chats on the Lock Screen and in
-the Dynamic Island (only ever one, tied to the active computer; while the app runs its counts
-cover every chat the chat list shows, and its header says so: "All computers"). The current
-[status dashboard](voice.md#from-the-status-dashboard) replaces tappable chat chips with
-Building, Need input and Done counts, primary **Talk to Nekko**, and secondary **Open app**.
-On iOS 18+ voice requires authentication; on iOS 17 it opens the list without automatic
-listening. The dashboard replaces the old focused-chat microphone and chip actions;
-review chats and approvals in the app. **Settings → Live Activities** still offers None,
-Minimal, Standard and Detailed; Minimal removes chat text from push payloads, whereas
-Standard/Detailed still permit it even though the dashboard draws counts. Native/device
-verification for the redesign remains incomplete; background push delivery requires
-APNs configuration. Separate notifications retain Allow /
+the Dynamic Island (only ever one, tied to the active computer; while the app runs it covers every
+chat the chat list shows). It says one thing: the chat that needs you, else a chat that just stopped
+with an error, else what is working, else **All done**, and it leaves 15 minutes after the last chat
+ended. For an approval, **Review** asks for Face ID, reads the command from your computer over the
+encrypted connection and shows it on the card; only then can you **Allow** it. Long or risky ones open
+in the app. **Settings → Live Activities** offers None, Minimal (counts only, no names), Standard and
+Detailed. Updates while the app is closed need a relay with APNs set up. Separate notifications retain Allow /
 Deny actions while the app is in the background (Allow asks you to unlock first); photo attachments;
 and dictation (Whisper on your computer when Nekko Voice is installed, else the iPhone's own
 speech recognition). Its pairing screen leads with Tailscale and shows whether Tailscale is on on
@@ -834,11 +844,11 @@ changes how the computer itself is set up:
   servers and hooks. Everything not on the allowed list is refused too, with an error that starts
   *Not allowed from a paired phone*.
 - **Settings a phone may change:** the chat mode for new chats (Always ask, Ask when it matters or No restrictions), what the chat pane's top-right button does (Archive or Delete),
-  whether deleting asks first, and voice on/off and its language. An update that touches any other
+  whether deleting asks first, the tone your agents reply in (one of the five in Customize, by name), and voice on/off and its language. An update that touches any other
   setting is refused as a whole: nothing in it is applied.
 - **Settings a phone can read:** only the theme and accents, the default and starred models, your
   saved prompts (name and text), whether automations are paused, and the settings above. API keys, tokens, provider details, folders, hooks, guardrails and your
-  instructions never leave the computer this way; provider lists arrive as name and type only.
+  instructions never leave the computer this way (a phone gets the tone's name, and picking another changes only the tone); provider lists arrive as name and type only.
 - **A chat's changes, read only, only if you allow it:** with *Let phones see changes* on (off
   unless you turn it on, in Remote access on the computer), a phone can see a diff of the files the
   agent changed in a chat. Your computer works out the diff and sends only that: short paths, a

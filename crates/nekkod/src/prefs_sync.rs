@@ -1,12 +1,15 @@
-//! The person's look for sync (#4335): hands `nekko_cloud::prefs` the fields
-//! of the customizations document and writes back what comes from the cloud.
+//! The profile's settings for sync (#4335): hands `nekko_cloud::prefs` the
+//! fields of the customizations document and the profile's own settings, and
+//! writes back what comes from the cloud. Also the profile's look (its name,
+//! colour and icon) for `nekko_cloud::look`.
 //!
 //! A field is None while it is at its default, so a new computer follows the
-//! others instead of pinning Nekko's defaults. Only the document's own fields
-//! go up: the pieces, the theme keys, the rail and the placements, each
-//! cleaned the way `nekko_plugins::style` cleans them.
+//! others instead of offering Nekko's defaults. Parts of the document are
+//! cleaned the way `nekko_plugins::style` cleans them; a setting goes up only
+//! when `nekko_cloud::prefs::SETTINGS` lists it. Every other setting is in
+//! [`STAYS`], with why.
 
-use nekko_cloud::prefs::{Snapshot, Store};
+use nekko_cloud::prefs::{SETTING, SETTINGS, Snapshot, Store};
 use nekko_plugins::style;
 use nekko_settings::SettingsStore;
 use serde_json::{Map, Value, json};
@@ -38,6 +41,96 @@ fn nav_of(settings: &Value) -> Value {
     json!({ "order": settings.get("navOrder").cloned().unwrap_or(Value::Null),
             "views": settings.get("sidebarViews").cloned().unwrap_or(Value::Null) })
 }
+
+/// The profile's settings that stay on each computer, and why (spec/platform/profiles.md,
+/// "One profile everywhere"). This computer's own settings are `nekko_settings::MACHINE_KEYS`.
+#[cfg(test)]
+const STAYS: &[(&str, &[&str])] = &[
+    (
+        "synced as another record: the look's theme and rail, spending caps, saved prompts and modes",
+        &[
+            "accent",
+            "accent2",
+            "budgetAction",
+            "defaultSavedModeId",
+            "fontMono",
+            "fontSans",
+            "monthlyBudgetUsd",
+            "navOrder",
+            "navOrderVersion",
+            "prompts",
+            "providerBudgetsUsd",
+            "savedModes",
+            "sidebarViews",
+            "textScale",
+            "theme",
+            "themePreset",
+        ],
+    ),
+    (
+        "a sign-in, a key, or a choice among the accounts signed in on this computer",
+        &[
+            "agentPictureModel",
+            "claudePlanFeaturesApproved",
+            "connectorChatDefaults",
+            "connectors",
+            "defaultMediaConfigurations",
+            "defaultModelId",
+            "defaultProviderId",
+            "favoriteModels",
+            "fusion",
+            "mcpServers",
+            "mediaConfigurations",
+            "messaging",
+            "orchestration",
+            "promptProfiles",
+            "providers",
+            "typesafeApiKey",
+        ],
+    ),
+    (
+        "a folder on this computer, or code that runs on it",
+        &[
+            "defaultWorkspaceIds",
+            "dependencyProjects",
+            "hooks",
+            "repoCloneDir",
+            "repoCloneDirOffered",
+            "skillSources",
+            "workspaces",
+        ],
+    ),
+    (
+        "what agents may do on this computer: a change needs someone at it (decision 0018)",
+        &[
+            "automationRunPolicy",
+            "automationsPaused",
+            "defaultChatMode",
+            "defaultExecutionMode",
+            "defaultSessionOptions",
+            "guardrails",
+            "privacyDisabledKinds",
+            "privacyMode",
+            "privacyTerms",
+            "sandboxMode",
+            "skipYoloWarning",
+            "webTaskBlockedSites",
+            "webTaskDownloads",
+        ],
+    ),
+    (
+        "about this computer: its power price, its opt-ins, what it already told you",
+        &[
+            "billingNoticesTold",
+            "electricityUsdPerKwh",
+            "fleetAllocation",
+            "notices",
+            "recoveryChatIds",
+            "shareMonthlySpend",
+            "syncSpendingLimits",
+        ],
+    ),
+];
 
 fn defaults() -> Value {
     Value::Object(nekko_settings::defaults())
@@ -101,7 +194,19 @@ impl Local {
         if nav != nav_of(&fresh) {
             values.insert("nav".into(), nav);
         }
-        let mut device_only = local.device_only;
+        if let Some(style) = local.composer_style {
+            values.insert("composerStyle".into(), json!(style));
+        }
+        if let Some(view) = local.agents_view {
+            values.insert("agentsView".into(), json!(view));
+        }
+        for (key, kind) in SETTINGS {
+            let v = &settings[*key];
+            if kind.fits(v) && *v != fresh[*key] {
+                values.insert(format!("{SETTING}{key}"), v.clone());
+            }
+        }
+        let mut device_only = Vec::new();
         if settings["syncSpendingLimits"] != true {
             device_only.push("spendingLimits".into());
         } else if let Some(policy) = spending_policy(&settings) {
@@ -180,6 +285,17 @@ impl Store for Local {
                 }
                 style::update(&self.dir, &json!({ "fleetCanvas": next }))?;
             }
+            "composerStyle" | "agentsView" => {
+                let ok = match (next, field) {
+                    (None, _) => true,
+                    (Some(v), "composerStyle") => style::clean_composer_style(v).is_some(),
+                    (Some(v), _) => style::clean_agents_view(v).is_some(),
+                };
+                if !ok {
+                    return Ok(false);
+                }
+                style::update(&self.dir, &json!({ field: next }))?;
+            }
             "pieces" | "placements" => {
                 let v = next.cloned().unwrap_or_else(|| json!({}));
                 if !v.is_object() {
@@ -198,25 +314,51 @@ impl Store for Local {
                 let Some(patch) = style::settings_patch(&json!({ field: v })) else { return Ok(false) };
                 self.settings.update(&patch)?;
             }
-            _ => return Ok(false),
+            _ => {
+                let Some((key, kind)) =
+                    field.strip_prefix(SETTING).and_then(|key| SETTINGS.iter().find(|(k, _)| *k == key))
+                else {
+                    return Ok(false);
+                };
+                if next.is_some_and(|v| !kind.fits(v)) {
+                    return Ok(false);
+                }
+                let v = next.cloned().unwrap_or_else(|| defaults()[*key].clone());
+                self.settings.update(&json!({ *key: v }))?;
+            }
         }
         self.announce(field == "theme");
         Ok(true)
     }
 
+    /// Only spending caps are opted in to on each computer; everything else is the profile's.
     fn pin(&self, field: &str) -> Result<(), String> {
-        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         if field == "spendingLimits" {
+            let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
             self.settings.update(&json!({"syncSpendingLimits":false}))?;
-            return Ok(());
         }
-        let mut fields = style::load(&self.dir).device_only;
-        if !fields.iter().any(|f| f == field) {
-            fields.push(field.to_string());
-        }
-        style::update(&self.dir, &json!({ "deviceOnly": fields }))?;
-        self.announce(false);
         Ok(())
+    }
+}
+
+/// The profile whose account this is: its entry in the profile list.
+struct Look {
+    settings: Arc<SettingsStore>,
+    /// None in the flat layout, where one account serves every profile: it is the first one's.
+    profile: Option<String>,
+}
+
+pub fn look(settings: Arc<SettingsStore>, profile: Option<String>) -> Arc<dyn nekko_cloud::look::Store> {
+    Arc::new(Look { settings, profile })
+}
+
+impl nekko_cloud::look::Store for Look {
+    fn get(&self) -> Option<Value> {
+        crate::profiles::channels::chosen_look(&self.settings.shared(), self.profile.as_deref())
+    }
+
+    fn compare_set(&self, expected: Option<&Value>, next: &Value) -> Result<bool, String> {
+        crate::profiles::channels::take_look(&self.settings, self.profile.as_deref(), expected, next)
     }
 }
 
@@ -243,8 +385,6 @@ mod tests {
         assert!(!b.compare_set("fleetCanvas", Some(&canvas), Some(&bad)).unwrap());
         assert!(b.compare_set("fleetCanvas", Some(&canvas), None).unwrap());
         assert!(b.values().values.is_empty());
-        b.pin("fleetCanvas").unwrap();
-        assert!(b.values().device_only.iter().any(|k| k == "fleetCanvas"));
     }
 
     #[test]
@@ -265,11 +405,51 @@ mod tests {
     }
 
     #[test]
-    fn pinning_keeps_a_field_on_this_computer() {
-        let (l, _d) = local();
-        l.pin("theme").unwrap();
-        l.pin("theme").unwrap();
-        assert_eq!(l.snapshot().unwrap().device_only, vec!["theme", "spendingLimits"]);
+    fn the_profile_s_settings_follow_and_this_computer_s_stay() {
+        let ((a, _a), (b, _b)) = (local(), local());
+        a.settings
+            .update(&json!({ "language": "de", "aboutUser": "Two cats", "gitManagement": { "mode": "worktree" },
+                "sandboxMode": "off", "defaultProviderId": "p1", "repoCloneDir": "/a" }))
+            .unwrap();
+        style::update(&a.dir, &json!({ "agentsView": "tabs" })).unwrap();
+        for (field, v) in a.snapshot().unwrap().values {
+            assert!(b.compare_set(&field, None, Some(&v)).unwrap(), "{field}");
+        }
+        let got = b.settings.get();
+        assert_eq!((&got["language"], &got["aboutUser"]), (&json!("de"), &json!("Two cats")));
+        assert_eq!(got["gitManagement"]["mode"], "worktree");
+        assert_eq!(style::load(&b.dir).agents_view.as_deref(), Some("tabs"));
+        assert_eq!(got["sandboxMode"], defaults()["sandboxMode"], "what agents may do is set at each computer");
+        assert!(got["defaultProviderId"].is_null() && got["repoCloneDir"].is_null());
+        // Back to the default elsewhere: back here too.
+        assert!(b.compare_set("setting:language", Some(&json!("de")), None).unwrap());
+        assert!(!b.snapshot().unwrap().values.contains_key("setting:language"));
+        // Nothing but a listed setting, holding what it may.
+        for (field, v) in
+            [("setting:sandboxMode", json!("off")), ("setting:hooks", json!([])), ("setting:language", json!(4))]
+        {
+            assert!(!b.compare_set(field, None, Some(&v)).unwrap(), "{field}");
+        }
+    }
+
+    /// A new setting is the profile's (add it to `SETTINGS`) unless there is a reason in `STAYS`.
+    #[test]
+    fn every_setting_says_whether_it_syncs() {
+        let source = include_str!("../../../packages/shared/src/settings.ts");
+        let body = source.split("export interface AppSettings {").nth(1).unwrap().split("\n}\n").next().unwrap();
+        let keys = body.lines().filter_map(|l| {
+            let l = l.strip_prefix("  ").filter(|l| l.starts_with(|c: char| c.is_ascii_lowercase()))?;
+            let l = l.strip_prefix("readonly ").unwrap_or(l);
+            let end = l.find(|c: char| !c.is_ascii_alphanumeric())?;
+            matches!(&l[end..end + 1], "?" | ":").then(|| &l[..end])
+        });
+        let places = |key: &str| {
+            usize::from(SETTINGS.iter().any(|(k, _)| *k == key))
+                + usize::from(nekko_settings::MACHINE_KEYS.contains(&key))
+                + STAYS.iter().flat_map(|(_, keys)| *keys).filter(|k| **k == key).count()
+        };
+        let wrong: Vec<(&str, usize)> = keys.map(|k| (k, places(k))).filter(|(_, n)| *n != 1).collect();
+        assert!(wrong.is_empty(), "each setting belongs in exactly one list: {wrong:?}");
     }
 }
 

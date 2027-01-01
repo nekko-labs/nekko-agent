@@ -9,6 +9,8 @@ area: desktop
 
 **Updated 2026-12-25:** Storage is a panel of [One Account page](account-page.md), beside Sync and Profiles.
 
+**Updated 2027-01-01** ([design v6](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/settings-and-navbar-design-v6.html)): the page opens on a banner with the room left and a cat in a box, higher as the disk fills. **This computer** and **Nekko Cloud** are a two-way switch. Pointing at a row picks out its part of the bar. Idle worktrees, build output, runner images and chat history open as pages inside Storage instead of dialogs; leaving one does not stop a removal that is running. App caches are cleared by a second press on the same button. What cleanup may remove is unchanged.
+
 ## Intent
 
 Philip's Mac filled to 14 GB free eleven days after a manual cleanup that freed 120 GB. Agent worktrees had grown back to 164 folders (165 GB), each holding its own `node_modules`, `target`, xcresult scratch and screenshots. On the same Mac the CI runner images held 134 GB, 76 GB of it a leftover copy of an old image. Nothing in the app said so. Other people running Nekko Agent will not notice either, until the disk is full and builds, models or the system start failing.

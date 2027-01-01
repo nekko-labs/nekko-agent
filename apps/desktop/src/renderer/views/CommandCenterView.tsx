@@ -9,7 +9,7 @@ import { ChatPane } from '../components/ChatPane.js';
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { AgentEvent, AutomationTask, PendingInput, SessionSummary, UsageSummary } from '@nekko-agent/shared';
-import { AUTO_MODEL_ID, defaultStartPatch } from '@nekko-agent/shared';
+import { AUTO_MODEL_ID, SKILLS, defaultStartPatch } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { addCreatedSession, useStore } from '../store.js';
 import { startWithSetup } from '../lastSetup.js';
@@ -43,6 +43,7 @@ import {
   applySnap,
   DEFAULT_ASPECT,
   openWallPane,
+  replaceWallChat,
   agentZoneTints,
   loadWallState,
   nextAgent,
@@ -515,12 +516,13 @@ export function CommandCenterView() {
   useEffect(() => {
     if (!focusRequest || !listsReady) return;
     useStore.setState({ focusRequest: null });
-    const { sessionId, keepLayout } = focusRequest;
+    const { sessionId, keepLayout, replaces } = focusRequest;
     const chat = sessions.find((s) => s.id === sessionId);
     if (!chat) { useStore.getState().pushToast('error', 'That chat no longer exists.'); return; }
     if (chat.archivedAt) { setArchivedId(chat.id); return; }
     setArchivedId(null);
-    setWall((w) => {
+    setWall((was) => {
+      const w = replaces ? replaceWallChat(was, replaces, chat.id) : was;
       const opened = tabsView ? openChatTab(w, chat.id) : openWallPane(w, 'chat', chat.id);
       return keepLayout || opened.layout.mode === 'focus' ? opened : { ...opened, layout: { ...opened.layout, mode: 'focus' } };
     });
@@ -542,6 +544,16 @@ export function CommandCenterView() {
       await addFromToolbar('chat', id, true);
       selectAgent(id);
       useStore.getState().seedComposer(id, prompt, []);
+    }).catch(reportAddFailure);
+  };
+  /** A new agent with `/unfinished` attached; the list of chats joins it when it is sent. */
+  const reviewUnfinished = () => {
+    const skill = SKILLS.find((s) => s.name === 'unfinished');
+    if (!skill) return;
+    void newChat({ kind: 'chat', chatType: 'multimodal' }).then(async (id) => {
+      await addFromToolbar('chat', id, true);
+      selectAgent(id);
+      useStore.getState().setActiveSkills(id, [skill]);
     }).catch(reportAddFailure);
   };
   // The tabs are the wall's chat windows (see chatTabs.ts): same status the windows show.
@@ -696,7 +708,7 @@ export function CommandCenterView() {
           setPending((current) => current === pending ? inputs : current);
           setRunning((current) => current === running ? new Set(ids) : current);
         }}
-        onOpenChat={openWallChat} onHandToAgent={handToAgent} />
+        onOpenChat={openWallChat} onHandToAgent={handToAgent} onReviewUnfinished={reviewUnfinished} />
       <div className="wall-workspace" data-dock-side={wall.dock.side} data-takeover={takeover.on || undefined}>
         <MonitorsDock state={wall} setState={setWall} tasks={tasks} running={running} now={now} sessions={sessions} providers={providers} usage={usage} onOpenChat={openWallChat} onOpenModels={() => setView('models')} />
         <div ref={agentWorkspaceRef} className="wall-agent-workspace" data-tabs="left">

@@ -125,11 +125,14 @@ Planned: the Signed-in devices screen in the desktop and phone apps (tasks F, G,
 
 ## Profile and consent withdrawal (implemented 2026-12-07)
 
-`GET /v1/account/profile`: returns `{ displayName, marketing, productUpdates, setup }`.
+`GET /v1/account/profile`: returns `{ displayName, marketing, productUpdates, setup, look, lookRev }`.
 `setup` is the app's setup answers (#4621, [decision 0173](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0173-setup-answers-are-kept-readable-with-the-account.md)),
 null until the app saves some. A `PUT` merges its known fields, null forgets
 one, and a wrong value answers 400. The export has them as `account.setup`;
 they go with the account.
+`look` is the profile's name, colour and icon (a cat's id or an uploaded picture up to 128 KB), kept readable so every
+signed-in device shows it on any plan ([decision 0206](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0206-one-profile-is-the-same-on-every-device.md), 2026-12-31). A `PUT` replaces it whole and adds one to
+`lookRev`. The export has it as `account.look`; it goes with the account.
 
 `PUT /v1/account/profile`: updates any subset of those fields. Consent changes
 are appended to `consent_history` with the field kind, new value, and

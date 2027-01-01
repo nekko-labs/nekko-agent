@@ -6,24 +6,15 @@ import SwiftUI
 struct CustomizeView: View {
     @Environment(Prefs.self) private var prefs
     @Environment(ComputersStore.self) private var store
-    @Environment(PhoneChats.self) private var phone
     @Environment(\.palette) private var palette
     @State private var tab = "Experience"
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                ForEach(["Experience", "Connectors", "Skills"], id: \.self) { name in
-                    Button { tab = name } label: {
-                        Text(name).font(.subheadline.weight(.medium))
-                            .foregroundStyle(tab == name ? palette.ink : palette.inkSoft)
-                            .padding(.horizontal, 14).frame(minHeight: 44)
-                            .background(tab == name ? palette.surface2 : .clear, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(tab == name ? .isSelected : [])
-                    .accessibilityIdentifier("customize.\(name)")
-                }
+            // At the largest text sizes the names don't fit side by side: the row scrolls, no name breaks.
+            ViewThatFits(in: .horizontal) {
+                tabs
+                ScrollView(.horizontal) { tabs }.scrollIndicators(.hidden)
             }
             .padding(.vertical, 12)
             switch tab {
@@ -37,46 +28,108 @@ struct CustomizeView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private var experience: some View {
-        Form {
-            Section {
-                Text("Make Nekko work your way").font(.title2.weight(.semibold))
-                Text("Choose what you see and how your agents work.").foregroundStyle(palette.inkSoft)
-            }
-            Section {
-                ExperienceModePicker()
-                NavigationLink(value: Route.simpleMode) { Label("Visible controls and monitors", systemImage: "slider.horizontal.3").labelStyle(.quietRow) }
-            } header: { SectionHeader("Agent output") } footer: {
-                Text("Simple folds working steps away. Advanced shows them. Both have the same capabilities and permissions. This choice stays on this iPhone.")
-            }
-            Section {
-                Picker("Tone", selection: Binding(get: { phone.tone }, set: { phone.setTone($0) })) {
-                    ForEach(PhoneTone.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+    private var tabs: some View {
+        HStack(spacing: 8) {
+            ForEach(["Experience", "Connectors", "Skills"], id: \.self) { name in
+                Button { tab = name } label: {
+                    Text(name).font(.subheadline.weight(.medium)).lineLimit(1).fixedSize()
+                        .foregroundStyle(tab == name ? palette.ink : palette.inkSoft)
+                        .padding(.horizontal, 14).frame(minHeight: 44)
+                        .background(tab == name ? palette.surface2 : .clear, in: Capsule())
                 }
-                .accessibilityIdentifier("customize.tone")
-            } header: { SectionHeader("Phone-hosted chats") } footer: {
-                Text("Applies to the next reply from models running on this iPhone. Computer-hosted agents keep that computer’s tone and standing instructions.")
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(tab == name ? .isSelected : [])
+                .accessibilityIdentifier("customize.\(name)")
             }
-            Section {
-                ThemePicker(selection: Binding(get: { prefs.theme }, set: { prefs.theme = $0 }))
-                NavigationLink(value: Route.settings) { Label("Text size and accessibility", systemImage: "textformat.size").labelStyle(.quietRow) }
-            } header: { SectionHeader("Visual experience") }
-            Section {
-                NavigationLink(value: Route.settings) { Label("Agent behavior and permissions", systemImage: "checkmark.shield").labelStyle(.quietRow) }
-                if !store.computers.isEmpty {
-                    NavigationLink(value: Route.monitors) { Label("Monitors", systemImage: "gauge.with.dots.needle.50percent").labelStyle(.quietRow) }
-                }
-                Text("Tone and standing instructions for computer-hosted agents are managed in Customize on that computer. Changing this view never grants tool access.")
-                    .font(.footnote).foregroundStyle(palette.inkSoft)
-            } header: { SectionHeader("How agents work") }
         }
+        .padding(.horizontal, 12)
+    }
+
+    private var experience: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 40) {
+                theme
+                section("Tone", help: "How replies sound. What Nekko can do stays the same.") { TonePager() }
+                section("How agents work") {
+                    row("Agent behavior and permissions", .settings)
+                    if !store.computers.isEmpty { row("Monitors", .monitors) }
+                }
+                section("What shows") {
+                    ExperienceModePicker().padding(.top, 8)
+                    row("Visible controls and monitors", .simpleMode).padding(.top, 8)
+                }
+                section("Working steps", help: "See each step of a reply, or one line you can open.") {
+                    WorkingStepsExample(choice: Binding(get: { prefs.workingSteps }, set: { prefs.workingSteps = $0 })).padding(.top, 8)
+                }
+            }
+            .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 48)
+        }
+        .accessibilityIdentifier("customize.experience")
+    }
+
+    private var theme: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                heading("Theme")
+                Spacer()
+                // Only a theme drawn for both has a mode to choose; the others are what they are.
+                if let item = ThemeStrip.item(prefs.theme), item.hasBoth {
+                    ThemeModeSwitch(dark: Binding(get: { prefs.theme == item.dark }, set: { prefs.theme = item.version(dark: $0) }))
+                        .transition(.opacity)
+                }
+            }
+            .frame(minHeight: 44)
+            ThemeStrip(selection: Binding(get: { prefs.theme }, set: { prefs.theme = $0 }))
+            NavigationLink { ThemeList(selection: Binding(get: { prefs.theme }, set: { prefs.theme = $0 })) } label: {
+                // A theme from the full list isn't in the strip, so its name stands here.
+                RowLabel(title: "All themes", value: ThemeStrip.item(prefs.theme) == nil ? ThemePicker.name(prefs.theme) : nil)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("customize.allThemes")
+            row("Text size and accessibility", .accessibility)
+        }
+        .animation(.easeOut(duration: 0.2), value: prefs.theme)
+    }
+
+    private func heading(_ title: LocalizedStringKey) -> some View {
+        Text(title).font(.title3.weight(.semibold)).foregroundStyle(palette.ink).accessibilityAddTraits(.isHeader)
+    }
+
+    private func section<Content: View>(_ title: LocalizedStringKey, help: LocalizedStringKey? = nil, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            heading(title).frame(minHeight: 44)
+            if let help { Text(help).font(.footnote).foregroundStyle(palette.inkFaint) }
+            content()
+        }
+    }
+
+    private func row(_ title: LocalizedStringKey, _ route: Route) -> some View {
+        NavigationLink(value: route) { RowLabel(title: title) }.buttonStyle(.plain)
+    }
+}
+
+/// A row that opens another page: its name, what is set there now, and a chevron.
+private struct RowLabel: View {
+    let title: LocalizedStringKey
+    var value: String?
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(title).foregroundStyle(palette.ink)
+            Spacer()
+            if let value { Text(value).foregroundStyle(palette.inkSoft) }
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(palette.inkFaint).accessibilityHidden(true)
+        }
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
     }
 }
 
 struct ExperienceModePicker: View {
     @Environment(Prefs.self) private var prefs
     var body: some View {
-        Picker("Agent output", selection: Binding(get: { prefs.expertMode }, set: { prefs.expertMode = $0 })) {
+        Picker("What shows", selection: Binding(get: { prefs.expertMode }, set: { prefs.expertMode = $0 })) {
             Text("Simple").tag(false)
             Text("Advanced").tag(true)
         }

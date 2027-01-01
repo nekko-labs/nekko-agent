@@ -16,6 +16,10 @@ enum class RelayRoute {
     INTERNET;
 
     companion object {
+        /** Internet also includes self-hosted servers. Only brand our own endpoints. */
+        fun isNekkoRelay(url: String): Boolean = url.startsWith("wss://", ignoreCase = true) &&
+            host(url) in setOf("nekko-agent-relay.fly.dev", "relay.nekkoagent.com")
+
         fun of(relayUrl: String): RelayRoute {
             val h = host(relayUrl)
             if (h == "localhost" || h == "::1" || isLoopbackIPv4(h)) return LOOPBACK

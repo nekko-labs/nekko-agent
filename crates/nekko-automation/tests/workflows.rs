@@ -108,7 +108,11 @@ struct Fake {
     /// The settings each poll got, and what the next polls return (none: no poll).
     polls: Mutex<Vec<Value>>,
     poll_results: Mutex<VecDeque<Value>>,
-    /// PR checkouts made (`[folder, number, run]`) and removed, and a refusal to make one.
+    /// The next page for one repo, ahead of `poll_results`.
+    pages: Mutex<HashMap<String, Value>>,
+    /// A repo here never answers its polls.
+    stuck: Mutex<Option<String>>,
+    /// PR checkouts made (`[folder, repo, number, run]`) and removed, and a refusal to make one.
     checkouts: Mutex<Vec<Value>>,
     removed: Mutex<Vec<Value>>,
     checkout_error: Mutex<Option<String>>,
@@ -235,11 +239,19 @@ impl WorkflowHost for Fake {
         })
     }
     fn poll(&self, _: &str, _: &str, settings: Value, cursor: f64) -> BoxFut<'_, Option<Result<Value, String>>> {
-        let next = self.poll_results.lock().unwrap().pop_front();
-        if next.is_some() {
+        let repo = settings["repo"].as_str().unwrap_or("").to_string();
+        let stuck = self.stuck.lock().unwrap().as_ref() == Some(&repo);
+        let page = self.pages.lock().unwrap().remove(&repo);
+        let next = page.or_else(|| self.poll_results.lock().unwrap().pop_front());
+        if next.is_some() || stuck {
             self.polls.lock().unwrap().push(json!({ "settings": settings, "cursor": cursor }));
         }
-        Box::pin(async move { next.map(Ok) })
+        Box::pin(async move {
+            if stuck {
+                std::future::pending::<()>().await;
+            }
+            next.map(Ok)
+        })
     }
     fn notify(&self, snapshot: &Value) {
         self.notices.lock().unwrap().push(snapshot.clone());
@@ -254,8 +266,8 @@ impl WorkflowHost for Fake {
     fn resolve_path(&self, root: &str, rel: &str) -> String {
         if rel.starts_with('/') { rel.to_string() } else { format!("{root}/{rel}") }
     }
-    fn pr_checkout(&self, folder: &str, number: &str, run_id: &str) -> BoxFut<'_, Result<Value, String>> {
-        self.checkouts.lock().unwrap().push(json!([folder, number, run_id]));
+    fn pr_checkout(&self, folder: &str, repo: &str, number: &str, run_id: &str) -> BoxFut<'_, Result<Value, String>> {
+        self.checkouts.lock().unwrap().push(json!([folder, repo, number, run_id]));
         let r = match self.checkout_error.lock().unwrap().clone() {
             Some(e) => Err(e),
             None => Ok(
@@ -744,7 +756,7 @@ async fn a_trusted_pr_is_reviewed_in_its_own_checkout_which_is_removed_after() {
     let runs = engine.dispatch_event(&pr_event("MEMBER", false)).await;
     assert_eq!(runs[0]["status"], "success", "{runs:?}");
     let checkouts = fake.checkouts.lock().unwrap().clone();
-    assert_eq!(checkouts, vec![json!(["/work", "42", runs[0]["id"]])]);
+    assert_eq!(checkouts, vec![json!(["/work", "o/r", "42", runs[0]["id"]])]);
     let first = saves(&fake)[0].clone();
     assert_eq!(first["gitIsolation"], true);
     assert_eq!(first["gitWorktrees"]["w"]["path"], json!(format!("/checkouts/{}", runs[0]["id"].as_str().unwrap())));
@@ -756,6 +768,28 @@ async fn a_trusted_pr_is_reviewed_in_its_own_checkout_which_is_removed_after() {
     assert_eq!(fake.removed.lock().unwrap().len(), 1);
     assert_eq!(saves(&fake).last().unwrap()["gitWorktrees"], json!({}));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_connector_pr_uses_the_same_repo_for_routing_checkout_and_actions() {
+    let (engine, fake, dir) = engine_with("pr-repo-scope", mention_settings());
+    let mut wf = review_workflow(json!({ "steps": [{ "id": "comment", "name": "Comment", "kind": "action",
+        "run": "github.upsertPRComment", "params": { "repo": "{{trigger.repo}}", "number": "{{trigger.number}}", "body": "reviewed" } }] }));
+    wf["triggers"][0]["repo"] = json!("o/r");
+    engine.create(&wf).await.unwrap();
+    let mut event = pr_event("MEMBER", false);
+    event["payload"]["repo"] = json!("o/other");
+    assert!(engine.dispatch_event(&event).await.is_empty());
+    assert!(fake.checkouts.lock().unwrap().is_empty());
+    assert!(fake.actions.lock().unwrap().is_empty());
+
+    event["payload"]["repo"] = json!(" O/R ");
+    let runs = engine.dispatch_event(&event).await;
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0]["status"], "success", "{runs:?}");
+    assert_eq!(fake.checkouts.lock().unwrap()[0][1], "o/r");
+    assert_eq!(fake.actions.lock().unwrap()[0]["params"]["repo"], "o/r");
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]
@@ -1130,7 +1164,7 @@ fn page(numbers: &[u32]) -> Value {
     json!({ "events": events, "nextCursor": 1_000 + numbers.iter().max().unwrap_or(&0) })
 }
 
-/// Poll one page. The tick lasts as long as the runs it starts, so it goes on beside the test.
+/// Poll one page. A tick lasts until its positions are saved, so it goes on beside the test.
 async fn poll(engine: &Arc<Workflows>, fake: &Fake, page: Value) {
     fake.poll_results.lock().unwrap().push_back(page);
     let engine = engine.clone();
@@ -1420,25 +1454,6 @@ async fn a_run_waits_to_start_until_it_is_saved_as_started() {
 }
 
 #[tokio::test]
-async fn one_polls_events_run_one_after_another_across_automations() {
-    let (engine, fake, dir, gate) = held_polls("one-at-a-time").await;
-    engine
-        .create(&json!({ "name": "Only two", "triggers": [{ "id": "t2", "kind": "connector", "connector": "github", "event": "pr_opened", "filter": "second", "pollIntervalMs": 1e12 }],
-            "steps": [{ "id": "o", "name": "o", "kind": "shell", "run": "other {{trigger.number}}" }] }))
-        .await
-        .unwrap();
-    let mut polled = page(&[1, 2]);
-    polled["events"][1]["text"] = json!("the second");
-    poll(&engine, &fake, polled).await;
-    assert_eq!(commands(&fake), ["build 1"], "the other automation is free, and still waits");
-
-    gate.add_permits(3);
-    settle().await;
-    assert_eq!(commands(&fake), ["build 1", "build 2", "other 2"]);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[tokio::test]
 async fn a_poll_with_more_events_than_the_line_holds_refuses_none() {
     let (engine, fake, dir, gate) = held_polls("poll-many").await;
     let all: Vec<u32> = (1..=60).collect();
@@ -1538,6 +1553,303 @@ async fn a_waiting_nekko_cloud_request_resumes_still_claimed() {
     settle().await;
     assert_eq!(commands(&fake), ["answer 2 true"], "the waiting one once, the started one not again");
     assert_eq!(statuses(&engine), ["failure", "success"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/* ------------------- triggers polled side by side ------------------- */
+
+/// An automation polling `repo` for `event`, with one shell step.
+async fn polled(engine: &Workflows, repo: &str, event: &str) -> String {
+    let wf = engine
+        .create(&json!({ "name": repo,
+            "triggers": [{ "id": repo, "kind": "connector", "connector": "github", "repo": repo, "event": event, "pollIntervalMs": 0 }],
+            "steps": [{ "id": "b", "name": "b", "kind": "shell", "run": "{{trigger.repo}} {{trigger.number}}" }] }))
+        .await
+        .unwrap();
+    // `create` gives triggers ids of its own.
+    let mut triggers = wf["triggers"].clone();
+    triggers[0]["id"] = json!(repo);
+    let id = wf["id"].as_str().unwrap().to_string();
+    engine.update(&id, &json!({ "triggers": triggers }));
+    id
+}
+
+/// A page of `event`s, as [`page`] makes them.
+fn page_of(event: &str, numbers: &[u32]) -> Value {
+    let mut p = page(numbers);
+    for e in p["events"].as_array_mut().unwrap() {
+        e["event"] = json!(event);
+    }
+    p
+}
+
+fn list_page(fake: &Fake, repo: &str, page: Value) {
+    fake.pages.lock().unwrap().insert(repo.into(), page);
+}
+
+fn polls_of(fake: &Fake, repo: &str) -> usize {
+    fake.polls.lock().unwrap().iter().filter(|p| p["settings"]["repo"] == repo).count()
+}
+
+#[tokio::test]
+async fn a_held_run_does_not_delay_another_triggers_poll() {
+    let (engine, fake, dir) = engine_with("held-run", mention_settings());
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    *fake.hold.lock().unwrap() = Some(gate.clone());
+    polled(&engine, "o/a", "pr_opened").await;
+    polled(&engine, "o/b", "workflow_run_failed").await;
+
+    list_page(&fake, "o/a", page(&[1]));
+    engine.tick_listeners().await;
+    settle().await;
+    assert_eq!(commands(&fake), ["o/a 1"]);
+
+    list_page(&fake, "o/a", page(&[2]));
+    list_page(&fake, "o/b", page_of("workflow_run_failed", &[7]));
+    engine.tick_listeners().await;
+    settle().await;
+    assert_eq!(commands(&fake), ["o/a 1", "o/b 7"], "o/a's second event waits for its first");
+
+    gate.add_permits(3);
+    settle().await;
+    assert_eq!(commands(&fake), ["o/a 1", "o/b 7", "o/a 2"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stuck_poll_delays_no_other_and_is_given_up() {
+    let (engine, fake, dir) = engine_with("stuck-poll", mention_settings());
+    polled(&engine, "o/a", "pr_opened").await;
+    polled(&engine, "o/b", "workflow_run_failed").await;
+    *fake.stuck.lock().unwrap() = Some("o/a".into());
+    engine.start();
+
+    for n in 1..=3 {
+        list_page(&fake, "o/b", page_of("workflow_run_failed", &[n]));
+        tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+    }
+    assert_eq!(commands(&fake), ["o/b 1", "o/b 2", "o/b 3"]);
+    assert_eq!(polls_of(&fake, "o/a"), 1, "never twice at once");
+
+    *fake.stuck.lock().unwrap() = None;
+    list_page(&fake, "o/a", page(&[1]));
+    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+    assert_eq!(polls_of(&fake, "o/a"), 1, "still within its limit");
+    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+    assert_eq!(commands(&fake).last().unwrap(), "o/a 1");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn polls_that_end_together_all_keep_their_position() {
+    let (engine, fake, dir) = engine_with("together", mention_settings());
+    let repos: Vec<String> = (0..24).map(|n| format!("o/{n}")).collect();
+    for repo in &repos {
+        polled(&engine, repo, repo).await;
+    }
+
+    // Many rounds: a lost position shows only when two saves overlap.
+    for round in 1..=20 {
+        for repo in &repos {
+            list_page(&fake, repo, json!({ "events": [], "nextCursor": 1_000 + round }));
+        }
+        engine.tick_listeners().await;
+
+        let file: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("workflow-cursors.json")).unwrap()).unwrap();
+        for repo in &repos {
+            assert_eq!(file["cursors"][repo]["lastCursor"], 1_000 + round, "{repo}, round {round}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_save_that_is_tried_again_keeps_the_positions_saved_meanwhile() {
+    let (engine, fake, dir) = engine_with("save-again", mention_settings());
+    polled(&engine, "o/a", "pr_opened").await;
+    polled(&engine, "o/b", "workflow_run_failed").await;
+    list_page(&fake, "o/a", page(&[]));
+    list_page(&fake, "o/b", page_of("workflow_run_failed", &[]));
+    engine.tick_listeners().await;
+
+    let cursors = dir.join("workflow-cursors.json");
+    let was = block(&cursors);
+    list_page(&fake, "o/a", page(&[1]));
+    let ticking = engine.clone();
+    let held = tokio::spawn(async move { ticking.tick_listeners().await });
+    settle().await;
+    unblock(&cursors, was);
+
+    // o/b is polled and saved before o/a's save is tried again.
+    list_page(&fake, "o/b", page_of("workflow_run_failed", &[7]));
+    engine.tick_listeners().await;
+    assert!(!held.is_finished());
+    held.await.unwrap();
+    settle().await;
+
+    let file: Value = serde_json::from_str(&std::fs::read_to_string(&cursors).unwrap()).unwrap();
+    assert_eq!(file["cursors"]["o/a"]["lastCursor"], 1_001);
+    assert_eq!(file["cursors"]["o/b"]["lastCursor"], 1_007);
+    assert_eq!(commands(&fake), ["o/b 7", "o/a 1"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_bursts_into_one_automation_lose_nothing_and_run_in_order() {
+    let (engine, fake, dir) = engine_with("bursts", mention_settings());
+    let id = polled(&engine, "o/a", "pr_opened").await;
+    let mut triggers = engine.list()[0]["triggers"].clone();
+    let mut second = triggers[0].clone();
+    second["id"] = json!("o/b");
+    second["repo"] = json!("o/b");
+    triggers.as_array_mut().unwrap().push(second);
+    engine.update(&id, &json!({ "triggers": triggers }));
+
+    // Kept waiting, so the history still lists every one.
+    *fake.hold.lock().unwrap() = Some(Arc::new(tokio::sync::Semaphore::new(80)));
+    let numbers: Vec<u32> = (1..=40).collect();
+    list_page(&fake, "o/a", page(&numbers));
+    list_page(&fake, "o/b", page(&numbers));
+    engine.tick_listeners().await;
+    while commands(&fake).len() < 80 || statuses(&engine).iter().any(|s| s != "success") {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+
+    // Either burst may be stored first, but neither splits the other.
+    let ran = commands(&fake);
+    let first = ran[0].split(' ').next().unwrap();
+    let second = if first == "o/a" { "o/b" } else { "o/a" };
+    let want: Vec<String> =
+        [first, second].iter().flat_map(|repo| (1..=40).map(move |n| format!("{repo} {n}"))).collect();
+    assert_eq!(ran, want);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_full_line_holds_off_only_the_polls_that_would_join_it() {
+    let (engine, fake, dir) = engine_with("full-line", mention_settings());
+    *fake.hold.lock().unwrap() = Some(Arc::new(tokio::sync::Semaphore::new(0)));
+    polled(&engine, "o/a", "pr_opened").await;
+    polled(&engine, "o/b", "workflow_run_failed").await;
+    // The same event in another repo has a line of its own.
+    polled(&engine, "o/c", "pr_opened").await;
+    list_page(&fake, "o/a", page(&(1..=60).collect::<Vec<_>>()));
+    engine.tick_listeners().await;
+    settle().await;
+
+    list_page(&fake, "o/a", page(&[61]));
+    list_page(&fake, "o/b", page_of("workflow_run_failed", &[7]));
+    list_page(&fake, "o/c", page(&[8]));
+    engine.tick_listeners().await;
+    settle().await;
+    assert_eq!(polls_of(&fake, "o/a"), 1);
+    assert_eq!(commands(&fake), ["o/a 1", "o/b 7", "o/c 8"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/* ------------------- one local model, many automations ------------------- */
+
+/// Automations on the local model, one for each branch `b1`, `b2`..., whose
+/// runs hold until the gate has a permit.
+async fn held_on_the_model(
+    name: &str,
+    n: u32,
+) -> (Arc<Workflows>, Arc<Fake>, std::path::PathBuf, Vec<String>, Arc<tokio::sync::Semaphore>) {
+    let (engine, fake, dir) = engine_with(name, local_settings());
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    *fake.hold.lock().unwrap() = Some(gate.clone());
+    fake.replies.lock().unwrap().extend(vec![json!({ "reply": "done" }); 4]);
+    let mut ids = Vec::new();
+    for n in 1..=n {
+        let wf = engine
+            .create(&json!({ "name": format!("W{n}"), "providerId": "local", "modelId": "qwen",
+                "triggers": [{ "id": "g", "kind": "git", "branches": [format!("b{n}")] }],
+                "steps": [{ "id": "b", "name": "b", "kind": "shell", "run": "build {{trigger.number}}" }, prompt_step("p", json!({}))] }))
+            .await
+            .unwrap();
+        ids.push(wf["id"].as_str().unwrap().to_string());
+    }
+    (engine, fake, dir, ids, gate)
+}
+
+fn status_of(engine: &Workflows, workflow_id: &str) -> Vec<String> {
+    engine.runs(Some(workflow_id)).iter().map(|r| r["status"].as_str().unwrap().to_string()).collect()
+}
+
+#[tokio::test]
+async fn event_runs_on_a_local_model_go_one_at_a_time() {
+    let (engine, fake, dir, ids, gate) = held_on_the_model("local-cap", 3).await;
+    // Shell steps alone need no model.
+    engine.update(
+        &ids[2],
+        &json!({ "steps": [{ "id": "b", "name": "b", "kind": "shell", "run": "build {{trigger.number}}" }] }),
+    );
+    for n in 1..=3 {
+        send(&engine, push(n));
+        settle().await;
+    }
+    assert_eq!(commands(&fake), ["build 1", "build 3"]);
+    assert_eq!(status_of(&engine, &ids[1]), ["queued"], "it shows while it waits");
+
+    gate.add_permits(3);
+    settle().await;
+    assert_eq!(commands(&fake), ["build 1", "build 3", "build 2"]);
+    assert!(engine.runs(None).iter().all(|r| r["status"] == "success"), "{:?}", engine.runs(None));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn event_runs_on_a_cloud_model_go_side_by_side() {
+    let (engine, fake, dir, ids, _gate) = held_on_the_model("cloud-no-cap", 2).await;
+    for id in &ids {
+        engine.update(id, &json!({ "providerId": "cloud", "modelId": "big" }));
+    }
+    for n in 1..=2 {
+        send(&engine, push(n));
+        settle().await;
+    }
+    assert_eq!(commands(&fake), ["build 1", "build 2"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_run_cancelled_while_it_waits_for_the_model_frees_its_workflow() {
+    let (engine, fake, dir, ids, gate) = held_on_the_model("local-cancel", 2).await;
+    for n in 1..=2 {
+        send(&engine, push(n));
+        settle().await;
+    }
+    let waiting = engine.runs(Some(&ids[1]))[0]["id"].as_str().unwrap().to_string();
+    engine.cancel(&waiting);
+    settle().await;
+
+    // The model is still taken, and a person's Run does not wait for it.
+    let run = tokio::spawn({
+        let (engine, id) = (engine.clone(), ids[1].clone());
+        async move { engine.run(&id).await }
+    });
+    settle().await;
+    assert_eq!(commands(&fake).len(), 2);
+    gate.add_permits(2);
+    assert_eq!(run.await.unwrap().unwrap()["status"], "success");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_run_waiting_for_the_model_at_a_quit_resumes() {
+    let (engine, _, dir, ids, _gate) = held_on_the_model("local-quit", 2).await;
+    for n in 1..=2 {
+        send(&engine, push(n));
+        settle().await;
+    }
+
+    let (engine, fake) = restart(&dir, local_settings());
+    fake.replies.lock().unwrap().push_back(json!({ "reply": "done" }));
+    engine.start();
+    settle().await;
+    assert_eq!(commands(&fake), ["build 2"]);
+    assert_eq!(status_of(&engine, &ids[1]), ["success"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -2135,6 +2447,12 @@ async fn a_waiting_run_holds_nothing_survives_a_restart_and_sends_once() {
     assert_eq!(run["approval"]["text"], "Dear Sam");
     assert_eq!(run["approval"]["files"][0]["name"], "a.pdf");
     assert!(run.get("endedAt").is_none());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let paused = std::fs::metadata(dir.join("workflow-paused.json")).unwrap();
+        assert_eq!(paused.permissions().mode() & 0o777, 0o600);
+    }
     // Nothing is sent, no model turn was taken, and the call has returned.
     assert!(fake.actions.lock().unwrap().is_empty() && fake.turns.lock().unwrap().is_empty());
     // Neither the schedule nor Run starts another beside it.
@@ -2570,4 +2888,125 @@ async fn every_failure_the_engine_makes_is_one_the_page_can_say() {
         std::fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&got).unwrap())).unwrap();
     }
     assert_eq!(json!(got), golden("run-problems.json"), "WRITE_RUN_PROBLEMS=1 writes it again");
+}
+
+/// A shell automation on one connector trigger, polled as `id`.
+async fn watch(engine: &Arc<Workflows>, id: &str, trigger: Value) {
+    let mut t = json!({ "id": id, "kind": "connector" });
+    for (k, v) in trigger.as_object().unwrap() {
+        t[k] = v.clone();
+    }
+
+    engine
+        .create(&json!({
+            "name": id,
+            "workspaceId": "w",
+            "steps": [{ "id": "s", "name": "S", "kind": "shell", "run": format!("run {id}") }],
+            "triggers": [t],
+        }))
+        .await
+        .unwrap();
+}
+
+fn connected() -> Value {
+    let mut s = local_settings();
+    s["connectors"] = json!([
+        { "kind": "github", "connected": true, "token": "t" },
+        { "kind": "slack", "connected": true, "token": "x" },
+    ]);
+    s
+}
+
+fn one_event(event: &str) -> Value {
+    json!({ "events": [{ "id": "e1", "cursor": 2_000, "event": event, "payload": { "number": 42 } }], "nextCursor": 2_000 })
+}
+
+#[tokio::test]
+async fn a_polled_event_starts_only_automations_for_its_repo() {
+    let (engine, fake, dir) = engine_with("repo-match", connected());
+    let pr = |repo: &str| json!({ "connector": "github", "event": "pr_opened", "repo": repo, "pollIntervalMs": 0 });
+    watch(&engine, "a", pr("o/a")).await;
+    watch(&engine, "b", pr("o/b")).await;
+
+    // Only o/a's poll finds something.
+    let none = json!({ "events": [], "nextCursor": 1_000 });
+    fake.poll_results.lock().unwrap().extend([one_event("pr_opened"), none]);
+    engine.tick_listeners().await;
+
+    assert_eq!(fake.polls.lock().unwrap().len(), 2);
+    assert_eq!(commands(&fake), ["run a"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_polled_message_starts_only_automations_for_its_channel() {
+    let (engine, fake, dir) = engine_with("channel-match", connected());
+    let message = |c: &str| json!({ "connector": "slack", "event": "message", "channel": c, "pollIntervalMs": 0 });
+    watch(&engine, "builds", message("#builds")).await;
+    watch(&engine, "ops", message("#ops")).await;
+
+    let none = json!({ "events": [], "nextCursor": 1_000 });
+    fake.poll_results.lock().unwrap().extend([one_event("message"), none]);
+    engine.tick_listeners().await;
+
+    assert_eq!(fake.polls.lock().unwrap().len(), 2);
+    assert_eq!(commands(&fake), ["run builds"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_sent_event_matches_its_repo_in_any_case_and_needs_one_when_the_trigger_names_it() {
+    let (engine, fake, dir) = engine_with("repo-sent", connected());
+    watch(&engine, "named", json!({ "connector": "github", "event": "pr_opened", "repo": " Alice/App " })).await;
+    watch(&engine, "any", json!({ "connector": "github", "event": "pr_opened" })).await;
+
+    let started = |repo: Value| {
+        let (engine, fake) = (engine.clone(), fake.clone());
+        async move {
+            fake.shells.lock().unwrap().clear();
+            engine
+                .dispatch_event(
+                    &json!({ "kind": "connector", "connector": "github", "event": "pr_opened", "repo": repo }),
+                )
+                .await;
+            let mut c = commands(&fake);
+            c.sort();
+            c
+        }
+    };
+    assert_eq!(started(json!("alice/app")).await, ["run any", "run named"]);
+    assert_eq!(started(json!("alice/other")).await, ["run any"]);
+    assert_eq!(started(Value::Null).await, ["run any"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn two_automations_on_one_repo_each_run_once() {
+    let (engine, fake, dir) = engine_with("poll-once", connected());
+    let pr = || json!({ "connector": "github", "event": "pr_opened", "repo": "o/r", "pollIntervalMs": 0 });
+    watch(&engine, "a", pr()).await;
+    watch(&engine, "b", pr()).await;
+
+    // Both polls find the same event.
+    fake.poll_results.lock().unwrap().extend([one_event("pr_opened"), one_event("pr_opened")]);
+    engine.tick_listeners().await;
+
+    assert_eq!(fake.polls.lock().unwrap().len(), 2);
+    assert_eq!(commands(&fake), ["run a", "run b"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_polled_event_does_not_start_an_any_repo_automation_it_was_not_polled_for() {
+    let (engine, fake, dir) = engine_with("poll-any", connected());
+    watch(&engine, "named", json!({ "connector": "github", "event": "pr_opened", "repo": "o/a", "pollIntervalMs": 0 }))
+        .await;
+    watch(&engine, "any", json!({ "connector": "github", "event": "pr_opened", "pollIntervalMs": 0 })).await;
+
+    let none = json!({ "events": [], "nextCursor": 1_000 });
+    fake.poll_results.lock().unwrap().extend([one_event("pr_opened"), none]);
+    engine.tick_listeners().await;
+
+    assert_eq!(commands(&fake), ["run named"]);
+    let _ = std::fs::remove_dir_all(&dir);
 }

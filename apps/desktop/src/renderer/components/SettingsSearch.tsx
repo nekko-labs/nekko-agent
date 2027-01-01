@@ -1,3 +1,4 @@
+import { useSearchHighlightStyles } from '../searchHighlightStyles.js';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, SearchIcon } from '../icons.js';
@@ -94,6 +95,7 @@ export function SettingsSearch({ root, onOpenChange }: { root: React.RefObject<H
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
   const [open, setOpen] = useState(false);
+  useSearchHighlightStyles(open);
   const [query, setQuery] = useState('');
   /** The query actually searched: follows `query` after the typing pause. */
   const [applied, setApplied] = useState('');

@@ -69,7 +69,7 @@ pub fn alerts(before: &Value, after: &Value) -> Vec<Alert> {
                 id: format!("offline:{key}"),
                 title: "A Mac went offline mid-job".into(),
                 body: format!(
-                    "{name} went offline while running {}. GitHub will report {} as failed.",
+                    "{name} went offline while running {}. GitHub will report {} as failed",
                     if busy == 1 { "a CI job".to_string() } else { format!("{busy} CI jobs") },
                     if busy == 1 { "it" } else { "them" }
                 ),
@@ -84,7 +84,7 @@ pub fn alerts(before: &Value, after: &Value) -> Vec<Alert> {
                 out.push(Alert {
                     id: format!("error:{key}/{label}"),
                     title: "A CI runner needs attention".into(),
-                    body: format!("CI runner {label} on {name} stopped with an error."),
+                    body: format!("CI runner {label} on {name} stopped with an error"),
                 });
             }
         }
@@ -156,11 +156,11 @@ mod tests {
         assert_eq!(ids(gone), vec!["offline:o1/d2"]);
         assert_eq!(
             alerts(&fleet(true, "running", 2), &fleet(false, "running", 2))[0].body,
-            "Office mini went offline while running 2 CI jobs. GitHub will report them as failed."
+            "Office mini went offline while running 2 CI jobs. GitHub will report them as failed"
         );
         assert!(alerts(&fleet(true, "ready", 0), &fleet(false, "ready", 0)).is_empty(), "an idle Mac may sleep");
         let broke = alerts(&fleet(true, "ready", 0), &fleet(true, "error", 0));
-        assert_eq!(broke[0].body, "CI runner office on Office mini stopped with an error.");
+        assert_eq!(broke[0].body, "CI runner office on Office mini stopped with an error");
         assert!(alerts(&fleet(true, "error", 0), &fleet(true, "error", 0)).is_empty(), "still in Error is old news");
         assert!(
             alerts(&json!(null), &fleet(true, "error", 0)).is_empty(),

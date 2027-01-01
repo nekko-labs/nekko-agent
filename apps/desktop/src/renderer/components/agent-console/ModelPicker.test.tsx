@@ -94,7 +94,7 @@ describe('cloud and local columns', () => {
 });
 
 describe('local models and provider headings', () => {
-  it('shows a local model by its short name with the file path beneath, under an ink provider heading', () => {
+  it('shows a local model by its short name without the file path, under an ink provider heading', () => {
     const providers = [{ id: 'eng', kind: 'llamacpp' as const, label: 'Nekko Agent engine', enabled: true, baseUrl: 'http://127.0.0.1:11500/v1' }];
     const models = [
       { id: 'lmstudio/lmstudio-community/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M', providerId: 'eng', name: 'Qwen3 8B', details: { path: 'D:/models/Qwen3-8B-Q4_K_M.gguf' } },
@@ -103,11 +103,25 @@ describe('local models and provider headings', () => {
     ];
     const out = renderToStaticMarkup(<ModelPicker expanded open providers={providers} providerId="eng" modelId={null} models={models} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
     expect(out).toContain('data-model-name="true">Qwen3 8B<');
-    expect(out).toContain('D:/models/Qwen3-8B-Q4_K_M.gguf');
+    expect(out).not.toContain('D:/models/Qwen3-8B-Q4_K_M.gguf');
     expect(out).toContain('data-model-name="true">Muse-Glimmer-30B<');
-    expect(out).toContain('>lmstudio/lmstudio-community</span>');
+    expect(out).not.toContain('>lmstudio/lmstudio-community</span>');
+    expect(out).toContain('aria-label="Model details: Qwen3 8B"');
     expect(out).not.toContain('data-model-name="true">lmstudio/');
     expect(out).toMatch(/text-sm font-semibold text-ink"><span data-provider-heading="true">Nekko Agent engine/);
+  });
+  it('offers configuration only for the writable Model Server on this computer', () => {
+    const picker = (id: string, readOnly = false) => renderToStaticMarkup(<ModelPicker expanded open readOnly={readOnly}
+      providers={[{ id, kind: 'llamacpp', label: 'Model Server', enabled: true, baseUrl: '' }]}
+      providerId={id} modelId={null} models={[{ id: 'same-id', providerId: id, name: 'Local model' }]}
+      onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
+    const out = picker('nekko-engine');
+    expect(out).toContain('aria-label="Configure: Local model"');
+    expect(out).toMatch(/<\/button><button[^>]+data-configure-model/);
+    expect(out).not.toContain('data-engine-load-drawer');
+    expect(picker('nekko-engine', true)).not.toContain('data-configure-model');
+    expect(picker('@away:nekko-engine')).not.toContain('data-configure-model');
+    expect(picker('other')).not.toContain('data-configure-model');
   });
   it('lists a connected computer’s Model Server under Local, name first', () => {
     // An openai-compat provider on loopback: only computerId says it is someone's machine, not a cloud.
@@ -123,8 +137,8 @@ describe('local models and provider headings', () => {
     expect(out).toContain('data-model-column="local"');
     expect(local).toContain('studio-pc Model Server');
     expect(out.slice(0, out.indexOf('data-model-column="local"'))).not.toContain('studio-pc Model Server');
-    // Name on its own line above the path, not squeezed beside it.
-    expect(local).toMatch(/flex min-w-0 flex-1 flex-col"><span[^>]*data-model-name="true">Qwen3-8B-Q4_K_M</);
+    expect(local).toContain('data-model-name="true">Qwen3-8B-Q4_K_M<');
+    expect(local).not.toContain(path);
   });
   it('hides another computer\u2019s Model Server models when this machine runs its own Model Server', () => {
     const providers = [
@@ -241,18 +255,18 @@ describe('Fusion as the third column (#4527)', () => {
   it('leaves the Fusion column out where routing is not offered', () => {
     expect(renderToStaticMarkup(<ModelPicker {...props} allowAuto={false} fusion={() => <div data-test-fusion />} />)).not.toContain('data-test-fusion');
   });
-  it('names a routed chat Fusion, and an old Auto chat Fusion on its own provider', () => {
+  it('names a routed chat Auto, and an old Auto chat Auto on its own provider', () => {
     const chip = (extra: object) => renderToStaticMarkup(<ModelPicker {...props} expanded={false} open={false} modelId="__auto__" {...extra} />);
-    expect(chip({ fusionActive: true })).toContain('data-model-chip-name="true">Fusion</span>');
-    expect(chip({ fusionOnly: 'Cloud' })).toContain('data-model-chip-name="true">Fusion · Cloud only</span>');
+    expect(chip({ fusionActive: true })).toContain('data-model-chip-name="true">Auto</span>');
+    expect(chip({ fusionOnly: 'Cloud' })).toContain('data-model-chip-name="true">Auto · Cloud only</span>');
     expect(chip({ fusionOnly: 'Cloud' })).toContain('data-gf-icon="atom"');
-    expect(chip({ fusionOnly: 'Cloud' })).not.toContain('Auto');
+    expect(chip({ fusionOnly: 'Cloud' })).not.toContain('Fusion ·');
   });
   it('names the model that answers next while Fusion chooses, and only then', () => {
     const id = props.models[0]!.id;
     const fusionNext = { providerId: props.providerId!, modelId: id, name: props.models[0]!.name, reason: 'balanced: quick task.' };
     const render = (modelId: string, expanded: boolean) => renderToStaticMarkup(<ModelPicker {...props} expanded={expanded} open={expanded} modelId={modelId} fusionActive fusionNext={fusionNext} />);
-    expect(render('__auto__', false)).toMatch(/data-model-chip-name="true">Fusion → [^<]+</);
+    expect(render('__auto__', false)).toMatch(/data-model-chip-name="true">Auto → [^<]+</);
     expect(render('__auto__', false)).toContain('balanced: quick task.');
     const list = render('__auto__', true);
     expect(list).toContain('data-fusion-next');
@@ -403,5 +417,33 @@ describe('provider curation', () => {
       for (const { name } of models.filter((m) => m.name !== 'Hidden Opus')) expect(out).toContain(`>${name}<`);
       expect(fusion).toHaveBeenCalledWith([{ provider, models }], false);
     } finally { useStore.setState({ settings: prev }); }
+  });
+});
+
+describe('a chat on another computer', () => {
+  // As that computer gives its providers out: no auth, token reference or key.
+  const wire = [
+    { id: '@gomi:a', kind: 'chatgpt', label: 'ChatGPT', enabled: true, account: { signedIn: true, email: 'me@home.example' } },
+    { id: '@gomi:b', kind: 'chatgpt', label: 'ChatGPT', enabled: true, account: { signedIn: true, email: 'me@work.example' } },
+    { id: '@gomi:cc', kind: 'claude-code', label: 'Claude', enabled: true, account: { signedIn: true, email: 'me@home.example', scope: 'personal', name: 'Personal', plan: 'max' } },
+  ];
+  it('shows its accounts, plans and usage as for this one', async () => {
+    Object.assign(window, { nekko: { listComputers: async () => [{ id: 'gomi', name: 'Gomi' }], computerCatalog: async () => ({ providers: wire, workspaces: [] }) } });
+    const limits = (usedPercent: number): SubscriptionLimits => ({ updatedAt: Date.now(), windows: [{ id: 'w', label: 'Weekly', scope: 'weekly', usedPercent, status: 'allowed', resetAt: Date.now() + 60000 }] }) as unknown as SubscriptionLimits;
+    quota.byToken = { '@gomi:a': limits(41), '@gomi:cc': limits(73) };
+    try {
+      await useStore.getState().refreshComputers();
+      const providers = useStore.getState().computerCatalogs.gomi.providers;
+      const models = [{ id: 'gpt-6', providerId: '@gomi:a', name: 'GPT 6' }];
+      const show = (id: string, open: boolean) => renderToStaticMarkup(<ModelPicker expanded={open} open={open} providers={providers} providerId={id} modelId="gpt-6" models={models} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
+      const out = show('@gomi:a', true);
+      expect(out).toContain('41% used');
+      expect(out).toContain('me@work.example · Subscription');
+      expect(out).toContain('Included in plan');
+      expect(out).not.toContain('aria-disabled="true"');
+      expect(show('@gomi:cc', true)).toContain('73% used');
+      expect(show('@gomi:cc', true)).toContain('Personal · Max · me@home.example');
+      expect(show('@gomi:a', false)).toContain('data-model-chip-account="true">me@home.example</span>');
+    } finally { quota.byToken = {}; useStore.setState({ computers: [], computerCatalogs: {} }); }
   });
 });

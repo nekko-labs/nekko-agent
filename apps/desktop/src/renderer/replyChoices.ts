@@ -135,3 +135,20 @@ export function nextUserMessage(messages: readonly MessageLike[], messageId: str
   }
   return null;
 }
+
+/** A finished reply can omit the fence. Only promote an explicit fixes section,
+ * never examples, ordinary task lists, or a second picker in the same reply. */
+export function withRecommendedFixes(text: string): string {
+  if (text.includes('```') || text.includes('~~~')) return text;
+  const heading = /^(?:#{1,6} +Recommended fix(?:es)?|\*\*Recommended fix(?:es)?:?\*\*):?[ \t]*\r?$/im;
+  const match = heading.exec(text);
+  if (!match) return text;
+  const rest = text.slice(match.index + match[0].length).replace(/^\s*\n/, '');
+  const lines = rest.split(/\r?\n/);
+  const end = lines.findIndex(line => !/^[-*+] +(?! *\[[ xX]\])\S/.test(line));
+  if (end !== -1 && lines[end].trim()) return text;
+  const body = lines.slice(0, end < 0 ? lines.length : end).join('\n');
+  if ((parseChoices(body)?.items.length ?? 0) < 2) return text;
+  const tail = end < 0 ? '' : lines.slice(end).join('\n');
+  return text.slice(0, match.index) + '```choices\nWhich fixes should I make?\n' + body + '\n```\n' + tail;
+}

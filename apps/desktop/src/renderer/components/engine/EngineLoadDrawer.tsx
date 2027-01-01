@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
-import type { AirllmCompression, EngineBackend, EngineMemory, GpuFit, LoadParams, LocalModel, PlacementPlan, Recommendation, SplitPreset } from '@nekko-agent/shared';
+import type { AirllmCompression, EngineBackend, EngineMemory, EngineLoadPreset, GpuFit, LoadParams, LocalModel, PlacementPlan, Recommendation, SplitPreset } from '@nekko-agent/shared';
 import { engineDraftsByDefault, engineKvDefault } from '@nekko-agent/shared';
 import { Toggle } from '../primitives/index.js';
 import { formatBytes, formatTokens } from '../runtimes/verdict.js';
@@ -63,9 +63,11 @@ export function EngineLoadDrawer({
   memory,
   airllmBackend,
   hideEngine = false,
+  savePreset,
 }: {
   /** The model's setup row above already shows (and picks) its engine. */
   hideEngine?: boolean;
+  savePreset?: (id: string, patch: EngineLoadPreset) => Promise<void>;
   providerId: string;
   model: LocalModel & { loaded: boolean; gpuFit?: GpuFit };
   /** What the running copy was loaded with, when the engine says. */
@@ -113,21 +115,41 @@ export function EngineLoadDrawer({
 
   const edits = useRef(0);
   const [saveFailed, setSaveFailed] = useState(false);
-  const configure = (next: LoadParams, nextSplit = split) => {
+  const configure = (next: LoadParams, nextSplit = split, changes: Partial<LoadParams> = {}) => {
     const revision = ++edits.current;
     setParams(next);
     setSplit(nextSplit);
     setSaveFailed(false);
-    presetWrites = presetWrites.then(() => window.nekko.engineSaveModelPreset(model.id, { ...next, splitPreset: nextSplit })).then(() => {
+    let patch: EngineLoadPreset;
+    let write: Promise<unknown>;
+    if (savePreset) {
+      // Keep unsaved drawer settings (including a previewed recommendation), but
+      // only touch setup picks when this edit explicitly changes them.
+      const { engine: _engine, draftModelId: _draft, speculative: _speculative, ...settings } = next;
+      patch = {
+        ...Object.fromEntries(Object.entries(settings).filter(([key, value]) => {
+          const field = key as keyof LoadParams;
+          return value !== saved.params[field] || value !== params[field];
+        })),
+        ...(nextSplit !== saved.split || nextSplit !== split ? { splitPreset: nextSplit } : {}),
+        ...changes,
+      };
+      write = savePreset(model.id, patch);
+    } else {
+      patch = { ...next, splitPreset: nextSplit };
+      write = presetWrites.then(() => window.nekko.engineSaveModelPreset(model.id, patch));
+      presetWrites = write.then(() => {}, () => {});
+    }
+    void write.then(() => {
       if (edits.current === revision) onDone();
-    }).catch(() => {
+    }, () => {
       if (edits.current === revision) {
         setSaveFailed(true);
         pushToast('error', tx('Couldn’t save settings for {model}.', { model: model.name }));
       }
     });
   };
-  const patch = (p: Partial<LoadParams>, nextSplit = split) => configure({ ...params, ...p }, nextSplit);
+  const patch = (p: Partial<LoadParams>, nextSplit = split) => configure({ ...params, ...p }, nextSplit, p);
   const patchCustom = (p: Partial<LoadParams>) => patch(p, 'custom');
   const applyRecommendation = (r: Recommendation, persist = true) => {
     const next = fromRecommendation(r.request, model, params);
@@ -188,7 +210,10 @@ export function EngineLoadDrawer({
       .runtimeRecommend(providerId, model.id, { goal, request: { ...toPlacementRequest({ ...params, ...full }, model), runOn: 'hybrid' } })
       .catch(() => null);
     if (!r || r.plan.verdict === 'unknown' || r.plan.verdict === 'wont-load') return pushToast('error', tx("Couldn't work out a split that fits."));
-    if (edits.current === revision) configure({ ...fromRecommendation(r.request, model, params), ...(p === 'coding' ? { speculative: undefined } : {}) }, p);
+    if (edits.current === revision) {
+      const changes = p === 'coding' ? { speculative: undefined } : {};
+      configure({ ...fromRecommendation(r.request, model, params), ...changes }, p, changes);
+    }
   };
 
   const load = async () => {
@@ -520,7 +545,7 @@ export function EngineLoadDrawer({
 
       {isStockDflash2Target(model) && <DraftModelRow model={model} value={params.speculative === false ? undefined : params.draftModelId}
         byDefault={params.speculative !== false && model.format !== 'mlx' && engineDraftsByDefault()}
-        onChange={(id) => patch({ draftModelId: id, speculative: id ? undefined : params.speculative })} />}
+        onChange={(id) => patch({ draftModelId: id, ...(id ? { speculative: undefined } : {}) })} />}
       <p className="mt-4 text-2xs text-ink-faint">{saveFailed ? tx('Settings not saved.') : tx('Changes are saved for this model.')}</p>
       {stale && (
         <p className="mt-4 text-2xs text-ink-faint" data-stale>

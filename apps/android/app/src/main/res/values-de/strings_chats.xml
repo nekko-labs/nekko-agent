@@ -35,7 +35,7 @@
     <string name="chats_notify_preview_desc">Vorschau: eine Freigabe mit Verweigern und eine fertige Antwort.</string>
     <string name="chats_notify_needs_approval">Braucht deine Freigabe</string>
     <string name="chats_notify_reply_ready">Antwort fertig</string>
-    <string name="chats_notify_preview_text">%1$s · Öffne Nekko, um es zu sehen.</string>
+    <string name="chats_notify_preview_text">%1$s · Öffne Nekko, um es zu sehen</string>
     <string name="chats_notify_footer">Mitteilungen sagen nur, was passiert ist, nie, was in deinen Chats steht. Du kannst sie in den Einstellungen ändern.</string>
     <string name="chats_notify_now">Nekko Agent · jetzt</string>
     <string name="chats_deny">Verweigern</string>

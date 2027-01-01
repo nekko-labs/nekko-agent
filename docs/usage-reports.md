@@ -17,6 +17,8 @@ While reports are on, the same card (or `nekko-agent reports`) shows your **supp
 
 If Nekko Agent's engine stops unexpectedly and restarts, the app offers **Send report**, which opens Send feedback with the crash filled in. This works whether or not reports are on.
 
+The iPhone and Android apps send no usage or crash reports on their own. If one of them crashes, it offers **Send report** the next time you open it, with the kind of crash and where in the code it happened filled in, never the error's message or your chats. You can read and change it, and nothing is sent until you press Send.
+
 ## Linking reports to your account (optional)
 
 A second switch on the same card, **Link reports to my Nekko Cloud account**, is off by default. Turned on while you are signed in to Nekko Cloud, each report also carries your account id as `account_id` (never your email), so we can find your error reports and contact you about a problem. Turn it off, sign out, or turn reports off, and reports stop carrying it; turning reports off also turns this switch off.
@@ -44,6 +46,7 @@ If you turned reports on before 4 December 2026, you agreed to reports without l
 - **A CI runner job ended:** how it ended and how long it took. Not the repository or workflow.
 - **A screen opened:** its name, such as `models` or `settings`.
 - **A control clicked:** the screen and the control's fixed name, such as `Add provider`. A control whose name includes something of yours (a file, chat or person's name) is never reported.
+- **A prompt sent in the desktop or web chat:** whether you used a suggestion, wrote your own text or combined the two. We count first messages, follow-ups and question cards separately. Your device estimates how many characters you supplied and reports only a range (0, 1 to 20, 21 to 100, 101 to 500, or over 500). Never the text, the options you chose or your keystrokes. Incognito chats skip this report.
 - **A feature used:** which one and what was done, in fixed words, such as Next up's brief opened, a to-do added, a note edited, a What I did summary set up for the week, copied or saved, or a question answered from Next up. Never the to-do, the note, the summary or anything else you wrote.
 - **"Like this feature?" answered:** the feature and where it was (such as Next up), thumb up or down, which of the offered reasons you ticked (such as "Easy to use"), and whether you wrote a note. Never the note: that goes only to the Nekko team, and only if you press Send.
 - **A connector used:** its kind (such as `linear`), whether it was connected, disconnected or read, or a ticket in it was marked done or commented on from Next up, and whether that worked. Never the account, its address, or anything read from it.

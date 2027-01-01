@@ -12,6 +12,7 @@
 
 import { limitsKeyFor, type SubscriptionLimits } from './limits.js';
 import { claudeCreditsAvailable } from './claude-plan-models.js';
+import { automationShape, automationWhy } from './workflows.js';
 
 /** The limits of these views. */
 export const PHONE_VIEWS = {
@@ -208,10 +209,14 @@ export function phoneTasksView(tasks: unknown): Obj[] {
  */
 export function phoneWorkflowsView(snapshot: unknown, includeChats = false): Obj[] {
   const list = isObj(snapshot) && Array.isArray(snapshot.workflows) ? snapshot.workflows : [];
+  const runs = isObj(snapshot) && Array.isArray(snapshot.runs) ? snapshot.runs.filter(isObj) : [];
   return list.filter((w): w is Obj => isObj(w) && (includeChats || !isObj(w.chat))).map((w) => {
     const out = pickKeys(w, PHONE_WORKFLOW_VIEW);
     cutField(out, 'description');
     out.stepCount = Array.isArray(w.steps) ? w.steps.length : 0;
+    out.shape = automationShape(w);
+    const why = automationWhy(w, runs);
+    if (why.length) out.why = why;
     return out;
   });
 }
@@ -488,7 +493,8 @@ export function phoneMonitorView(sources: PhoneMonitorSources, now: number): Obj
 
   const needsYou: Obj[] = [];
   for (const [id, p] of Object.entries(pending)) {
-    if (!isObj(p)) continue;
+    // A chat another program started is not on the phone's list.
+    if (!isObj(p) || p.apiCreated === true) continue;
     const a = p.approval;
     if (isObj(a) && isObj(a.call) && typeof a.call.id === 'string') {
       const sev = a.severity === 'low' || a.severity === 'medium' || a.severity === 'high' ? a.severity : 'medium';

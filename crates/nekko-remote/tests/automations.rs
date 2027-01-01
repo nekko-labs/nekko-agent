@@ -855,7 +855,8 @@ fn an_old_phone_sees_the_lists_it_always_did() {
     let list = r.raw("phone-1", "workflows:list", json!([]), None).unwrap();
     assert_eq!(
         list[0],
-        json!({ "category": "Work", "enabled": true, "id": "wf-1", "name": "Nightly", "runCount": 3, "stepCount": 3 })
+        json!({ "category": "Work", "enabled": true, "id": "wf-1", "name": "Nightly", "runCount": 3, "stepCount": 3,
+            "shape": ["start:schedule", "start:webhook", "prompt", "shell", "action"] })
     );
     // Running one takes neither a proof nor the yes, as before.
     r.raw("phone-1", "workflow:run", json!(["wf-1"]), None).unwrap();
@@ -1087,4 +1088,108 @@ mod waiting {
 fn a_yes_takes_the_code_and_a_no_does_not() {
     takes_the_code("workflow:answer", json!([{ "runId": "r2", "hash": "h", "yes": true }]));
     takes_no_code("workflow:answer", json!([{ "runId": "r2", "hash": "h", "yes": false }]));
+}
+
+/* ------------------------------ drafts made in a chat (#5804) ------------------------------ */
+
+/// The card's draft as a phone gets it from the chat.
+fn drafted(draft: Value) -> Value {
+    let result = json!({ "toolCallId": "c", "output": "x", "automation": { "kind": "new", "at": 1, "draft": draft } });
+    let chat = json!({ "id": "s", "messages": [{ "id": "m", "role": "tool", "toolResult": result }] });
+    nekko_remote::phone::redact("session:get", chat)["messages"][0]["toolResult"]["automation"]["draft"].take()
+}
+
+#[test]
+fn a_draft_is_turned_on_from_a_phone_as_it_came() {
+    let r = rig();
+    let draft = drafted(json!({
+        "name": "Digest", "enabled": true, "notify": "always", "toolAccess": "read", "category": "From chats", "chat": {},
+        "workspaceId": "w1", "providerId": "p", "modelId": "m",
+        "steps": [{ "id": "a", "name": "Read", "kind": "prompt", "run": "Read the news" }],
+        "triggers": [{ "id": "t", "kind": "schedule", "cron": "0 8 * * *" }],
+    }));
+    // The owner's yes for this phone still comes first.
+    assert_eq!(r.ask("workflow:create", json!([draft])), refused("automations-ask", "workflow:create"));
+    r.allow();
+    r.ask("workflow:create", json!([draft])).unwrap();
+    assert_eq!(r.changes(), vec![("workflow:create".to_string(), json!([draft]))]);
+    // `chat` is the computer's to say.
+    let mut chat = draft.clone();
+    chat["chat"] = json!({});
+    assert_eq!(r.ask("workflow:create", json!([chat])), refused("value-invalid", "automation field chat"));
+}
+
+#[test]
+fn a_draft_with_a_hidden_value_is_only_turned_on_at_the_computer() {
+    let r = rig();
+    r.allow();
+    let step = |k: &str, run: &str| json!({ "id": "a", "name": "A", "kind": k, "run": run });
+    let hook = json!({ "id": "a", "name": "A", "kind": "action", "run": "webhook.post", "params": { "url": HOOK } });
+    let drafts = [
+        json!({ "name": "x", "steps": [step("shell", &format!("curl -H 'Authorization: Bearer {TOKEN}'"))], "triggers": [] }),
+        json!({ "name": "x", "steps": [hook], "triggers": [] }),
+        json!({ "name": format!("Use {TOKEN}"), "steps": [step("prompt", "hi")], "triggers": [] }),
+        json!({ "name": "x", "steps": [], "triggers": [{ "id": "t", "kind": "slack", "keyword": TOKEN }] }),
+    ];
+    for (i, draft) in drafts.into_iter().enumerate() {
+        let seen = drafted(draft);
+        let text = seen.to_string();
+        assert!(!text.contains(TOKEN) && !text.contains("9f8e7d"), "draft {i} left with its secret");
+        assert!(text.contains("hidden"), "{text}");
+        assert_eq!(
+            r.ask("workflow:create", json!([seen])),
+            refused("value-invalid", "this holds a hidden value, so only the computer can turn it on"),
+            "draft {i}"
+        );
+    }
+    assert!(r.changes().is_empty());
+}
+
+/// A proposed change as a phone gets it from the chat.
+fn proposed(patch: Value) -> Value {
+    let change =
+        json!({ "kind": "change", "at": 1, "workflowId": "wf-1", "name": "News", "updatedAt": 7, "patch": patch });
+    let result = json!({ "toolCallId": "c", "output": "x", "automation": change });
+    let chat = json!({ "id": "s", "messages": [{ "id": "m", "role": "tool", "toolResult": result }] });
+    nekko_remote::phone::redact("session:get", chat)["messages"][0]["toolResult"]["automation"].take()
+}
+
+#[test]
+fn a_change_is_laid_over_the_flow_the_phone_reads_and_kept() {
+    let r = rig();
+    r.allow();
+    let seen = proposed(json!({ "steps": [{ "keep": "a", "set": { "name": "Read it all" } }] }));
+    assert!(seen.get("atComputer").is_none(), "{seen}");
+    // What a phone does with it: the steps it reads, the change over the one it names, the others as they came.
+    let mut steps = flow(&r)["workflow"]["steps"].take();
+    let first = steps[0]["id"].clone();
+    steps[0]["name"] = seen["patch"]["steps"][0]["set"]["name"].clone();
+    r.ask("workflow:update", json!(["wf-1", { "steps": steps }])).unwrap();
+    let saved = r.changes().pop().unwrap().1[1]["steps"].take();
+    assert_eq!((&saved[0]["id"], &saved[0]["name"]), (&first, &json!("Read it all")));
+    let text = saved.to_string();
+    assert!(text.contains(TOKEN) && text.contains(HOOK), "what the phone was not shown is still there");
+}
+
+#[test]
+fn a_change_a_phone_was_not_shown_all_of_is_kept_at_the_computer() {
+    let hides = [
+        json!({ "steps": [{ "keep": "a", "set": { "run": format!("curl -H 'Authorization: Bearer {TOKEN}'") } }] }),
+        json!({ "steps": [{ "keep": "a", "set": { "params": { "url": HOOK } } }] }),
+        json!({ "steps": [{ "add": { "id": "n", "name": "N", "kind": "action", "run": "webhook.post", "params": { "url": HOOK } } }] }),
+        json!({ "name": format!("Use {TOKEN}") }),
+        json!({ "triggers": [{ "id": "t", "kind": "slack", "keyword": TOKEN }] }),
+        // Fields a phone may not send: left out, and said.
+        json!({ "notify": "always", "profileId": "other" }),
+        json!({ "steps": [{ "keep": "a", "set": { "futureGuard": false } }] }),
+    ];
+    for (i, patch) in hides.into_iter().enumerate() {
+        let seen = proposed(patch);
+        let text = seen.to_string();
+        assert_eq!(seen["atComputer"], true, "change {i}");
+        assert!(!text.contains(TOKEN) && !text.contains("9f8e7d") && !text.contains("futureGuard"), "change {i}");
+    }
+    let plain = proposed(json!({ "triggers": [{ "id": "t", "kind": "schedule", "cron": "0 9 * * *" }] }));
+    assert_eq!(plain["patch"], json!({ "triggers": [{ "id": "t", "kind": "schedule", "cron": "0 9 * * *" }] }));
+    assert!(plain.get("atComputer").is_none());
 }

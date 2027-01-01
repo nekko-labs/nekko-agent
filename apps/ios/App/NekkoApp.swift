@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         #endif
         guard !NativeFixtureRoute.isolated else { return true }
         OutboxRefresh.register()
+        CrashReports.shared.start()
         // The folding-phone layout's hinge (none on today's iPhones; faked in the UI tests).
         Hinge.install()
         return true
@@ -108,10 +109,10 @@ struct NekkoApp: App {
 enum NativeFixtureRoute {
     static var isolated: Bool {
         #if DEBUG
-        let flags = ["-uiTestPermissionsSettings", "-uiTestNotificationStep", "-uiTestAutomationOffice", "-uiTestComputerSettingsEvidence", "-uiTestUsageEvidence", "-uiTestCloudProfileEvidence", "-uiTestPasskeys", "-uiTestChatRefresh", "-uiTestNewChat", "-uiTestMarkdownLab", "-uiTestChatStatus",
+        let flags = ["-uiTestPermissionsSettings", "-uiTestNotificationStep", "-uiTestAutomationOffice", "-uiTestAutomationMap", "-uiTestComputerSettingsEvidence", "-uiTestUsageEvidence", "-uiTestCloudProfileEvidence", "-uiTestPasskeys", "-uiTestChatRefresh", "-uiTestNewChat", "-uiTestMarkdownLab", "-uiTestChatStatus",
                      "-uiTestPreviews", "-uiTestPurposeGroups", "-uiTestReplyVoices", "-uiTestModelTabs",
                      "-uiTestTurnDetails", "-uiTestAttentionNotifications", "-uiTestSystemAttentionNotifications",
-                     "-uiTestSecurityEvidence", "-uiTestRunSettings", "-uiTestStarAsk", "-uiTestQuietReconnectEvidence", "-uiTestFolderPicker", "-uiTestLibrary", "-uiTestAccessibilitySettings", "-uiTestTimedReturn", "-uiTestNextUp", "-uiTestSyncStates", "-uiTestWatchers"]
+                     "-uiTestSecurityEvidence", "-uiTestRunSettings", "-uiTestStarAsk", "-uiTestQuietReconnectEvidence", "-uiTestFolderPicker", "-uiTestLibrary", "-uiTestAccessibilitySettings", "-uiTestTimedReturn", "-uiTestNextUp", "-uiTestSyncStates", "-uiTestWatchers", "-uiTestCustomize"]
         return flags.contains { ProcessInfo.processInfo.arguments.contains($0) }
         #else
         return false
@@ -136,10 +137,12 @@ private struct NativeAppContent: View {
     /// The app, or (Debug builds) a fixture the UI tests photograph.
     @ViewBuilder private var root: some View {
         #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTestCustomize") { CustomizeFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestPermissionsSettings") { NavigationStack { SettingsView() } } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestAccessibilitySettings") { NavigationStack { AccessibilitySettingsView() } } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestComputerSettingsEvidence") { ComputerSettingsEvidenceFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestUsageEvidence") { UsageEvidenceFixture() } else
+        if ProcessInfo.processInfo.arguments.contains("-uiTestAutomationMap") { AutomationMapFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestAutomationOffice") { AutomationOfficeFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestCloudProfileEvidence") { CloudProfileEvidenceFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestPasskeys") { PasskeysEvidenceFixture() } else
@@ -217,6 +220,11 @@ private struct NativeAppContent: View {
             .task {
                 guard !NativeFixtureRoute.isolated else { return }
                 #if DEBUG
+                // Exercise the Side button action without the regional hardware gesture.
+                if ProcessInfo.processInfo.arguments.contains("-uiTestSideButtonTalk") {
+                    await app.talkInNewChat()
+                    return
+                }
                 // These fixtures skip the transports but keep the rest of the lifecycle, as on main.
                 if ["-uiTestVoiceLists", "-uiTestVoiceConversation", "-uiTestPhoneParity", "-uiTestChatSearch", "-uiTestPhoneComposer", "-uiTestPhotoPreviews"]
                     .contains(where: ProcessInfo.processInfo.arguments.contains) { return }

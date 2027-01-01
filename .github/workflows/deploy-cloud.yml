@@ -13,6 +13,10 @@ on:
         type: choice
         options: [api, relay]
         default: api
+      rollback_digest:
+        description: API recovery only, previous sha256 digest after schema compatibility review
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -24,6 +28,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
     environment: production
     timeout-minutes: 20
     steps:
@@ -33,9 +38,34 @@ jobs:
       - name: Deploy the API
         if: inputs.service == 'api'
         working-directory: apps/nekko-agent-api
-        run: flyctl deploy --remote-only --ha=false
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          EXPECTED_DIGEST: ${{ inputs.rollback_digest }}
+        run: |
+          set -euo pipefail
+          # Snapshot the last homogeneous, healthy image before any mutation.
+          EXPECTED_DIGEST='' node scripts/fleet.mjs
+          if [[ -n "$EXPECTED_DIGEST" ]]; then
+            [[ "$EXPECTED_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
+            flyctl deploy --strategy rolling --image "registry.fly.io/nekko-agent-api@$EXPECTED_DIGEST"
+          else
+            flyctl deploy --remote-only --strategy rolling
+          fi
+          node scripts/fleet.mjs
+      - name: Smoke test public API without deploy credentials
+        if: inputs.service == 'api'
+        working-directory: apps/nekko-agent-api
+        env:
+          ROLLBACK: ${{ inputs.rollback_digest }}
+        run: |
+          if [[ -n "$ROLLBACK" ]]; then
+            node scripts/availability.mjs --legacy
+          else
+            node scripts/availability.mjs
+          fi
+      - name: Recovery instructions
+        if: failure() && inputs.service == 'api'
+        run: echo 'Inspect Fly and database health. For compatible releases, dispatch the previous healthy digest from the summary after production review. Never undo migrations automatically.' >> "$GITHUB_STEP_SUMMARY"
       - name: Deploy the relay
         if: inputs.service == 'relay'
         run: flyctl deploy --remote-only --ha=false -c apps/relay-server/fly.toml --dockerfile apps/relay-server/Dockerfile .

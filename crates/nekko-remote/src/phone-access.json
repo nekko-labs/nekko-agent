@@ -446,6 +446,35 @@
    "params"
   ]
  },
+ "shapeApps": [
+  "github",
+  "gitlab",
+  "ghe",
+  "gitea",
+  "forgejo",
+  "bitbucket",
+  "azure",
+  "linear",
+  "slack",
+  "discord",
+  "jira",
+  "teams",
+  "gmail",
+  "gdrive",
+  "gdocs",
+  "applenotes",
+  "gcal",
+  "outlook",
+  "outlookcal",
+  "onedrive",
+  "trello",
+  "asana",
+  "todoist",
+  "clickup",
+  "tasksfile",
+  "applereminders",
+  "floop"
+ ],
  "channels": [
   "service:status",
   "service:updateState",
@@ -498,8 +527,10 @@
   "files:read",
   "files:search",
   "files:write",
+  "fleet:allocation",
   "fleet:openSetup",
   "fleet:runners",
+  "fleet:setAllocation",
   "git:branches",
   "git:commit",
   "git:commitMessage",
@@ -519,6 +550,7 @@
   "machine:summary",
   "notebook:get",
   "notebook:update",
+  "engine:modelSetup",
   "engine:saveModelPreset",
   "engine:settings",
   "engine:unloadAll",
@@ -703,6 +735,7 @@
   "gpu:stats",
   "system:stats",
   "activity:state",
+  "fleet:allocation",
   "git:branches",
   "git:compare",
   "git:diff",
@@ -725,6 +758,7 @@
  ],
  "changeChannels": [
   "model:recover",
+  "engine:modelSetup",
   "chat:generateImage",
   "chat:voiceTurn",
   "chat:narrateRedo",
@@ -794,7 +828,8 @@
   "tool:approve",
   "voice:transcribe",
   "workflow:run",
-  "fleet:openSetup"
+  "fleet:openSetup",
+  "fleet:setAllocation"
  ],
  "safetyExits": [
   "app:quit",
@@ -844,6 +879,7 @@
  "keyChannel": "device:registerKey",
  "activityLimit": 200,
  "settingsKeys": [
+  "agentTone",
   "chatPaneAction",
   "defaultChatMode",
   "defaultWorkspaceIds",
@@ -858,6 +894,7 @@
  "settingsView": [
   "accent",
   "accent2",
+  "agentTone",
   "automationsPaused",
   "chatPaneAction",
   "defaultChatMode",
@@ -885,6 +922,13 @@
   "voice.ignoredWords",
   "voice.commands"
  ],
+ "tones": {
+  "Default": "",
+  "Friendly": "Use a warm, approachable tone. Stay honest, clear and concise.",
+  "Professional": "Use a calm, professional tone with precise, direct language.",
+  "Concise": "Keep replies brief and focused on the answer, essential caveats and next steps.",
+  "Explanatory": "Explain the reasoning at a useful level, with clear examples when helpful."
+ },
  "providerView": [
   "account.email",
   "account.name",
@@ -1008,6 +1052,7 @@
   "autoModel",
   "autoProviderSwitch",
   "autoQuality",
+  "automationAnswers",
   "chatGroup",
   "chatType",
   "cloudOnly",
@@ -1139,6 +1184,41 @@
   "strain",
   "userActive"
  ],
+ "fleetAllocation": {
+  "computerView": [
+   "form",
+   "hours",
+   "id",
+   "live",
+   "loaded",
+   "model",
+   "name",
+   "tier",
+   "when"
+  ],
+  "hoursView": [
+   "days",
+   "from",
+   "to"
+  ],
+  "sizeView": [
+   "can",
+   "first",
+   "size",
+   "state"
+  ],
+  "changeKeys": [
+   "hosts",
+   "preference",
+   "profile"
+  ],
+  "partKeys": [
+   "hours",
+   "model",
+   "tier",
+   "when"
+  ]
+ },
  "privacyPreview": {
   "draftChars": 20000,
   "findingView": [
@@ -1148,6 +1228,7 @@
   ]
  },
  "modelSettingChannels": [
+  "engine:modelSetup",
   "engine:saveModelPreset",
   "engine:settings",
   "engine:unloadAll",
@@ -1921,9 +2002,11 @@
    "runs": 20,
    "runSteps": 100,
    "outputChars": 600,
+   "lastOutputChars": 4000,
    "waitingRuns": 100,
    "approvalFileBytes": 4194304,
    "approvalTextBytes": 200000,
+   "answers": 20,
    "askAgainMs": 600000
   }
  }

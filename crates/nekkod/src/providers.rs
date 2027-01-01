@@ -58,10 +58,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             if p.is_null() {
                 return Err("Cannot read properties of undefined (reading 'id')".into());
             }
-            let mut list: Vec<Value> =
-                providers(ctx).await.into_iter().filter(|x| x.get("id") != p.get("id")).collect();
-            list.push(p);
-            save(ctx, list).await
+            save_provider(ctx, p).await
         }
         "providers:remove" => {
             let target = id(0);
@@ -154,6 +151,30 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     }
 }
 
+async fn save_provider(ctx: &Ctx, provider: Value) -> Result<Value, String> {
+    // Keep the original profile's store even if the user switches profiles while Claude Code runs.
+    let (profile, stores) = ctx.profiles.active_stores();
+    let settings = &stores.settings;
+    loop {
+        let current = crate::settings::route(settings, "settings:get", &[]).await?;
+        let saved = current.get("providers").filter(|v| !v.is_null());
+        let list = saved.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        crate::claude_policy::refuse_second_copy(ctx, list, &provider).await?;
+        let next = Value::Array(
+            list.iter().filter(|p| p.get("id") != provider.get("id")).cloned().chain([provider.clone()]).collect(),
+        );
+        let (store, expected, updated) = (settings.store.clone(), saved.cloned(), next.clone());
+        // No settings lock is held during auth checks. If the checked list changed, validate again.
+        let committed = crate::profiles::channels::commit_if_listed(&ctx.profiles, &profile, move || {
+            store.compare_set_key("providers", expected.as_ref(), Some(&updated))
+        })
+        .await?;
+        if committed {
+            return Ok(next);
+        }
+    }
+}
+
 async fn providers(ctx: &Ctx) -> Vec<Value> {
     crate::settings::current(ctx).await.get("providers").and_then(Value::as_array).cloned().unwrap_or_default()
 }
@@ -168,7 +189,8 @@ const ACCOUNT_FIRST_READ: Duration = Duration::from_secs(4);
 /// `account`, who its login is (`AccountIdentity::view`), so every client,
 /// phones included, can show one email's personal plan and organization seat
 /// as two accounts. A login never read is read now, briefly; an old read is
-/// shown and refreshed in the background.
+/// shown and refreshed in the background. A ChatGPT plan carries the email it
+/// signed in with, so another computer can tell two of them apart.
 async fn with_accounts(ctx: &Ctx, mut list: Vec<Value>) -> Vec<Value> {
     // (id, where its login is kept: claude_policy::status_key).
     let claude: Vec<(String, String)> = list
@@ -195,10 +217,16 @@ async fn with_accounts(ctx: &Ctx, mut list: Vec<Value>) -> Vec<Value> {
     for p in &mut list {
         let Some(id) = p.get("id").and_then(Value::as_str).map(str::to_string) else { continue };
         let key = claude.iter().find(|(i, _)| *i == id).map(|(_, key)| key);
-        let account = key.and_then(|key| ctx.claude_policy.account_view(key));
+        let account = match key {
+            Some(key) => ctx.claude_policy.account_view(key).map(|(view, _)| view),
+            None if p.get("kind").and_then(Value::as_str) == Some("chatgpt") => {
+                ctx.active_oauth().account_email(&id).map(|email| json!({ "signedIn": true, "email": email }))
+            }
+            None => None,
+        };
         if let Some(o) = p.as_object_mut() {
             o.remove("account");
-            if let Some((view, _)) = account {
+            if let Some(view) = account {
                 o.insert("account".into(), view);
             }
         }

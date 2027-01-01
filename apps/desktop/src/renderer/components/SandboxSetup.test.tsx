@@ -89,21 +89,39 @@ describe('sandbox renderer safety regressions', () => {
     expect(source('./ChatPane.tsx')).toContain('Configure Sandbox before executing.');
   });
 
-  it.each([false, true])('blocks Markdown host image reads and source actions in Sandbox (doc=%s)', (doc) => {
-    const effects: Array<() => void | (() => void)> = [];
-    const effect = vi.spyOn(React, 'useEffect').mockImplementation(callback => { effects.push(callback); });
-    const readFile = vi.fn();
-    vi.stubGlobal('window', { nekko: { readFile } });
-    try {
-      const out = renderToStaticMarkup(<MarkdownSandbox.Provider value>
-        <Markdown doc={doc} basePath="/project" text="![SVG](a.svg) ![Raster](a.png)" />
-      </MarkdownSandbox.Provider>);
-      expect(effects).toHaveLength(2);
-      effects.forEach(callback => callback());
-      expect(readFile).not.toHaveBeenCalled();
-      expect(out).not.toContain('<img');
-      expect(out.match(/Host image previews are unavailable in Sandbox/g)).toHaveLength(2);
-      expect(out.match(/<button[^>]*disabled=""/g)).toHaveLength(2);
-    } finally { effect.mockRestore(); vi.unstubAllGlobals(); }
-  });
+  it.each([[false, false], [false, true], [true, false], [true, true]])(
+    'blocks Markdown host image reads and source actions in Sandbox (doc=%s, batch=%s)', async (doc, batch) => {
+      vi.useFakeTimers();
+      const effects: React.EffectCallback[] = [];
+      const effect = vi.spyOn(React, 'useEffect').mockImplementation(callback => { effects.push(callback); });
+      const readFile = vi.fn().mockResolvedValue(null);
+      const readImageThumbnail = vi.fn().mockResolvedValue(null);
+      const readImageThumbnails = vi.fn().mockResolvedValue([null]);
+      vi.stubGlobal('window', { nekko: { readFile, readImageThumbnail, readImageThumbnails: batch ? readImageThumbnails : undefined } });
+      const render = async (sandbox: boolean) => {
+        const out = renderToStaticMarkup(<MarkdownSandbox.Provider value={sandbox}>
+          <Markdown doc={doc} basePath="/project" text="![SVG](a.svg) ![Raster](a.png)" />
+        </MarkdownSandbox.Provider>);
+        const cleanups = effects.splice(0).map(callback => callback());
+        await vi.runAllTimersAsync(); // Include reads queued by the thumbnail scheduler.
+        for (const cleanup of cleanups) if (cleanup) cleanup();
+        return out;
+      };
+      try {
+        const out = await render(true);
+        expect(readFile).not.toHaveBeenCalled();
+        expect(readImageThumbnail).not.toHaveBeenCalled();
+        expect(readImageThumbnails).not.toHaveBeenCalled();
+        expect(out).not.toContain('<img');
+        expect(out.match(/Host image previews are unavailable in Sandbox/g)).toHaveLength(2);
+        expect(out.match(/<button[^>]*disabled=""/g)).toHaveLength(2);
+
+        // Prove the same effects actually exercise both image paths outside Sandbox.
+        await render(false);
+        expect(readFile).toHaveBeenCalledExactlyOnceWith('/project/a.svg', { kept: true });
+        if (batch) expect(readImageThumbnails).toHaveBeenCalledExactlyOnceWith([{ path: '/project/a.png', chat: '' }]);
+        else expect(readImageThumbnail).toHaveBeenCalledExactlyOnceWith('/project/a.png');
+      } finally { effect.mockRestore(); vi.useRealTimers(); }
+    },
+  );
 });

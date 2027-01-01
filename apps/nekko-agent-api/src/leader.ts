@@ -133,7 +133,7 @@ export class Leader {
 export function passToLeader(app: FastifyInstance, leader: Leader): void {
   app.addHook("onRequest", async (req, reply) => {
     const to = leader.elsewhere();
-    if (!to || req.url.split("?")[0] === "/healthz") return;
+    if (!to || ["/healthz", "/readyz"].includes(req.url.split("?")[0]!)) return;
     const busy = JSON.stringify({ error: "unavailable" });
     // The lease moved while this was on its way: the caller tries again.
     if (req.headers[PASSED] || req.headers["fly-replay-src"] || req.headers["fly-replay-failed"]) return reply.code(503).header("retry-after", "2").type("application/json").send(busy);

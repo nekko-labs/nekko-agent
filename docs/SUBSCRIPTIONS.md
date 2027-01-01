@@ -27,6 +27,8 @@ The terminal commands Claude Code runs in such a chat (its Bash and PowerShell t
 
 When you pick Claude, Nekko first checks whether Claude Code is installed (it runs `claude --version` and `claude auth status`). If it isn't, **Install Claude Code** opens a terminal inside Nekko and runs Anthropic's own installer (`curl -fsSL https://claude.ai/install.sh | bash`, or `irm https://claude.ai/install.ps1 | iex` on Windows). If it isn't signed in, **Connect** opens Claude Code in that terminal so you can type `/login`. Once it's connected, the panel says so in green, with the account and plan it uses.
 
+If you already saved a Claude account and Claude Code is missing when you add another, choose **Install** or **Already installed? Check again**. Once Nekko finds Claude Code, it looks for an unused, signed-out folder before offering **Sign in with Claude**. Installing alone does not start another sign-in.
+
 If Claude Code gets signed out later, or its login expires, the chat's reply stops with **Sign-in expired** and a **Sign in again** button. It opens a terminal under the notice that runs `claude auth login` for that chat's Claude account, which opens Anthropic's sign-in page in your browser; the sign-in happens in Claude Code, and Nekko never sees it. Once Claude Code says it is signed in, the notice turns green with the account, and **Retry** sends your message again.
 
 ### Fable on a Claude plan
@@ -62,7 +64,7 @@ You can add more than one Claude account, subscription or API. See [Accounts and
 
 ## Subscriptions that run through an app
 
-A Claude plan runs through Claude Code and a Google AI plan through Google's Antigravity app, both on your computer. Before you connect one, Nekko shows what that means: the app can read and change files in the folders you chat in and run commands there, and what you send goes to Anthropic or Google under your plan's terms, which on a personal plan can include training and human review. That comes with the subscription, not with Nekko. **What Nekko does to protect you** lists what Nekko does about it: it never reads your sign-in or the app's saved chats, starts only the vendor's own app and never with its option to skip approvals, asks you before the changes and commands the app asks about, and runs it only when you send a message. API keys don't get this note: Nekko's own engine runs those.
+A Claude plan runs through Claude Code and a Google AI plan through Google's Antigravity app, both on your computer. Before you connect one, Nekko shows what that means: the app can read and change files in the folders you chat in and run commands there, and what you send goes to Anthropic or Google under your plan's terms, which on a personal plan can include training and human review. That comes with the subscription, not with Nekko. **What Nekko does to protect you** lists what Nekko does about it: it never reads your sign-in or the app's saved chats, starts only the vendor's own app and never with its option to skip approvals, asks you before the changes and commands the app asks about, and runs it only when you send a message. **What Nekko can’t do for you** says what is left to you: Nekko can't control what the vendor keeps or trains on, can't ask you about what the app's own settings already allow, can't undo a command once it has run, and can't run scheduled tasks or Nekko tools on a Claude plan without Anthropic's approval. API keys don't get this note: Nekko's own engine runs those.
 
 ## Google AI plan (Gemini)
 

@@ -282,7 +282,9 @@ fn the_relay_agent_sends_the_same_frames() {
                 opened(f, session.map_or(&key, |(k, ..)| k))
             })
             .collect();
-        let want: Vec<String> = want.iter().map(|f| opened(f, &key)).collect();
+        // A chat's end now waits for the chat list (finishes.rs); the record told it at once.
+        let ends = |f: &str| f.contains(r#""type":"notify","kind":"fi"#) || f.contains(r#""kind":"failed","tag""#);
+        let want: Vec<String> = want.iter().filter(|f| !ends(f)).map(|f| opened(f, &key)).collect();
         assert_eq!(got, want, "step {i}: {input}");
         // A kick ends the connection here, and the record goes on using it, so
         // the device says hello again.

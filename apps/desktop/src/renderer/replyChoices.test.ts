@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { composeChoiceAnswer, isChoicesFence, nextUserMessage, parseChoiceAnswer, parseChoices } from './replyChoices.js';
+import { withRecommendedFixes, composeChoiceAnswer, isChoicesFence, nextUserMessage, parseChoiceAnswer, parseChoices } from './replyChoices.js';
 
 const block = [
   'Which cleanups should I do?',
@@ -88,4 +88,12 @@ describe('nextUserMessage', () => {
     expect(nextUserMessage(messages.slice(0, 3), 'a1')).toBeNull();
     expect(nextUserMessage(messages, 'gone')).toBeNull();
   });
+});
+
+it('offers multiple recommended fixes without changing ordinary lists or code', () => {
+  const fixes = '### Recommended fix\n\n- **Fix A**\n- Fix B\n\nNo changes yet.';
+  expect(withRecommendedFixes(fixes)).toBe('```choices\nWhich fixes should I make?\n- **Fix A**\n- Fix B\n```\n\nNo changes yet.');
+  for (const plain of ['- One\n- Two', '### Recommended fixes\n- [ ] One\n- [ ] Two', '```md\n' + fixes + '\n```', '### Recommended fix\n- One']) {
+    expect(withRecommendedFixes(plain)).toBe(plain);
+  }
 });

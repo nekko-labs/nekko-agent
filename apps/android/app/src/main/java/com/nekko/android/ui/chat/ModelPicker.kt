@@ -1,10 +1,12 @@
 package com.nekko.android.ui.chat
 
+import androidx.compose.material.icons.outlined.Tune
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +37,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.BottomSheetDefaults
@@ -116,11 +119,12 @@ internal fun ModelPickerSheet(
     busy: Effort? = null,
     enabled: Boolean = true,
     error: String? = null,
+    setup: ModelSetupCall? = null,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Nekko.palette.paper, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         // The foot runs to the screen's edge and pads itself over the navigation bar.
         contentWindowInsets = { BottomSheetDefaults.windowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) }) {
-        ModelPickerPage(computers, selected, effort, onPick, onEffort, onLoad, onDismiss, busy, enabled, error)
+        ModelPickerPage(computers, selected, effort, onPick, onEffort, onLoad, onDismiss, busy, enabled, error, setup)
     }
 }
 
@@ -143,6 +147,7 @@ internal fun ModelPickerPage(
     busy: Effort? = null,
     enabled: Boolean = true,
     error: String? = null,
+    setup: ModelSetupCall? = null,
 ) {
     val p = Nekko.palette
     val simple = LocalSimple.current
@@ -164,7 +169,7 @@ internal fun ModelPickerPage(
         ModelChoice.starred(groups, ModelCuration.recent(computers.summaries)).take(5)
     }
     val starred = ModelChoice.starred(groups, computers.defaults.favoriteModels).filter { it !in recent }
-    val rows = Rows(computers, selected, onPick, enabled)
+    val rows = Rows(computers, selected, onPick, enabled, setup)
 
     Column(Modifier.fillMaxWidth().testTag("modelPicker")) {
         Column(Modifier.padding(horizontal = 20.dp)) {
@@ -260,16 +265,21 @@ private fun kept(folds: List<ModelSnapshots.Fold>, provider: String, computers: 
 }
 
 /** What every row of the list needs besides its model. */
-private class Rows(val computers: ComputersState, val selected: ModelPick?, val onPick: (ModelPick) -> Unit, val enabled: Boolean) {
+private class Rows(val computers: ComputersState, val selected: ModelPick?, val onPick: (ModelPick) -> Unit, val enabled: Boolean, val setup: ModelSetupCall?) {
     @Composable
     fun Row(provider: PublicProvider, m: ModelInfo, named: Boolean = false, modifier: Modifier = Modifier) {
         val key = ModelPick(provider.id, m.id)
         val d = computers.defaults
-        ModelRow(
-            m, detail = listOfNotNull(m.id.takeIf { it != m.name }, if (named) ProviderAccounts.shortName(provider) else null).joinToString(" · "),
-            meta = modelMeta(provider, m), selected = key == selected, isDefault = d.defaultProviderId == provider.id && d.defaultModelId == m.id,
-            plan = planWords(provider, computers.limits[provider.id], m.id), enabled = enabled, modifier = modifier,
-        ) { onPick(key) }
+        val local = LocalProviders.isLocal(provider.kind) || provider.id.startsWith("computer:")
+        val name = if (local) m.name.substringAfterLast('/').substringAfterLast('\\').removeSuffix(".gguf") else m.name
+        androidx.compose.foundation.layout.Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            ModelRow(
+                m, name, detail = listOfNotNull(m.id.takeIf { !local && it != m.name }, if (named) ProviderAccounts.shortName(provider) else null).joinToString(" · "),
+                meta = if (local) null else modelMeta(provider, m), selected = key == selected, isDefault = d.defaultProviderId == provider.id && d.defaultModelId == m.id,
+                plan = planWords(provider, computers.limits[provider.id], m.id), enabled = enabled, modifier = Modifier.weight(1f),
+            ) { onPick(key) }
+            if (local) LocalModelInfo(m, name, computers.activeId, setup.takeIf { provider.id == com.nekko.protocol.ENGINE_PROVIDER_ID })
+        }
     }
 }
 
@@ -384,7 +394,7 @@ private fun ModelHeading(title: String, caption: String? = null, tag: String = "
 /** One model. The picked one carries the accent, a wash and a check. */
 @Composable
 private fun ModelRow(
-    m: ModelInfo, detail: String, meta: String?, selected: Boolean, isDefault: Boolean, plan: PlanWords, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit,
+    m: ModelInfo, name: String, detail: String, meta: String?, selected: Boolean, isDefault: Boolean, plan: PlanWords, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit,
 ) {
     val p = Nekko.palette
     val small = MaterialTheme.typography.bodySmall
@@ -402,7 +412,7 @@ private fun ModelRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(m.name, style = MaterialTheme.typography.bodyLarge, fontWeight = if (selected) FontWeight.SemiBold else null, color = if (plan.blocked) p.inkFaint else if (selected) p.accent else p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = if (selected) FontWeight.SemiBold else null, color = if (plan.blocked) p.inkFaint else if (selected) p.accent else p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (detail.isNotEmpty()) Text(detail, style = small, color = p.inkSoft, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             // The desktop shows this on hover; a phone has none, so it sits under the name.
             plan.detail?.let { Text(it, style = small, color = p.inkSoft, modifier = Modifier.testTag("modelPicker.planDetail.${m.id}")) }
@@ -419,7 +429,55 @@ private fun ModelRow(
     }
 }
 
-/** What the row says on its right: a local model's parameters and size, a cloud model's context (#2950). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LocalModelInfo(model: ModelInfo, name: String, computer: String?, setup: ModelSetupCall?) {
+    val editable = setup != null && computer != null
+    var open by remember(model.id, model.providerId, computer) { mutableStateOf(false) }
+    val p = Nekko.palette
+    IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp).testTag(if (editable) "modelPicker.configure" else "modelPicker.info")) {
+        Icon(if (editable) Icons.Outlined.Tune else Icons.Outlined.Info, stringResource(if (editable) R.string.setup_configure else R.string.picker_info, name), tint = p.inkSoft)
+    }
+    if (!open) return
+    ModalBottomSheet(onDismissRequest = { open = false }, containerColor = p.surface,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(name, style = MaterialTheme.typography.titleMedium, color = p.ink)
+            if (setup != null && computer != null) {
+                ModelSetupEditor(computer, model.id, setup) { ModelFacts(model) }
+            } else ModelFacts(model)
+        }
+    }
+}
+
+@Composable
+private fun ModelFacts(model: ModelInfo) {
+    val p = Nekko.palette
+    val d = model.details
+    val c = model.loadSettings
+    val path = d["path"] ?: model.id.takeIf { '/' in it || '\\' in it }
+    val fields = listOf(
+        R.string.picker_params to (model.parameters ?: d["parameter_size"]),
+        R.string.picker_active to (d["activeParams"] ?: d["activeParameters"] ?: d["active_params"]),
+        R.string.picker_context to model.contextLength?.toString(),
+        R.string.picker_configured to c["contextTokens"],
+        R.string.picker_quant to (d["quantization"] ?: d["quantization_level"] ?: d["quant"]),
+        R.string.picker_gpu to c["gpuLayers"], R.string.picker_cache to c["kvCacheDtype"],
+        R.string.picker_slots to c["parallelSlots"], R.string.picker_draft to c["draftModelId"],
+        R.string.picker_spec to c["speculative"]?.toBooleanStrictOrNull()?.let { stringResource(if (it) R.string.picker_on else R.string.picker_off) },
+        R.string.picker_size to model.sizeBytes?.let { android.text.format.Formatter.formatFileSize(androidx.compose.ui.platform.LocalContext.current, it) },
+        R.string.picker_path to path, R.string.picker_id to model.id.takeUnless { it == path },
+    )
+    for ((label, value) in fields) if (!value.isNullOrBlank()) {
+        Column {
+            Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = p.inkSoft)
+            Text(value, style = MaterialTheme.typography.bodyMedium, color = p.ink)
+        }
+    }
+}
+
+/** A cloud model's context (#2950). */
 @Composable
 private fun modelMeta(provider: PublicProvider, m: ModelInfo): String? {
     val res = LocalResources.current

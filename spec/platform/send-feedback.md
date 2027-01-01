@@ -168,4 +168,16 @@ Philip asked (2026-12-07) that the engine-crash offer ([opt-in-usage-and-crash-r
 - **The ready hint:** under Send, a small popover: "**Good to go!** Click here to send, or make any edits first." The link sends, the same as Send. An up arrow over it nudges 6px up at Send three times (420ms each, after the 200ms popover entrance), then rests. It stays while the person edits and gives way to "Discard this feedback?". Reduced motion keeps only the fade in. Only a sheet opened with a written description shows it; the other ways in are unchanged. The design system says arrows never repeat; this one is the asked-for exception, three times and never a loop.
 - **Not a draft:** the written-up summary and description don't make closing ask "Discard this feedback?"; an edit to them does.
 - **Privacy:** the last error only ever reaches the note the person reads before sending. The opt-in crash report main files (`engine-exit`) still carries the exit code alone.
-- **Phones:** no engine daemon there, so nothing to mirror.
+- **Phones:** no engine daemon there; the app's own crash has its offer below.
+
+## After an iPhone or Android app crash (#6254)
+
+`[implemented 2026-12-31; unit-tested on both; on an Android emulator seen after a real crash; on the iPhone simulator seen with a written crash, because MetricKit delivers none there; not yet seen after a real crash on an iPhone]`
+
+On the next open after a crash, once the app is unlocked and the opening animation is over, an alert says **Nekko Agent stopped unexpectedly**, with **Send report** and **Not now**. Send report opens Send feedback with only the quick note, filled in, and Include app info on. The person can read, change or drop it; nothing leaves the phone before Send.
+
+- **Asked once per crash.** Either button answers it. Closing the app without answering keeps the question for the next open, and a newer crash replaces an older one.
+- **What the note says:** a first line for the person ("Right before it stopped, I: "), the kind of crash, and where in the code. Never the error's message, which can quote a chat. It leaves at least 1,000 characters of the note free.
+- **iPhone and iPad:** iOS hands the crash over at the next launch (MetricKit), native crashes included. Frames are a binary's name and offset, read with that build's dSYM; the note carries the build number and the app's own binary ids for that.
+- **Android:** the app's uncaught-exception handler writes the exception types and code frames to a file no backup copies, then lets the system's own handler carry on. Native crashes and freezes (ANRs) are not covered.
+- **Not a usage report:** it works the same with no setting and no consent switch, because the person sends it themselves.

@@ -243,17 +243,17 @@ export interface CloudOption {
 
 /** Every provider the Models page offers, as the cloud step lists them. */
 export const CLOUD_OPTIONS: CloudOption[] = [
-  { id: 'claude-code', name: 'Claude plan', sub: 'Pro, Max or Team', how: 'plan', site: 'claude.ai', matches: (p) => p.kind === 'claude-code' },
-  { id: 'chatgpt', name: 'ChatGPT plan', sub: 'Plus, Pro or Business', how: 'plan', site: 'chatgpt.com', matches: (p) => p.kind === 'chatgpt' },
-  { id: 'anthropic', name: 'Claude API', sub: 'Anthropic API key', how: 'key', matches: (p) => p.kind === 'anthropic' },
-  { id: 'openai', name: 'OpenAI', sub: 'OpenAI API key', how: 'key', matches: (p) => p.kind === 'openai' },
-  { id: 'gemini', name: 'Google Gemini', sub: 'AI Studio API key', how: 'key', matches: (p) => p.kind === 'openai-compat' && providerMarkKind(p) === 'gemini' },
-  { id: 'openrouter', name: 'OpenRouter', sub: 'Hundreds of models, one key', how: 'key', matches: (p) => p.kind === 'openrouter' },
-  { id: 'ollama-cloud', name: 'Ollama Cloud', sub: 'Hosted models, API key', how: 'key', matches: (p) => providerMarkKind(p) === 'ollama-cloud' },
-  { id: 'openai-compat', name: 'OpenAI-compatible', sub: 'Any other service', how: 'key', matches: (p) => p.kind === 'openai-compat' && providerMarkKind(p) === 'openai-compat' },
-  { id: 'bedrock', name: 'Claude in Bedrock', sub: 'Your AWS account', how: 'acct', matches: (p) => p.kind === 'bedrock' },
-  { id: 'vertex', name: 'Claude on Vertex AI', sub: 'Your Google Cloud project', how: 'acct', matches: (p) => p.kind === 'vertex' },
-  { id: 'foundry', name: 'Claude in Foundry', sub: 'Your Azure account', how: 'acct', matches: (p) => p.kind === 'foundry' },
+  { id: 'claude-code', name: 'Claude plan', sub: 'Pro, Max or Team', how: 'plan', site: 'claude.ai', matches: (p) => p.enabled !== false && p.kind === 'claude-code' && (!p.account || !!p.account.email) },
+  { id: 'chatgpt', name: 'ChatGPT plan', sub: 'Plus, Pro or Business', how: 'plan', site: 'chatgpt.com', matches: (p) => p.enabled !== false && p.kind === 'chatgpt' },
+  { id: 'anthropic', name: 'Claude API', sub: 'Anthropic API key', how: 'key', matches: (p) => p.enabled !== false && p.kind === 'anthropic' },
+  { id: 'openai', name: 'OpenAI', sub: 'OpenAI API key', how: 'key', matches: (p) => p.enabled !== false && p.kind === 'openai' },
+  { id: 'gemini', name: 'Google Gemini', sub: 'AI Studio API key', how: 'key', matches: (p) => p.enabled !== false && p.kind === 'openai-compat' && providerMarkKind(p) === 'gemini' },
+  { id: 'openrouter', name: 'OpenRouter', sub: 'Hundreds of models, one key', how: 'key', matches: (p) => p.enabled !== false && p.kind === 'openrouter' },
+  { id: 'ollama-cloud', name: 'Ollama Cloud', sub: 'Hosted models, API key', how: 'key', matches: (p) => p.enabled !== false && providerMarkKind(p) === 'ollama-cloud' },
+  { id: 'openai-compat', name: 'OpenAI-compatible', sub: 'Any other service', how: 'key', matches: (p) => p.enabled !== false && p.kind === 'openai-compat' && providerMarkKind(p) === 'openai-compat' },
+  { id: 'bedrock', name: 'Claude in Bedrock', sub: 'Your AWS account', how: 'acct', matches: (p) => p.enabled !== false && p.kind === 'bedrock' },
+  { id: 'vertex', name: 'Claude on Vertex AI', sub: 'Your Google Cloud project', how: 'acct', matches: (p) => p.enabled !== false && p.kind === 'vertex' },
+  { id: 'foundry', name: 'Claude in Foundry', sub: 'Your Azure account', how: 'acct', matches: (p) => p.enabled !== false && p.kind === 'foundry' },
 ];
 
 export const CLOUD_GROUPS: Array<{ label: string; ids: ProviderSetupKind[] }> = [
@@ -281,6 +281,8 @@ export interface ModelsSetupState {
   /** Cloud providers ticked (`CloudOption.id`). */
   cloud: string[];
   startOn: StartOn;
+  /** The cloud account on screen when `startOn` was chosen (`accountKey`): a yes to one is not a yes to another. */
+  startOnCloud?: string;
   /** The picks were seeded from the machine's recommendations once; the person's changes win after that. */
   seeded: boolean;
   /** Setup has been started, so a remount does not start it again. */
@@ -290,12 +292,14 @@ export interface ModelsSetupState {
   setKnown: (found: FoundModel[], servers: FoundServer[]) => void;
   /** Why a row's request failed (an engine that would not install, a download that was refused). */
   failures: Record<string, string>;
+  /** The queued engine install, kept across step remounts and setup replay. */
+  engineJobId?: string;
   toggleFound: (id: string, on: boolean) => void;
   toggleServer: (id: string, on: boolean) => void;
   togglePick: (pick: LocalPick) => void;
   toggleCloud: (id: string) => void;
   seed: (picks: LocalPick[]) => void;
-  setStartOn: (v: StartOn) => void;
+  setStartOn: (v: StartOn, cloud?: string) => void;
   markStarted: () => void;
   fail: (key: string, message: string) => void;
   reset: () => void;
@@ -311,10 +315,10 @@ export const useModelsSetup = create<ModelsSetupState>((set) => ({
   toggleCloud: (id) => set((s) => ({ cloud: s.cloud.includes(id) ? s.cloud.filter((x) => x !== id) : [...s.cloud, id] })),
   setKnown: (found, servers) => set({ known: { found, servers } }),
   seed: (picks) => set((s) => (s.seeded ? s : { seeded: true, picks })),
-  setStartOn: (startOn) => set({ startOn }),
+  setStartOn: (startOn, startOnCloud) => set({ startOn, startOnCloud }),
   markStarted: () => set({ started: true }),
   fail: (key, message) => set((s) => ({ failures: { ...s.failures, [key]: message } })),
-  reset: () => set({ ...initial }),
+  reset: () => set({ ...initial, startOnCloud: undefined }),
 }));
 
 /** What the person chose, against what exists. */
@@ -411,8 +415,8 @@ export function downloadFor(pick: Pick<LocalPick, 'repo' | 'quant'> & { key?: st
 const base = (p: string) => p.split(/[\\/]/).pop()?.toLowerCase() ?? '';
 /** The model's weights are already in the library. */
 export function inLibrary(pick: Pick<LocalPick, 'files'>, models: Pick<LocalModel, 'path'>[]): boolean {
-  const weights = base(pick.files[0] ?? '');
-  return !!weights && models.some((m) => base(m.path) === weights);
+  const files = new Set(models.map((model) => base(model.path)));
+  return pick.files.length > 0 && pick.files.every((file) => !!base(file) && files.has(base(file)));
 }
 
 export interface SetupInputs {
@@ -424,6 +428,7 @@ export interface SetupInputs {
   models: Pick<LocalModel, 'path'>[];
   /** The engine that runs downloaded and found files is installed. */
   engineReady: boolean;
+  engineJobId?: string;
   /** Servers saved this run. */
   serversSaved: string[];
   failures: Record<string, string>;
@@ -432,11 +437,15 @@ export interface SetupInputs {
 /** Every row setup shows, in the order the design lists them: found, servers, downloads, cloud. */
 export function setupRows(i: SetupInputs): SetupRow[] {
   const rows: SetupRow[] = [];
-  const engineJob = groupDownloads(i.jobs.filter((j) => j.kind === 'engine')).find((g) => isActive(g.state));
+  // A model file with no engine to run it is no more ready than one that never arrived.
+  const engineJobs = i.jobs.filter((j) => j.kind === 'engine' && (!i.engineJobId || j.id === i.engineJobId));
+  const failedInstall = i.engineJobId ? engineJobs.find((j) => j.state === 'failed' || j.state === 'cancelled') : undefined;
+  const engineFailed = i.engineReady ? undefined : i.failures.engine ?? (failedInstall ? stoppedReason(failedInstall.message || 'The engine install stopped.') : undefined);
+  const engineJob = groupDownloads(engineJobs).find((g) => isActive(g.state));
   for (const g of groupFound(i.chosen.found)) {
     const key = `found:${g.provider}`;
     const n = g.models.length;
-    const failed = i.failures.engine;
+    const failed = engineFailed;
     rows.push({
       key,
       title: `${g.app} · ${n} model${n === 1 ? '' : 's'}`,
@@ -456,8 +465,9 @@ export function setupRows(i: SetupInputs): SetupRow[] {
   for (const p of i.chosen.picks) {
     const key = `dl:${p.key}`;
     const g = downloadFor(p, i.jobs);
-    const failure = i.failures[key] ?? (g?.state === 'failed' ? stoppedReason(g.message ?? 'The download stopped.') : undefined);
-    const done = g?.state === 'done' || (inLibrary(p, i.models) && !(g && isActive(g.state)));
+    const installed = inLibrary(p, i.models) && !(g && isActive(g.state));
+    const failure = installed ? engineFailed : i.failures[key] ?? (g?.state === 'failed' || g?.state === 'cancelled' ? stoppedReason(g.message ?? 'The download stopped.') : undefined) ?? engineFailed;
+    const done = i.engineReady && (g?.state === 'done' || installed);
     const percent = groupPercent(g);
     rows.push({
       key,
@@ -479,6 +489,20 @@ export function setupRows(i: SetupInputs): SetupRow[] {
     });
   }
   return rows;
+}
+
+/** What setting up could not finish: its row's key and why. */
+export const failedRows = (rows: SetupRow[]): Record<string, string> =>
+  Object.fromEntries(rows.flatMap((r) => (r.status.kind === 'failed' ? [[r.key, r.status.message]] : [])));
+
+/** The picks without the ones that failed: what Ready may promise and new chats may start on. */
+export function withoutFailed(c: Chosen, failed: Record<string, string>): Chosen {
+  return {
+    ...c,
+    found: c.found.filter((f) => !failed[`found:${f.provider}`]),
+    servers: c.servers.filter((v) => !failed[`server:${v.id}`]),
+    picks: c.picks.filter((p) => !failed[`dl:${p.key}`]),
+  };
 }
 
 /** Every row finished, or one stopped: setup has nothing left to wait for. */

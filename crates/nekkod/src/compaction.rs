@@ -33,6 +33,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// One running compaction.
 struct Job {
+    preserve_last_turn: bool,
     abort: AbortController,
     cancelled: Arc<std::sync::atomic::AtomicBool>,
     /// The latest `CompactionProgress`, as the UI last heard it.
@@ -70,7 +71,12 @@ impl Compactions {
             "chat:compact" => {
                 // Options cross IPC, where an omitted argument can arrive as null.
                 let new_chat = js::truthy(args.get(1).and_then(|o| o.get("newChat")));
-                self.compact(ctx, &id, new_chat).await
+                let preserve_last_turn =
+                    args.get(1).and_then(|o| o.get("preserveLastTurn")).and_then(Value::as_bool) == Some(true);
+                if new_chat && preserve_last_turn {
+                    return Err("Recovery compaction must stay in the current chat.".into());
+                }
+                self.compact(ctx, &id, new_chat, preserve_last_turn).await
             }
             "chat:cancelCompaction" => {
                 self.cancel(&id);
@@ -81,8 +87,14 @@ impl Compactions {
     }
 
     /// `compactSession(sessionId, { newChat })`: resolves with the chat the summary landed in.
-    pub async fn compact(self: &Arc<Self>, ctx: &Ctx, session_id: &str, new_chat: bool) -> Result<Value, String> {
-        let job = match self.start(ctx, session_id, new_chat).await? {
+    async fn compact(
+        self: &Arc<Self>,
+        ctx: &Ctx,
+        session_id: &str,
+        new_chat: bool,
+        preserve_last_turn: bool,
+    ) -> Result<Value, String> {
+        let job = match self.start(ctx, session_id, new_chat, preserve_last_turn).await? {
             Started::Running(job) => job,
             Started::New(job) => job,
         };
@@ -97,8 +109,17 @@ impl Compactions {
         }
     }
 
-    async fn start(self: &Arc<Self>, ctx: &Ctx, session_id: &str, new_chat: bool) -> Result<Started, String> {
+    async fn start(
+        self: &Arc<Self>,
+        ctx: &Ctx,
+        session_id: &str,
+        new_chat: bool,
+        preserve_last_turn: bool,
+    ) -> Result<Started, String> {
         if let Some(running) = lock(&self.jobs).get(session_id).cloned() {
+            if preserve_last_turn || running.preserve_last_turn {
+                return Err("This chat is already being compacted.".into());
+            }
             let redirect = new_chat && lock(&running.progress).get("target") != Some(&json!("new"));
             if redirect {
                 report(ctx, session_id, &running, &[("target", json!("new"))]);
@@ -133,6 +154,7 @@ impl Compactions {
         progress.insert("total".into(), json!(0));
         progress.insert("target".into(), json!(if new_chat { "new" } else { "here" }));
         let job = Arc::new(Job {
+            preserve_last_turn,
             abort: AbortController::new(),
             cancelled: Arc::default(),
             progress: Mutex::new(progress),
@@ -142,6 +164,9 @@ impl Compactions {
             let mut jobs = lock(&self.jobs);
             // Another call may have started one while this one read the chat.
             if let Some(running) = jobs.get(session_id).cloned() {
+                if preserve_last_turn || running.preserve_last_turn {
+                    return Err("This chat is already being compacted.".into());
+                }
                 return Ok(Started::Running(running));
             }
             jobs.insert(session_id.to_string(), job.clone());
@@ -203,13 +228,20 @@ async fn run(
 ) -> Result<Value, String> {
     let session_id = session.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
     let model = session.get("modelId").map(js::display).unwrap_or_default();
-    let resolved = crate::providers::resolve_for(ctx, &session_id, &provider).await?;
-    let resolved = crate::admission::host_provider_config(ctx, &resolved);
     // The window the model was loaded with when the daemon last asked, else the id's guess.
     let window = crate::providers::known_context_window(&provider, &model) as f64;
     let messages: Vec<Value> = session.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
     let plan = v::compaction_plan(&messages, window)?;
+    if job.preserve_last_turn {
+        let prompt = messages.iter().rposition(|m| m.get("role").and_then(Value::as_str) == Some("user"));
+        // The normal planner can fall back to summarizing the whole live transcript.
+        if prompt.is_none_or(|i| plan.summarized > i) {
+            return Err("Cannot compact this chat without summarizing the last request. Choose Continue or Lightweight continue instead.".into());
+        }
+    }
 
+    let resolved = crate::providers::resolve_for(ctx, &session_id, &provider).await?;
+    let resolved = crate::admission::host_provider_config(ctx, &resolved);
     let config: ProviderConfig = serde_json::from_value(resolved.clone()).map_err(|e| format!("provider: {e}"))?;
     let settings = crate::settings::of_chat(ctx, &session_id).await;
     // One shield for every part of the summary, so a value keeps one placeholder throughout.
@@ -311,6 +343,30 @@ struct SummaryCalls {
     job: Arc<Job>,
 }
 
+/// Keep only the last usage snapshot for this request. Drop also records
+/// reported usage if another summary fails and the pass drops this call.
+struct CallUsage<'a> {
+    call: &'a SummaryCalls,
+    last: Option<ProviderChunk>,
+}
+
+impl Drop for CallUsage<'_> {
+    fn drop(&mut self) {
+        if let Some(usage) = &self.last {
+            let item = serde_json::to_value(usage).unwrap_or(Value::Null);
+            let call = self.call;
+            let record = v::compaction_usage_record(
+                &call.resolved,
+                &call.model,
+                &call.session_id,
+                &item,
+                nekko_js::now_ms() as f64,
+            );
+            call.ctx.profiles.stores_of(&call.session_id).accounts.usage_line(&record);
+        }
+    }
+}
+
 impl SummaryCalls {
     async fn call(&self, chunk: String) -> Result<String, String> {
         let cancelled = || self.job.cancelled.load(std::sync::atomic::Ordering::SeqCst);
@@ -347,23 +403,14 @@ impl SummaryCalls {
             signal: Some(self.job.abort.signal()),
             ..Default::default()
         };
+        let mut usage = CallUsage { call: self, last: None };
         let mut stream = nekko_agent::Provider::chat(&provider, request);
         let mut answer = String::new();
         let read = async {
             while let Some(chunk) = stream.next().await {
                 match chunk {
                     Ok(ProviderChunk::Text { delta }) => answer.push_str(&delta),
-                    Ok(usage @ ProviderChunk::Usage { .. }) => {
-                        let item = serde_json::to_value(&usage).unwrap_or(Value::Null);
-                        let record = v::compaction_usage_record(
-                            &self.resolved,
-                            &self.model,
-                            &self.session_id,
-                            &item,
-                            nekko_js::now_ms() as f64,
-                        );
-                        self.ctx.profiles.stores_of(&self.session_id).accounts.usage_line(&record);
-                    }
+                    Ok(snapshot @ ProviderChunk::Usage { .. }) => usage.last = Some(snapshot),
                     Ok(ProviderChunk::Done) => {
                         if subscription && let Some(key) = token_key.clone() {
                             let accounts = self.ctx.profiles.stores_of(&self.session_id).accounts.clone();

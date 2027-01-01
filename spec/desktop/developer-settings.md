@@ -15,7 +15,8 @@ area: desktop
 
 ## The page `[implemented; unit-tested, fixture-verified]`
 
-- **Setup**: pick a page (Hello, You, Models, Make it yours) and **Replay** opens setup there. **Reset** forgets setup's progress and accepted Terms, so the next launch opens it from the start, with Undo in a toast. It keeps the answers (name, uses) and models, so a **You** page left unchanged does not re-seed What shows.- **Experimental**: one switch per flag in `EXPERIMENTAL_FLAGS`, with its description and **Changed** beside any that is on (every flag defaults to off). **New automations** (2026-12-25) lets the agent in a chat draft an automation, which you turn on yourself (2026-12-29); see [Automations: set up by asking](../automation/automations-made-by-asking.md#drafting-in-a-chat-5804). **Reset all** turns them all off, with Undo. The sidebar follows at once. This replaces the Experimental section that was under System.
+- **Setup**: pick a page (Hello, You, Models, Make it yours) and **Replay** opens setup there. **Reset** forgets setup's progress and accepted Terms, so the next launch opens it from the start, with Undo in a toast. It keeps the answers (name, uses) and models, so a **You** page left unchanged does not re-seed What shows.- **Experimental**: one switch per flag in `EXPERIMENTAL_FLAGS`, with its description and **Changed** beside any that is on (every flag defaults to off). **New automations** (2026-12-25) lets the agent in a chat draft an automation, which you turn on yourself (2026-12-29); see [Automations: set up by asking](../automation/automations-made-by-asking.md#drafting-in-a-chat-5804). It also draws Fleet and Automations as [one flow map](../automation/flow-map.md) (2026-12-31). **Reset all** turns them all off, with Undo. The sidebar follows at once. This replaces the Experimental section that was under System.
+- **First visits**: see each page's introduction again (see below).
 - **Open a state**: show a screen that is hard to reach once used (see below).
 - **Controls**: Show server controls and Show model-switch token notice, moved as they were from System > Developer.
 
@@ -26,6 +27,18 @@ area: desktop
 - A save from a setup that a replay has replaced is dropped, so it cannot move the new setup's page.
 - Setup opens by itself only on the first settings load. Before, any later settings refresh (about 15 callers) reopened setup once a page had been saved.
 - Pages still do their real work when confirmed: Updates can join the update list, Models saves providers, Make it yours saves the theme and the usage-report choice, and finishing opens a new chat.
+
+## First visits `[implemented 2026-12-29; unit-tested, fixture-verified]`
+
+**User intent (issue #6031).** See what someone new sees on each page, and check that it works, without clearing app data.
+
+- One row per introduction, each saying **Seen** or **Not seen yet**. **Replay** on a page (Library, Plugins, Skills, Connectors, Design, Memory, Fleet) forgets it was seen and opens the page. An introduction that waits for its tool (Multi-agent zones, Dictation, Photo, Video) has **Reset**, and says where it shows next.
+- **Models** has no introduction to forget: its guided start shows while no model is on this computer, so **Replay** opens the First local model state below.
+- A page behind an experimental switch that is off says to turn it on, and cannot be replayed.
+- **Reset all** makes every introduction show again, with Undo. It forgets only that they were seen: files, models, computers and settings stay.
+- A reset survives a restart. Fleet used to count anyone with computers set up as having seen its introduction; that now applies only when nothing was saved either way.
+- The list is `FIRST_VISITS` in `firstVisits.ts`; a test fails when a page with a guide is missing from it. `first-visits-sandbox.cjs` walks each one as a new user: shown once, on top, closed, away on the second visit and after a restart, back after a reset.
+- Setup and the first chat's coach line are not in the list: Setup and Open a state cover them.
 
 ## Open a state `[implemented; unit-tested, fixture-verified]`
 

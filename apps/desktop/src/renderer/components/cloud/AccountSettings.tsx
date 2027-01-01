@@ -27,12 +27,7 @@ interface AccountSession {
   hasSyncDevice: boolean;
 }
 
-/*
- * The Privacy and data panel of Settings > Account: who you are to Nekko Cloud,
- * email, your data, signed-in devices, and closing the account.
- * AccountPage draws the panel and owns signing in.
- */
-
+/** Signed-in account details in the profile panel. Device sessions stay in Privacy and data. */
 export function AccountOverviewSection({ status, busy, setBusy, setStatus, setError, onProfile }: {
   status: CloudStatus; busy: string;
   setBusy: (s: string) => void;

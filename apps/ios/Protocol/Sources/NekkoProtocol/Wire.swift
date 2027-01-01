@@ -51,6 +51,7 @@ public enum Channels {
     public static let voicePhoneOptions = "voice:phoneOptions"
     /// One piece of a voice reply's file (`VoiceResults`); read class.
     public static let voiceResultFetch = "voice:resultFetch"
+    public static let engineModelSetup = "engine:modelSetup"
     public static let engineModels = "engine:models"
     /// Apply a saved Voice, Photo or Video configuration to a chat (`MediaConfigurations`): agent class, no proof.
     public static let mediaConfigurationsApply = "mediaConfigurations:apply"
@@ -91,6 +92,9 @@ public enum Channels {
     public static let fleetRunners = "fleet:runners"
     /// Shows Fleet setup on the computer's screen (#5794); answers with what it showed. Carries nothing.
     public static let fleetOpenSetup = "fleet:openSetup"
+    /// Fleet's Allocation (#6197): read, and one change to it. Agent class: logged, no proof.
+    public static let fleetAllocation = "fleet:allocation"
+    public static let fleetSetAllocation = "fleet:setAllocation"
     public static let serviceUpdateState = "service:updateState"
     public static let serviceRestart = "service:restart"
     public static let serviceUpdateCheck = "service:updateCheck"
@@ -130,6 +134,11 @@ public enum Channels {
     public static let automationsFile = "automations:file"
     /// `[{ runId, hash, yes, text? }]`: the owner's answer. A change: signed, and only for the question it names.
     public static let workflowAnswer = "workflow:answer"
+    /// One automation to draw, with its newest runs: steps and starts as they are saved, values that hold keys marked hidden (#5832).
+    public static let automationsFlow = "automations:flow"
+    /// Keep a proposed change and Turn on a drafted automation: change class, signed, after the owner's yes for this phone.
+    public static let workflowUpdate = "workflow:update"
+    public static let workflowCreate = "workflow:create"
     /// Next up's own to-dos and notes (#5366, `Notebook.swift`): the whole notebook (read class), and
     /// per-item changes (agent class: the Change switch applies, logged, no proof per call).
     public static let notebookGet = "notebook:get"
@@ -191,15 +200,15 @@ public enum Channels {
     /// A provider added or switched from the phone (`PHONE_PROVIDER_CHANGE_CHANNELS`): change class, with a proof.
     public static let providersChange: Set<String> = [providersSaveSealed, providersSetEnabled]
     /// Every change-class channel the phone calls (`PHONE_CHANGE_CHANNELS`): signed, so Face ID or the passcode is asked.
-    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage, chatVoiceTurn, MonitorChannels.recover]).union(voiceRedo).union(mediaConfigurationsWrite)
+    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([engineModelSetup, workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage, chatVoiceTurn, MonitorChannels.recover]).union(voiceRedo).union(mediaConfigurationsWrite)
 
     public static let all = [
-        chatGenerateImage, chatVoiceTurn, voicePhoneOptions, voiceResultFetch, engineModels, mediaConfigurationsApply, mediaConfigurationsSave, mediaConfigurationsSetDefault, mediaConfigurationsDelete,
+        chatGenerateImage, chatVoiceTurn, voicePhoneOptions, voiceResultFetch, engineModels, engineModelSetup, mediaConfigurationsApply, mediaConfigurationsSave, mediaConfigurationsSetDefault, mediaConfigurationsDelete,
         chatNarrateRedo, chatNarrateRedoAll, chatNarrateVersion, chatVoiceOverRedo, chatVoiceOverRedoAll, chatVoiceOverVersion, chatVoiceOverFit,
         settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPage, sessionPhoto, attachmentUpload,
         sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, voiceWords, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
-        chatEditQueued, sessionFork, sessionTruncate, tasksList, taskRunNow, workflowsList, workflowRun, automationsWaiting, automationsFile, workflowAnswer, prSessionList, fleetRunners, fleetOpenSetup,
+        chatEditQueued, sessionFork, sessionTruncate, tasksList, taskRunNow, workflowsList, workflowRun, automationsWaiting, automationsFile, workflowAnswer, prSessionList, fleetRunners, fleetOpenSetup, fleetAllocation, fleetSetAllocation,
         notebookGet, notebookUpdate,
         usageSummary, limitsGet, sessionWatches, sessionCancelWatch, machineSummary, monitorSummary, securityChallenge, appQuit, deviceSignOut, remoteStop,
         providersSealKey, providersSaveSealed, providersSetEnabled,
@@ -418,6 +427,8 @@ public struct ToolResult: Equatable, Sendable {
     public let isError: Bool
     public let outputChars: Int?
     public let omittedImages: Int
+    /// A drafted automation or a proposed change (`toolResult.automation`, #5804), as the computer sent it to this phone.
+    public var automation: JSONValue? = nil
 
     public static func from(_ v: JSONValue?) -> ToolResult? {
         guard let v, let id = v.str("toolCallId") else { return nil }
@@ -430,7 +441,8 @@ public struct ToolResult: Equatable, Sendable {
         var chars: Int?
         if v.flag("truncated"), let n = v.long("outputChars"), Int(n) > output.count { chars = Int(n) }
         return ToolResult(toolCallId: id, output: output, isError: v.flag("isError"), outputChars: chars,
-                          omittedImages: max(0, Int(v.long("omittedImages") ?? 0)))
+                          omittedImages: max(0, Int(v.long("omittedImages") ?? 0)),
+                          automation: v["automation"].flatMap { $0.object == nil ? nil : $0 })
     }
 }
 
@@ -879,6 +891,11 @@ public struct PcSettings: Equatable, Sendable {
     public var connectors: [String]? = nil
     /// The computer shows Fleet (`experimental.fleet`); read only here.
     public var fleet = false
+    /// The computer's agent can draft and change automations. Every current version says so (`experimental.newAutomations`, from when it was a switch).
+    public var newAutomations = false
+    /// The name of the tone its agents reply in (`Default`, `Friendly`, ...); nil from a computer that
+    /// can't take one from a phone yet. The instructions it lives in are never sent.
+    public var agentTone: String? = nil
     /// The computer downloads what a photo needs without asking (`installForFiles`); read only here.
     public var installsForFiles = false
 
@@ -920,6 +937,8 @@ public struct PcSettings: Equatable, Sendable {
         if v["mcpServers"] != nil { out.mcpServers = McpServerInfo.list(v["mcpServers"]) }
         if v["connectors"] != nil { out.connectors = (v["connectors"]?.array ?? []).compactMap { $0.str("kind") } }
         out.fleet = v["experimental"]?.flag("fleet") == true
+        out.newAutomations = v["experimental"]?.flag("newAutomations") == true
+        out.agentTone = v.str("agentTone")
         out.installsForFiles = v.flag("installForFiles")
         out.voice = VoiceLists.from(v["voice"])
         out.voiceLanguage = v["voice"]?.str("language").flatMap { $0 == "auto" ? nil : $0 }
@@ -932,11 +951,12 @@ public struct PcSettings: Equatable, Sendable {
     }
 
     /// The `settings:update` patch for one change: never more than the phone-settable keys.
-    public static func patch(mode: ChatMode? = nil, action: ChatAction? = nil, skipConfirm: Bool? = nil, icon: String? = nil) -> JSONValue {
+    public static func patch(mode: ChatMode? = nil, action: ChatAction? = nil, skipConfirm: Bool? = nil, icon: String? = nil, tone: String? = nil) -> JSONValue {
         var o: [String: JSONValue] = [:]
         if let mode { o["defaultChatMode"] = .string(mode.rawValue) }
         if let action { o["chatPaneAction"] = .string(action.rawValue) }
         if let skipConfirm { o["skipDeleteConfirmation"] = .bool(skipConfirm) }
+        if let tone { o["agentTone"] = .string(tone) }
         if let icon { o["machineIcon"] = .string(icon) }
         return .object(o)
     }
@@ -1073,6 +1093,9 @@ public struct ModelInfo: Equatable, Sendable, Identifiable {
     /// Native effort reported for this model; nil when the provider did not report it.
     public var effort: ModelEffort? = nil
 
+    /// Only model load settings intended for display, never provider configuration.
+    public var loadSettings: [String: String] = [:]
+
     /// "8B", from the details a model server or the Nekko engine gives.
     public var parameters: String? { details["parameterSize"] ?? details["params"] }
 
@@ -1081,10 +1104,16 @@ public struct ModelInfo: Equatable, Sendable, Identifiable {
             guard let id = m.str("id") else { return nil }
             let name = m.str("name").flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? id
             let details = (m["details"]?.object ?? [:]).compactMapValues { $0.string }
+            let keys = ["contextTokens", "gpuLayers", "kvCacheDtype", "parallelSlots", "draftModelId", "speculative"]
+            let settings = (m["config"]?.object ?? [:]).filter { keys.contains($0.key) }.compactMapValues { value -> String? in
+                if let n = value.int64 { return String(n) }
+                if let b = value.bool { return String(b) }
+                return value.string
+            }
             return ModelInfo(id: id, providerId: m.str("providerId") ?? "", name: name, loaded: m.flag("loaded"),
                              sizeBytes: m.long("sizeBytes").flatMap { $0 > 0 ? $0 : nil },
                              contextLength: m.long("contextLength").flatMap { $0 > 0 ? $0 : nil }, details: details,
-                             effort: ModelEffort.from(m["effort"]))
+                             effort: ModelEffort.from(m["effort"]), loadSettings: settings)
         }
     }
 }

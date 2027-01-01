@@ -20,6 +20,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub const CHANNELS: &[&str] = &[
+    "engine:modelSetup",
     "engine:models",
     "engine:importModel",
     "engine:deleteModel",
@@ -153,6 +154,23 @@ impl Library {
     pub async fn list(self: &Arc<Self>) -> Result<Vec<Value>, String> {
         self.seed().await;
         self.run(|cfg| lib::list(&cfg)).await
+    }
+
+    /// Validate and patch in the same library turn as the read. No lost unrelated settings.
+    pub async fn model_setup(self: &Arc<Self>, args: &[Value], status: Value) -> Result<Value, String> {
+        let id = args.first().and_then(Value::as_str).filter(|id| !id.is_empty()).ok_or("Invalid model id")?.to_owned();
+        let patch = args.get(1).cloned();
+        self.seed().await;
+        self.run(move |cfg| {
+            let rows = lib::list(&cfg)?;
+            let engines = status["engines"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let (view, preset) = crate::model_setup::request(&rows, engines, &id, patch.as_ref())?;
+            if let Some(preset) = preset {
+                lib::save_preset(&cfg, &id, &preset)?;
+            }
+            Ok(view)
+        })
+        .await
     }
 
     /// One row by id (`library.find`).

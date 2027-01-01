@@ -1,5 +1,5 @@
 import type { ConnectorKind, ConnectorResource, MonitorsSide, Note, PendingInput, SessionSummary, Todo, TodoBook as Notebook, TodoRepeat } from '@nekko-agent/shared';
-import { CONNECTOR_CATALOG } from '@nekko-agent/shared';
+import { CONNECTOR_CATALOG, UNFINISHED_REVIEW_START } from '@nekko-agent/shared';
 
 /**
  * Next up: the person's panel beside the Agents wall. It gathers what is
@@ -14,8 +14,8 @@ export const NEXT_UP_TABS: NextUpTab[] = ['brief', 'next', 'did', 'todos', 'note
 export const NEXT_UP_TAB_LABEL: Record<NextUpTab, string> = { brief: 'Your brief', next: 'Next up', did: 'What I did', todos: 'To-dos', notes: 'Notes' };
 
 /** The sections of the Next up list, in the order they are read. */
-export type NextUpSection = 'needs' | 'unfinished' | 'suggestions' | 'assigned' | 'todos';
-export const NEXT_UP_SECTION_LABEL: Record<NextUpSection, string> = { needs: 'Needs you', unfinished: 'Unfinished', suggestions: 'Optional next steps', assigned: 'Assigned to you', todos: 'Your to-dos' };
+export type NextUpSection = 'needs' | 'unfinished' | 'assigned' | 'todos';
+export const NEXT_UP_SECTION_LABEL: Record<NextUpSection, string> = { needs: 'Needs you', unfinished: 'Unfinished', assigned: 'Assigned to you', todos: 'Your to-dos' };
 
 export interface NextUpPrefs {
   show: boolean;
@@ -79,13 +79,17 @@ export function quickAnswer(input: PendingInput): QuickAnswer | undefined {
 
 const chatTitle = (s: SessionSummary | undefined) => s?.title?.trim() || 'Untitled chat';
 
-/** Every chat waiting on a person, the longest wait first. Archived chats are left out. */
+/**
+ * Every chat waiting on a person, the longest wait first. Archived chats are
+ * left out, and so is a chat the window does not list (one made through the API
+ * server): the wall closes a window whose chat it does not know.
+ */
 export function needsYou(pending: Record<string, PendingInput>, sessions: SessionSummary[], now = Date.now()): NeedsItem[] {
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const out: NeedsItem[] = [];
   for (const input of Object.values(pending)) {
     const session = byId.get(input.sessionId);
-    if (session?.archivedAt) continue;
+    if (!session || session.archivedAt) continue;
     const title = chatTitle(session);
     if (input.question) {
       const q = input.question.questions[0];
@@ -122,6 +126,8 @@ export function unfinishedWork(sessions: SessionSummary[], running: ReadonlySet<
   const rows: ReviewChat[] = [];
   for (const s of sessions) {
     if (s.archivedAt || s.parentSessionId || s.unattended || s.taskId || running.has(s.id) || waiting.has(s.id)) continue;
+    // A review of this list ends in choices, which are not work of its own. Picked work that stops or stays open is.
+    const isReview = !!s.firstUserText?.startsWith(UNFINISHED_REVIEW_START);
     if (!s.messageCount || s.queue?.length || s.activeWatchCount || s.backgroundWatchCount || (s.turnFailure?.continueAt ?? 0) > now) continue;
     const stopped = !!(s.stalled || s.turnFailure) && now - s.updatedAt <= UNFINISHED_WINDOW_MS;
     const plan = (s.agentPlan ?? []).filter((p) => p.status === 'active' || p.status === 'pending' ||
@@ -131,7 +137,7 @@ export function unfinishedWork(sessions: SessionSummary[], running: ReadonlySet<
     const suggestions: string[] = [];
     for (const item of s.replyFollowUps ?? []) {
       if (item.kind === 'unfinished') steps.add(item.text);
-      else if (!steps.has(item.text)) suggestions.push(item.text);
+      else if (!isReview && !steps.has(item.text)) suggestions.push(item.text);
     }
     if (!stopped && !steps.size && !suggestions.length) continue;
     const why = stopped ? (s.turnFailure ? 'stopped on an error' : 'stopped part-way through a reply')
@@ -139,13 +145,6 @@ export function unfinishedWork(sessions: SessionSummary[], running: ReadonlySet<
     rows.push({ sessionId: s.id, title: chatTitle(s), why, at: s.updatedAt, stopped, steps: [...steps], suggestions });
   }
   return rows.sort((a, b) => b.at - a.at);
-}
-
-/** Use only a fixed request in the draft. An agent excerpt is data, not a new instruction. */
-export function reviewDraft(chat: ReviewChat): string {
-  if (chat.stopped) return 'Check where this stopped, explain the cause and suggest how to resume safely. Do not retry yet.';
-  if (chat.steps.length) return 'Check the remaining work against what is already done. What is still open, and what should we do next?';
-  return 'Review the suggested next steps in your last reply. Which would help most, and why?';
 }
 
 export interface AssignedItem {
@@ -470,7 +469,7 @@ export function composeBrief(input: { needs: NeedsItem[]; unfinished: Unfinished
   const pills: Brief['pills'] = [];
   if (needs.length) pills.push({ text: `${needs.length} waiting on you`, to: { section: 'needs' }, tone: 'attention' });
   if (unfinished.length) pills.push({ text: `${unfinished.length} unfinished`, to: { section: 'unfinished' }, tone: 'neutral' });
-  if (input.suggestions?.length) pills.push({ text: plural(input.suggestions.length, 'suggestion'), to: { section: 'suggestions' }, tone: 'neutral' });
+  if (input.suggestions?.length) pills.push({ text: plural(input.suggestions.length, 'suggestion'), to: { section: 'unfinished' }, tone: 'neutral' });
   const overdue = assigned.filter((a) => a.task.due && (daysUntil(a.task.due, now) ?? 0) < 0).length;
   if (overdue) pills.push({ text: `${overdue} overdue`, to: { section: 'assigned' }, tone: 'attention' });
   if (assigned.length) pills.push({ text: `${plural(assigned.length, 'ticket')} yours`, to: { section: 'assigned' }, tone: 'neutral' });

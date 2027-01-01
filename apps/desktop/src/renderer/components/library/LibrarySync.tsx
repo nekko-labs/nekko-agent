@@ -3,24 +3,9 @@ import type { CloudStatus, LibrarySyncStatus } from '@nekko-agent/shared';
 import { StatusDot } from '../primitives/Badge.js';
 import type { ArtifactEntry } from '../../artifactsIndex.js';
 import { syncFilesOf, syncKey, syncLabel, syncSummary, type TileSync } from './librarySyncState.js';
+import { reportLibrary } from './reportLibrary.js';
 
-/** How long Library's list has to sit still before the engine is told about it. */
-const REPORT_MS = 800;
-
-/**
- * Library sync for this view: follows the engine's cloud status, and tells it
- * which files Library lists here whenever that list changes (only while Library
- * sync is open to the account). Returns the status's `library` part, or null.
- *
- * `getRevision` maps an entry to the revision token used to key its disk
- * thumbnail (the same value passed to `LibraryFileThumbnail`). When provided,
- * the hook attaches each file's current thumbnail to the payload so the engine
- * can embed it in the sealed record for other computers (#3044).
- */
-export function useLibrarySync(
-  entries: readonly ArtifactEntry[] | null,
-  getRevision?: (e: ArtifactEntry) => string | number,
-): LibrarySyncStatus | null {
+export function useLibrarySync(entries: readonly ArtifactEntry[] | null): LibrarySyncStatus | null {
   const [status, setStatus] = useState<CloudStatus | null>(null);
   useEffect(() => {
     let live = true;
@@ -29,40 +14,24 @@ export function useLibrarySync(
     return () => { live = false; off?.(); };
   }, []);
   const library = status?.library ?? null;
-  const open = !!library;
-  const files = useMemo(() => syncFilesOf(entries ?? []), [entries]);
-  const key = syncKey(files);
+  const on = library?.on === true;
+  const files = useMemo(() => {
+    if (!on || !entries) return [];
+    const revisions = new Map(entries.filter((e) => e.source !== 'cloud' && e.source !== 'shared').map((e) => [e.path, e.at]));
+    return syncFilesOf(entries).map((f) => ({ ...f, thumbnailRevision: revisions.get(f.path) }));
+  }, [on, entries]);
+  const key = useMemo(() => syncKey(files), [files]);
   useEffect(() => {
-    if (!open || !files.length || !window.nekko?.librarySync) return;
-    const timer = setTimeout(async () => {
-      try {
-        // Attach cached thumbnails to the files so the engine can embed them in sealed records (#3044).
-        // This is best-effort: if thumbnails aren't cached yet they'll be included next time.
-        let filesWithThumbs = files;
-        if (window.nekko?.libraryThumbGet && getRevision && entries) {
-          const entryMap = new Map(
-            (entries as ArtifactEntry[]).filter((e) => e.source !== 'cloud').map((e) => [e.path, e]),
-          );
-          const thumbed = await Promise.all(
-            files.map(async (f) => {
-              const e = entryMap.get(f.path);
-              if (!e) return f;
-              const rev = getRevision(e);
-              const thumbnailData = await window.nekko.libraryThumbGet!(f.path, rev).catch(() => null);
-              return thumbnailData ? { ...f, thumbnailData } : f;
-            }),
-          );
-          filesWithThumbs = thumbed;
-        }
-        const s = await window.nekko.librarySync(filesWithThumbs);
-        setStatus(s);
-      } catch { /* non-fatal */ }
-    }, REPORT_MS);
-    return () => clearTimeout(timer);
-    // `key` stands for `files`. `getRevision` and `entries` are captured at call time
-    // inside the async callback, so they don't need to be in the dep array.
+    if (!files.length || !window.nekko?.librarySync) return;
+    let live = true;
+    const stop = reportLibrary(files, async (batch) => {
+      const next = await window.nekko.librarySync(batch);
+      if (live) setStatus(next);
+    });
+    return () => { live = false; stop(); };
+    // A refreshed index with the same paths and revisions must not restart an upload.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, key]);
+  }, [key]);
   return library;
 }
 

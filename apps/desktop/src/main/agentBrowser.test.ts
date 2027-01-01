@@ -267,6 +267,45 @@ describe('private Electron browser bridge', () => {
     } finally { bridge.close(); }
   });
 
+  it('lets the person pause the task and take the window, and tells the model once when it comes back', async () => {
+    const { driver } = fakeDriver();
+    const bridge = await startAgentBrowser({ driver: async () => driver });
+    const send = async (input: Record<string, unknown>) => (await fetch(bridge.url, { method: 'POST', headers: { Authorization: `Bearer ${bridge.token}` }, body: JSON.stringify({ sessionId: 'chat', ...input }) })).json();
+    try {
+      expect(bridge.taskState('chat')).toEqual({ active: false, host: '', paused: false, takenOver: false, signingIn: false });
+      expect(() => bridge.taskControl('chat', 'pause')).toThrow('no web task open');
+      await send({ action: 'navigate', url: 'https://fly.io/', sites: ['fly.io'] });
+      expect(bridge.taskState('chat')).toMatchObject({ active: true, paused: false, takenOver: false });
+
+      expect(bridge.taskControl('chat', 'pause')).toMatchObject({ paused: true });
+      expect((await send({ action: 'click', selector: '#go', sites: ['fly.io'] })).error).toContain('paused this web task');
+      expect(bridge.taskControl('chat', 'resume')).toMatchObject({ paused: false });
+
+      const win = fake.windows[0];
+      expect(bridge.taskControl('chat', 'takeOver')).toMatchObject({ takenOver: true, signingIn: false });
+      expect(win.show).toHaveBeenCalled();
+      expect(win.setTitle.mock.calls.at(-1)![0]).toContain('You are driving');
+      expect((await send({ action: 'click', selector: '#go', sites: ['fly.io'] })).error).toContain('took over the browser window');
+      expect(bridge.taskControl('chat', 'handBack')).toMatchObject({ takenOver: false });
+      expect(win.hide).toHaveBeenCalled();
+
+      const first = await send({ action: 'click', selector: '#go', sites: ['fly.io'] });
+      expect(first.output).toContain('has handed it back');
+      const second = await send({ action: 'click', selector: '#go', sites: ['fly.io'] });
+      expect(second.output).not.toContain('has handed it back');
+    } finally { bridge.close(); }
+  });
+
+  it('has no pause or take over for a chat without a web task', async () => {
+    const { driver } = fakeDriver();
+    const bridge = await startAgentBrowser({ driver: async () => driver });
+    try {
+      await fetch(bridge.url, { method: 'POST', headers: { Authorization: `Bearer ${bridge.token}` }, body: JSON.stringify({ sessionId: 'chat', action: 'navigate', url: 'https://example.com/' }) });
+      expect(bridge.taskState('chat').active).toBe(false);
+      expect(() => bridge.taskControl('chat', 'takeOver')).toThrow('no web task open');
+    } finally { bridge.close(); }
+  });
+
   it('answers with a stop instead of taking a step that pays, until the stop is confirmed', async () => {
     const { driver, pages } = fakeDriver();
     const bridge = await startAgentBrowser({ driver: async () => driver });

@@ -4,6 +4,7 @@ import {
   estimateCost,
   estimateCostUSD,
   formatModelPriceLabel,
+  limitsKeyFor,
   MODEL_PRICING,
 } from './limits.js';
 
@@ -202,3 +203,13 @@ describe('current subscription API equivalents', () => {
  expect(getModelPrice('qwen3:8b-custom')).toBeUndefined();
  });
  });
+
+describe('limitsKeyFor another computer', () => {
+  const on = (id: string, kind: string) => ({ id, kind, label: 'P', baseUrl: '', enabled: true }) as Parameters<typeof limitsKeyFor>[0];
+  it('names the provider, since its token reference never crosses', () => {
+    expect(limitsKeyFor(on('@gomi1234:cc', 'claude-code'))).toBe('@gomi1234:cc');
+    expect(limitsKeyFor(on('@gomi1234:gpt', 'chatgpt'))).toBe('@gomi1234:gpt');
+    expect(limitsKeyFor(on('@gomi1234:engine', 'llamacpp'))).toBeNull();
+    expect(limitsKeyFor(on('cc', 'claude-code'))).toBe('claude-code:cc');
+  });
+});

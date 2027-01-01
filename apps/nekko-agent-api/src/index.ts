@@ -3,6 +3,7 @@ import { purgeInstallReceipts } from "./plugin-installs.js";
 import { retryAuthDeletions } from "./account.js";
 import { sweepClosedAccounts } from "./account-management.js";
 import { parseList } from "./auth.js";
+import { failureJournal } from "./reliability.js";
 import { type Alert, emailAlerter } from "./alerts.js";
 import { createLifecycleSink, DEFAULT_EMAIL_SETTINGS } from "./emails/index.js";
 import { createPgDb } from "./db.js";
@@ -48,7 +49,13 @@ const mailer = resendKey ? resendMailer(resendKey) : undefined;
 // Error alerting: one email to ALERT_EMAIL per 15 minutes at most, on a 5xx or a failed background job.
 const alertTo = process.env.ALERT_EMAIL;
 if (alertTo && !mailer) console.warn("ALERT_EMAIL is set but RESEND_API_KEY is not: alerts are off.");
-const alert: Alert = alertTo && mailer ? emailAlerter(mailer, alertTo) : () => {};
+const notify: Alert = alertTo && mailer ? emailAlerter(mailer, alertTo) : () => {};
+const journal = failureJournal(db);
+setInterval(() => void journal.flush(), 15000).unref();
+const alert: Alert = (summary, detail) => {
+  if (detail) journal.record(summary, detail);
+  notify(summary, detail);
+};
 const failed = (job: string) => (e: unknown) => {
   console.error(`${job} failed`, e);
   alert(`${job} failed`);
@@ -330,6 +337,8 @@ const runStartupJobs = async () => {
 // Asked for before the first request, so a machine that starts knows whom to pass requests to.
 await leader?.start(() => void runStartupJobs());
 // On Fly the machines reach each other over IPv6.
+// Gate Fly routing on a working pool at startup, not on every watchdog tick.
+await db.query("select 1");
 await app.listen({ host: leader ? "::" : "0.0.0.0", port });
 // A wedged process is killed so Fly restarts it: its health check alone never does (README "Liveness").
 if (startWatchdog(port)) console.log("watchdog: on");
@@ -338,9 +347,10 @@ if (!leader) void runStartupJobs();
 /** Fly starts this machine again after any code but 0. */
 async function shutdown(code: number): Promise<void> {
   // An open socket can hold the server; the other machine leads as soon as the lease is given up.
-  setTimeout(() => process.exit(code), 5_000).unref();
+  setTimeout(() => process.exit(code), code === 0 ? 25_000 : 5_000).unref();
   await leader?.release().catch(failed("giving up the lease"));
   await app.close();
+  await journal.flush();
   await db.close();
   process.exit(code);
 }

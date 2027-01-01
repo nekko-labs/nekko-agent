@@ -43,7 +43,9 @@ import kotlin.math.abs
 
 internal object AutomationWelcome {
     val dismissed = PhonePrefs.boolean("automation_office_dismissed", default = false)
-    fun isAvailable(state: AutomationsState) = state.loaded && !state.loading && state.error == null && state.isEmpty
+
+    /** Not for a computer from before these automations: it has to be updated first, which only the map says. */
+    fun isAvailable(state: AutomationsState, older: Boolean) = state.loaded && !state.loading && state.error == null && state.isEmpty && !older
 
     // The overview is a sixth stop, between the last and first examples.
     fun swipe(selected: Int?, forward: Boolean): Int? =

@@ -10,7 +10,7 @@ const displays = { displayId: null, list: current, toggle: current, setPlacement
 const provider = { id: 'fixture', kind: 'openai', enabled: true, label: 'Fixture provider', auth: 'subscription', tokenKey: 'fixture' };
 const models = [{ id: 'fixture-model', providerId: 'fixture', name: 'Fixture model', contextWindow: 128000 }];
 const makeSession = (id: string, exchangeCount = 0) => ({ id, title: id, createdAt: Date.now(), updatedAt: Date.now(), providerId: 'fixture', modelId: 'fixture-model', mode: 'agent', chatType: 'multimodal', messages: [], attachments: [], queuedPrompts: [], exchangeCount });
-const records: any[] = [makeSession('earlier', 3)];
+const records: any[] = [makeSession('earlier', 3), { ...makeSession('photo', 1), chatType: 'image' }, { ...makeSession('video', 1), chatType: 'video' }];
 let serial = 0;
 const settings: any = {
   providers: [provider], defaultProviderId: 'fixture', defaultModelId: 'fixture-model', workspaceFolders: [], workspaces: [], theme: 'system', mascotEnabled: true, experimental: {}, agent: {},
@@ -33,16 +33,16 @@ const bridge: any = {
   engineStatus: async () => ({ install: { binPath: '/engine/llama-server' }, running: false, resident: [], log: [], port: 0, settings: {} }),
   machineRecommendations: async () => (recommendations as unknown as Record<string, unknown>).rtx4060,
   listProviders: async () => [provider], probeProviders: async () => [], listConnectors: async () => [], listRunners: async () => [], listSessionSummaries: async () => records.map((r) => ({ ...summarizeSession(r), exchangeCount: r.exchangeCount })), listModels: async () => models, listTerminals: async () => [],
-  pendingInput: async () => ({}), runningSessions: async () => [], listTasks: async () => [],
+  listMemory: async () => [], pendingInput: async () => ({}), runningSessions: async () => [], listTasks: async () => [],
   listInstalledSkills: async () => [], listExternalSkills: async () => [], listTools: async () => [], getMcpStatus: async () => [], listSkills: async () => [],
 };
 Object.assign(window, { nekko: new Proxy(bridge, { get(t, k: string) { if (k in t) return t[k]; if (k.startsWith('on')) return () => () => {}; return () => Promise.resolve(null); } }) });
 (async () => {
-  const [{ createRoot }, React, { App }, { UpdateProvider }, { openSettingsGroup }] = await Promise.all([import('react-dom/client'), import('react'), import('../src/renderer/App'), import('../src/renderer/components/UpdateBanner'), import('../src/renderer/settingsIndex')]);
+  const [{ createRoot }, React, { App }, { UpdateProvider }, { openSettingsGroup }, { useStore }] = await Promise.all([import('react-dom/client'), import('react'), import('../src/renderer/App'), import('../src/renderer/components/UpdateBanner'), import('../src/renderer/settingsIndex'), import('../src/renderer/store')]);
   await import('@fontsource-variable/geist');
   await import('@fontsource-variable/geist-mono');
   await import('../src/renderer/styles.css');
   // StrictMode, as main.tsx has it: effects run cleanup once before the real mount.
   createRoot(document.getElementById('root')!).render(React.createElement(React.StrictMode, null, React.createElement(UpdateProvider, null, React.createElement(App))));
-  (window as any).developerFixture = { settings, openSettings: openSettingsGroup };
+  (window as any).developerFixture = { settings, openSettings: openSettingsGroup, go: (view: any) => useStore.getState().setView(view), openChat: (id: string) => useStore.getState().focusChatOnWall(id) };
 })();

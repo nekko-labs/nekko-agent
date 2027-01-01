@@ -11,7 +11,13 @@ describe('the streaming reply CSS', () => {
   });
 
   it('fades new words from paper to full ink, opaque so it reads the same over prose and code', () => {
-    const steps = [0, 1, 2, 3].map((i) => cssRule(css, `::highlight(stream-fade-${i})`).color);
+    const steps = [0, 1, 2, 3].map((i) => cssRule(css, `.word-fade::highlight(stream-fade-${i})`).color);
     expect(steps).toEqual([12, 38, 64, 86].map((p) => `color-mix(in srgb,var(--ink)${p}%,var(--paper))`));
+  });
+
+  it('has no bare ::highlight() rule: one is matched and styled for every element of the app (#1998)', () => {
+    const bare: string[] = [];
+    css.walkRules(/::highlight\(/, (rule) => { bare.push(...rule.selectors.filter((s) => s.trim().startsWith('::highlight('))); });
+    expect(bare).toEqual([]);
   });
 });

@@ -13,6 +13,7 @@ pub mod carry_on;
 pub mod fit;
 pub mod history;
 pub mod progress;
+mod recovery;
 pub mod resume;
 pub mod run;
 pub mod runaway;

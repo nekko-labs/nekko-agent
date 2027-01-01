@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,19 +57,49 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.nekko.android.BuildConfig
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nekko.android.feedback.CrashReports
 import com.nekko.android.feedback.Feedback
+import com.nekko.android.lock.AppLock
 import com.nekko.android.ui.theme.Nekko
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
+ * After a crash, on the next open: *Send report* opens Send feedback with the crash
+ * written up, to read, add to and send. Asked once per crash, and never over the app
+ * lock: a dialog is its own window, above the lock's cover.
+ */
+@Composable
+fun CrashOffer(lock: AppLock) {
+    val note by CrashReports.note.collectAsStateWithLifecycle()
+    val status by lock.status.collectAsStateWithLifecycle()
+    val covered by lock.covered.collectAsState()
+    var sending by rememberSaveable { mutableStateOf<String?>(null) }
+    if (status.locked || covered) return
+    sending?.let { FeedbackSheet(crashNote = it) { sending = null } }
+    val crash = note ?: return
+    AlertDialog(
+        // Only the buttons answer: a stray tap beside the dialog must not throw the report away.
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.settings_crash_title)) },
+        text = { Text(stringResource(R.string.settings_crash_detail)) },
+        confirmButton = {
+            TextButton(onClick = { sending = crash; CrashReports.answered() }) { Text(stringResource(R.string.settings_crash_send)) }
+        },
+        dismissButton = { TextButton(onClick = CrashReports::answered) { Text(stringResource(R.string.automation_no)) } },
+    )
+}
+
+/**
  * The three ways to send feedback (#1004): copy a prompt for the person's own
  * coding agent, send a quick note to Nekko Labs through Nekko Cloud, or open
- * GitHub issues. The note carries app info only when the switch is on.
+ * GitHub issues. The note carries app info only when the switch is on. With a
+ * [crashNote], only the note shows, filled in, with app info on.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FeedbackSheet(onDismiss: () -> Unit) {
+fun FeedbackSheet(crashNote: String? = null, onDismiss: () -> Unit) {
     val p = Nekko.palette
     val info = remember {
         Feedback.AppInfo(
@@ -84,11 +116,15 @@ fun FeedbackSheet(onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(stringResource(R.string.settings_send_feedback), style = MaterialTheme.typography.titleMedium, color = p.ink, modifier = Modifier.semantics { heading() })
-            CopyForAgent(info)
-            HorizontalDivider(color = p.line, modifier = Modifier.padding(vertical = 6.dp))
-            QuickNote(info)
-            HorizontalDivider(color = p.line, modifier = Modifier.padding(vertical = 6.dp))
-            GitHubIssues()
+            if (crashNote != null) {
+                QuickNote(info, crashNote)
+            } else {
+                CopyForAgent(info)
+                HorizontalDivider(color = p.line, modifier = Modifier.padding(vertical = 6.dp))
+                QuickNote(info)
+                HorizontalDivider(color = p.line, modifier = Modifier.padding(vertical = 6.dp))
+                GitHubIssues()
+            }
         }
     }
 }
@@ -143,11 +179,11 @@ private fun CopyForAgent(info: Feedback.AppInfo) {
 }
 
 @Composable
-private fun QuickNote(info: Feedback.AppInfo) {
+private fun QuickNote(info: Feedback.AppInfo, crashNote: String? = null) {
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
-    var text by rememberSaveable { mutableStateOf("") }
-    var includeInfo by rememberSaveable { mutableStateOf(false) }
+    var text by rememberSaveable { mutableStateOf(crashNote.orEmpty()) }
+    var includeInfo by rememberSaveable { mutableStateOf(crashNote != null) }
     var sending by remember { mutableStateOf(false) }
     var sent by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }

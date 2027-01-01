@@ -233,7 +233,11 @@ pub fn merge(current: &Map<String, Value>, patch: &Value) -> Result<Map<String, 
     // Merge Mode changes under this store's write lock. Independent windows
     // send only changed fields, so an old renderer cannot erase another choice.
     if let Some(fields) = patch.get("defaultSessionOptions").and_then(Value::as_object) {
-        let mut defaults = current.get("defaultSessionOptions").and_then(Value::as_object).cloned().unwrap_or_default();
+        let mut defaults = if patch.get("defaultSavedModeId").is_some() {
+            Map::new()
+        } else {
+            current.get("defaultSessionOptions").and_then(Value::as_object).cloned().unwrap_or_default()
+        };
         for (key, value) in fields {
             if key == "effort" && value.is_null() {
                 // "Use the app default" must also override a starred mode's effort.
@@ -249,7 +253,7 @@ pub fn merge(current: &Map<String, Value>, patch: &Value) -> Result<Map<String, 
         next.insert("defaultSessionOptions".into(), Value::Object(defaults));
     }
     // An explicit new starred mode replaces the last-used bundle.
-    if patch.get("defaultSavedModeId").is_some() {
+    if patch.get("defaultSavedModeId").is_some() && !patch["defaultSessionOptions"].is_object() {
         next.shift_remove("defaultSessionOptions");
     }
     for (setting, field) in
@@ -817,6 +821,16 @@ impl SettingsStore {
         Ok(out)
     }
 
+    pub fn update_phone_allocation(&self, patch: &Value) -> Result<Value, String> {
+        self.change(|me, cache, st, current| {
+            if current["experimental"]["fleet"] != true {
+                return Err("Fleet is turned off on this computer.".into());
+            }
+            let next = merge(current.as_object().unwrap_or(&Map::new()), patch)?;
+            me.commit_with(cache, st, next, Write::Changed)
+        })
+    }
+
     /// The prompt editor can reject a stale replacement after another window or sync added entries.
     pub fn update_checked(&self, patch: &Value, expected_prompts: Option<&Vec<Value>>) -> Result<Value, String> {
         self.change(|me, cache, st, current| {
@@ -1202,6 +1216,19 @@ mod chat_defaults_tests {
         let next = merge(&next, &json!({ "defaultSessionOptions": { "memory": "project", "mode": "ask" } })).unwrap();
         let next = merge(&next, &json!({ "defaultSessionOptions": { "memory": null, "mode": "yolo" } })).unwrap();
         assert_eq!(next["defaultSessionOptions"], json!({ "mode": "yolo" }));
+    }
+
+    #[test]
+    fn phone_allocation_checks_fleet_when_committing() {
+        let dir = std::env::temp_dir().join(format!("nekko-settings-fleet-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = SettingsStore::new(dir.clone());
+        store.update(&json!({"experimental":{"fleet":true}})).unwrap();
+        let patch = json!({"fleetAllocation":{"hosts":{}}});
+        store.update_phone_allocation(&patch).unwrap();
+        store.update(&json!({"experimental":{"fleet":false}})).unwrap();
+        assert!(store.update_phone_allocation(&patch).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

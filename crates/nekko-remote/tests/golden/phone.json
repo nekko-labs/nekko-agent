@@ -2731,93 +2731,8 @@
      "enabled": true,
      "language": "en"
     },
-    "savedModes": [
-     {
-      "id": "cloud",
-      "name": "Cloud only",
-      "icon": "cloud",
-      "options": {
-       "disabledTools": [],
-       "executionMode": "worktree",
-       "incognito": false,
-       "mode": "guardrails",
-       "models": "cloud",
-       "offline": false
-      }
-     },
-     {
-      "id": "fusion",
-      "name": "Fusion",
-      "icon": "route",
-      "options": {
-       "disabledTools": [],
-       "executionMode": "worktree",
-       "incognito": false,
-       "mode": "guardrails",
-       "models": "fusion",
-       "offline": false
-      }
-     },
-     {
-      "id": "local",
-      "name": "Local only",
-      "icon": "laptop",
-      "options": {
-       "disabledTools": [],
-       "executionMode": "worktree",
-       "incognito": false,
-       "mode": "guardrails",
-       "models": "local",
-       "offline": true
-      }
-     },
-     {
-      "id": "risky-business",
-      "name": "Risky business",
-      "icon": "box",
-      "options": {
-       "disabledTools": [],
-       "executionMode": "sandbox",
-       "incognito": false,
-       "mode": "ask",
-       "offline": true
-      }
-     }
-    ]
-   }
-  },
-  {
-   "channel": "settings:get",
-   "args": "not a list",
-   "calls": [
-    [
-     "settings:get",
-     []
-    ]
-   ],
-   "result": {
-    "accent": "#6d5efc",
-    "automationsPaused": true,
-    "chatPaneAction": "complete",
-    "defaultChatMode": "ask",
-    "defaultModelId": "m1",
-    "defaultProviderId": "p1",
-    "favoriteModels": [
-     "p1::m1"
-    ],
-    "phoneChanges": true,
-    "prompts": [
-     {
-      "body": "Review this.",
-      "id": "review",
-      "name": "review"
-     }
-    ],
-    "theme": "dark",
-    "themePreset": "nebula",
-    "voice": {
-     "enabled": true,
-     "language": "en"
+    "experimental": {
+     "newAutomations": true
     },
     "savedModes": [
      {
@@ -2871,7 +2786,100 @@
        "offline": true
       }
      }
+    ],
+    "agentTone": "Default"
+   }
+  },
+  {
+   "channel": "settings:get",
+   "args": "not a list",
+   "calls": [
+    [
+     "settings:get",
+     []
     ]
+   ],
+   "result": {
+    "accent": "#6d5efc",
+    "automationsPaused": true,
+    "chatPaneAction": "complete",
+    "defaultChatMode": "ask",
+    "defaultModelId": "m1",
+    "defaultProviderId": "p1",
+    "favoriteModels": [
+     "p1::m1"
+    ],
+    "phoneChanges": true,
+    "prompts": [
+     {
+      "body": "Review this.",
+      "id": "review",
+      "name": "review"
+     }
+    ],
+    "theme": "dark",
+    "themePreset": "nebula",
+    "voice": {
+     "enabled": true,
+     "language": "en"
+    },
+    "experimental": {
+     "newAutomations": true
+    },
+    "savedModes": [
+     {
+      "id": "cloud",
+      "name": "Cloud only",
+      "icon": "cloud",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "cloud",
+       "offline": false
+      }
+     },
+     {
+      "id": "fusion",
+      "name": "Fusion",
+      "icon": "route",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "fusion",
+       "offline": false
+      }
+     },
+     {
+      "id": "local",
+      "name": "Local only",
+      "icon": "laptop",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "local",
+       "offline": true
+      }
+     },
+     {
+      "id": "risky-business",
+      "name": "Risky business",
+      "icon": "box",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "sandbox",
+       "incognito": false,
+       "mode": "ask",
+       "offline": true
+      }
+     }
+    ],
+    "agentTone": "Default"
    }
   },
   {
@@ -2947,6 +2955,9 @@
      "enabled": true,
      "language": "en"
     },
+    "experimental": {
+     "newAutomations": true
+    },
     "savedModes": [
      {
       "id": "cloud",
@@ -2999,7 +3010,8 @@
        "offline": true
       }
      }
-    ]
+    ],
+    "agentTone": "Default"
    }
   },
   {
@@ -3043,101 +3055,8 @@
      "enabled": true,
      "language": "en"
     },
-    "savedModes": [
-     {
-      "id": "cloud",
-      "name": "Cloud only",
-      "icon": "cloud",
-      "options": {
-       "disabledTools": [],
-       "executionMode": "worktree",
-       "incognito": false,
-       "mode": "guardrails",
-       "models": "cloud",
-       "offline": false
-      }
-     },
-     {
-      "id": "fusion",
-      "name": "Fusion",
-      "icon": "route",
-      "options": {
-       "disabledTools": [],
-       "executionMode": "worktree",
-       "incognito": false,
-       "mode": "guardrails",
-       "models": "fusion",
-       "offline": false
-      }
-     },
-     {
-      "id": "local",
-      "name": "Local only",
-      "icon": "laptop",
-      "options": {
-       "disabledTools": [],
-       "executionMode": "worktree",
-       "incognito": false,
-       "mode": "guardrails",
-       "models": "local",
-       "offline": true
-      }
-     },
-     {
-      "id": "risky-business",
-      "name": "Risky business",
-      "icon": "box",
-      "options": {
-       "disabledTools": [],
-       "executionMode": "sandbox",
-       "incognito": false,
-       "mode": "ask",
-       "offline": true
-      }
-     }
-    ]
-   }
-  },
-  {
-   "channel": "settings:update",
-   "args": [
-    {
-     "defaultChatMode": "yolo"
-    }
-   ],
-   "calls": [
-    [
-     "settings:update",
-     [
-      {
-       "defaultChatMode": "yolo"
-      }
-     ]
-    ]
-   ],
-   "result": {
-    "accent": "#6d5efc",
-    "automationsPaused": true,
-    "chatPaneAction": "complete",
-    "defaultChatMode": "ask",
-    "defaultModelId": "m1",
-    "defaultProviderId": "p1",
-    "favoriteModels": [
-     "p1::m1"
-    ],
-    "phoneChanges": true,
-    "prompts": [
-     {
-      "body": "Review this.",
-      "id": "review",
-      "name": "review"
-     }
-    ],
-    "theme": "dark",
-    "themePreset": "nebula",
-    "voice": {
-     "enabled": true,
-     "language": "en"
+    "experimental": {
+     "newAutomations": true
     },
     "savedModes": [
      {
@@ -3191,7 +3110,108 @@
        "offline": true
       }
      }
+    ],
+    "agentTone": "Default"
+   }
+  },
+  {
+   "channel": "settings:update",
+   "args": [
+    {
+     "defaultChatMode": "yolo"
+    }
+   ],
+   "calls": [
+    [
+     "settings:update",
+     [
+      {
+       "defaultChatMode": "yolo"
+      }
+     ]
     ]
+   ],
+   "result": {
+    "accent": "#6d5efc",
+    "automationsPaused": true,
+    "chatPaneAction": "complete",
+    "defaultChatMode": "ask",
+    "defaultModelId": "m1",
+    "defaultProviderId": "p1",
+    "favoriteModels": [
+     "p1::m1"
+    ],
+    "phoneChanges": true,
+    "prompts": [
+     {
+      "body": "Review this.",
+      "id": "review",
+      "name": "review"
+     }
+    ],
+    "theme": "dark",
+    "themePreset": "nebula",
+    "voice": {
+     "enabled": true,
+     "language": "en"
+    },
+    "experimental": {
+     "newAutomations": true
+    },
+    "savedModes": [
+     {
+      "id": "cloud",
+      "name": "Cloud only",
+      "icon": "cloud",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "cloud",
+       "offline": false
+      }
+     },
+     {
+      "id": "fusion",
+      "name": "Fusion",
+      "icon": "route",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "fusion",
+       "offline": false
+      }
+     },
+     {
+      "id": "local",
+      "name": "Local only",
+      "icon": "laptop",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "local",
+       "offline": true
+      }
+     },
+     {
+      "id": "risky-business",
+      "name": "Risky business",
+      "icon": "box",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "sandbox",
+       "incognito": false,
+       "mode": "ask",
+       "offline": true
+      }
+     }
+    ],
+    "agentTone": "Default"
    }
   },
   {
@@ -3267,6 +3287,9 @@
      "enabled": true,
      "language": "en"
     },
+    "experimental": {
+     "newAutomations": true
+    },
     "savedModes": [
      {
       "id": "cloud",
@@ -3319,7 +3342,8 @@
        "offline": true
       }
      }
-    ]
+    ],
+    "agentTone": "Default"
    }
   },
   {
@@ -4259,14 +4283,18 @@
      "name": "Review PRs",
      "nextRunAt": 4,
      "runCount": 2,
-     "stepCount": 2
+     "stepCount": 2,
+     "shape": [
+      "shell"
+     ]
     },
     {
      "category": "Other",
      "enabled": false,
      "id": "w2",
      "name": "Blank",
-     "stepCount": 0
+     "stepCount": 0,
+     "shape": []
     }
    ]
   },

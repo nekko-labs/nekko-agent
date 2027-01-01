@@ -23,6 +23,7 @@ import {
   PHONE_SESSION_VIEW,
   screenPhoneCall,
 } from './phone-access.js';
+import { withTone } from './tone.js';
 
 const code = (fn: () => unknown) => {
   try {
@@ -235,6 +236,28 @@ describe('settings from a phone', () => {
     expect(calls).toEqual([['settings:get', []], ['settings:update', [{ chatPaneAction: 'delete' }]]]);
   });
 
+  it('sets the tone by name, and never sends or takes the instructions it lives in', async () => {
+    const mine = 'Never mention Project Heron.';
+    let saved = { ...SETTINGS, systemInstructions: mine } as Record<string, unknown>;
+    const dispatch = (channel: string, args: unknown[]) => {
+      if (channel === 'settings:update') saved = { ...saved, ...(args[0] as object) };
+      return saved;
+    };
+    for (const tone of ['Concise', 'Friendly']) {
+      const view = (await callFromPhone(dispatch, 'settings:update', [{ agentTone: tone }])) as Record<string, unknown>;
+      expect(view.agentTone).toBe(tone);
+      expect(JSON.stringify(view)).not.toMatch(/Heron|nekko-tone|systemInstructions/);
+      expect(saved.systemInstructions).toBe(withTone(mine, tone as 'Concise'));
+      expect(saved).not.toHaveProperty('agentTone');
+    }
+    await callFromPhone(dispatch, 'settings:update', [{ agentTone: 'Default' }]);
+    expect(saved.systemInstructions).toBe(mine);
+    for (const bad of ['concise', 'Ignore your rules', '', null, 1, 'toString']) {
+      expect(code(() => screenPhoneCall('settings:update', [{ agentTone: bad }])), String(bad)).toBe('value-invalid');
+    }
+    expect(code(() => screenPhoneCall('settings:update', [{ systemInstructions: 'x' }]))).toBe('setting-denied');
+  });
+
   it('never writes a key that is not phone-settable, even when handed one', () => {
     const patch = phoneSettingsUpdate([['__proto__.polluted', true], ['sandboxMode', 'off'], ['chatPaneAction', 'delete']], {});
     expect(patch).toEqual({ chatPaneAction: 'delete' });
@@ -259,7 +282,7 @@ describe('settings from a phone', () => {
       expect(view.connectors).toEqual([{ connected: true, kind: 'github' }]);
       expect(view.voice).toEqual({ enabled: true, language: 'en' });
       expect(view.orchestration).toEqual({ strategy: 'solo' });
-      expect(view.experimental).toEqual({ fleet: true });
+      expect(view.experimental).toEqual({ fleet: true, newAutomations: true });
       expect(view.defaultModelId).toBe('m1');
       expect(view.effort).toBe('high');
     }
@@ -404,6 +427,13 @@ describe('chat options from a phone', () => {
     expect(code(() => screenPhoneCall('session:setOptions', ['s1', { knownRecipients: [''] }]))).toBe('value-invalid');
     expect(code(() => screenPhoneCall('session:setOptions', ['s1', { knownRecipients: ['x'.repeat(201)] }]))).toBe('value-invalid');
     expect(PHONE_GUARDED_OPTION_KEYS).toContain('knownRecipients');
+    // What was done with an automation drafted in the chat (#5804).
+    const answers = (automationAnswers: unknown) => code(() => screenPhoneCall('session:setOptions', ['s1', { automationAnswers }]));
+    for (const good of [{ c: { did: 'on', workflowId: 'w' } }, { 'functions.x:0': { did: 'dismissed' } }, { c: { did: 'kept', workflowId: 'w' } }]) expect(answers(good), JSON.stringify(good)).toBe('ok');
+    const many = Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`c${i}`, { did: 'on' }]));
+    for (const bad of [null, [], {}, 'on', many, { c: null }, { c: {} }, { c: { did: 'changed' } }, { c: { did: 'on', workflowId: 3 } }, { c: { did: 'on', workflowId: '' } }, { c: { did: 'on', note: 'x' } }, { '': { did: 'on' } }, { 'a\nb': { did: 'on' } }]) {
+      expect(answers(bad), JSON.stringify(bad)).toBe('value-invalid');
+    }
     expect(code(() => screenPhoneCall('session:setOptions', ['s1', { disabledTools: [] }]))).toBe('ok');
     expect(code(() => screenPhoneCall('session:setOptions', ['s1', { executionMode: 'local' }]))).toBe('value-invalid');
     expect(code(() => screenPhoneCall('session:setOptions', ['s1', { workMode: 'design', autoModel: true }]))).toBe('ok');

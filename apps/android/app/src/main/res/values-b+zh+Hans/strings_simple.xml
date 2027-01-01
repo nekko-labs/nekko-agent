@@ -72,8 +72,8 @@
     <string name="simple_hint_context">此聊天的已用量(令牌)</string>
     <string name="simple_item_run">运行设置</string>
     <string name="simple_hint_run">离线、无痕、Git 分支和工具样式,位于模型菜单中</string>
-    <string name="simple_item_thinking">推理和工具步骤</string>
-    <string name="simple_hint_thinking">模型的思考和每一步</string>
+    <string name="simple_item_thinking">推理</string>
+    <string name="simple_hint_thinking">模型的思考内容，位于每组工作步骤内</string>
     <string name="simple_item_pr">拉取请求状态</string>
     <string name="simple_hint_pr">PR 标签。仅在此聊天有拉取请求时显示</string>
     <string name="simple_item_git">Git</string>

@@ -64,7 +64,6 @@ describe('Gentleface controls', () => {
       'components/PaneFrame.tsx': ['ArchiveIcon'],
       'components/cloud/AccountSettings.tsx': ['LogOutIcon'],
       'components/RemoteAccess.tsx': ['RouterIcon', 'LogOutIcon'],
-      'views/WorkflowsView.tsx': ['WorkflowIcon'],
       'components/MonitorsDock.tsx': ['GfCloseIcon', 'GfMinusIcon'],
       'components/engine/Engines.tsx': ['GfDownloadIcon'],
     };

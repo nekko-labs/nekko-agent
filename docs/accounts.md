@@ -49,12 +49,17 @@ Nekko does not switch accounts on its own unless you ask it to: in a chat on **�
 2. If Claude Code isn't installed, **Install** runs Anthropic's installer; sign-in starts by itself when it finishes. If it's installed but signed out, **Sign in with Claude**. Either way Claude Code's own sign-in (`claude auth login --claudeai`) opens Anthropic's page in your browser; sign in there and the setup moves on by itself. If no page opens, **No page opened?** shows the terminal with the link, where you can paste back any code it asks for. A step already done on this computer is skipped.
 3. **Use this account?** shows who Claude Code is signed in as. **Use this account** connects it. **Use a different account** signs another account in instead, without signing the first one out.
 
-For a second account, choose **Add another account** on the last step, or **Add provider → Claude → Claude subscription** again once one is connected. Nekko gives it a Claude Code folder of its own, `~/.claude-account-2` (then `-3`, and so on), so there is no name to type: the account is named from its sign-in. Same email with a personal plan and an organization? Pick the other one when Anthropic asks which to use.
+For another account, choose **+ Add account** beside Claude on the Models page and pick **Claude subscription** (or **Add another account** on the last step). The setup shows the accounts connected now, then two ways to add one:
+
+- **Already signed in on this computer**: a login Nekko set up before that is not connected now. **Add** connects it without signing in again.
+- **Sign in to a different one**: type the email of the account to add and press **Sign in with Claude**. Anthropic's page opens with that email filled in. Your browser may still be on an account you already added; if the page shows that one, switch accounts there first. Nekko only starts a new sign-in in an unused Claude Code folder it can confirm is signed out. If none is available, you can still add a detected sign-in or sign in again to an existing connection.
+
+An account that signed out shows **Sign in again** in the same list; it does not need adding again. Each account gets a Claude Code folder of its own, `~/.claude-account-2` (then `-3`, and so on), so there is no name to type: the account is named from its sign-in. Same email with a personal plan and an organization? Pick the other one when Anthropic asks which to use.
 
 Before connecting, Nekko reads who the login is (`claude auth status` prints its email, organization and plan) and checks it against the accounts you already have:
    - **A different person or organization** (say, your company's Team seat beside your personal Max plan): **Use this account** is ready.
    - **Another personal plan** beside a personal plan you already connected: Nekko explains that Anthropic's plan limits "assume ordinary, individual usage" and asks you to confirm the account is for separate work, not for adding up your limits, before **Use this account** turns on.
-   - **The same login again** (same email and organization as an account you already connected): Nekko won't add it. A second copy of one login could only be used to rotate between them around plan limits, which Anthropic's terms rule out. Choose **Sign in with a different account** instead.
+   - **The same login again** (same email and organization as an account you already connected): Nekko won't add it. A second copy of one login could only be used to rotate between them around plan limits, which Anthropic's terms rule out. The setup says nothing was added and which account it was: switch accounts on claude.ai, then **Try again**. Nekko checks this again when it saves, so no window or device can add a copy.
 
 Your usual login (`~/.claude`) stays as it was, so the first subscription account keeps working. The folder is an ordinary Claude Code config folder, the one Claude Code's documented `CLAUDE_CONFIG_DIR` variable points at, so you can use the same account from any terminal:
 
@@ -68,7 +73,7 @@ CLAUDE_CONFIG_DIR=~/.claude-account-2 claude
 
 ### Personal and work subscriptions under the same email
 
-On the Models page, your Claude login shows as one connection: your email, with each account on it underneath (for example **Personal** · Personal plan · Max, and **Acme Inc** · Organization · Team). To add the other one, choose **+ Add another account on this login** under your email. Claude Code's sign-in opens in your browser; sign in with the same email and pick the other account when Anthropic asks which one to use. Nekko checks it is not an account you already connected, then adds it. You never name a folder: the account names itself from the sign-in.
+On the Models page, your Claude login shows as one connection: your email, with each account on it underneath (for example **Personal** · Personal plan · Max, and **Acme Inc** · Organization · Team). To add the other one, choose **+ Add account** beside Claude, then **Claude subscription**, and sign in with the same email. When Claude Code's sign-in opens in your browser, pick the other account when Anthropic asks which one to use. Nekko checks it is not an account you already connected, then adds it. You never name a folder: the account names itself from the sign-in.
 
 Nekko distinguishes accounts by email **and organization**, not just email. The model picker shows each as a tab under **Claude** (**Personal · Max**, **Acme Inc · Team**), one click apart, with the account's email and whether it is your personal plan or the organization under the tabs. On iPhone and Android each account is its own group in the model list. Each account keeps its own usage limits and usage totals.
 

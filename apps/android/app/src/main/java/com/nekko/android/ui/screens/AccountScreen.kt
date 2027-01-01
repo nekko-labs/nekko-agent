@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -60,6 +61,7 @@ import com.nekko.android.NekkoApp
 import com.nekko.android.R
 import com.nekko.android.ui.components.NCard
 import com.nekko.android.ui.components.Notice
+import com.nekko.android.ui.components.ProfileMark
 import com.nekko.android.ui.components.RowDivider
 import com.nekko.android.ui.components.SectionHeader
 import com.nekko.android.ui.components.Tone
@@ -116,12 +118,6 @@ fun AccountScreen(
     // Capture strings for use inside coroutines (stringResource() is composable-only).
     val errFallback = stringResource(R.string.cloud_failed)
     val downloadChooserTitle = stringResource(R.string.account_download_data)
-    val planLabel = when (account.plan) {
-        "pro" -> stringResource(R.string.account_plan_pro)
-        "team" -> stringResource(R.string.account_plan_enterprise)
-        "trial" -> stringResource(R.string.account_plan_trial)
-        else -> stringResource(R.string.account_plan_free)
-    }
 
     // Profile state: loaded once on entry.
     var marketing by remember { mutableStateOf(false) }
@@ -201,6 +197,9 @@ fun AccountScreen(
 
             // Profile: email and display name.
             SectionHeader(stringResource(R.string.cloud_account_header))
+            v.look?.let { look ->
+                Box(Modifier.fillMaxWidth().padding(bottom = 12.dp), contentAlignment = Alignment.Center) { ProfileMark(look, size = 72.dp) }
+            }
             NCard(modifier = Modifier.padding(horizontal = 16.dp)) {
                 AccountInfoRow("Email", account.email)
                 account.displayName?.takeIf { it.isNotBlank() }?.let { name ->
@@ -215,12 +214,7 @@ fun AccountScreen(
             // Plan: read-only name plus Manage billing link.
             SectionHeader(stringResource(R.string.account_section_plan))
             NCard(modifier = Modifier.padding(horizontal = 16.dp)) {
-                Text(
-                    planLabel,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = p.ink,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
-                )
+                com.nekko.android.ui.settings.Membership(account.plan, expanded = true)
                 RowDivider()
                 AccountRow(
                     title = stringResource(R.string.account_manage_billing),

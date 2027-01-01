@@ -27,6 +27,9 @@ import kotlinx.serialization.json.contentOrNull
 /** Simple or Expert at the top left of every chat; the phone's own choice, Simple by default. */
 val EXPERT_MODE = PhonePrefs.boolean("expertMode", default = false)
 
+/** Customize > Working steps; kept on this phone, Smart until picked. */
+val WORKING_STEPS = PhonePrefs.enum("workingSteps", default = com.nekko.protocol.WorkingSteps.SMART)
+
 /** What the Expert strip and the Monitor sheet draw. */
 data class HardwareState(
     val system: SystemStats? = null,

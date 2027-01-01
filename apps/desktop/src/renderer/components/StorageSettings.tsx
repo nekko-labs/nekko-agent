@@ -1,9 +1,14 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AgentItem, AgentItemKind, AgentItems, CloudStatus, DevTool, DevToolsUsage, DockerPartId, IdleScanProgress, KeptReason, RunnerImage, StorageCategory, StorageCategoryId, StorageUsage } from '@nekko-agent/shared';
 import { WorktreeOutputs, useWorktreeOutputsAvailable } from './WorktreeOutputs.js';
 import { AGENT_ITEMS_LOOKED, StorageAuditButton } from './StorageAudit.js';
 import { storageFindings, type Finding, type FindingTarget } from './storageFindings.js';
 import { SettingsSection } from './SettingsSection.js';
+import { SettingsSubPage } from './SettingsPanel.js';
+import { SettingsBanner } from './banner/SettingsBanner.js';
+import { Count } from './banner/Count.js';
+import { BannerCat } from './look/BannerCat.js';
+import { SlideToggle } from './library/SlideToggle.js';
 import { HistorySettings } from './HistorySettings.js';
 import { thisComputerName } from './ComputerChip.js';
 import { useStore } from '../store.js';
@@ -17,12 +22,12 @@ export { formatBytes } from './storageFormat.js';
 
 /** Each category's colour in the bar: series tokens, then lighter mixes of them. */
 const COLOUR: Record<StorageCategoryId, string> = {
-  worktrees: 'var(--accent)',
-  runners: 'var(--accent-2)',
-  models: 'var(--info)',
-  caches: 'color-mix(in srgb, var(--info) 55%, var(--paper))',
-  history: 'color-mix(in srgb, var(--accent-2) 50%, var(--paper))',
-  other: 'color-mix(in srgb, var(--accent) 35%, var(--paper))',
+  worktrees: 'var(--disk-1)',
+  runners: 'var(--disk-2)',
+  models: 'var(--disk-3)',
+  history: 'var(--disk-4)',
+  caches: 'var(--disk-5)',
+  other: 'var(--disk-6)',
 };
 const OTHER_APPS = 'color-mix(in srgb, var(--neutral) 45%, var(--paper))';
 const HATCH = 'repeating-linear-gradient(135deg, var(--surface-2) 0 6px, color-mix(in srgb, var(--neutral) 30%, var(--paper)) 6px 9px)';
@@ -51,23 +56,30 @@ function ago(ms: number): string {
 
 type Segment = { key: string; bytes: number | null; colour: string; label?: string };
 
-function Bar({ total, segments, label }: { total: number; segments: Segment[]; label: string }) {
+/** What fills a disk, part by part. The part whose row is under the pointer (`hot`) stands out. */
+function Bar({ total, segments, label, hot, onHot }: { total: number; segments: Segment[]; label: string; hot?: string | null; onHot?: (key: string | null) => void }) {
   return (
-    <div data-storage-bar role="img" aria-label={label} className="my-(--q-inline) flex h-5 overflow-hidden rounded-md" style={{ background: 'var(--surface-2)' }}>
-      {segments.map((s) => (
-        <span key={s.key} className="h-full transition-[width] duration-(--dur-slow) ease-(--ease-out)" style={{ width: `${total > 0 ? ((s.bytes ?? 0) / total) * 100 : 0}%`, minWidth: s.bytes ? 2 : 0, background: s.bytes === null ? HATCH : s.colour, boxShadow: 'inset 2px 0 0 var(--paper)' }} />
+    <div data-storage-bar role="img" aria-label={label} className="disk-bar" data-hot={segments.some((s) => s.key === hot) || undefined}>
+      {segments.map((s, i) => (
+        <span key={s.key} data-hot={s.key === hot || undefined} onMouseEnter={() => onHot?.(s.key)} onMouseLeave={() => onHot?.(null)}
+          style={{ '--i': i, width: `${total > 0 ? ((s.bytes ?? 0) / total) * 100 : 0}%`, minWidth: s.bytes ? 2 : 0, background: s.bytes === null ? HATCH : s.colour } as React.CSSProperties} />
       ))}
     </div>
   );
 }
 
-function Legend({ items }: { items: { colour: string; text: string }[] }) {
+/** Free space as a cat in a box: the fuller the disk, the further up it is pushed. */
+function DiskArt({ used, full }: { used: number; full: boolean }) {
   return (
-    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-soft">
-      {items.map((i) => <span key={i.text}><i aria-hidden className="mr-1.5 inline-block size-2 rounded-[2px] align-[1px]" style={{ background: i.colour, boxShadow: 'inset 0 0 0 1px var(--line)' }} />{i.text}</span>)}
-    </div>
+    <>
+      <g className="disk-cat" style={{ transform: `translateY(${full ? -40 : Math.round(6 - 24 * used)}px)` }}><svg x="138" y="14" width="221" height="221" viewBox="0 0 32 32"><BannerCat eyes={full ? 'open' : 'happy'} /></svg></g>
+      <path className="disk-box" d="M150 128H354V200H150Z" /><path className="disk-box-lit" d="M150 128H354V140H150Z" /><path className="disk-box-tape" d="M238 128H266V166H238Z" />
+      <path className="disk-box-lit" d="M128 110L150 128V150L124 122ZM376 110L354 128V150L380 122Z" />
+    </>
   );
 }
+/** Close to full: under a few per cent, and never because a small disk has a tidy 20 GB left. */
+const nearlyFull = (disk: { total: number; free: number }) => disk.free < Math.min(disk.total * 0.1, Math.max(20e9, disk.total * 0.03));
 
 function Confirm({ title, hint, children, actions }: { title: string; hint: string; children?: React.ReactNode; actions: React.ReactNode }) {
   return (
@@ -80,20 +92,25 @@ function Confirm({ title, hint, children, actions }: { title: string; hint: stri
   );
 }
 
-/** A cleanup that is checking or under way: a quiet raised surface right under its row, so it is seen. */
+/** A cleanup that is checking or under way, on its own page. */
 function Panel({ children, ...rest }: { children: React.ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
-  return <div className="mx-3 mb-(--q-inline) rounded-xl p-4" style={{ background: 'var(--surface)' }} {...rest}>{children}</div>;
+  return <div {...rest}>{children}</div>;
 }
 
+/** The bar part a row is about, lit while the pointer is on either. */
+const Hot = createContext<{ hot: string | null; set: (key: string | null) => void }>({ hot: null, set: () => {} });
+
 function StorageRow({ id, title, detail, bytes, colour, children }: { id: string; title: string; detail: React.ReactNode; bytes: number | null; colour?: string; children?: React.ReactNode }) {
+  const { hot, set } = useContext(Hot);
   return (
-    <div data-storage-row={id} className="quiet-row flex min-h-(--q-row) flex-wrap items-center gap-x-4 gap-y-2 py-(--q-inline)">
-      <span aria-hidden className="size-2 shrink-0 rounded-[2px]" style={{ background: bytes === null ? HATCH : colour ?? COLOUR[id as StorageCategoryId] }} />
-      <div className="min-w-0 flex-1">
+    <div data-storage-row={id} className="quiet-row flex min-h-(--q-row) flex-wrap items-center gap-x-4 gap-y-2 py-(--q-inline)" style={hot === id ? { background: 'var(--q-wash)' } : undefined}
+      onMouseEnter={() => set(id)} onMouseLeave={() => set(null)}>
+      <span aria-hidden className="disk-key" style={{ background: bytes === null ? HATCH : colour ?? COLOUR[id as StorageCategoryId] }} />
+      <div className="min-w-0 flex-1 basis-40">
         <div className="text-sm font-medium">{title}</div>
         <div className="mt-(--q-tight) text-xs text-ink-faint">{bytes === null ? tx('Measuring…') : detail}</div>
       </div>
-      <span className="shrink-0 font-mono text-xs text-ink-soft">{bytes === null ? '–' : formatBytes(bytes)}</span>
+      <span className="shrink-0 text-xs text-ink-soft">{bytes === null ? '–' : <Count value={bytes} format={formatBytes} />}</span>
       <span className="flex shrink-0 flex-wrap justify-end gap-2">{children}</span>
     </div>
   );
@@ -308,7 +325,7 @@ function IdleWorktrees({ profile, active, onRemoved, onBusy, onClose }: { profil
   }
 
   const rows = (
-    <div ref={list} aria-label={tx('Worktree list')} className="mt-(--q-inline) max-h-[220px] overflow-auto"
+    <div ref={list} aria-label={tx('Worktree list')} className="-mx-3 mt-(--q-inline) max-h-[min(56vh,560px)] overflow-auto"
       onScroll={e => {
         if (phase !== 'pick' || confirmedRows || !active) return;
         saved.current = { ...saved.current, scroll: e.currentTarget.scrollTop };
@@ -320,7 +337,7 @@ function IdleWorktrees({ profile, active, onRemoved, onBusy, onClose }: { profil
         const protectedRow = !!decision && decision !== 'selected';
         const name = folderName(w.root);
         return (
-          <div key={w.root} data-worktree-row={w.root} className={`quiet-row grid! grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 py-(--q-inline) text-sm transition-opacity duration-(--dur-med) ${st?.kind === 'removed' ? 'opacity-50' : ''}`} title={st?.kind === 'failed' ? st.error : w.root}>
+          <div key={w.root} data-worktree-row={w.root} className={`quiet-row grid! grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 py-(--q-inline) text-sm ${st?.kind === 'removed' ? 'worktree-gone' : ''}`} title={st?.kind === 'failed' ? st.error : w.root}>
             {!confirmedRows && <input type="checkbox" aria-label={tx('Select {name}', { name })} className="accent-(--accent)" data-worktree={w.root} disabled={protectedRow} checked={picked(w)} onChange={() => decide([w], picked(w) ? undefined : 'selected')} />}
             <span className={confirmedRows ? 'col-span-2 min-w-0' : 'min-w-0'}>
               <span className={`block truncate ${st?.kind === 'removed' ? 'line-through' : ''}`}>{name}</span>
@@ -378,8 +395,8 @@ function IdleWorktrees({ profile, active, onRemoved, onBusy, onClose }: { profil
     </Confirm>
   );
   return (
-    <section data-idle-worktrees="review" aria-label={tx('Worktree review')} className="my-(--q-group)">
-      <div className="flex items-center justify-between gap-2"><h3 className="text-base font-semibold">{tx('Review idle worktrees')}</h3><button type="button" className="btn btn-ghost text-xs" onClick={rescan}>{tx('Scan again')}</button></div>
+    <section data-idle-worktrees="review" aria-label={tx('Worktree review')}>
+      <div className="flex items-center justify-between gap-3"><p className="min-w-0 text-sm text-ink-soft">{tx('Every commit in these is on a remote or merged. Branches stay.')}</p><button type="button" className="btn btn-ghost shrink-0 text-xs" onClick={rescan}>{tx('Scan again')}</button></div>
       {notice && <p role="status" className="mt-1 text-xs text-warning-text">{notice}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
         <select className="quiet-field w-auto!" aria-label={tx('Worktree merge status')} value={review.reason} onChange={e => update({ ...saved.current, reason: e.target.value as Review['reason'], scroll: 0 })}>
@@ -417,7 +434,7 @@ function RunnerImages({ images, onRemoved }: { images: RunnerImage[]; onRemoved:
     } catch (e) { toast('error', errorText(e)); } finally { setBusy(false); }
   };
   return (
-    <div className="pl-6">
+    <div>
       {images.map((i) => (
         <div key={i.name} data-runner-image={i.name}>
           <div className="quiet-row flex min-h-(--q-row) items-center gap-4 py-(--q-inline)">
@@ -688,40 +705,46 @@ const fmt = (n: number) => formatBytes(n, true);
 
 function CloudStorage({ status, goTo, openView }: { status: CloudStatus | null; goTo: (g: string) => void; openView: (v: 'artifacts') => void }) {
   const usage = status?.signedIn ? status.sync.usage : null;
+  const hot = useContext(Hot);
   const links = <>
     <button type="button" className="btn btn-ghost py-1 text-xs text-(--accent)" onClick={() => openView('artifacts')}>{tx('Library')}</button>
     <button type="button" className="btn btn-ghost py-1 text-xs text-(--accent)" onClick={() => goTo('cloud')}>{tx('Sync settings')}</button>
   </>;
   if (!usage || usage.limit <= 0) {
     return (
-      <section data-storage-cloud className="mt-(--q-group)">
-        <h3 className="text-base font-semibold">Nekko Cloud</h3>
-        <p className="mt-(--q-tight) text-xs text-ink-faint">Nekko Cloud keeps a synced, encrypted copy of your chats and Library on Pro and Enterprise. <button type="button" className="btn btn-ghost py-1 text-xs text-(--accent)" onClick={() => goTo('cloud')}>{tx('Nekko Cloud settings')}</button></p>
-      </section>
+      <div data-storage-cloud className="mt-(--q-group)">
+        <p className="text-sm text-ink-soft">Nekko Cloud keeps a synced, encrypted copy of your chats and Library on Pro and Enterprise. <button type="button" className="btn btn-ghost py-1 text-xs text-(--accent)" onClick={() => goTo('cloud')}>{tx('Nekko Cloud settings')}</button></p>
+      </div>
     );
   }
   const p = usage.parts;
   const used = usage.bytes + (p?.shares ?? 0);
   const full = used / usage.limit >= 0.9;
-  const segs: Segment[] = p
-    ? [{ key: 'chats', bytes: p.chats, colour: COLOUR.worktrees, label: tx('Synced chats') }, { key: 'library', bytes: p.library, colour: COLOUR.models, label: tx('Library files') }, { key: 'revisions', bytes: p.revisions, colour: COLOUR.runners, label: tx('Kept revisions') }, { key: 'shares', bytes: p.shares, colour: COLOUR.caches, label: tx('Shares') }]
+  const segs: (Segment & { label: string })[] = p
+    ? [{ key: 'chats', bytes: p.chats, colour: COLOUR.worktrees, label: tx('Synced chats') }, { key: 'library', bytes: p.library, colour: COLOUR.models, label: tx('Library files') }, { key: 'revisions', bytes: p.revisions, colour: COLOUR.caches, label: tx('Kept revisions') }, { key: 'shares', bytes: p.shares, colour: COLOUR.history, label: tx('Shares') }]
     : [{ key: 'used', bytes: used, colour: COLOUR.worktrees, label: tx('Used') }];
-  const shown = full ? segs.map((s, i) => ({ ...s, colour: `color-mix(in srgb, var(--warning) ${100 - i * 25}%, var(--paper))` })) : segs;
   return (
-    <section data-storage-cloud className="mt-(--q-group)">
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="text-base font-semibold">Nekko Cloud</h3>
-        <span className={`font-mono text-xs ${full ? 'text-warning-text' : 'text-ink-soft'}`}>{tx('{used} of {limit}', { used: fmt(used), limit: fmt(usage.limit) })} · {PLAN_LABEL[status?.account?.plan ?? ''] ?? status?.account?.plan}</span>
-      </div>
-      <Bar total={usage.limit} segments={shown} label={tx('Nekko Cloud: {used} used of {limit}', { used: fmt(used), limit: fmt(usage.limit) })} />
-      <Legend items={[...shown.map((s) => ({ colour: s.colour, text: `${s.label} ${fmt(s.bytes ?? 0)}` })), { colour: 'var(--surface-2)', text: tx('Free {size}', { size: fmt(Math.max(0, usage.limit - used)) }) }]} />
-      {full && <p className="mt-(--q-inline) text-xs text-warning-text">Almost full. New and changed files stop syncing at {fmt(usage.limit)}.</p>}
-      <p className="mt-(--q-inline) text-xs text-ink-faint">Synced copies are extra; your files stay on {thisComputerName().replace(/^This/, 'this')}. {links}</p>
-    </section>
+    <div data-storage-cloud>
+      <Bar total={usage.limit} segments={segs} hot={hot.hot} onHot={hot.set} label={tx('Nekko Cloud: {used} used of {limit}', { used: fmt(used), limit: fmt(usage.limit) })} />
+      <p className={`mt-(--q-inline) text-sm ${full ? 'text-warning-text' : 'text-ink-soft'}`}>{tx('{used} of {limit}', { used: fmt(used), limit: fmt(usage.limit) })} · {PLAN_LABEL[status?.account?.plan ?? ''] ?? status?.account?.plan}</p>
+      {full && <p className="mt-(--q-tight) text-xs text-warning-text">Almost full. New and changed files stop syncing at {fmt(usage.limit)}.</p>}
+      <ul className="-mx-3 mt-(--q-inline)">
+        {segs.map((s) => (
+          <li key={s.key} data-cloud-row={s.key} className="quiet-row flex min-h-(--q-row) items-center gap-4" style={hot.hot === s.key ? { background: 'var(--q-wash)' } : undefined} onMouseEnter={() => hot.set(s.key)} onMouseLeave={() => hot.set(null)}>
+            <span aria-hidden className="disk-key" style={{ background: s.colour }} />
+            <span className="flex-1 text-sm font-medium">{s.label}</span>{' '}
+            <span className="text-xs text-ink-soft tabular-nums">{fmt(s.bytes ?? 0)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-(--q-inline) text-xs text-ink-faint">Encrypted before it leaves this computer. Synced copies are extra; your files stay on {thisComputerName().replace(/^This/, 'this')}.</p>
+      <div className="mt-(--q-inline) flex flex-wrap gap-2">{links}</div>
+    </div>
   );
 }
 
-type Open = 'outputs' | 'worktrees' | 'runners' | 'caches' | 'history' | null;
+/** The cleanups with a page of their own, under Storage. */
+type Open = 'outputs' | 'worktrees' | 'runners' | 'history' | null;
 
 /** Settings → Storage: where Nekko's disk goes here and in Nekko Cloud, and the cleanup that is safe for each. */
 type StorageProps = { goTo: (group: string) => void; openView: (view: 'models' | 'artifacts') => void; refreshSessions: () => Promise<void>; active?: boolean };
@@ -736,6 +759,12 @@ function StoragePage({ goTo, openView, refreshSessions, active = true, profile }
   const [images, setImages] = useState<RunnerImage[]>([]);
   const [cloud, setCloud] = useState<CloudStatus | null>(null);
   const [open, setOpen] = useState<Open>(null);
+  // You can go back while a cleanup runs: its page is kept, out of sight, until it ends.
+  const [away, setAway] = useState(false);
+  const [where, setWhere] = useState<'here' | 'cloud'>('here');
+  const [hot, setHot] = useState<string | null>(null);
+  const hotValue = useMemo(() => ({ hot, set: setHot }), [hot]);
+  const [clearing, setClearing] = useState<'ask' | 'busy' | null>(null);
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState(false);
   const [devKey, setDevKey] = useState(0);
@@ -761,11 +790,13 @@ function StoragePage({ goTo, openView, refreshSessions, active = true, profile }
     const t = window.setTimeout(() => void load(), 2000);
     return () => window.clearTimeout(t);
   }, [usage, load]);
-  const done = () => { setOpen(null); void load(true); };
-  const runnerRemoved = () => { done(); loadImages(); };
-  const toggle = (o: Open) => { if (!removing || open !== 'outputs') setOpen((cur) => (cur === o ? null : o)); };
+  const runnerRemoved = () => { void load(true); loadImages(); };
+  const show = (o: Exclude<Open, null>) => { setAway(false); setOpen(o); };
+  const back = () => (removing ? setAway(true) : setOpen(null));
+  useEffect(() => { if (!removing && away) { setAway(false); setOpen(null); } }, [removing, away]);
   const clearCaches = async () => {
-    try { await window.nekko.clearAppCaches!(); toast('success', tx('Caches cleared.')); done(); } catch (e) { toast('error', errorText(e)); }
+    setClearing('busy');
+    try { await window.nekko.clearAppCaches!(); toast('success', tx('Caches cleared.')); await load(true); } catch (e) { toast('error', errorText(e)); } finally { setClearing(null); }
   };
 
   const cat = (id: StorageCategoryId): StorageCategory => usage?.categories.find((c) => c.id === id) ?? { id, bytes: null };
@@ -790,8 +821,8 @@ function StoragePage({ goTo, openView, refreshSessions, active = true, profile }
   const go = (f: Finding) => {
     if (f.target === 'models') { openView('models'); return; }
     if (f.id === 'agent-look') look();
-    if (f.target === 'outputs' && canCleanOutputs) setOpen('outputs');
-    if (f.target === 'runners') setOpen('runners');
+    if (f.target === 'outputs' && canCleanOutputs) { show('outputs'); return; }
+    if (f.target === 'runners') { show('runners'); return; }
     window.requestAnimationFrame(() => document.querySelector(SCROLL[f.target])?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
   };
 
@@ -799,23 +830,20 @@ function StoragePage({ goTo, openView, refreshSessions, active = true, profile }
     const b = c.bytes;
     switch (c.id) {
       case 'worktrees': return (
-        <React.Fragment key="worktrees">
-          <StorageRow id="worktrees" title={tx('Agent worktrees')} bytes={b} detail={tx('{n} checkouts · {size} of it is build output (node_modules, target)', { n: c.detail?.count ?? 0, size: formatBytes(c.detail?.buildOutputBytes ?? 0) })}>
-            <button type="button" className="btn py-1 text-xs" disabled={b === null || removing} aria-expanded={open === 'worktrees'} onClick={() => toggle('worktrees')}>{open === 'worktrees' ? tx('Hide') : tx('Review idle worktrees…')}</button>
-            {canCleanOutputs && <button type="button" className="btn btn-ghost py-1 text-xs" disabled={removing} aria-expanded={open === 'outputs'} onClick={() => toggle('outputs')}>{tx('Clean build output…')}</button>}
-            <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => goTo('git')}>{tx('See all')}</button>
-          </StorageRow>
-          {open === 'outputs' && <WorktreeOutputs onBusy={setRemoving} onChanged={() => void load(true)} onClose={() => setOpen(null)} />}
-          {open === 'worktrees' && <IdleWorktrees profile={profile} active={active} onBusy={setRemoving} onRemoved={() => void load(true)} onClose={() => setOpen(null)} />}
-        </React.Fragment>
+        <StorageRow key="worktrees" id="worktrees" title={tx('Agent worktrees')} bytes={b} detail={tx('{n} checkouts · {size} of it is build output (node_modules, target)', { n: c.detail?.count ?? 0, size: formatBytes(c.detail?.buildOutputBytes ?? 0) })}>
+          {removing && away
+            ? <button type="button" className="btn py-1 text-xs" onClick={() => setAway(false)}>{tx('Removing… See progress')}</button>
+            : <>
+              <button type="button" className="btn py-1 text-xs" disabled={b === null} onClick={() => show('worktrees')}>{tx('Review idle worktrees…')}</button>
+              {canCleanOutputs && <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => show('outputs')}>{tx('Clean build output…')}</button>}
+            </>}
+          <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => goTo('git')}>{tx('See all')}</button>
+        </StorageRow>
       );
       case 'runners': return (
-        <React.Fragment key="runners">
-          <StorageRow id="runners" title={tx('CI runner images')} bytes={b} detail={leftovers.length ? leftovers.length === 1 ? tx('1 unused old image runner · {size}', { size: formatBytes(leftoverBytes) }) : tx('{n} unused old image runners · {size}', { n: leftovers.length, size: formatBytes(leftoverBytes) }) : tx('Images your CI runners use')}>
-            {images.length > 0 && <button type="button" className="btn py-1 text-xs" onClick={() => toggle('runners')}>{open === 'runners' ? tx('Hide images') : tx('Review images…')}</button>}
-          </StorageRow>
-          {open === 'runners' && <RunnerImages images={images} onRemoved={runnerRemoved} />}
-        </React.Fragment>
+        <StorageRow key="runners" id="runners" title={tx('CI runner images')} bytes={b} detail={leftovers.length ? leftovers.length === 1 ? tx('1 unused old image runner · {size}', { size: formatBytes(leftoverBytes) }) : tx('{n} unused old image runners · {size}', { n: leftovers.length, size: formatBytes(leftoverBytes) }) : tx('Images your CI runners use')}>
+          {images.length > 0 && <button type="button" className="btn py-1 text-xs" disabled={removing} onClick={() => show('runners')}>{tx('Review images…')}</button>}
+        </StorageRow>
       );
       case 'models': return (
         <StorageRow key="models" id="models" title={tx('Models')} bytes={b} detail={`${tx('Models and their runtimes · removed one at a time')}${c.detail?.elsewhereBytes ? ` · ${tx('{size} on another disk', { size: formatBytes(c.detail.elsewhereBytes) })}` : ''}`}>
@@ -823,56 +851,67 @@ function StoragePage({ goTo, openView, refreshSessions, active = true, profile }
         </StorageRow>
       );
       case 'caches': return (
-        <React.Fragment key="caches">
-          <StorageRow id="caches" title={tx('App caches')} bytes={b} detail={tx('Browser caches the app rebuilds as it goes')}>
-            <button type="button" className="btn py-1 text-xs" disabled={!b || open === 'caches'} onClick={() => toggle('caches')}>{tx('Clear caches…')}</button>
-          </StorageRow>
-          {open === 'caches' && b !== null && (
-            <Confirm title={tx('Clear {size} of caches?', { size: formatBytes(b) })} hint="You stay signed in; chats and settings are kept. The app may be slower to open screens for a moment, and the caches grow back as you use it." actions={<>
-              <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus onClick={() => setOpen(null)}>{tx('Cancel')}</button>
-              <button type="button" className="btn btn-confirm-danger" onClick={() => void clearCaches()}>{tx('Clear caches')}</button>
-            </>} />
-          )}
-        </React.Fragment>
+        <StorageRow key="caches" id="caches" title={tx('App caches')} bytes={b} detail={clearing === 'ask' ? tx('You stay signed in. Screens may open slower for a moment.') : tx('Browser caches the app rebuilds as it goes')}>
+          {/* Asks in place: the second press clears, looking away takes the question back. */}
+          <button type="button" className={`btn py-1 text-xs ${clearing === 'ask' ? 'btn-confirm-danger' : ''}`} disabled={!b || clearing === 'busy'} onBlur={() => setClearing((x) => (x === 'ask' ? null : x))}
+            onClick={() => (clearing === 'ask' ? void clearCaches() : setClearing('ask'))} data-storage-clear>
+            {clearing === 'busy' ? tx('Clearing…') : clearing === 'ask' ? tx('Clear {size}?', { size: formatBytes(b ?? 0) }) : tx('Clear')}
+          </button>
+        </StorageRow>
       );
       case 'history': return (
-        <React.Fragment key="history">
-          <StorageRow id="history" title={tx('Chat history')} bytes={b} detail={tx('{size} of pictures', { size: formatBytes(c.detail?.picturesBytes ?? 0) })}>
-            <button type="button" className="btn py-1 text-xs" onClick={() => toggle('history')}>{open === 'history' ? tx('Hide') : tx('Clear history…')}</button>
-          </StorageRow>
-          {open === 'history' && <HistorySettings openSync={() => goTo('cloud')} refreshSessions={async () => { await refreshSessions(); void load(true); }} />}
-        </React.Fragment>
+        <StorageRow key="history" id="history" title={tx('Chat history')} bytes={b} detail={tx('{size} of pictures', { size: formatBytes(c.detail?.picturesBytes ?? 0) })}>
+          <button type="button" className="btn py-1 text-xs" disabled={removing} onClick={() => show('history')}>{tx('Clear history…')}</button>
+        </StorageRow>
       );
       default: return <StorageRow key="other" id="other" title={tx('Other Nekko data')} bytes={b} detail={tx('Settings, logs, backups, usage')} />;
     }
   };
 
+  const full = !!disk && nearlyFull(disk);
+  const covered = open !== null && !away;
+  const PAGES: Record<Exclude<Open, null>, string> = { worktrees: tx('Idle worktrees'), outputs: tx('Build output'), runners: tx('CI runner images'), history: tx('Chat history') };
+  const places = [{ id: 'here' as const, label: tx('This computer') }, { id: 'cloud' as const, label: 'Nekko Cloud' }];
+
   return (
-    <SettingsSection bare id="storage" title={thisComputerName()} help="Where Nekko's disk space goes, and cleanup that never touches models, Library files, prompts or commits." data-storage
-      meta={disk ? <span className="font-mono text-xs text-ink-soft">{tx('{free} free of {total}', { free: formatBytes(disk.free), total: formatBytes(disk.total) })}</span> : undefined}
-      actions={
-        <button type="button" data-storage-refresh className="btn btn-ghost p-1 text-ink-soft" aria-label={tx('Measure again')} title={usage?.measuring ? tx('Measuring…') : tx('Measure again')} disabled={usage?.measuring || removing} onClick={refreshAll}>
-          <GfRefreshIcon className="h-4 w-4" />
-        </button>
-      }>
-      <p role="status" className="mt-(--q-tight) text-xs text-ink-faint">
-        {usage?.measuring ? tx('Measuring…') : usage?.measuredAt ? tx('Measured {ago}', { ago: ago(usage.measuredAt) }) : tx('Not measured yet')}
-      </p>
-      {disk && (
-        <>
-          <Bar total={disk.total} label={tx('Disk: Nekko {nekko}, other apps and files {apps}, {free} free', { nekko: formatBytes(nekko), apps: formatBytes(otherApps), free: formatBytes(disk.free) })}
-            segments={[...rows.map((c) => ({ key: c.id, bytes: c.bytes === null ? null : here(c), colour: COLOUR[c.id] })), { key: 'apps', bytes: otherApps, colour: OTHER_APPS }]} />
-          <Legend items={[{ colour: COLOUR.worktrees, text: `Nekko ${formatBytes(nekko)}` }, { colour: OTHER_APPS, text: tx('Other apps and files {size}', { size: formatBytes(otherApps) }) }, { colour: 'var(--surface-2)', text: tx('Free {size}', { size: formatBytes(disk.free) }) }]} />
-        </>
+    <Hot.Provider value={hotValue}>
+      {open && (
+        <SettingsSubPage title={PAGES[open]} from={tx('Storage')} onBack={back} shown={covered}>
+          {open === 'outputs' && <WorktreeOutputs onBusy={setRemoving} onChanged={() => void load(true)} onClose={() => setOpen(null)} />}
+          {open === 'worktrees' && <IdleWorktrees profile={profile} active={active} onBusy={setRemoving} onRemoved={() => void load(true)} onClose={() => setOpen(null)} />}
+          {open === 'runners' && <RunnerImages images={images} onRemoved={runnerRemoved} />}
+          {open === 'history' && <HistorySettings openSync={() => goTo('cloud')} refreshSessions={async () => { await refreshSessions(); void load(true); }} />}
+        </SettingsSubPage>
       )}
-      {usage && !usage.measuring && <Suggestions findings={findings} go={go} />}
-      <div className="-mx-3 mt-(--q-group)">{rows.map(render)}</div>
-      {error && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{error}</p>}
-      <DevTools refreshKey={devKey} onFreed={() => void load(true)} onUsage={setDevTools} />
-      <AgentItemsSection refreshKey={devKey} looked={looked} onLook={look} onList={setAgentItems} onFreed={() => { void load(true); setDevKey((k) => k + 1); }} />
-      <div className="mt-(--q-section) border-t border-(--line) pt-(--q-group)">
-        <CloudStorage status={cloud} goTo={goTo} openView={openView} />
+      <div hidden={covered}>
+        <SettingsSection bare id="storage" title={tx('Storage')} data-storage>
+          <SettingsBanner tone={full ? 'full' : 'disk'} kicker={thisComputerName()} data-storage-banner aria-label={tx('Free space')}
+            title={disk ? <Count value={disk.free} format={(n) => tx('{size} free', { size: formatBytes(n) })} /> : tx('Measuring…')}
+            line={disk ? tx('of {total}. Nekko uses {size}.', { total: formatBytes(disk.total), size: formatBytes(nekko) }) : undefined}
+            art={<DiskArt used={disk ? 1 - disk.free / disk.total : 0.5} full={full} />}>
+            <p role="status" className="max-w-[50%] text-xs text-(--member-soft)">
+              {full ? `${tx('Almost full. Clear something below to make room.')} ` : ''}{usage?.measuring ? tx('Measuring…') : usage?.measuredAt ? tx('Measured {ago}', { ago: ago(usage.measuredAt) }) : tx('Not measured yet')}
+            </p>
+          </SettingsBanner>
+          <div className="mt-(--q-group) flex flex-wrap items-center justify-between gap-3">
+            <SlideToggle options={places} value={where} onChange={setWhere} label={tx('Where')} />
+            <button type="button" data-storage-refresh className="btn btn-ghost" disabled={usage?.measuring || removing} onClick={refreshAll} aria-label={tx('Measure again')}>
+              <GfRefreshIcon className="h-4 w-4" />{tx('Measure again')}
+            </button>
+          </div>
+          <div hidden={where !== 'here'} data-storage-here>
+            {disk && <Bar total={disk.total} hot={hot} onHot={setHot} label={tx('Disk: Nekko {nekko}, other apps and files {apps}, {free} free', { nekko: formatBytes(nekko), apps: formatBytes(otherApps), free: formatBytes(disk.free) })}
+              segments={[...rows.map((c) => ({ key: c.id, bytes: c.bytes === null ? null : here(c), colour: COLOUR[c.id] })), { key: 'apps', bytes: otherApps, colour: OTHER_APPS }]} />}
+            <div className="-mx-3 mt-(--q-inline)">{rows.map(render)}</div>
+            {disk && <p className="mt-(--q-inline) text-xs text-ink-faint">{tx('Grey is everything else on this disk, {size}.', { size: formatBytes(otherApps) })}</p>}
+            {error && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{error}</p>}
+            {usage && !usage.measuring && <Suggestions findings={findings} go={go} />}
+            <DevTools refreshKey={devKey} onFreed={() => void load(true)} onUsage={setDevTools} />
+            <AgentItemsSection refreshKey={devKey} looked={looked} onLook={look} onList={setAgentItems} onFreed={() => { void load(true); setDevKey((k) => k + 1); }} />
+          </div>
+          <div hidden={where !== 'cloud'}><CloudStorage status={cloud} goTo={goTo} openView={openView} /></div>
+        </SettingsSection>
       </div>
-    </SettingsSection>
+    </Hot.Provider>
   );
 }

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CloudStatus } from '@nekko-agent/shared';
 import { CLOUD_RELAY_URL } from '@nekko-agent/shared';
-import { fleetGate, fleetHosts, readSaved, useFleet } from './fleet.js';
+import { useStore } from './store.js';
+import { allocationDisconnected, allocationMissed, allocationReady, fleetGate, fleetHosts, readSaved, useFleet } from './fleet.js';
 
 const cloud = (plan: string, staff = false) => ({ signedIn: true, account: { email: 'a@b.c', plan, canSync: true, staff } }) as unknown as CloudStatus;
 const store = (entries: Record<string, string>) => ({ getItem: (k: string) => entries[k] ?? null });
@@ -58,4 +59,105 @@ it('keeps a queue first in, first out, one prompt per chat, across restarts', ()
   expect(f.dequeue(a.id)).toBeNull();
   expect(f.dequeue(useFleet.getState().queue[0].id)?.text).toBe('two');
   expect(readSaved('p', store({ 'fleet:p': '{"queue":[{"id":"x"},{"id":"q","sessionId":"s","text":"t","effort":"Quick","at":1}]}' })).queue).toHaveLength(1);
+});
+
+describe('the setting every window and phone shares (#6197)', () => {
+  const sent: unknown[] = [];
+  let refuse = false;
+  beforeEach(() => {
+    sent.length = 0; refuse = false;
+    vi.stubGlobal('nekko', { fleetSetAllocation: (c: unknown) => { sent.push(JSON.parse(JSON.stringify(c))); return refuse ? Promise.reject(new Error('no')) : Promise.resolve({}); } });
+    useFleet.getState().load('p');
+  });
+  afterEach(async () => { await allocationReady(); vi.unstubAllGlobals(); useStore.setState({ settings: null }); });
+
+  it('sends only what changed, and says when hours are taken away', async () => {
+    useStore.setState({ settings: { fleetAllocation: { preference: 'Balanced', hosts: {} } } as never });
+    useFleet.getState().setHost('x', { tier: 'Heavy' });
+    useFleet.getState().setHost('x', { dedicated: false, hours: undefined });
+    useFleet.getState().setPreference('Dedicated');
+    await allocationReady();
+    expect(sent).toEqual([{ profile: 'p', hosts: { x: { tier: 'Heavy' } } }, { profile: 'p', hosts: { x: { dedicated: false, hours: null } } }, { profile: 'p', preference: 'Dedicated' }]);
+  });
+  it('names the profile it was made in, also in a window from before any was saved', () => {
+    useStore.setState({ settings: { fleetAllocation: { preference: 'Balanced', hosts: {} } } as never });
+    useFleet.getState().load('default');
+    useFleet.getState().setPreference('Dedicated');
+    expect(sent).toEqual([{ profile: 'p_personal', preference: 'Dedicated' }]);
+  });
+  it('gives the engine what was kept here once, and follows it from then on', () => {
+    useFleet.getState().follow(undefined);
+    expect(sent).toEqual([]);
+    useFleet.setState({ hosts: { x: { model: 'm', tier: 'Quick', dedicated: true } } });
+    useFleet.getState().follow(undefined);
+    expect(sent).toEqual([{ profile: 'p', start: { preference: 'Balanced', hosts: { x: { model: 'm', tier: 'Quick', dedicated: true } } } }]);
+    useFleet.getState().follow({ preference: 'Personal', hosts: { x: { model: 'm', tier: 'Heavy', dedicated: true, paused: true } } });
+    expect(useFleet.getState().hosts.x.paused).toBe(true);
+    expect(readSaved('p').preference).toBe('Personal');
+    expect(sent).toHaveLength(1);
+  });
+  it('gives the whole of it first, so no phone writes over what was not moved yet', () => {
+    useStore.setState({ settings: {} as never });
+    useFleet.setState({ hosts: { x: { model: 'm', tier: 'Quick', dedicated: true } } });
+    useFleet.getState().setPreference('Dedicated');
+    expect(sent).toEqual([{ profile: 'p', start: { preference: 'Dedicated', hosts: { x: { model: 'm', tier: 'Quick', dedicated: true } } }, preference: 'Dedicated' }]);
+  });
+  it('keeps edits ordered and waits for saved choices after an event gap', async () => {
+    useStore.setState({ settings: { fleetAllocation: { preference: 'Balanced', hosts: {} } } as never });
+    useFleet.getState().setPreference('Dedicated');
+    useFleet.getState().setPreference('Personal');
+    expect(sent).toHaveLength(1);
+    await allocationReady();
+    expect(sent[1]).toMatchObject({ preference: 'Personal' });
+    window.nekko.getSettings = vi.fn().mockRejectedValue(new Error('offline'));
+    allocationDisconnected();
+    expect(await allocationReady()).toBe(false);
+    expect(window.nekko.getSettings).not.toHaveBeenCalled();
+    allocationMissed();
+    expect(await allocationReady()).toBe(false);
+    window.nekko.getSettings = vi.fn().mockResolvedValue({ activeProfileId: 'p', experimental: { fleet: true }, fleetAllocation: { preference: 'Balanced', hosts: {} } });
+    expect(await allocationReady()).toBe(true);
+    expect(useFleet.getState().preference).toBe('Balanced');
+  });
+  it('rejects a new profile while the cache is still on the previous one', async () => {
+    const next = { activeProfileId: 'q', experimental: { fleet: true }, fleetAllocation: { preference: 'Balanced', hosts: {} } };
+    useStore.setState({ settings: next as never });
+    window.nekko.getSettings = vi.fn().mockResolvedValue(next);
+    expect(await allocationReady(true)).toBe(false);
+    expect(useFleet.getState().profile).toBe('p');
+  });
+  it('retries only the seed and follows the authoritative read', async () => {
+    const current = { activeProfileId: 'p', experimental: { fleet: true }, profiles: [{ id: 'p', name: 'Work' }] };
+    useStore.setState({ settings: current as never });
+    window.nekko.fleetAllocationSupported = vi.fn().mockResolvedValue(true);
+    window.nekko.getSettings = vi.fn().mockResolvedValueOnce(current).mockResolvedValue({ ...current, fleetAllocation: { preference: 'Balanced', hosts: {} } });
+    expect(await allocationReady(true)).toBe(true);
+    expect(Object.keys(sent.at(-1) as object).sort()).toEqual(['profile', 'start']);
+    expect(window.nekko.getSettings).toHaveBeenCalledTimes(2);
+  });
+  it('uses local choices only on a confirmed older daemon', async () => {
+    useStore.setState({ settings: {} as never });
+    window.nekko.getSettings = vi.fn().mockResolvedValue({ activeProfileId: 'p', experimental: { fleet: true } });
+    window.nekko.fleetAllocationSupported = vi.fn().mockResolvedValueOnce(true).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(false);
+    expect(await allocationReady(true)).toBe(false);
+    expect(await allocationReady(true)).toBe(false);
+    expect(await allocationReady(true)).toBe(true);
+    window.nekko.getSettings = vi.fn().mockResolvedValue({ experimental: { fleet: false } });
+    expect(await allocationReady(true)).toBe(false);
+  });
+  it('leaves a prompt another window queued where it is', () => {
+    const mine = JSON.parse(localStorage.getItem('fleet:p') ?? '{}');
+    localStorage.setItem('fleet:p', JSON.stringify({ ...mine, queue: [{ id: 'q9', sessionId: 's9', text: 'from another window', effort: 'Quick', at: 1 }] }));
+    useFleet.getState().follow({ preference: 'Personal', hosts: {} });
+    expect(readSaved('p')).toMatchObject({ preference: 'Personal', queue: [{ id: 'q9' }] });
+  });
+  it('goes back to what is saved when a change is refused', async () => {
+    const saved = { preference: 'Balanced' as const, hosts: { x: { model: 'm', tier: 'Quick' as const, dedicated: false } } };
+    useStore.setState({ settings: { fleetAllocation: saved } as never });
+    useFleet.getState().follow(saved);
+    refuse = true;
+    useFleet.getState().setHost('x', { tier: 'Heavy' });
+    await allocationReady();
+    expect(useFleet.getState().hosts.x.tier).toBe('Quick');
+  });
 });
