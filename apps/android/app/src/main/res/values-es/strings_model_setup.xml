@@ -27,4 +27,7 @@
     <string name="setup_lazytables">Cargar tablas bajo demanda</string>
     <string name="setup_ttlseconds">Mantener cargado (segundos)</string>
     <string name="setup_thinking">Razonamiento</string>
+    <string name="setup_incompatible_edits">Algunos cambios no se aplican a este motor.</string>
+    <string name="setup_discard_incompatible">Descartar cambios incompatibles</string>
+    <string name="setup_resolve_draft">Elige Ninguno o un modelo de borrador compatible.</string>
 </resources>
