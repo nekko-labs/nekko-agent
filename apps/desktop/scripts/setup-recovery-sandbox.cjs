@@ -5,6 +5,8 @@ const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+// JSON.stringify leaves <, >, / and U+2028/2029 raw; escape them before splicing into evaluated code.
+const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const out = outputDir();
 useProfile(app, out);
 const before = (process.env.NEKKO_TEST_LABEL || '').includes('before');
@@ -17,7 +19,7 @@ app.whenReady().then(async () => {
   const run = (s) => win.webContents.executeJavaScript(s, true);
   const cdp = (m, p) => win.webContents.debugger.sendCommand(m, p);
   const shot = async (name) => { await run("document.querySelectorAll('[aria-label=Dismiss]').forEach((b) => b.click()); true"); win.webContents.invalidate(); await sleep(700); win.webContents.invalidate(); await sleep(200); const f = path.join(out, `${name}.png`); fs.writeFileSync(f, (await win.capturePage(undefined, { stayHidden: true })).toPNG()); report.captures.push(f); };
-  const press = (text) => run(`(() => { const b = [...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)}); b?.click(); return !!b; })()`);
+  const press = (text) => run(`(() => { const b = [...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim() === ${js(text)}); b?.click(); return !!b; })()`);
   const page = () => run("document.querySelector('[role=dialog] section')?.getAttribute('aria-label')");
   const check = (name, ok) => { report.checks[name] = ok; if (!ok && !before) report.errors.push(name); };
   try {
