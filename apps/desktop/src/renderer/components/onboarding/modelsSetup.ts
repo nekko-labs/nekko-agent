@@ -281,6 +281,8 @@ export interface ModelsSetupState {
   /** Cloud providers ticked (`CloudOption.id`). */
   cloud: string[];
   startOn: StartOn;
+  /** The cloud account on screen when `startOn` was chosen: a yes to one is not a yes to another. */
+  startOnCloud?: string;
   /** The picks were seeded from the machine's recommendations once; the person's changes win after that. */
   seeded: boolean;
   /** Setup has been started, so a remount does not start it again. */
@@ -297,7 +299,7 @@ export interface ModelsSetupState {
   togglePick: (pick: LocalPick) => void;
   toggleCloud: (id: string) => void;
   seed: (picks: LocalPick[]) => void;
-  setStartOn: (v: StartOn) => void;
+  setStartOn: (v: StartOn, cloud?: string) => void;
   markStarted: () => void;
   fail: (key: string, message: string) => void;
   reset: () => void;
@@ -313,10 +315,10 @@ export const useModelsSetup = create<ModelsSetupState>((set) => ({
   toggleCloud: (id) => set((s) => ({ cloud: s.cloud.includes(id) ? s.cloud.filter((x) => x !== id) : [...s.cloud, id] })),
   setKnown: (found, servers) => set({ known: { found, servers } }),
   seed: (picks) => set((s) => (s.seeded ? s : { seeded: true, picks })),
-  setStartOn: (startOn) => set({ startOn }),
+  setStartOn: (startOn, startOnCloud) => set({ startOn, startOnCloud }),
   markStarted: () => set({ started: true }),
   fail: (key, message) => set((s) => ({ failures: { ...s.failures, [key]: message } })),
-  reset: () => set({ ...initial }),
+  reset: () => set({ ...initial, startOnCloud: undefined }),
 }));
 
 /** What the person chose, against what exists. */

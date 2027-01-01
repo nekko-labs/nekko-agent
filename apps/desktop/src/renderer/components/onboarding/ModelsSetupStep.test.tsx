@@ -2,8 +2,8 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
-import type { DownloadJob } from '@nekko-agent/shared';
-import { ModelsSetupStep } from './ModelsSetupStep.js';
+import { STARTER_MODES, type DownloadJob } from '@nekko-agent/shared';
+import { ModelsSetupStep, localOnlyDefault } from './ModelsSetupStep.js';
 import { downloadedAs, useModelsSetup, type LocalPick } from './modelsSetup.js';
 
 vi.mock('../../store.js', () => {
@@ -38,6 +38,49 @@ it.each([['left alone', false], ['ticked', true]])('asks before a failed local m
     expect(updateSettings.mock.calls).toEqual(tick
       ? [[{ defaultProviderId: 'c1', defaultSavedModeId: 'cloud' }]]
       : [[{ defaultSavedModeId: 'local' }]]);
+  } finally {
+    act(() => root.unmount());
+    useModelsSetup.getState().reset();
+    downloadedAs.delete(pick.key);
+    useStore.getState().providers.pop();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('starts new chats on this computer even when Local only was changed or deleted', () => {
+  expect(localOnlyDefault(null)).toEqual({ defaultSavedModeId: 'local' });
+  const edited = STARTER_MODES.map((m) => (m.id === 'local' ? { ...m, options: { ...m.options, offline: false } } : m));
+  for (const savedModes of [[], edited]) {
+    const next = localOnlyDefault({ savedModes } as never);
+    expect(next.savedModes?.slice(0, -1), 'the person’s own modes stay').toEqual(savedModes);
+    expect(next.savedModes?.at(-1)).toMatchObject({ id: next.defaultSavedModeId, options: { offline: true } });
+    expect(localOnlyDefault({ savedModes: next.savedModes } as never), 'added once').toEqual({ defaultSavedModeId: next.defaultSavedModeId });
+  }
+});
+
+it('stays on Ready when Local only could not be saved, and asks again for another cloud account', async () => {
+  const { useStore } = await import('../../store.js');
+  const pick = { key: 'test/gguf:Q4', repo: 'test/gguf', quant: 'Q4', files: ['test.gguf'], name: 'Test model', job: 'Everyday help' } as LocalPick;
+  const updateSettings = vi.fn(async () => { throw new Error('The disk is full.'); });
+  useStore.getState().providers.push({ id: 'c1', kind: 'claude-code' } as never);
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('nekko', {
+    engineModels: async () => [], engineFolders: async () => null, machineRecommendations: async () => null, probeProviders: async () => [],
+    engineStatus: async () => ({ install: { binPath: '/engine', recommended: { id: 'new' } } }),
+    engineDownloads: async () => [], onDownloadsUpdated: () => () => {}, engineCatalogModel: async () => null,
+    engineDownloadModel: async () => ({ ok: false, message: 'Not enough disk space.' }),
+    updateSettings,
+  });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const commitRef: React.MutableRefObject<(() => Promise<void | boolean>) | null> = { current: null };
+  try {
+    useModelsSetup.setState({ picks: [pick], known: { found: [], servers: [] }, startOn: 'cloud', startOnCloud: 'chatgpt' });
+    await act(async () => root.render(<ModelsSetupStep commitRef={commitRef} />));
+    await act(async () => { await commitRef.current?.(); });
+    await act(async () => { await expect(commitRef.current?.()).rejects.toThrow('The disk is full.'); });
+    expect(updateSettings).toHaveBeenCalledWith({ defaultSavedModeId: 'local' });
+    expect(host.querySelector('[data-models-step="ready"]')).not.toBeNull();
   } finally {
     act(() => root.unmount());
     useModelsSetup.getState().reset();

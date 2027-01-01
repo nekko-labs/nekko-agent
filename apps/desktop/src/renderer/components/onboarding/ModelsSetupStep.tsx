@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ProviderConfig } from '@nekko-agent/shared';
+import { STARTER_MODES, savedModes, type ProviderConfig, type AppSettings } from '@nekko-agent/shared';
 import { resolveCatalogLabel } from '../engine/catalogLabel.js';
 import { useStore } from '../../store.js';
 import { CheckIcon, WarningIcon } from '../../icons.js';
@@ -235,6 +235,15 @@ export function onlyCloudLeft(picked: Chosen, failed: Record<string, string>, st
   return startOn !== 'cloud' && mixOf(readyChosen(picked)) === 'both' && mixOf(readyChosen(withoutFailed(picked, failed))) === 'cloud';
 }
 
+/** The settings that start new chats on this computer only, also when the person changed or deleted the Local only mode. */
+export function localOnlyDefault(settings: AppSettings | null | undefined): Pick<AppSettings, 'defaultSavedModeId'> & Partial<Pick<AppSettings, 'savedModes'>> {
+  const modes = savedModes(settings);
+  const own = modes.find((m) => (m.id === 'local' || m.id === 'this-computer') && m.options.offline === true && m.options.models !== 'cloud');
+  if (own) return { defaultSavedModeId: own.id };
+  const mode = { ...STARTER_MODES.find((m) => m.id === 'local')!, id: 'this-computer' };
+  return { savedModes: [...modes.filter((m) => m.id !== mode.id), mode], defaultSavedModeId: mode.id };
+}
+
 /** Each pick that could not be set up, named as the Ready list names it, with why. */
 export function failedNames(c: Chosen, failed: Record<string, string>): Array<{ name: string; reason: string }> {
   return [
@@ -283,8 +292,8 @@ export async function applyStartOn(picked: Chosen, startOn: StartOn, providers: 
   try {
     // New chats start in a mode that uses this choice: Fusion (the starter default) picks for itself
     // and, with no router yet, asked for a model instead of using the one just set up.
-    const defaultSavedModeId = which === 'cloud' ? 'cloud' : 'local';
-    const next = await window.nekko.updateSettings({ defaultProviderId: providerId, defaultSavedModeId, ...(modelId ? { defaultModelId: modelId } : {}) });
+    const mode = which === 'cloud' ? { defaultSavedModeId: 'cloud' } : localOnlyDefault(useStore.getState().settings);
+    const next = await window.nekko.updateSettings({ defaultProviderId: providerId, ...mode, ...(modelId ? { defaultModelId: modelId } : {}) });
     useStore.setState({ settings: next });
     // The first chat opens on it too, not on whatever the picker held.
     const store = useStore.getState();
@@ -398,14 +407,16 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
     if ((s.started && rows.length === 0) || finished) { const t = setTimeout(() => setPhase('ready'), 900); return () => clearTimeout(t); }
   }, [phase, c, finished, rows.length, s.started]);
 
-  const startOn = s.startOn;
+  const cloudNow = c?.connected[0];
+  const startOn = s.startOn === 'cloud' && s.startOnCloud !== cloudNow ? 'local' : s.startOn;
   const pendingRef = useRef<Record<string, number>>({});
   useEffect(() => {
     commitRef.current = async () => {
       if (phase === 'setting-up') { setPhase('ready'); return false; }
       // Never move someone to the cloud because their own model failed: that takes their say.
       if (c && onlyCloudLeft(c, failed, startOn)) {
-        await window.nekko.updateSettings({ defaultSavedModeId: 'local' }).then((settings) => useStore.setState({ settings })).catch(() => undefined);
+        // Not saved, chats would still go to the cloud: the error stays on Ready, where Next tries again.
+        useStore.setState({ settings: await window.nekko.updateSettings(localOnlyDefault(useStore.getState().settings)) });
       } else if (usable) await applyStartOn(usable, startOn, useStore.getState().providers, usable.found.length > 0 || usable.picks.some((p) => pendingRef.current[p.name] === undefined));
       return true;
     };
@@ -423,6 +434,6 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
   const renderCloud = useCallback((o: CloudOption) => <AddProvider fixedKind={o.id} bare onDone={() => void refreshProviders()} />, [refreshProviders]);
 
   if (!c) return <p className="text-sm text-ink-faint" role="status">One moment…</p>;
-  if (phase === 'ready') return <ModelsReady c={c} pending={pending} failed={failed} startOn={startOn} onStartOn={s.setStartOn} />;
+  if (phase === 'ready') return <ModelsReady c={c} pending={pending} failed={failed} startOn={startOn} onStartOn={(v) => s.setStartOn(v, cloudNow)} />;
   return <ModelsSettingUp line={setupLine(c)} rows={rows} onKeepGoing={() => setPhase('ready')} renderCloud={renderCloud} />;
 }
