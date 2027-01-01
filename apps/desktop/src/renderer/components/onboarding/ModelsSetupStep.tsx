@@ -319,7 +319,7 @@ let engineRequested = false;
  * rows wait for the person. Safe to run again: what was already asked for is
  * skipped, so going Back and picking more starts only the new picks.
  */
-async function startSetup(c: Chosen, engineReady: boolean, installId: string | undefined, models: Parameters<typeof inLibrary>[1], providers: ProviderConfig[], fail: (k: string, m: string) => void, connected: (id: string) => void) {
+async function startSetup(c: Chosen, engineReady: boolean, installId: string | undefined, models: Parameters<typeof inLibrary>[1], providers: ProviderConfig[], fail: (k: string, m: string) => void, connected: (id: string) => void, current: () => boolean) {
   // A new attempt starts clean: an old refusal would outlive the download that then worked.
   const attempt = (k: string) => useModelsSetup.setState((s) => { const { [k]: _old, ...failures } = s.failures; return { failures }; });
   for (const v of c.servers) {
@@ -337,6 +337,7 @@ async function startSetup(c: Chosen, engineReady: boolean, installId: string | u
       connected(v.id);
     } catch (e) { fail(`server:${v.id}`, (e as Error).message); }
   }
+  if (!current()) return;
   const needsEngine = c.found.length > 0 || c.picks.length > 0;
   if (needsEngine && !engineReady && !engineRequested) {
     engineRequested = true;
@@ -349,6 +350,7 @@ async function startSetup(c: Chosen, engineReady: boolean, installId: string | u
     } catch (e) { engineRequested = false; fail('engine', (e as Error).message); }
   }
   // Picks unticked since setup started (Back, then a change of mind): stop their downloads.
+  if (!current()) return;
   const keep = new Set(c.picks.map((p) => p.key));
   const dropped = [...downloadedAs].filter(([key]) => !keep.has(key));
   if (dropped.length) {
@@ -356,7 +358,10 @@ async function startSetup(c: Chosen, engineReady: boolean, installId: string | u
     for (const [key, label] of dropped) {
       const repo = key.slice(0, key.lastIndexOf(':'));
       const g = downloadFor({ repo, quant: label }, jobs);
-      for (const j of g?.jobs ?? []) if (j.state !== 'done') await window.nekko.engineCancelDownload(j.id).catch(() => undefined);
+      for (const j of g?.jobs ?? []) {
+        if (!current()) return;
+        if (j.state !== 'done') await window.nekko.engineCancelDownload(j.id).catch(() => undefined);
+      }
       downloadedAs.delete(key);
     }
   }
@@ -366,6 +371,7 @@ async function startSetup(c: Chosen, engineReady: boolean, installId: string | u
     attempt(`dl:${p.key}`);
     try {
       const label = await resolveCatalogLabel(p.repo, p.quant, p.files);
+      if (!current()) return;
       downloadedAs.set(p.key, label);
       const res = await window.nekko.engineDownloadModel(p.repo, label);
       if (!res.ok) throw new Error(res.message);
@@ -393,6 +399,7 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
   const data = useModelsData();
   const jobs = useDownloads();
   const [phase, setPhase] = useState<'setting-up' | 'ready'>('setting-up');
+  const [saving, setSaving] = useState(false);
   const cloudIds = useRef<string[] | null>(null);
   if (!cloudIds.current && s.cloud.length) cloudIds.current = s.cloud;
   useReportBusy(useStillLoading(!c), onBusy);
@@ -407,7 +414,7 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
     s.markStarted();
     void startSetup(c, !!data.status?.install.binPath, data.status?.install.recommended?.id, data.models, providers,
       (key, reason) => { if (live || key.startsWith('dl:')) s.fail(key, reason); },
-      (id) => { if (live) setVerified((ids) => [...ids, id]); }).then(() => data.refresh());
+      (id) => { if (live) setVerified((ids) => [...ids, id]); }, () => live).then(() => data.refresh());
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [picked, data.status !== null, data.found === null && !!(c?.found.length || c?.picks.length)]);
@@ -464,15 +471,18 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
           return false;
         }
       }
-      if (startOn !== 'cloud' && !data.status?.install.binPath && usable && (usable.found.length || usable.picks.length) && !usable.servers.length) return false;
       const latest = useModelsSetup.getState();
       if (startOn === 'cloud' && (latest.startOn !== 'cloud' || latest.startOnCloud !== s.startOnCloud)) return false;
-      // Never move someone to the cloud because their own model failed: that takes their say.
-      if (c && onlyCloudLeft(c, failed, startOn)) {
-        // Not saved, chats would still go to the cloud: the error stays on Ready, where Next tries again.
-        useStore.setState({ settings: await window.nekko.updateSettings(localOnlyDefault(useStore.getState().settings)) });
-        forgetSetup();
-      } else if (usable) await applyStartOn(data.status?.install.binPath ? usable : { ...usable, found: [], picks: [] }, startOn, useStore.getState().providers, usable.found.length > 0 || usable.picks.some((p) => pendingRef.current[p.name] === undefined));
+      const available = usable && (data.status?.install.binPath ? usable : { ...usable, found: [], picks: [] });
+      setSaving(true);
+      try {
+        if (available && onlyCloudLeft(available, {}, startOn)) {
+          useStore.setState({ settings: await window.nekko.updateSettings(localOnlyDefault(useStore.getState().settings)) });
+          forgetSetup();
+        } else if (available) {
+          await applyStartOn(available, startOn, useStore.getState().providers, available.found.length > 0 || available.picks.some((p) => pendingRef.current[p.name] === undefined));
+        }
+      } finally { setSaving(false); }
       return true;
     };
     return () => { commitRef.current = null; };
@@ -489,6 +499,11 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
   const renderCloud = useCallback((o: CloudOption) => <AddProvider fixedKind={o.id} bare onDone={() => void refreshProviders()} />, [refreshProviders]);
 
   if (!c) return <p className="text-sm text-ink-faint" role="status">One moment…</p>;
-  if (phase === 'ready' && !probing) return <ModelsReady c={c} pending={pending} failed={failed} startOn={startOn} account={account} onStartOn={(v) => s.setStartOn(v, accountKey(account))} />;
+  if (phase === 'ready' && !probing) return (
+    <fieldset disabled={saving} aria-busy={saving} className="w-full disabled:opacity-60">
+      {saving && <progress className="w-full" />}
+      <ModelsReady c={c} pending={pending} failed={failed} startOn={startOn} account={account} onStartOn={(v) => s.setStartOn(v, accountKey(account))} />
+    </fieldset>
+  );
   return <ModelsSettingUp line={setupLine(c)} rows={rows} onKeepGoing={() => setPhase('ready')} renderCloud={renderCloud} />;
 }
