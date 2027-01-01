@@ -20,12 +20,18 @@ export interface FoundLogin { folder: ClaudeFolder; status: ClaudeCodeStatus }
 export interface FoundLogins {
   /** Folders signed in to a Claude plan that no saved account uses. */
   found: FoundLogin[];
-  /** The folder the next sign-in goes to: signed out, and nobody's. */
-  free: ClaudeFolder;
+  /** An unused, signed-out folder; undefined if none could be confirmed. */
+  free: ClaudeFolder | undefined;
 }
 
 /** How many of Nekko's numbered folders are looked at. */
-const MAX_FOLDERS = 12;
+const MAX_FOLDERS = 13;
+
+export function claudeFolderInUse(providers: ProviderConfig[], folder: ClaudeFolder): boolean {
+  return folder === null
+    ? providers.some((p) => p.kind === 'claude-code' && !p.claudeCode?.account)
+    : !!claudeProfileConflict(providers, folder);
+}
 
 /**
  * Asks Claude Code about each folder Nekko signs accounts in to, up to the
@@ -35,15 +41,16 @@ export async function findClaudeLogins(
   providers: ProviderConfig[],
   read: (folder: ClaudeFolder) => Promise<ClaudeCodeStatus>,
 ): Promise<FoundLogins> {
-  const usual = providers.some((p) => p.kind === 'claude-code' && !p.claudeCode?.account);
-  const numbered = Array.from({ length: MAX_FOLDERS }, (_, i) => `account-${i + 2}`).filter((n) => !claudeProfileConflict(providers, n));
+  const numbered = Array.from({ length: MAX_FOLDERS }, (_, i) => `account-${i + 2}`);
   const found: FoundLogin[] = [];
-  for (const folder of [...(usual ? [] : [null]), ...numbered]) {
+  for (const folder of [null, ...numbered]) {
+    if (claudeFolderInUse(providers, folder)) continue;
     const status = await read(folder).catch(() => null);
-    if (!status?.installed || !status.loggedIn) return { found, free: folder };
-    if (status.auth === 'subscription') found.push({ folder, status });
+    if (!status?.installed) continue;
+    if (!status.loggedIn && !status.message) return { found, free: folder };
+    if (status.loggedIn && status.auth === 'subscription') found.push({ folder, status });
   }
-  return { found, free: `account-${MAX_FOLDERS + 2}` };
+  return { found, free: undefined };
 }
 
 export type KnownIdentity = ClaudeCodeIdentity & { label: string };
@@ -95,10 +102,11 @@ function Who({ provider, status }: { provider?: ProviderConfig; status?: ClaudeC
   );
 }
 
-export function ClaudeAccounts({ connected, statuses, addable, email, onEmail, onUse, onSignedInAgain }: {
+export function ClaudeAccounts({ connected, statuses, addable, canSignIn = true, email, onEmail, onUse, onSignedInAgain }: {
   connected: ProviderConfig[];
   statuses: Record<string, ClaudeCodeStatus>;
   addable: FoundLogin[];
+  canSignIn?: boolean;
   email: string;
   onEmail: (email: string) => void;
   onUse: (folder: ClaudeFolder) => void;
@@ -139,13 +147,13 @@ export function ClaudeAccounts({ connected, statuses, addable, email, onEmail, o
         ))}
       </div>
     )}
-    <label className="claude-accounts">
+    {canSignIn && <label className="claude-accounts">
       <h4>{tx('Sign in to a different one')}</h4>
       <input className="quiet-field" type="email" autoComplete="off" spellCheck={false} value={email} placeholder={tx('Email of the account to add')}
         aria-invalid={bad || undefined} onChange={(e) => onEmail(e.target.value)} />
-    </label>
+    </label>}
     <p className="claude-wiz-faint" data-claude-accounts-hint>
-      {already
+      {!canSignIn ? tx('No unused Claude Code folder is confirmed signed out.') : already
         ? tx('This email is connected. To add its other plan or organization, pick that one when Anthropic asks.')
         : tx('Your browser may still be on an account you already added. If Anthropic’s page shows that one, switch accounts there.')}
     </p>

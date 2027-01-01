@@ -5075,5 +5075,6 @@
   "Summarize older messages, then continue in this chat. Summarizing makes separate model requests, may incur charges, and can affect later replies.": "古いメッセージを要約してから、このチャットを続けます。要約のためにモデルに別途リクエストを送信します。料金が発生したり、その後の返信に影響したりする場合があります。",
   "Compact & Continue": "圧縮して続ける",
   "Compacting before continuing…": "続ける前に圧縮しています…",
-  "Checking the chat before continuing…": "続ける前にチャットを確認しています…"
+  "Checking the chat before continuing…": "続ける前にチャットを確認しています…",
+  "No unused Claude Code folder is confirmed signed out.": "サインアウト済みと確認できた未使用の Claude Code フォルダーがありません。"
 }
