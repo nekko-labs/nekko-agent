@@ -11,9 +11,8 @@ area: automation
 
 **User intent (Philip, 2027-01-01).** On Automations: "we need to have some visual separate for automations, and groupings for items. cards can be used, but should avoid overuse and cards in cards in cards."
 
-**Status: `[implemented 2026-12-31 behind the switch, desktop and Local Web UI; unit tests and a hidden capture with made-up data; used with a real model, and with a copy of one Mac's own automations (#6179); not yet with linked computers]`.** **Android:** `[implemented 2026-12-31 behind the same switch; unit and emulator tests with a made-up computer]`. **iPhone and iPad:** `[implemented 2026-12-31 behind the same switch; unit tests, and iPhone and iPad simulator tests with a made-up computer]`.
+**Status: `[implemented 2026-12-31, for everyone since 2027-01-01, desktop and Local Web UI; unit tests and a hidden capture with made-up data; used with a real model, and with a copy of one Mac's own automations (#6179); not yet with linked computers]`.** **Android:** `[implemented 2026-12-31; unit and emulator tests with a made-up computer]`. **iPhone and iPad:** `[implemented 2026-12-31; unit tests, and iPhone and iPad simulator tests with a made-up computer]`.
 
-- The switch: Settings > Developer > Experimental > **New automations**. Off, Fleet and Automations are as they were.
 - Work: #5815 (opening one shows its flow), #5811 (the flow can be changed), #5812 (a chat beside it), part of #5799.
 - Design: [desktop](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/fleet-automations-canvas-design-v3.html), [phone](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/fleet-automations-phone-design.html).
 
@@ -25,12 +24,12 @@ area: automation
 - **Fleet** is the broad map: scheduled automations, ones that start on an event, CI runners, the built-in ones, and chats at work, one line each. It is Fleet's **Map** tab.
 - **Automations** is the same map without chats, with more said about each: its steps, named, from left to right on one line that ends at its apps, its last result, and what starts it next. With more than six steps the last place counts the rest. In this direction every person stands on one side. **Map | List** switches to the list, which keeps history, categories and built-in ones.
 - **Something that runs has dots travelling along its lines.** With reduced motion, or out of sight, nothing travels.
-- With many people, the ones where nothing needs a look are folded to a name, their computers and a count. Tapping one opens it.
+- With many people, the ones where nothing needs a look are folded to a name, their computers and a count. On desktop and the Local Web UI, tapping a fold opens that person’s matching automations, even when there are too many matches to unfold automatically. In the Top to bottom Automations map, the view starts at the top of those rows at a readable zoom; pan down to see the rest.
 
 ## Direction
 
 - Steps run **left to right**. **Left to right** beside the zoom turns them **Top to bottom**, on both pages, and the choice is kept on this computer (`nekko.flowDirection`).
-- Left to right, the open automation stands by itself: its computer, its line and every stop beside the next. Top to bottom, it opens in place among the others.
+- Left to right, the open automation stands by itself: its computer, its line and every stop beside the next. Top to bottom, it opens in place among the others. When no automation uses an app, the map leaves out the app column when placing the panels and fitting them to the canvas.
 - In one column (under 720 px) steps always stand under each other, and there is nothing to turn.
 
 ## Tapping is the scope
@@ -73,7 +72,7 @@ The map does not need Kitt to be finished, and Kitt does not need to know how th
 
 ## Allocation on the same map
 
-With the switch on, Fleet's **Allocation** tab is drawn the same way: **sizes of task** (Quick, Everyday, Heavy), the **computers** large enough for each, and the **model** each uses, once however many computers use it.
+Fleet's **Allocation** tab is drawn the same way: **sizes of task** (Quick, Everyday, Heavy), the **computers** large enough for each, and the **model** each uses, once however many computers use it.
 
 - A thicker line goes to who is next in line now, by the same rules that send the work (`leaders` in `fleetRouting.ts`). Each size says it in words too: next to a computer, waits for one to be free, or no computer takes it. Next in line needs the computer to be free with its chosen model loaded.
 - Beside the map: **Who goes first** (Balanced, Favor dedicated, Favor personal). Tapping a computer puts its **Model**, **Largest task** and **Takes work** there instead. Tapping a size or a model lights what belongs to it.
@@ -89,7 +88,7 @@ Under 720 px (a phone's browser, a narrow pane) it is one column: people and com
 
 ## In the phone apps
 
-- It takes the place of the phone's Automations screen while the connected computer has **New automations** on, and is not there otherwise. **Fleet | Automations** switches between computers as headings and kinds as headings.
+- It is the phone's Automations screen. Above the rows it says when automations are paused on the computer, and when the computer's Nekko Agent is too old to draft or change automations from a phone. With no automations and the welcome dismissed, **Show examples** brings the welcome back. **Fleet | Automations** switches between computers as headings and kinds as headings.
 - The apps are a rail at the right edge. Sliding along it lights each app's automations with a tick; letting go or tapping makes it a tag.
 - An automation opens in place. What the computer hides from phones reads **Kept on the computer**.
 - **Undo | Keep** (or **Not now | Turn on**) stand above the message box. Keep reads the automation again first and refuses when it changed since the draft. A press is sent once, never repeated or kept for later.

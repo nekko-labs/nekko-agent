@@ -154,9 +154,11 @@ The nightly run is the only one with every test. When it is red it opens the `io
 issue, or comments on the open one, naming each group and test that failed on both tries. Fix
 forward from there, and close the issue once a nightly run is green.
 
-An admin merge skips `gate`, so the Native iOS run that follows it on `main` is the check
-it skipped. When that run is red, it comments on the merged PR: fix forward from there
-in a new PR, before the next iOS PR inherits the failure.
+`main` is tested every four hours when something iPhone-related landed since its last run.
+A run that broke before its tests started does not count as one.
+An admin merge skips `gate`, so the next of those runs is the check it skipped. When one is
+red, it says so on the `ios-nightly` issue with a link to everything that landed since the
+run before: fix forward in a new PR, before the next iOS PR inherits the failure.
 
 ## Native iOS advisory switch
 

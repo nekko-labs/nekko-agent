@@ -245,11 +245,11 @@ final class AutomationMapTests: XCTestCase {
         shot(app, "24-many-open")
     }
 
-    func testWithTheSwitchOffTheScreenIsAsItWas() {
-        let app = launch(["-uiTestAutomationMapOff"])
-        XCTAssertTrue(has(app, "Workflows").waitForExistence(timeout: 15) || has(app, "Tasks").waitForExistence(timeout: 5))
-        XCTAssertFalse(app.descendants(matching: .any)["map.screen"].exists)
-        shot(app, "25-switch-off")
+    func testAnOlderComputerStillShowsTheMapAndSaysToUpdate() {
+        let app = launch(["-uiTestAutomationMapOlder"])
+        XCTAssertTrue(row(app, "Monthly report").waitForExistence(timeout: 15))
+        XCTAssertTrue(has(app, "Update Nekko Agent on").exists)
+        shot(app, "25-older-computer")
     }
 
     /// The whole way through once, as recorded for the pull request: the list, the rail, one opened, a stop, a draft, Keep.

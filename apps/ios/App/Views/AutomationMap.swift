@@ -12,6 +12,8 @@ struct AutomationMapView: View {
     let allocation: FleetAllocationModel?
     /// The mic is the app's own and needs its environment: the isolated fixture goes without.
     var mic = true
+    /// Shows the examples again, while the computer has no automations.
+    var onExamples: (() -> Void)? = nil
 
     @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
@@ -237,7 +239,20 @@ struct AutomationMapView: View {
 
     // MARK: The list
 
+    static func pausedNote(_ store: ComputersStore) -> String {
+        let computer = store.active?.name ?? String(localized: "your computer")
+        return String(localized: "Automations are paused on \(computer). Run now still works.")
+    }
+
     @ViewBuilder private var list: some View {
+        if store.pcSettings.automationsPaused {
+            Label(Self.pausedNote(store), systemImage: "pause.circle").font(.footnote).foregroundStyle(palette.warning).padding(.vertical, 8)
+                .accessibilityIdentifier("map.paused")
+        }
+        if model.computerIsOlder {
+            Label(String(localized: "Update Nekko Agent on \(model.activeName) to change automations from this phone."), systemImage: "arrow.down.circle")
+                .font(.footnote).foregroundStyle(palette.inkSoft).padding(.vertical, 8).accessibilityIdentifier("map.older")
+        }
         if let waiting, !waiting.runs.isEmpty { waitingList(waiting.runs) }
         if let p = model.proposal, p.isNew { newDraft(p) }
         if let e = model.error {
@@ -257,6 +272,7 @@ struct AutomationMapView: View {
         }
         if model.loaded, rows.isEmpty, model.error == nil {
             Text(tags.isEmpty ? String(localized: "No automations yet.") : String(localized: "Nothing matches.")).font(.subheadline).foregroundStyle(palette.inkSoft).padding(.vertical, 16)
+            if let onExamples { Button("Show examples", action: onExamples).foregroundStyle(palette.accent).frame(minHeight: 44) }
         }
     }
 
@@ -427,6 +443,9 @@ struct AutomationMapView: View {
             .id(s.key)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stepHeights[s.key] = $0 }
             if let b = model.bubble, b.at == s.key { bubbleView(b).padding(.bottom, 12) }
+        }
+        if item.isTask, !item.remote, let answer = model.results[item.id] {
+            Text(answer).font(.subheadline).foregroundStyle(palette.inkSoft).textSelection(.enabled).padding(.vertical, 6).accessibilityIdentifier("map.result")
         }
         if !item.remote, item.state != .off || item.isTask {
             Button { Task { await model.run(item) } } label: {

@@ -54,6 +54,8 @@ public struct MapBubble: Equatable, Sendable {
 @Observable
 public final class AutomationMapModel {
     public private(set) var items: [FlowItem] = []
+    /// What the connected computer's chat-made automations last answered, by id. Never kept on the phone.
+    public private(set) var results: [String: String] = [:]
     public private(set) var computers: [MapComputer] = []
     public private(set) var loaded = false
     public private(set) var error: String?
@@ -89,7 +91,8 @@ public final class AutomationMapModel {
 
     public init(store: ComputersStore) { self.store = store }
 
-    public var enabled: Bool { store.pcSettings.newAutomations }
+    /// The connected computer runs a version whose agent cannot draft or change automations for a phone yet.
+    public var computerIsOlder: Bool { store.pcSettings.known && !store.pcSettings.newAutomations }
     public var activeName: String { store.active?.name ?? "your computer" }
     public func name(of computer: String) -> String? { store.computers.first { $0.id == computer }?.name }
 
@@ -113,6 +116,7 @@ public final class AutomationMapModel {
         let active = store.activeId
         var out: [FlowItem] = [], list: [MapComputer] = []
         var failure: String?
+        var answers: [String: String] = [:]
         let order = store.computers.sorted { ($0.id == active ? 0 : 1) < ($1.id == active ? 0 : 1) }
         for c in order {
             var rows: [ListedAutomation]?
@@ -124,6 +128,7 @@ public final class AutomationMapModel {
                     async let t = r.call(Channels.tasksList)
                     let (workflows, tasks) = (try await w, try await t)
                     rows = ListedAutomation.list(workflows: workflows, tasks: tasks)
+                    for t in AutomationTask.list(tasks) { answers[t.id] = t.lastResult }
                     asOf = Date()
                 } catch { failure = store.readable(error).localizedDescription }
             } else if c.id != active, store.state(of: c.id) == .online, let lists = await store.automationLists(on: c.id) {
@@ -144,6 +149,7 @@ public final class AutomationMapModel {
         }
         guard read == reads else { return }
         items = out
+        results = answers
         computers = list
         error = out.isEmpty ? failure : nil
         loaded = true

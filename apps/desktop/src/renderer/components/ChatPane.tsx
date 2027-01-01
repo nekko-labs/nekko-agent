@@ -65,6 +65,7 @@ import { PHONE_UPLOAD, computerIdOf, parseSystemPermissionAsk, parseWebTaskAsk }
 import type { AutoProviderPick, BootedSimulator, ProviderPool, ToolResult } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { approvalAfterResult } from './ChatPane.approval.js';
+import { setSessionCtxEstimate } from '../ctxEstimates.js';
 import { addCreatedSession, useStore, viewEnabled } from '../store.js';
 import { createChatIn, foldersLike, newChatFolders } from '../newChatFolders.js';
 import { notifyModelsChanged, useModelCatalogVersion } from '../modelCatalog.js';
@@ -238,6 +239,10 @@ const NO_PRS: PrInfo[] = []; // stable empty ref so the store selector doesn't c
  * count current without that.
  */
 const DRAFT_MIRROR_MS = 150;
+
+function newClientMessageId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
 
 function queuedTitle(item: QueuedPrompt): string {
   const payload = queueItemPayload(item);
@@ -676,7 +681,7 @@ const LiveReplyStatus = memo(function LiveReplyStatus({
   refreshWake.current = (live) => { void window.nekko.nextAgentWatchAt(sessionId).then((wake) => {
     if (live()) { setNextWakeAt(wake); setNow(Date.now()); }
   }).catch(() => { if (live()) setNextWakeAt(null); }); };
-  useVisibleInterval((live) => refreshWake.current(live), WATCH_FALLBACK_POLL_MS, { immediate: true, deps: [sessionId] });
+  useVisibleInterval((live) => refreshWake.current(live), WATCH_FALLBACK_POLL_MS, { immediate: 'after-paint', deps: [sessionId] });
   useEffect(() => {
     let live = true;
     const changes = watchEventFilter();
@@ -1450,7 +1455,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       const run = getLiveRun(sessionId);
       if (reported) {
         // The gauge's own sum (useLiveContextTokens): Claude Code's figure plus the running turn.
-        useStore.getState().setSessionCtxEstimate(sessionId, reported.used + (run ? producedTokens(run).context : 0));
+        setSessionCtxEstimate(sessionId, reported.used + (run ? producedTokens(run).context : 0));
         return;
       }
       const base = bundle
@@ -1458,7 +1463,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         : estimateTranscriptTokens(latestSessionRef.current?.messages ?? []);
       const produced = run ? producedTokens(run).context : marksRef.current.ctxTail;
       const live = Math.max(0, produced - marksRef.current.ctxMark);
-      useStore.getState().setSessionCtxEstimate(sessionId, base + live);
+      setSessionCtxEstimate(sessionId, base + live);
     };
     publish();
     publishCtx.current = publish;
@@ -1467,7 +1472,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   useVisibleInterval(() => publishCtx.current?.(), publishesContext && streaming ? 4_000 : null);
   useEffect(() => {
     if (!publishesContext) return;
-    return () => useStore.getState().setSessionCtxEstimate(sessionId, null);
+    return () => setSessionCtxEstimate(sessionId, null);
   }, [publishesContext, sessionId]);
 
   /**
@@ -1990,8 +1995,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
   useLayoutEffect(() => {
     if (!editableComposer) return;
-    draftSync.current?.allowedOnHost(hostDraftAllowed);
-    draftSync.current?.refresh();
+    draftSync.current?.allowedOnHost(hostDraftAllowed, false);
+    // The words on this computer are already in the box: asking the host for its copy waits for their frame (#1998).
+    return afterPaint(() => draftSync.current?.refresh());
   }, [sessionId, editableComposer, hostDraftAllowed]);
 
   // A response can be lost or arrive after this pane is closed. On reopen,
@@ -2008,10 +2014,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const onFocusIn = (event: FocusEvent) => {
       if (!(event.relatedTarget instanceof Node && pane?.contains(event.relatedTarget))) refresh();
     };
-    refresh();
+    const cancel = afterPaint(refresh);
     pane?.addEventListener('focusin', onFocusIn);
     window.addEventListener('focus', refresh);
     return () => {
+      cancel();
       pane?.removeEventListener('focusin', onFocusIn);
       window.removeEventListener('focus', refresh);
     };
@@ -2419,8 +2426,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   useEffect(() => {
     if (!canControlRun || !paneShown) return;
     let live = true;
-    void checkEngineRun(() => live);
-    return () => { live = false; };
+    const cancel = afterPaint(() => { void checkEngineRun(() => live); });
+    return () => { live = false; cancel(); };
   }, [sessionId, canControlRun, paneShown, streaming, session?.activeRun?.afterMessageId, session?.queue?.length]);
   useVisibleInterval((live) => { void checkEngineRun(live); }, probeWhileWaiting ? 5_000 : null, { deps: [sessionId] });
   const stopReply = async () => {
@@ -2471,7 +2478,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       if (override === undefined) await queueDraft(report);
       else {
         const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(applyWorkflow(input), images, skills, videos));
-        if (updated) { report?.(); setSession(updated); refreshSessions(); }
+        if (updated) {
+          if (!updated.incognito) report?.();
+          setSession(updated);
+          refreshSessions();
+        }
       }
       return;
     }
@@ -2555,14 +2566,23 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       setSentPrompt(sent);
       setSession((prev) => prev ? { ...prev, messages: [...prev.messages, sent] } : prev);
       admitted?.();
-      // sendChat can last the entire turn. Count the engine's start, or a
-      // successful completion on hosts without that signal, never both.
+      // Neither a session-wide start event nor a resolved send proves this
+      // prompt was saved. Check its id at turn start or, failing that, at completion.
+      const clientMessageId = report ? newClientMessageId() : undefined;
+      let acknowledged = false;
+      const confirm = async () => {
+        if (!clientMessageId || acknowledged) return;
+        const fresh = await loadSession(sessionId).catch(() => null);
+        if (acknowledged || !fresh?.clientMessageIds?.includes(clientMessageId)) return;
+        acknowledged = true;
+        if (!fresh.incognito) report?.();
+      };
       const unsubscribe = report && window.nekko.onAgentEvent(event => {
-        if (event.sessionId === sessionId && event.type === 'session_meta' && event.turnStarted) report();
+        if (event.sessionId === sessionId && event.type === 'session_meta' && event.turnStarted) void confirm();
       });
       try {
-        await window.nekko.sendChat(opts);
-        report?.();
+        await window.nekko.sendChat(clientMessageId ? { ...opts, clientMessageId } : opts);
+        if (report) await confirm();
         if (session) rememberSetup(session);
       } finally {
         // The turn is over (or was refused): its prompt is saved or was never taken.
@@ -2597,7 +2617,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   /** Leave the first draft on its chat until the engine confirms it saved this message. */
   const sendFirstDraft = async (opts: SendOptions, kept: LiveDraft, skills: SkillDef[], finishStarting: () => void, report?: () => void): Promise<boolean> => {
     const origin = draftSync.current;
-    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    const id = newClientMessageId();
     const clientMessageId = origin?.prepareFirstSend(kept, id) ?? id;
     let accepted = false;
     let settled = false;
@@ -2606,7 +2626,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       const fresh = await loadSession(sessionId).catch(() => null);
       if (accepted || !fresh?.clientMessageIds?.includes(clientMessageId)) return;
       accepted = true;
-      report?.();
+      if (!fresh.incognito) report?.();
       rememberSetup(fresh);
       if (origin?.confirmFirstSend([clientMessageId])) {
         if (useStore.getState().activeSkillsBySession[sessionId] === skills) clearActiveSkills();
@@ -2662,7 +2682,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       draftSync.current?.update(next, sent);
       draftSync.current?.flush();
     };
-    return send(text, draftSource({ text }), admitted);
+    // Voice clears the input just before calling us. Use the rendered draft
+    // plus any dictation in this same event, not the now-empty voice ref.
+    return send(text, draftSource(editPrompt(composer, text)), admitted);
   };
 
   // Queue the draft to run after the current reply (and any earlier queued
@@ -2675,7 +2697,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if (!text && images.length === 0 && videos.length === 0 && !activeSkills.length) return;
     const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(applyWorkflow(text), images, skills, videos));
     if (!updated) return;
-    report?.();
+    if (!updated.incognito) report?.();
     clearSentDraft({ text: draft, images, videos, paths: freshPaths });
     clearActiveSkills();
     setSession(updated);
@@ -2775,11 +2797,15 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Carry on without appending a new prompt. The alternate paths use the saved
   // route only and re-read the host before any model work and after compaction.
   const resumeRun = async (choice?: RecoveryChoice) => {
-    if (recoveryAttempts.has(sessionId) || streamingRef.current) return;
+    if (recoveryAttempts.has(sessionId) || streamingRef.current || getLiveRun(sessionId)) return;
     const initial = latestRecovery.current;
     if (choice && (!initial || (choice === 'compact' && !initial.compact))) return;
     recoveryAttempts.add(sessionId);
     if (choice) setRecovering(choice);
+    const finishSetup = () => {
+      recoveryAttempts.delete(sessionId);
+      if (choice) setRecovering(null);
+    };
     let began = false;
     let resumedNotice = errorNotice;
     try {
@@ -2802,7 +2828,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         };
         await readIdle(before);
         if (choice === 'compact') {
-          const landed = await window.nekko.compactSession(sessionId);
+          const landed = await window.nekko.compactSession(sessionId, { preserveLastTurn: true });
           const ids = new Set(before.messages.map(m => m.id));
           const prompt = [...before.messages].reverse().find(m => m.role === 'user');
           const added = landed?.messages.filter(m => !ids.has(m.id));
@@ -2828,6 +2854,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       beginResumedRun(sessionId, anchor);
       beginTurn();
       began = true;
+      // The active turn now guards against another resume and accepts queued follow-ups.
+      finishSetup();
       await window.nekko.sendChat({
         sessionId, ...brain, text: '', resume: true,
         ...(choice === 'lightweight' ? { lightweightRecovery: true } : {}),
@@ -2839,8 +2867,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       }
       useStore.getState().pushToast('error', tx('Could not carry on: {error}', { error: String(error) }));
     } finally {
-      recoveryAttempts.delete(sessionId);
-      if (choice) setRecovering(null);
+      if (!began) finishSetup();
     }
   };
 
@@ -2917,8 +2944,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const pending = question;
     if (!pending) return;
     const report = session?.id === sessionId && !session.incognito ? promptReport('prompt_question', source) : undefined;
-    await window.nekko.answerQuestion(sessionId, pending.callId, answers);
-    report?.();
+    const accepted = await window.nekko.answerQuestion(sessionId, pending.callId, answers);
+    if (accepted === true && sessionNow.current?.id === sessionId && !sessionNow.current.incognito) report?.();
     setQuestion((current) => current?.callId === pending.callId ? null : current);
   };
   /** Hand the secret box's value to the engine, or skip it (`null`). The value

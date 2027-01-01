@@ -69,6 +69,7 @@
     <string name="map_uses">%1$s を使用</string>
     <string name="map_tag_remove">%1$s を外す</string>
     <string name="map_tag_step">%1$s で</string>
+    <string name="map_older">このスマートフォンから自動化を変更するには、%1$s の Nekko Agent をアップデートしてください。</string>
     <string name="map_none">まだ何もありません。</string>
     <string name="map_none_matching">該当なし。タグを外すと増えます。</string>
     <string name="map_flow_loading">ステップを読み込み中</string>

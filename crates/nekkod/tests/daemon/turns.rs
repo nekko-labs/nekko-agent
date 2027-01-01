@@ -1254,8 +1254,13 @@ async fn a_daemon_turn_asks_runs_tools_and_saves_every_step() {
     let (_, alive) = post(rig.d.port, "turn:alive", json!(["turn_q"]), Some(TOKEN)).await;
     assert_eq!(alive, json!(true));
     let answers = json!([{ "questionId": "q1", "labels": ["Login"] }]);
+    let reply = json!(["s_turn_q", "c_ask", answers, true]);
+    let (status, body) = post(rig.d.port, "chat:answer", reply.clone(), Some(TOKEN)).await;
+    assert_eq!((status, body), (200, json!(true)), "answered by the daemon");
+    let (status, body) = post(rig.d.port, "chat:answer", reply, Some(TOKEN)).await;
+    assert_eq!((status, body), (200, json!(false)), "another window already answered");
     let (status, body) = post(rig.d.port, "chat:answer", json!(["s_turn_q", "c_ask", answers]), Some(TOKEN)).await;
-    assert_eq!((status, body), (200, Value::Null), "answered by the daemon");
+    assert_eq!((status, body), (200, Value::Null), "legacy clients still receive null");
 
     let (events, end) = turn_record(&rig, "turn_q", "s_turn_q").await;
     assert_eq!(end["aborted"], false, "{end}");
@@ -1979,6 +1984,26 @@ async fn the_daemon_compacts_a_chat_and_owns_its_state() {
     .unwrap();
     let (_, refused) = post(rig.d.port, "chat:compact", json!(["s_secret"]), Some(TOKEN)).await;
     assert_eq!(refused["error"], "Incognito conversations cannot be compacted.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn recovery_compaction_refuses_to_archive_the_interrupted_turn() {
+    let id = "s_compact_recovery";
+    let mut session = compaction_chat(id);
+    // The newest turns exceed 35% of the synthetic model's 128k window.
+    session["messages"][5]["content"] = json!("partial work ".repeat(16_000));
+    session["turnFailure"] = json!({ "message": "Stopped", "afterMessageId": "a3" });
+    let rig = turn_rig("compact-recovery", session);
+    let model = scripted_model(vec![]).await;
+    write_settings(&rig, scripted_settings(&rig, &model)).await;
+    let before = saved_session(&rig, id);
+
+    let (status, refused) =
+        post(rig.d.port, "chat:compact", json!([id, { "preserveLastTurn": true }]), Some(TOKEN)).await;
+    assert_ne!(status, 200, "{refused}");
+    assert!(refused["error"].as_str().unwrap().contains("without summarizing the last request"));
+    assert!(model.requests.lock().unwrap().is_empty());
+    assert_eq!(saved_session(&rig, id), before);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -3019,6 +3044,7 @@ async fn two_new_chats_on_a_local_model_share_their_request_prefix() {
         "spawn_agent",
         "agent_watch",
         "set_chat_title",
+        "propose_automation",
     ];
     assert!(nb[own..].iter().all(|n| per_chat.contains(&n.as_str()) || n == "complete_session"), "{nb:?}\n{nc:?}");
     assert!(own > nb.iter().rposition(|n| n.starts_with("mcp__")).unwrap(), "the MCP tools are shared");
@@ -3599,8 +3625,6 @@ async fn a_photo_waits_for_the_file_its_local_model_needs_to_see() {
 async fn a_drafted_change_copies_no_stored_value_into_the_chat() {
     let chat = json!({ "id": "s_change", "title": "New chat", "workspaceId": "w1", "mode": "yolo", "messages": [], "createdAt": 1, "updatedAt": 1 });
     let rig = turn_rig("draft-change", chat);
-    let on = json!([{ "experimental": { "newAutomations": true } }]);
-    assert_eq!(post(rig.d.port, "settings:update", on, Some(TOKEN)).await.0, 200);
     let made_up = ["QmadeUpHook7", "madeUpTok3nValue99", "madeUpPassw0rd"];
     let steps = json!([
         { "id": "hook", "name": "Tell", "kind": "action", "run": "webhook.post", "params": { "url": format!("https://hooks.example.com/in/{}", made_up[0]) } },
@@ -3637,7 +3661,7 @@ async fn a_drafted_change_copies_no_stored_value_into_the_chat() {
 }
 
 /// #5816: a run stopped and the person asks Nekko to look. The chat can read
-/// and propose a change to that automation, with no switch on; it can run
+/// and propose a change to that automation; it can run
 /// nothing, and what the run said cannot talk it into more.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
@@ -3690,7 +3714,7 @@ async fn looking_into_a_stopped_automation_only_reads_and_proposes() {
 
 /// #5804: the agent drafts an automation. The chat keeps the draft for its
 /// card, the model reads only words, and nothing is saved, turned on or run.
-/// With the switch off, or in a turn nobody started, there is no such tool.
+/// In a turn nobody started there is no such tool.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_drafted_automation_is_shown_and_never_saved() {
     let session = |id: &str| json!({ "id": id, "title": "New chat", "workspaceId": "w1", "mode": "yolo", "messages": [], "createdAt": 1, "updatedAt": 1 });
@@ -3700,8 +3724,6 @@ async fn a_drafted_automation_is_shown_and_never_saved() {
         "steps": [{ "name": "Read", "do": "Say who is waiting." }],
     });
     let model = scripted_model(vec![
-        call_tool("c_off", "propose_automation", draft.clone()),
-        say_text("no tool"),
         call_tool("c_ask", "propose_automation", json!({ "start": "daily", "steps": "Say hi." })),
         call_tool("c_on", "propose_automation", draft.clone()),
         say_text("done"),
@@ -3728,20 +3750,13 @@ async fn a_drafted_automation_is_shown_and_never_saved() {
         messages.into_iter().filter(|m| m["role"] == "tool").map(|m| m["toolResult"].clone()).collect()
     };
 
-    turn("turn_off", json!({})).await;
-    assert!(!offered(), "offered with the switch off");
-    assert_eq!(results()[0]["isError"], true);
-
-    let on = json!([{ "experimental": { "newAutomations": true } }]);
-    let (status, body) = post(rig.d.port, "settings:update", on, Some(TOKEN)).await;
-    assert_eq!(status, 200, "{body}");
     turn("turn_on", json!({})).await;
     assert!(offered());
     let all = results();
-    assert!(all[1]["output"].as_str().unwrap().contains("at what time of day"), "{}", all[1]);
-    assert!(all[1].get("automation").is_none(), "an unfinished draft has no card");
-    let card = &all[2]["automation"];
-    assert_eq!(card["kind"], "new", "{}", all[2]);
+    assert!(all[0]["output"].as_str().unwrap().contains("at what time of day"), "{}", all[0]);
+    assert!(all[0].get("automation").is_none(), "an unfinished draft has no card");
+    let card = &all[1]["automation"];
+    assert_eq!(card["kind"], "new", "{}", all[1]);
     assert_eq!(card["draft"]["triggers"][0]["cron"], "0 8 * * 1-5");
     assert_eq!(card["draft"]["chat"], json!({}), "its runs never land in, or limit, this chat");
     assert!(card["draft"].get("enabled").is_none());
@@ -3750,7 +3765,7 @@ async fn a_drafted_automation_is_shown_and_never_saved() {
 
     turn("turn_alone", json!({ "unattended": true })).await;
     assert!(!offered(), "offered with nobody there");
-    assert!(results()[3].get("automation").is_none());
+    assert!(results()[2].get("automation").is_none());
 
     let (_, list) = post(rig.d.port, "workflows:list", json!([]), Some(TOKEN)).await;
     assert_eq!(list, json!({ "workflows": [], "runs": [] }));

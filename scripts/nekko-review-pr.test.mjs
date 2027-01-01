@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { FIX_ROUNDS, decide, holds, parseReview, pool, readPendingFindings, reviewPrompt } from './nekko-review-pr.mjs';
+import { followUpBranch } from './nekko-review-publish.mjs';
 
 const HEAD = 'a'.repeat(40);
 const OLD = 'b'.repeat(40);
@@ -30,6 +31,13 @@ test('blocking findings are fixed by the computer that has them', () => {
   assert.equal(decide({ ...at, findings: true }).action, 'fix');
   assert.ok(decide(at).skip);
   assert.ok(decide({ ...at, findings: true, pr: pr({ labels: [{ name: 'needs-human' }] }) }).skip);
+});
+
+test('a follow-up of a follow-up is the last one', () => {
+  const merged = (headRefName) => decide({ pr: pr({ state: 'MERGED', headRefName }), reviews: [fail(HEAD, 'p')], patch: 'p', findings: true });
+  assert.equal(merged('feat/x').action, 'fix');
+  assert.equal(merged(followUpBranch(7, 'feat/x')).action, 'fix');
+  assert.ok(merged(followUpBranch(8, followUpBranch(7, 'feat/x'))).skip);
 });
 
 test('pending reviews saved before the upgrade keep their findings and start with zero tries', (t) => {

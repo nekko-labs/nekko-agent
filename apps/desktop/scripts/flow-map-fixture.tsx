@@ -84,7 +84,7 @@ const shared = [
   { deviceId: device(2), name: 'Render box', os: 'linux', online: true, you: false, ownerEmail: 'ines@example.com', runners: [runner('Render tests', 'waiting')] },
   { deviceId: device(3), name: 'Front desk', os: 'windows', online: false, you: false, ownerEmail: 'theo@example.com', runners: [] },
 ];
-const settings = { providers: [], defaultProviderId: 'cloud', defaultModelId: 'big', workspaceFolders: [], workspaces: [], monitors: {}, theme: 'dark', experimental: { newAutomations: true, fleet: true } };
+const settings = { providers: [], defaultProviderId: 'cloud', defaultModelId: 'big', workspaceFolders: [], workspaces: [], monitors: {}, theme: 'dark', experimental: { fleet: true } };
 const providers = [{ id: 'cloud', kind: 'anthropic', baseUrl: '', enabled: true, label: 'Example model', auth: 'none' }];
 
 const listeners: Record<string, Set<(v: any) => void>> = {};
@@ -125,13 +125,13 @@ Object.assign(window, { nekko: new Proxy(bridge, { get: (t, k: string) => (k in 
 
 function Fixture() {
   const [scene, setScene] = useState<{ page: 'fleet' | 'workflows'; n: number }>({ page: 'fleet', n: 0 });
-  const show = (page: 'fleet' | 'workflows', opts: { off?: boolean; big?: boolean; few?: boolean } = {}) => {
+  const show = (page: 'fleet' | 'workflows', opts: { big?: boolean; few?: boolean } = {}) => {
     big = !!opts.big;
     small = !!opts.few;
     calls.length = 0;
     useFlowScope.getState().fit();
     snapshot = small ? { workflows: few, runs: [] } : { workflows: [prs, report, mail, bugs, checks], runs };
-    useStore.setState({ view: page, providers: providers as any, activeProviderId: 'cloud', activeModelId: 'big', computers: computers as any, hasFleet: true, sessions: [] as any, settings: { ...settings, experimental: { ...settings.experimental, newAutomations: !opts.off } } as any, workflowFocus: null, ciRunnersFocus: false });
+    useStore.setState({ view: page, providers: providers as any, activeProviderId: 'cloud', activeModelId: 'big', computers: computers as any, hasFleet: true, sessions: [] as any, settings: settings as any, workflowFocus: null, ciRunnersFocus: false });
     setScene((s) => ({ page, n: s.n + 1 }));
   };
   Object.assign(window, { flow: { show, calls, store: useStore } });

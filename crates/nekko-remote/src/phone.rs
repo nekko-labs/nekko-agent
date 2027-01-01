@@ -1056,6 +1056,11 @@ pub fn redact(channel: &str, result: Value) -> Value {
                 }
             }
             if result.is_object() {
+                // Once a switch: phones read it as "this computer's agent can draft and change automations" (#5829).
+                if !view["experimental"].is_object() {
+                    view["experimental"] = json!({});
+                }
+                view["experimental"]["newAutomations"] = json!(true);
                 crate::phone_modes::add_to_settings(&mut view, &result);
                 crate::phone_tone::add_to_settings(&mut view, &result);
                 if let (Some(o), Some((list, defaults))) = (view.as_object_mut(), crate::phone_media::view(&result)) {

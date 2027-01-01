@@ -9,6 +9,11 @@ import { BATCH_BRANCH, BATCH_CONTEXT } from './ios-batch.mjs';
 // list near 50 minutes. Minutes are for light and dark, the slowest of the December 2026 runs. A class in no
 // list, so every new one, runs in `fixtures` with the unit tests. When a leg passes 75 minutes, move a class.
 export const FIXTURE_LEGS = {
+  'fixtures-flows': [ // 37, of which AutomationMapTests 11
+    'AutomationMapTests', 'AutomationOfficeTests', 'AutomationQuestionTests', 'ChatFoldersEvidenceTests', 'CustomizeUITests',
+    'StreamingStabilityTests', 'ComposerControlsTests', 'SidePanelTests', 'NewChatManyChatsTests', 'ReusableNewChatEvidenceTests',
+    'StarAskUITests',
+  ],
   'fixtures-heavy': [ // 50
     'MarkdownTests', 'FirstRunTests', 'AuditTrailTests', 'ThemeLanguageTests', 'PermissionChecklistUITests', 'TurnDetailsTests',
     'IconThemeEvidenceTests', 'ComputerSettingsEvidenceUITests', 'PhoneDirectCloudTests', 'NewChatChoicesTests',
@@ -50,7 +55,7 @@ const CAPTURE_ONLY = [
   'VoiceMicEvidenceTests/testVoiceMicEvidence',
 ];
 
-// What a PR, a batch and a merge to main run: the unit tests, one screen test per main flow, and (the pairing
+// What a PR, a batch and a daytime run on main run: the unit tests, one screen test per main flow, and (the pairing
 // leg) a real pairing with a computer. Aim for under 30 minutes on two Macs. A test belongs here only when its
 // flow breaking would stop people using the app, and only while it passes first time, every time. Other
 // functional tests are nightly. To add one, take one out or show it still fits. The numbers are seconds.
@@ -119,10 +124,39 @@ function jobLog(repository, id, request) {
 }
 
 export const NIGHTLY_LABEL = 'ios-nightly';
-const NIGHTLY_TITLE = 'The nightly iPhone tests are failing on main';
+const NIGHTLY_TITLE = 'The iPhone tests are failing on main';
 
-/** A red nightly opens one issue, or comments on the one already open, naming the tests that failed. */
-export function reportNightly({ result, repository, sha, url, runId }, request = gh) {
+/** What counts as an iOS change on main: the same paths as the workflow's pull_request trigger. */
+export const IOS_PATHS = [
+  'apps/ios/', 'vendor/mermaid/', 'apps/relay-server/src/', 'crates/nekko-remote/', 'crates/nekkod/src/remote.rs',
+  'packages/shared/src/phone-access.ts', 'packages/shared/src/pairing-link.ts', '.github/workflows/ios-native.yml',
+];
+
+/**
+ * Whether a scheduled run has anything to test: `base` is the commit the last finished scheduled
+ * run tested. The nightly run always does, and so does a re-run: someone wants that one tested again.
+ */
+export function dueOnMain({ repository, sha, nightly, attempt = 1 }, request = gh) {
+  const runs = JSON.parse(request(['api', `repos/${repository}/actions/workflows/ios-native.yml/runs?branch=main&event=schedule&status=completed&per_page=50`])).workflow_runs;
+  // A run that broke before its tests started tested nothing. A nightly compares with the last nightly: a daytime run never ran most of its tests.
+  const tested = run => {
+    if (!['success', 'failure'].includes(run.conclusion)) return false;
+    if (!nightly && run.conclusion === 'success') return true;
+    const { jobs } = JSON.parse(request(['api', `repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`]));
+    const legs = jobs.filter(j => j.name.startsWith('protocol-and-build ('));
+    const ran = leg => leg.steps.some(s => s.name.startsWith('Simulator tests') && ['success', 'failure'].includes(s.conclusion));
+    return nightly ? legs.some(leg => leg.name.includes('(fixtures)')) && legs.some(ran) : legs.length > 0 && legs.every(ran);
+  };
+  const base = runs.find(tested)?.head_sha ?? '';
+  if (nightly || attempt > 1 || !base) return { skip: false, base };
+  const files = JSON.parse(request(['api', `repos/${repository}/compare/${base}...${sha}`])).files ?? [];
+  // GitHub lists at most 300 files, so a full list may be missing some.
+  const changed = files.length >= 300 || files.some(f => IOS_PATHS.some(p => f.filename.startsWith(p) || f.previous_filename?.startsWith(p)));
+  return { skip: !changed, base };
+}
+
+/** A red run on main opens one issue, or comments on the one already open, naming the tests that failed. */
+export function reportNightly({ result, repository, sha, url, runId, base }, request = gh) {
   if (result === 'success') return { reported: false };
   const { jobs } = JSON.parse(request(['api', `repos/${repository}/actions/runs/${runId}/jobs?per_page=100`]));
   const legs = jobs.filter(j => j.name.startsWith('protocol-and-build') && j.conclusion !== 'success').map(j => {
@@ -132,13 +166,14 @@ export function reportNightly({ result, repository, sha, url, runId }, request =
     const what = !log ? 'its log could not be read' : tests.length ? tests.map(t => `\`${t}\``).join(', ') : 'no test failed: see the log';
     return `- **${leg}** (${j.conclusion}): ${what}`;
   });
-  const body = [`The nightly iPhone run did not pass on ${sha}: ${url}`, '', ...(legs.length ? legs : ['No leg reported a result.'])].join('\n');
+  const body = [`The iPhone run on main did not pass on ${sha}: ${url}`,
+    ...(base ? [`What landed since the run before it: https://github.com/${repository}/compare/${base}...${sha}`] : []), '', ...(legs.length ? legs : ['No leg reported a result.'])].join('\n');
   const open = request(['issue', 'list', '-R', repository, '--label', NIGHTLY_LABEL, '--state', 'open', '--limit', '1', '--json', 'number', '-q', '.[0].number // empty']);
   if (open) {
     request(['issue', 'comment', open, '-R', repository, '--body', body]);
     return { reported: true, issue: open };
   }
-  request(['label', 'create', NIGHTLY_LABEL, '-R', repository, '--force', '--description', 'The nightly iPhone test run failed']);
+  request(['label', 'create', NIGHTLY_LABEL, '-R', repository, '--force', '--description', 'An iPhone test run on main failed']);
   request(['issue', 'create', '-R', repository, '--label', NIGHTLY_LABEL, '--title', NIGHTLY_TITLE,
     '--body', `${body}\n\nPRs run only the must-pass tests, so this is where the rest show up. Close this issue once a nightly run is green.`]);
   return { reported: true, issue: null };
@@ -183,10 +218,14 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const outcome = reportBatch({ result, batch, repository, sha, url });
     console.log(JSON.stringify(outcome));
     if (outcome.state !== 'success' && !outcome.superseded) process.exitCode = 1;
+  } else if (command === 'due' && !args.length) {
+    const { GITHUB_REPOSITORY: repository, GITHUB_SHA: sha, GITHUB_RUN_ATTEMPT: attempt, NIGHTLY } = process.env;
+    const { skip, base } = dueOnMain({ repository, sha, nightly: NIGHTLY === 'true', attempt: Number(attempt) });
+    console.log(`skip=${skip}\nbase=${base}`);
   } else if (command === 'nightly' && !args.length) {
-    const { RESULT: result, GITHUB_REPOSITORY: repository, GITHUB_SHA: sha, URL: url, GITHUB_RUN_ID: runId } = process.env;
-    console.log(JSON.stringify(reportNightly({ result, repository, sha, url, runId })));
+    const { BASE: base, RESULT: result, GITHUB_REPOSITORY: repository, GITHUB_SHA: sha, URL: url, GITHUB_RUN_ID: runId } = process.env;
+    console.log(JSON.stringify(reportNightly({ result, repository, sha, url, runId, base })));
   } else {
-    throw new Error(`Usage: ios-suite-shards.mjs shard <${SUITE_SHARDS.join('|')}> | select <fixture leg> | report | nightly`);
+    throw new Error(`Usage: ios-suite-shards.mjs shard <${SUITE_SHARDS.join('|')}> | select <fixture leg> | report | due | nightly`);
   }
 }

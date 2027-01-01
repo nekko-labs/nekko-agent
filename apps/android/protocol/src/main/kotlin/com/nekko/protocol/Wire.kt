@@ -751,7 +751,7 @@ data class PcSettings(
     val defaultWorkspaceIds: List<String> = emptyList(),
     /** The computer shows Fleet (`experimental.fleet`). Read only here. */
     val fleet: Boolean = false,
-    /** The computer has the new Automations (`experimental.newAutomations`): the map. Read only here. */
+    /** The computer's agent can draft and change automations. Every current version says so (`experimental.newAutomations`, from when it was a switch). */
     val newAutomations: Boolean = false,
     /** The computer downloads what a photo needs without asking (`installForFiles`). Read only here. */
     val installsForFiles: Boolean = false,

@@ -4,6 +4,7 @@ import { syncedComputer, syncedHomes } from '../syncedComputers.js';
 import React, { memo, useMemo, useRef, useState } from 'react';
 import type { BlockedReason, SessionLane, SessionSummary, TerminalInfo, WorkspaceFolder } from '@nekko-agent/shared';
 import { getSessionWorkspaceIds, guessContextWindow, isCodingRequest, reportedClaudeCodeContext, shortModelName } from '@nekko-agent/shared';
+import { useCtxEstimates } from '../ctxEstimates.js';
 import { isDraftChat, useStore, type Workspace } from '../store.js';
 import { useShown } from '../simpleMode.js';
 import { latestReviewReply, useReplyNeedsReview } from '../replyReview.js';
@@ -267,7 +268,7 @@ function WorkspaceCardImpl({
   const providers = useStore((s) => s.providers);
   const knownModels = useStore((s) => s.models);
   const mentionedPrs = useStore((s) => (session ? s.prsBySession[session.id] : undefined));
-  const liveCtxEstimate = useStore((s) => (session ? s.sessionCtxEstimate[session.id] : undefined));
+  const liveCtxEstimate = useCtxEstimates((s) => (session ? s[session.id] : undefined));
   const compacting = useCompactionStore((s) => (session ? s.bySession[session.id]?.state === 'running' : false));
   const computer = useComputerOf(session?.id);
   // Another computer's chat synced here through Nekko Cloud names that computer (#3143).

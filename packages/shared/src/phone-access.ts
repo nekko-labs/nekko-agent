@@ -801,8 +801,6 @@ export const PHONE_SETTINGS_VIEW = [
   'installForFiles',
   // Read-only: whether this computer shows Fleet, so the phone offers its setup.
   'experimental.fleet',
-  // Read-only: New automations is on, so the phone shows the card of one drafted in a chat (#5804).
-  'experimental.newAutomations',
   // Read-only: Solo hides the composer's "In a subagent" (set on the computer only).
   'orchestration.strategy',
   // Read-only: show the computer's effort before the phone has a saved choice.
@@ -1771,6 +1769,8 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
         if (modes.defaultSavedModeId !== undefined) view.defaultSavedModeId = modes.defaultSavedModeId;
         else delete view.defaultSavedModeId;
         view.agentTone = readTone(instructionsOf(result));
+        // Once a switch: phones read it as "this computer's agent can draft and change automations" (#5829).
+        view.experimental = { ...(isObj(view.experimental) ? view.experimental : {}), newAutomations: true };
       }
       return view;
     }

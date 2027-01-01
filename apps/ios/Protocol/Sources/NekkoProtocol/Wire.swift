@@ -891,7 +891,7 @@ public struct PcSettings: Equatable, Sendable {
     public var connectors: [String]? = nil
     /// The computer shows Fleet (`experimental.fleet`); read only here.
     public var fleet = false
-    /// The computer shows the new Automations map (`experimental.newAutomations`); read only here.
+    /// The computer's agent can draft and change automations. Every current version says so (`experimental.newAutomations`, from when it was a switch).
     public var newAutomations = false
     /// The name of the tone its agents reply in (`Default`, `Friendly`, ...); nil from a computer that
     /// can't take one from a phone yet. The instructions it lives in are never sent.

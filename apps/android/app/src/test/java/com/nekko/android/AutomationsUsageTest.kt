@@ -17,7 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** AN-29: automations with Run now only, with the iPhone's BeyondTests data. Usage is UsageByPlaceTest. */
+/** AN-29: automations, with the iPhone's BeyondTests data. Usage is UsageByPlaceTest. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AutomationsUsageTest {
     private fun computer() = FakeCaller { c ->
@@ -34,30 +34,14 @@ class AutomationsUsageTest {
         }
     }
 
-    @Test fun `automations list, and Run now only`() = runTest {
+    @Test fun `automations list, and only reads`() = runTest {
         val c = computer()
-        var online = true
-        val a = AutomationsController(c, { online }, backgroundScope)
+        val a = AutomationsController(c)
         a.load()
         assertNull(a.state.value.error)
         assertEquals(listOf("Nightly tests"), a.state.value.tasks.map { it.title })
         assertEquals("All 40 passed.", a.state.value.tasks[0].lastResult)
         assertEquals(listOf("Review PRs"), a.state.value.workflows.map { it.name })
-        a.runTask("t1")
-        a.runWorkflow("w1")
-        assertEquals(listOf("""["t1"]"""), c.calls.filter { it.channel == Channels.TASK_RUN_NOW }.map { JsonArray(it.args).toString() })
-        assertEquals(listOf("""["w1"]"""), c.calls.filter { it.channel == Channels.WORKFLOW_RUN }.map { JsonArray(it.args).toString() })
-        assertEquals(setOf("t1", "w1"), a.state.value.started)
-        // The list is read again so the run's result shows, keeping what was started.
-        val reads = c.calls.count { it.channel == Channels.TASKS_LIST }
-        advanceTimeBy(1_600)
-        runCurrent()
-        assertTrue(c.calls.count { it.channel == Channels.TASKS_LIST } > reads)
-        assertEquals(setOf("t1", "w1"), a.state.value.started)
-        // Offline: never sent later.
-        online = false
-        val e = runCatching { a.runTask("t1") }.exceptionOrNull()
-        assertEquals(AutomationsController.RUN_OFFLINE, e?.message)
-        assertEquals(1, c.calls.count { it.channel == Channels.TASK_RUN_NOW })
+        assertEquals(setOf(Channels.TASKS_LIST, Channels.WORKFLOWS_LIST), c.calls.map { it.channel }.toSet())
     }
 }

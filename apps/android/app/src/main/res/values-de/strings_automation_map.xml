@@ -69,6 +69,7 @@
     <string name="map_uses">Nutzt %1$s</string>
     <string name="map_tag_remove">%1$s entfernen</string>
     <string name="map_tag_step">bei %1$s</string>
+    <string name="map_older">Aktualisiere Nekko Agent auf %1$s, um Automatisierungen von diesem Smartphone aus zu ändern.</string>
     <string name="map_none">Noch nichts hier.</string>
     <string name="map_none_matching">Nichts passt. Entferne ein Etikett, um mehr zu sehen.</string>
     <string name="map_flow_loading">Schritte werden gelesen</string>

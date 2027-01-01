@@ -18,7 +18,7 @@ final class AutomationMapChatTests: XCTestCase {
                 c.replies = [
                     Channels.settingsGet: { _ in ["experimental": ["newAutomations": true], "defaultProviderId": "p", "defaultModelId": "m"] },
                     Channels.workflowsList: { _ in [["id": "report", "name": "Monthly report", "enabled": true, "shape": ["start:schedule", "prompt"]]] },
-                    Channels.tasksList: { _ in [] },
+                    Channels.tasksList: { _ in [["id": "day", "title": "Daily wrap", "kind": "recurring", "status": "active", "lastResult": "All 40 passed."]] },
                     Channels.providersList: { _ in self.providers },
                     Channels.modelsList: { _ in self.models },
                     Channels.sessionCreate: { _ in ["id": "chat1", "title": "", "messages": []] },
@@ -56,6 +56,14 @@ final class AutomationMapChatTests: XCTestCase {
     }
 
     private func sent(_ c: SigningConnection) -> [String] { c.callsTo(Channels.chatSend).compactMap { $0.first?.str("text") } }
+
+    func testAChatMadeAutomationShowsItsAnswerAndThePhoneNeverKeepsIt() async throws {
+        let (m, _) = try await makeMap()
+        XCTAssertEqual(m.results, ["day": "All 40 passed."])
+        XCTAssertFalse(m.computerIsOlder)
+        XCTAssertTrue(m.items.contains { $0.id == "day" })
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(ListedAutomation.list(workflows: [], tasks: [["id": "day", "title": "Daily wrap", "lastResult": "All 40 passed."]])), as: UTF8.self).contains("passed"))
+    }
 
     func testNothingTaggedSaysItComesFromTheMap() async throws {
         let (m, c) = try await makeMap()

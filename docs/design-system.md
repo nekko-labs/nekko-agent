@@ -90,7 +90,7 @@ Agents show their status with our glyphs, never a generic dot:
 
 Inside a chat, the live reply row under the transcript (the thought bubble or terminal before "Thinking", "Running 1 tool") is tinted `--accent`, the theme's primary colour, not `--success`: it is the chat's own activity, the same plum as the live activity group above it.
 
-A computer in Fleet is drawn as what it is (`ComputerArt`: laptop, desktop, server, or a VM in a dashed frame), with a word beside it in lists. A lit screen is working, a green light free, amber busy, faded asleep or not taking work. `fleetArt.ts` holds the parts for the page and for the map's canvas (`FleetMap`); under 34px it uses simpler ones.
+A computer in Fleet is drawn as what it is (`ComputerArt`: laptop, desktop, server, or a VM in a dashed frame), with a word beside it in lists. A lit screen is working, a green light free, amber busy, faded asleep or not taking work. `fleetArt.ts` holds the parts for the page; under 34px it uses simpler ones.
 
 Everything else (connected, expiring, offline) is a dot and a word: `StatusDot` and the word in `--ink-soft`, or in the state's `-text` colour when it needs attention.
 

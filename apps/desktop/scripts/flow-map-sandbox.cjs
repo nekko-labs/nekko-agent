@@ -14,7 +14,6 @@ useProfile(app, out);
 /** What the fixture can be asked to show. */
 const SHOW = {
   fleet: `void flow.show('fleet')`, workflows: `void flow.show('workflows')`, 'fleet big': `void flow.show('fleet', { big: true })`,
-  'fleet off': `void flow.show('fleet', { off: true })`, 'workflows off': `void flow.show('workflows', { off: true })`,
   'workflows few': `void flow.show('workflows', { few: true })`,
 };
 const report = { captures: [], checks: [], errors: [] };
@@ -49,7 +48,7 @@ app.whenReady().then(async () => {
     await win.loadFile(path.join(out, 'index.html'));
     for (let i = 0; i < 100 && !(await run('!!window.flow')); i++) await sleep(100);
     await run(theme === 'light' ? `document.documentElement.dataset.theme='light'` : `document.documentElement.dataset.theme='dark'`);
-    await run(SHOW[page + (opts.big ? ' big' : opts.off ? ' off' : opts.few ? ' few' : '')]);
+    await run(SHOW[page + (opts.big ? ' big' : opts.few ? ' few' : '')]);
     await sleep(700);
     // Fleet's introduction opens on the first visit.
     if (await run(`!!document.querySelector('.fleet-guide')`)) await press('[data-fleet-setup-open]', 500);
@@ -129,11 +128,6 @@ app.whenReady().then(async () => {
     await load(1280, 'dark', 'fleet', { big: true });
     await check('people with nothing to look at are folded', `document.querySelectorAll('[data-flow-fold]').length >= 8`);
     await shot('fleet-4-fifty-computers');
-    for (const page of ['fleet', 'workflows']) {
-      await load(1280, 'dark', page, { off: true });
-      await check(`with the switch off ${page} is as it was`, `!document.querySelector('[data-flow-page]')`);
-      await shot(`before-${page}`);
-    }
     }
     if (part === 'before') for (const width of [1280, 390]) {
       await load(width, 'dark', 'fleet');

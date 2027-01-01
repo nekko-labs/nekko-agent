@@ -82,6 +82,7 @@
 
     <string name="map_tag_remove">Remove %1$s</string>
     <string name="map_tag_step">at %1$s</string>
+    <string name="map_older">Update Nekko Agent on %1$s to change automations from this phone.</string>
     <string name="map_none">Nothing here yet.</string>
     <string name="map_none_matching">Nothing matches. Remove a tag to see more.</string>
 

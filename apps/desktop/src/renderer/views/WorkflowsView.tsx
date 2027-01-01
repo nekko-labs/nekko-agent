@@ -45,7 +45,7 @@ import { hasAppChrome } from '../chrome.js';
 import { CiRunnersView, watchRunnerPresence, type RunnerPresence } from './CiRunnersView.js';
 import { useShown } from '../simpleMode.js';
 import { readWorkflows, readRunners } from '../components/flow/flowReads.js';
-import { FlowPage, useFlowMap } from '../components/flow/FlowPage.js';
+import { FlowPage } from '../components/flow/FlowPage.js';
 import { useFlowScope } from '../components/flow/flowScope.js';
 import { QuietTabs } from '../components/primitives/Quiet.js';
 import { forwardWheelToContent } from '../railWheel.js';
@@ -129,11 +129,10 @@ export function WorkflowsView() {
   const [section, setSection] = useState<'tasks' | 'ci' | 'system'>(ciRunnersFocus ? 'ci' : systemFocus ? 'system' : 'tasks');
   const [runners, setRunners] = useState<RunnerPresence>('none');
   const workflowFocus = useStore((s) => s.workflowFocus);
-  // The flow map comes first where the new automations are on (#5815); the list keeps history, categories and the rest.
-  const flow = useFlowMap();
+  // The flow map comes first (#5815); the list keeps history, categories and the rest.
   const [listed, setListed] = useState(ciRunnersFocus || systemFocus);
-  const mapped = flow && !listed;
-  /** A run a notification asked to show; its row opens on that run. */
+  const mapped = !listed;
+  /** A run a notification asked to show: the list opens on that run, which may not be the last one. */
   const [focusRun, setFocusRun] = useState<{ workflowId: string; runId: string } | null>(null);
 
   useEffect(() => {
@@ -178,17 +177,19 @@ export function WorkflowsView() {
   useEffect(() => {
     if (!workflowFocus) return;
     if (workflowFocus.edit) setToEdit(workflowFocus.workflowId);
-    if (flow) {
-      setListed(false);
-      // The map takes its own page's place first, and that starts it afresh.
-      useFlowScope.getState().enter('automations');
-      useFlowScope.setState({ open: `here/${workflowFocus.workflowId}`, tags: {}, step: null, saying: null, draft: null, camera: null });
+    else if (workflowFocus.runId) {
+      setListed(true);
+      setSection('tasks');
+      setFocusRun(workflowFocus);
+      setExpanded(workflowFocus.workflowId);
+      setFilter({});
       useStore.setState({ workflowFocus: null });
       return;
     }
-    setFocusRun(workflowFocus);
-    setExpanded(workflowFocus.workflowId);
-    setFilter({});
+    setListed(false);
+    // The map takes its own page's place first, and that starts it afresh.
+    useFlowScope.getState().enter('automations');
+    useFlowScope.setState({ open: `here/${workflowFocus.workflowId}`, tags: {}, step: null, saying: null, draft: null, camera: null });
     useStore.setState({ workflowFocus: null });
   }, [workflowFocus]);
 
@@ -279,7 +280,7 @@ export function WorkflowsView() {
   const page = section === 'system' ? 'system' : ciShown ? section : 'tasks';
   /** Open one that was just made, on whichever of the two is up. */
   const show = (id: string) => { setExpanded(id); if (mapped) useFlowScope.setState({ open: `here/${id}`, tags: {}, step: null, saying: null, draft: null, camera: null }); };
-  const tabs = flow && <QuietTabs<'map' | 'list'> label={tx('Automations')} value={mapped ? 'map' : 'list'} onChange={(v) => setListed(v === 'list')} items={[{ value: 'map', label: tx('Map') }, { value: 'list', label: tx('List') }]} />;
+  const tabs = <QuietTabs<'map' | 'list'> label={tx('Automations')} value={mapped ? 'map' : 'list'} onChange={(v) => setListed(v === 'list')} items={[{ value: 'map', label: tx('Map') }, { value: 'list', label: tx('List') }]} />;
   return (
     <div className={mapped ? 'flow-automations' : 'automations-layout'} onWheel={(e) => { if (!mapped) forwardWheelToContent(e, contentRef.current); }}>
       {mapped ? <>
@@ -291,7 +292,7 @@ export function WorkflowsView() {
       {/* Automations' sections, then the scheduled tasks list's filters */}
       <aside className="automations-rail">
         {!hasAppChrome && <h1 className="view-title">{tx('Automations')}</h1>}
-        {tabs && <div className="mb-3">{tabs}</div>}
+        <div className="mb-3">{tabs}</div>
         <nav aria-label={tx('Automations sections')} className="models-navigation" data-workflows-subnav>
           {([
             { id: 'tasks', label: tx('Scheduled tasks'), Icon: WorkflowIcon },

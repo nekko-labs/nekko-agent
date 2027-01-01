@@ -246,6 +246,18 @@ describe('host composer draft lifecycle', () => {
     expect(host.draft).toEqual(portable('typed while private'));
   });
 
+  it('shows a handed-over draft at once when the host read is left for later', async () => {
+    seedHostDraft('later', 'r1', { text: 'half a thought', images: [], videos: [] });
+    const apply = vi.fn<(draft: LiveDraft) => void>();
+    const composer = attachHostDraft('later', apply);
+    unmount.push(() => composer.detach(apply));
+    composer.allowedOnHost(true, false);
+    expect(apply.mock.lastCall![0].text).toBe('half a thought');
+    expect(get).not.toHaveBeenCalled();
+    composer.refresh();
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
   it('seeds acknowledged Run on media above the parking budget without rewriting the host', async () => {
     const draft = { ...portable('moved'), videos: [`data:video/mp4;base64,${'A'.repeat(4_100_000)}`] };
     host = { revision: 'moved', draft };

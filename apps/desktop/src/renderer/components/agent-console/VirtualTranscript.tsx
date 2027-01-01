@@ -189,7 +189,8 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
   }, []);
 
   const checkTop = useCallback(() => {
-    if ((scrollRef.current?.clientHeight ?? 0) > 0 && view.current.top < NEAR_TOP) latest.current.onNearTop?.();
+    // Every caller has just run syncView: reading the height again would lay the pane out a second time.
+    if (view.current.height > 0 && view.current.top < NEAR_TOP) latest.current.onNearTop?.();
   }, []);
 
   useLayoutEffect(() => {
