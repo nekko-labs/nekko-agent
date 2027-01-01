@@ -32,12 +32,21 @@ private final class ImageRedirect: NSObject, URLSessionTaskDelegate {
 }
 
 extension ChatPicture {
+    #if DEBUG
+    @MainActor private static var galleryFixtureLoads = Set<URL>()
+    #endif
+
     func load() async throws -> CGImage {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-uiTestMarkdownLab"),
            ProcessInfo.processInfo.arguments.contains("-labGallery") {
             guard Self.trusted(url) else { throw URLError(.notConnectedToInternet) }
             return try await MainActor.run {
+                // A repeat load in the cache test simulates an offline revisit.
+                if ProcessInfo.processInfo.arguments.contains("-labGalleryCache"),
+                   !Self.galleryFixtureLoads.insert(url).inserted {
+                    throw URLError(.notConnectedToInternet)
+                }
                 let bounds = CGRect(x: 0, y: 0, width: 320, height: 200)
                 let sample = UIGraphicsImageRenderer(bounds: bounds).image { ctx in
                     UIColor.systemIndigo.setFill()
@@ -89,8 +98,9 @@ struct ChatImageGallery: View {
     @State private var index = 0
     @State private var expanded = false
     @State private var allowed = Set<URL>()
-    @State private var image: CGImage?
-    @State private var loadedURL: URL?
+    // Most recently viewed first. Each decoded thumbnail is already capped at 2048 px.
+    @State private var images: [(url: URL, image: CGImage)] = []
+    private static let imageLimit = 3
     @State private var failed: URL?
     @State private var attempt = 0
 
@@ -104,13 +114,20 @@ struct ChatImageGallery: View {
             }
             .task(id: [index, attempt]) {
                 let item = pictures[index]
-                guard item.url != loadedURL, ChatPicture.trusted(item.url) || allowed.contains(item.url) else { return }
+                guard ChatPicture.trusted(item.url) || allowed.contains(item.url) else { return }
                 failed = nil
+                if let hit = images.firstIndex(where: { $0.url == item.url }) {
+                    if hit > 0 {
+                        let entry = images.remove(at: hit)
+                        images.insert(entry, at: 0)
+                    }
+                    return
+                }
                 do {
                     let result = try await item.load()
                     try Task.checkCancellation()
-                    image = result
-                    loadedURL = item.url
+                    if images.count == Self.imageLimit { images.removeLast() }
+                    images.insert((item.url, result), at: 0)
                 } catch {
                     if !Task.isCancelled { failed = item.url }
                 }
@@ -142,7 +159,7 @@ struct ChatImageGallery: View {
     }
 
     @ViewBuilder private func page(_ item: ChatPicture) -> some View {
-        if loadedURL == item.url, let image {
+        if let image = images.first(where: { $0.url == item.url })?.image {
             Button { expanded.toggle() } label: {
                 Image(image, scale: 1, label: Text(item.caption)).resizable().scaledToFit()
             }.buttonStyle(.plain).accessibilityIdentifier("gallery.picture")

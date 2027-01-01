@@ -23,10 +23,13 @@ struct MarkdownLab: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if ProcessInfo.processInfo.arguments.contains("-labGallery") {
+                        let after = ProcessInfo.processInfo.arguments.contains("-labGalleryCache")
+                            ? "https://github.com/nekko-labs/nekko-agent/releases/download/pr-media-13/pr-6112-fixture-after.png"
+                            : "https://example.invalid/after.png"
                         MarkdownText(text: """
                         ![Before](https://github.com/nekko-labs/nekko-agent/releases/download/pr-media-13/pr-6112-dea3a2-before.png)
 
-                        ![After](https://example.invalid/after.png)
+                        ![After](\(after))
                         """, richPreviews: true)
                     }
                     if diagramsFirst {

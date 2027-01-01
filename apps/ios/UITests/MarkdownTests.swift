@@ -318,6 +318,25 @@ final class MarkdownTests: XCTestCase {
         app.buttons["Done"].tap()
     }
 
+    func testChatGallerySwipesBackWithoutReloading() {
+        let app = launchLab(theme: uiTestThemes[0], extra: ["-labGallery", "-labGalleryCache"])
+        defer { app.terminate() }
+        let pictures = app.buttons.matching(identifier: "gallery.picture")
+        let before = pictures.matching(NSPredicate(format: "label == %@", "Before")).firstMatch
+        let after = pictures.matching(NSPredicate(format: "label == %@", "After")).firstMatch
+        XCTAssertTrue(before.waitForExistence(timeout: 15))
+        before.tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+
+        before.swipeLeft()
+        XCTAssertTrue(app.staticTexts["2 / 2"].waitForExistence(timeout: 5))
+        XCTAssertTrue(after.waitForExistence(timeout: 5), "the second screenshot loaded")
+        after.swipeRight()
+        XCTAssertTrue(app.staticTexts["1 / 2"].waitForExistence(timeout: 5))
+        // The offline fixture serves each URL once; another load of Before fails.
+        XCTAssertTrue(before.waitForExistence(timeout: 5), "the first screenshot is still decoded")
+    }
+
     // MARK: Helpers
 
     func launchLab(theme: String, extra: [String] = []) -> XCUIApplication {
