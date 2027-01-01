@@ -582,6 +582,7 @@ pub const MACHINE: &[&str] = &[
     "app:info",
     "appconfig:plan",
     "appconfig:status",
+    "chat:photoFields",
     "chat:photoReceipts",
     "claude:policy",
     "connections:clear",

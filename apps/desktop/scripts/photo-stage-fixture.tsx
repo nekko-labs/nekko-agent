@@ -20,7 +20,7 @@ const pictures = [draw('day'), draw('dusk'), draw('snow')];
 const generated = (n: number) => ({ modelId: n ? 'klein' : 'qwen', width: 1024, height: 576, steps: 20, cfgScale: 4, seed: 41 + n, ms: 18000 });
 const asks = ['A quiet valley at midday, soft light', 'Make it dusk, with a low orange sun', 'Now cover it in snow'];
 const messages = pictures.slice(0, scene.pictures).flatMap((src, i) => [
-  { id: `u${i}`, role: 'user', content: asks[i], createdAt: now - 9e5 + i * 6e4, ...(i ? { images: scene.missing ? [pictures[i - 1], 'nekko-blob:pending'] : [pictures[i - 1]] } : {}) },
+  { id: `u${i}`, role: 'user', content: asks[i], createdAt: now - 9e5 + i * 6e4, ...(i ? { images: scene.missing ? ['nekko-blob:pending', pictures[i - 1]] : [pictures[i - 1]] } : {}) },
   { id: `a${i}`, role: 'assistant', content: '', createdAt: now - 9e5 + i * 6e4 + 2e4, images: [src], generated: generated(i) },
 ]);
 const provider = { id: 'fixture', kind: 'openai', enabled: true, label: 'ChatGPT (subscription)', auth: 'subscription', tokenKey: 'fixture' };
@@ -50,12 +50,13 @@ const bridge: any = {
   pendingInput: async () => ({}), runningSessions: async () => [], listTasks: async () => [],
   listInstalledSkills: async () => [], listExternalSkills: async () => [], listTools: async () => [], getMcpStatus: async () => [], listSkills: async () => [], listShells: async () => [], listChanges: async () => [], listFiles: async () => [], getUsageSummary: async () => null,
   previewContext: async () => ({ items: [], totalTokens: 0, budget: 128000 }), getGitStatus: async () => ({ repo: false }),
-  setSessionOptions: async (_id: string, patch: any) => { calls.push(patch); await wait((window as any).photoStage.slow ?? 0); if (patch.imageShape || patch.imageFields) record.imageParams = { ...record.imageParams, ...(patch.imageShape ?? patch.imageFields) }; else Object.assign(record, patch); return { ...record, messages: [...record.messages] }; },
+  setSessionOptions: async (_id: string, patch: any) => { calls.push(patch); await wait((window as any).photoStage.slow ?? 0); if (scene.legacy && (patch.imageShape || patch.imageFields)) return { ...record }; if (patch.imageShape || patch.imageFields) record.imageParams = { ...record.imageParams, ...(patch.imageShape ?? patch.imageFields) }; else Object.assign(record, patch); return { ...record, messages: [...record.messages] }; },
   engineStatus: async () => (await wait((window as any).photoStage?.slowCheck ?? 0), { install: { available: [] }, diffusionInstall: { available: [], binPath: '/engine/sd-server' }, running: false, resident: [], log: [], port: 11500, settings: {} }),
   engineModels: async () => library, engineDownloads: async () => [], machineRecommendations: async () => null,
   engineImageCompanions: async (id: string) => (can[id] ? { label: id, ready: true, files: [], missingBytes: 0, capabilities: can[id][0], defaults: { steps: can[id][1], cfgScale: can[id][2] } } : null),
   onAgentEvent: (f: any) => { hear.add(f); return () => hear.delete(f); },
   stopChat: async () => { stopped = true; },
+  photoFields: async () => !scene.legacy,
   photoReceipts: async () => !scene.legacy,
   generateImageTurn: async (o: any) => {
     if (scene.legacy && o.clientMessageId) throw new Error('Invalid image request: clientMessageId');

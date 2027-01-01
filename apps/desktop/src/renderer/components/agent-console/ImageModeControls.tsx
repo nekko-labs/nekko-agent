@@ -22,7 +22,7 @@ import { formatBytes } from '../runtimes/verdict.js';
 import { ensureRecommendedOffload } from './imageOffload.js';
 import { pickerPlacement } from './pickerPlacement.js';
 import { MAX_EDIT_PHOTOS, photoSize } from './photoEdit.js';
-import { DETAILS, PHOTO_SHAPES, detailOf, clipShapeFrom, editChoice, readPictureModels, stageWrite, stepsFor } from './photoStage.js';
+import { DETAILS, PHOTO_SHAPES, detailOf, clipShapeFrom, editChoice, readPictureModels, saveStageFields, stageWrite, stepsFor } from './photoStage.js';
 import './photoStart.css';
 import './photoStage.css';
 
@@ -233,10 +233,7 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
     // Shown at once, so the slider and the frame follow the hand; the saved chat follows, unless a newer change is on its way.
     show({ ...before, imageParams });
     const write = async () => {
-      // Measurement already owns the stage queue. Only the dimensions belong to this write.
-      if (measuredShape) return window.nekko.setSessionOptions(session.id, { imageShape: measuredShape });
-      const saved = await window.nekko.setSessionOptions(session.id, { imageFields: patch });
-      // Older hosts ignore unknown fields. Do not overwrite newer settings as a fallback.
+      const saved = await saveStageFields(session.id, patch, measuredShape);
       if (saved && Object.entries(patch).some(([key, value]) =>
         (saved.imageParams?.[key as keyof ImageChatParams] ?? null) !== (value ?? null))) {
         throw new Error('The computer did not save these picture settings. Check for an update and try again.');

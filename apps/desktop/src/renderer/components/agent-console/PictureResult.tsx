@@ -25,7 +25,7 @@ export function PictureActionRow({ version, actions, comparing, onCompare }: { v
   const clip = !!version.meta?.video;
   return (
     <div className="picture-acts" data-picture-actions>
-      {!clip && version.from[0] && <button type="button" className="picture-act" aria-pressed={comparing} onClick={() => onCompare(!comparing)} title="Drag across the picture to see what changed">Compare</button>}
+      {!clip && version.firstSource && <button type="button" className="picture-act" aria-pressed={comparing} onClick={() => onCompare(!comparing)} title="Drag across the picture to see what changed">Compare</button>}
       {!clip && <button type="button" className="picture-act" disabled={actions.busy} onClick={(e) => actions.onEdit(version, pictureOf(e))} data-edit-image title="Put this picture on the stage, then say what to change">Edit</button>}
       {!clip && <button type="button" className="picture-act" disabled={actions.busy} onClick={(e) => actions.onAnimate(version, pictureOf(e))} title="Make a clip that starts from this picture">Animate</button>}
       <button type="button" className="picture-act" disabled={actions.busy || version.missingSource} onClick={() => actions.onAgain(version)} title={version.missingSource ? 'Again needs all source photos on this computer.' : 'The same words and settings, another try'}>Again</button>
@@ -99,8 +99,8 @@ export function PictureCanvas({ sessionId, versions, chosen, live, actions, onCh
       <div className="picture-canvas-view">
         <div className="picture-canvas-fit" style={{ '--ratio': ratio } as React.CSSProperties}>
           {live ? <PictureProgress share={stepShare(label)} photo={live.photo} ratio={ratio} />
-            : version && (comparing && version.from[0]
-              ? <PictureCompare before={version.from[0]} after={version.src} className="h-full" />
+            : version && (comparing && version.firstSource
+              ? <PictureCompare before={version.firstSource} after={version.src} className="h-full" />
               : <img key={version.id} className="fade-in" src={version.src} alt={version.prompt || 'Generated picture'} data-picture-image onClick={() => onPreview(version.src)} onContextMenu={(e) => onMenu(e, version.src)} title="Click to preview · right-click to copy or save" />)}
         </div>
       </div>

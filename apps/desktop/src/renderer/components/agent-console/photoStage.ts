@@ -1,3 +1,4 @@
+import { DEFAULT_IMAGE_CHAT_PARAMS } from '@nekko-agent/shared';
 import type { ChatMessage, GeneratedImageMeta, ImageChatParams, ImageCompanionStatus, LocalModel } from '@nekko-agent/shared';
 import { EASE_OUT } from '../../easing.js';
 import { reducedMotionQuery } from '../../motion.js';
@@ -95,6 +96,7 @@ export interface PictureVersion {
   /** The photos the reply was made from; the first is what it is compared with. */
   from: string[];
   missingSource?: boolean;
+  firstSource?: string;
   meta?: GeneratedImageMeta;
 }
 
@@ -108,9 +110,11 @@ export function pictureVersions(messages: readonly ChatMessage[]): PictureVersio
   for (const m of messages) {
     if (m.role === 'user') asked = m;
     if (m.role !== 'assistant' || !m.generated) continue;
+    const first = asked?.images?.[0];
+    const firstSource = first && !missingPicture(first) ? first : undefined;
     const from = (asked?.images ?? []).filter((p) => !missingPicture(p));
     const prompt = typeof asked?.content === 'string' ? asked.content : '';
-    m.images?.forEach((src, i) => { if (!missingPicture(src)) out.push({ id: pictureId(m.id, i), src, prompt, from, missingSource: from.length !== (asked?.images?.length ?? 0), meta: m.generated }); });
+    m.images?.forEach((src, i) => { if (!missingPicture(src)) out.push({ id: pictureId(m.id, i), src, prompt, from, firstSource, missingSource: from.length !== (asked?.images?.length ?? 0), meta: m.generated }); });
   }
   return out;
 }
@@ -186,4 +190,16 @@ export function stageWrite<T>(id: string, write: () => Promise<T>): Promise<T> {
 /** A later slider choice can queue while an earlier one is saving. */
 export async function awaitStage(id: string): Promise<void> {
   while (pending.has(id)) await pending.get(id);
+}
+
+/** Only legacy hosts require a whole settings object. Read it at the front of the write queue. */
+export async function saveStageFields(id: string, patch: Partial<ImageChatParams>, shape?: { width: number; height: number }) {
+  if (await window.nekko.photoFields?.()) {
+    return window.nekko.setSessionOptions(id, shape ? { imageShape: shape } : { imageFields: patch });
+  }
+  const current = await window.nekko.getSession(id);
+  if (!current) throw new Error('This chat could not be saved.');
+  return window.nekko.setSessionOptions(id, {
+    imageParams: { ...DEFAULT_IMAGE_CHAT_PARAMS, ...current.imageParams, ...patch },
+  });
 }

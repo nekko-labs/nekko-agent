@@ -115,6 +115,16 @@ app.whenReady().then(async () => {
       await open({ pictures: 2, missing: true, open: false }, 1400, 860);
       await shot('again-missing');
       await check('Again explains incomplete inputs', '[...document.querySelectorAll(".picture-act")].some(b => b.textContent === "Again" && b.disabled && b.title.includes("source"))');
+      await check('Compare never substitutes a later source', '![...document.querySelectorAll(".picture-act")].some(b => b.textContent === "Compare")');
+      await open({ legacy: true, type: 'video' });
+      await run(`(() => { const i = document.querySelector('.stage-length'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '5'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(300);
+      await check('legacy controls use the compatible settings write', 'photoStage.calls.some(c => c.imageParams?.videoFrames === 81) && photoStage.record.imageParams.videoFrames === 81');
+      await open({}); await type('Original settings'); await run('photoStage.slow = 900');
+      await click('[data-composer-action="send"]');
+      await until('photoStage.calls.some(c => c.configurationsOpen === false)', 'pending fold');
+      await run('photoStage.record.imageParams = { ...photoStage.record.imageParams, modelId: "newer", width: 576 }');
+      await until('photoStage.calls.some(c => c.turn)', 'captured turn');
+      await check('Send uses captured settings without replacing newer defaults', 'photoStage.calls.some(c => c.turn?.params.modelId === "qwen") && photoStage.record.imageParams.modelId === "newer" && photoStage.record.imageParams.width === 576');
       await open({ duplicate: true }); await type('Retry saved turn'); await click('[data-composer-action="send"]');
       await until('photoStage.calls.some(c => c.turn?.clientMessageId)', 'retry sent'); await sleep(500);
       await check('duplicate reloads the saved reply and exits generation without an event', `document.body.innerText.includes("Previously saved result") && !document.querySelector('[data-composer-action="stop"]')`);

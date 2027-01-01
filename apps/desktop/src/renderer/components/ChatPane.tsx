@@ -125,7 +125,7 @@ import { EditModelOffer } from './agent-console/EditModelOffer.js';
 import { MAX_EDIT_PHOTOS, stageFirstPhoto, excessPhotos, editSize, photoFiles, photoSize, readPhoto } from './agent-console/photoEdit.js';
 import { ImageLiveTurn } from './agent-console/ImageLiveTurn.js';
 import { PictureCanvas, Pictures, type PictureActions } from './agent-console/PictureResult.js';
-import { stageWrite, awaitStage, againSize, captureFlight, clipShapeFrom, editChoice, lastPictureTime, pictureVersions, playFlight, readPictureModels, switchedParams, type PictureVersion } from './agent-console/photoStage.js';
+import { saveStageFields, stageWrite, awaitStage, againSize, captureFlight, clipShapeFrom, editChoice, lastPictureTime, pictureVersions, playFlight, readPictureModels, switchedParams, type PictureVersion } from './agent-console/photoStage.js';
 import { ensureRecommendedOffload } from './agent-console/imageOffload.js';
 import type { StagePhotos } from './agent-console/ImageModeControls.js';
 import { durationText } from './engine/pictureModelText.js';
@@ -2285,7 +2285,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     }
     captureSendOrigin();
     // Park the full draft before any fold write. A renderer reload cannot run a catch handler.
-    const receipts = fromDraft && await window.nekko.photoReceipts?.();
+    const supportsOnce = await window.nekko.photoReceipts?.();
+    const receipts = fromDraft && supportsOnce;
     const clientMessageId = receipts ? draftSync.current?.prepareFirstSend(sentDraft, newClientMessageId(), true) : undefined;
     if (fromDraft && !receipts) draftSync.current?.flush();
     setEditOffer(false);
@@ -2311,7 +2312,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     // A clip's length stays with the chat: a picture has none.
     const { videoFrames: _length, ...picture } = params;
     try {
-      const result = await window.nekko.generateImageTurn({ sessionId, prompt, ...(clientMessageId ? { clientMessageId } : {}), params: { ...picture, modelId: params.modelId as string }, ...(params !== kept ? { once: true } : {}), ...(images.length ? { images, size } : {}) });
+      const result = await window.nekko.generateImageTurn({ sessionId, prompt, ...(clientMessageId ? { clientMessageId } : {}), params: { ...picture, modelId: params.modelId as string }, ...(supportsOnce || params !== kept ? { once: true } : {}), ...(images.length ? { images, size } : {}) });
       // An accepted retry emits no second event stream. Reload its saved reply.
       if (result?.duplicate && paneRef.current?.dataset.sessionId === sessionId) endTurn();
       if (fromDraft) clearSentDraft(sentDraft, { ...sentDraft, text: '', images: [] });
@@ -4091,7 +4092,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       const now = shapeNow.current;
       const shape = live && now?.id === sessionId ? clipShapeFrom(sessionId, clipPhoto, size) : null;
       if (!now || !shape) return;
-      const saved = await window.nekko.setSessionOptions(sessionId, { imageShape: shape });
+      const saved = await saveStageFields(sessionId, shape, shape);
       if (!saved || !live || saved.imageParams?.width !== shape.width || saved.imageParams.height !== shape.height) return;
       setSession((prev) => prev?.id === sessionId ? { ...prev, imageParams: saved.imageParams } : prev);
       clipShapeFrom(sessionId, clipPhoto, size, true);

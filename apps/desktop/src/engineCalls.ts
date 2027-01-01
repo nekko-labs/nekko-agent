@@ -184,6 +184,13 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
 
     setSessionAttachments: (sessionId, paths) => call(IpcChannels.sessionSetAttachments, sessionId, paths),
 
+    photoFields: async () => {
+      try { return (await call(IpcChannels.photoFields)) === true; }
+      catch (error) {
+        if (/unknown channel:? chat:photoFields$/i.test(String(error))) return false;
+        throw error;
+      }
+    },
     photoReceipts: async () => {
       try { return (await call(IpcChannels.photoReceipts)) === true; }
       catch (error) {
