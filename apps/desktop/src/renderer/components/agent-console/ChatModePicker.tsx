@@ -40,7 +40,11 @@ export function choosePanelMode(sessionId: string, type: ChatType, session?: Ses
   if (type === 'image') {
     return stageWrite(sessionId, async () => {
       const owner = await stageOwner(sessionId);
-      const saved = owner ?? await window.nekko.getSession(sessionId, { pictures: 'refs' });
+      // The viewer's library cannot tell us which models the owner has installed.
+      if (owner) return window.nekko.setSessionOptions(sessionId, {
+        chatType: type, configurationsOpen: window.innerHeight >= CONFIGURATIONS_MIN_WINDOW_HEIGHT,
+      });
+      const saved = await window.nekko.getSession(sessionId, { pictures: 'refs' });
       if (!saved) throw new Error('This chat could not be saved.');
       const start = defaultStartPatch(useStore.getState().settings, type, saved);
       const params = saved.imageParams ?? start.imageParams;
@@ -54,12 +58,12 @@ export function choosePanelMode(sessionId: string, type: ChatType, session?: Ses
       if (params && (!choice || choice.id !== params.modelId)) {
         const defaults = choice && statuses[choice.id]?.defaults;
         const sampling = defaults ? { steps: defaults.steps, cfgScale: defaults.cfgScale } : {};
-        if (saved.imageParams && (owner ? owner.photoFieldsSupported === true : await window.nekko.photoFields?.())) {
+        if (saved.imageParams && await window.nekko.photoFields?.()) {
           return window.nekko.setSessionOptions(sessionId, {
             chatType: type, configurationsOpen, imageFields: { modelId: choice?.id ?? null, ...sampling },
           });
         }
-        const current = saved.imageParams ? await stageOwner(sessionId) ?? await window.nekko.getSession(sessionId, { pictures: 'refs' }) : saved;
+        const current = saved.imageParams ? await window.nekko.getSession(sessionId, { pictures: 'refs' }) : saved;
         if (!current) throw new Error('This chat could not be saved.');
         start.imageParams = { ...current.imageParams ?? params, modelId: choice?.id, ...sampling };
       }

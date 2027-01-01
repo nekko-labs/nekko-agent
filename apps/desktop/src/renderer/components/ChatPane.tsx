@@ -4254,7 +4254,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const modelInRow = !imageMode && !voiceMode && surface !== 'composer';
   // A running chat in a pane (not the wall, not a new chat): the meter and the Incognito mark ride the row under the bar.
   const inChatPane = !cleanStart && !wallWindow && surface !== 'composer';
-  const lastTook = imageMode ? lastPictureTime(session?.messages ?? [], session?.imageParams?.modelId) : null;
+  const lastTook = useMemo(() => imageMode ? lastPictureTime(session?.messages ?? [], session?.imageParams?.modelId) : null,
+    [imageMode, session?.messages, session?.imageParams?.modelId]);
   const usageGauge = showContext ? (
     <LiveContextGauge
       sessionId={sessionId}

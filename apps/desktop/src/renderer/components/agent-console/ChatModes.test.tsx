@@ -77,9 +77,11 @@ describe('the Configurations panel', () => {
     let modernOwner = false;
     Object.assign(window.nekko, { getSessionPage: async () => ({ photoFieldsSupported: modernOwner, imageParams: { modelId: 'clip', width: 576, videoFrames: 81 } }) });
     await saveStageFields('@older:s', { width: 768, height: 512 });
-    expect(calls.at(-1)).toMatchObject({ imageParams: { modelId: 'clip', width: 768, height: 512, videoFrames: 81 } });
+    expect(calls.at(-1)?.imageParams).toMatchObject({ modelId: 'clip', width: 768, height: 512 });
+    expect(calls.at(-1)?.imageParams).not.toHaveProperty('videoFrames');
+    await expect(saveStageFields('@older:s', { videoFrames: null })).rejects.toThrow('Update the paired computer');
     await choosePanelMode('@older:s', 'image', { chatType: 'video' } as Session);
-    expect(calls.at(-1)).toMatchObject({ imageParams: { modelId: 'other', width: 576, videoFrames: 81 } });
+    expect(calls.at(-1)).toEqual({ chatType: 'image', configurationsOpen: false });
     modernOwner = true;
     await saveStageFields('@newer:s', { width: 768, height: 512 });
     expect(calls.at(-1)).toEqual({ imageFields: { width: 768, height: 512 } });

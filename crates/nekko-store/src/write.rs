@@ -879,6 +879,29 @@ impl SessionStore {
         }
     }
 
+    /// Admit against the live transcript and choose storage under the same chat lock.
+    pub fn admit_picture(
+        &self,
+        id: &str,
+        change: impl FnOnce(&mut Value) -> Result<bool, String>,
+    ) -> Result<Option<Value>, String> {
+        self.with_chat(id, || {
+            let Some(mut chat) = self.get_raw(id) else { return Ok(None) };
+            let private = nekko_js::truthy(chat.get("incognito"));
+            if private {
+                chat = self.with_held(id, chat);
+            }
+            if change(&mut chat)? {
+                if private {
+                    self.hold_incognito(&std::sync::Arc::new(std::sync::Mutex::new(chat.clone())));
+                } else {
+                    self.save(chat.as_object_mut().ok_or("Invalid picture chat")?)?;
+                }
+            }
+            Ok(Some(chat))
+        })
+    }
+
     /// `saveSession(s)`: write the chat as it is (no merge with the disk), `s` updated to what was written.
     pub fn save_whole(&self, s: &mut Value) -> Result<(), String> {
         let Value::Object(target) = s else { return Err("a session that is not an object".into()) };

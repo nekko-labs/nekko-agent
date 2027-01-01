@@ -3531,6 +3531,14 @@ mod tests {
             let (_, calls, computer) = with_device(COMPUTER);
             let (_, _, phone) = with_device(PHONE);
             let channel = "session:setOptions";
+            // The legacy full-settings validator rejects even a null clip length.
+            let legacy = json!({"modelId":"clip","width":768,"height":512,"steps":20,"cfgScale":4,"seed":-1});
+            ask(&computer, channel, json!(["s1",{"imageParams":legacy}])).unwrap();
+            for length in [json!(81), Value::Null] {
+                let mut invalid = legacy.clone();
+                invalid["videoFrames"] = length;
+                assert!(ask(&computer, channel, json!(["s1",{"imageParams":invalid}])).is_err());
+            }
             for patch in [
                 json!({"imageShape":{"width":1024,"height":576}}),
                 json!({"imageFields":{"videoFrames":81,"cfgScale":4.5}}),

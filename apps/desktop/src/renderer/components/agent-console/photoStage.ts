@@ -127,8 +127,11 @@ export function stepShare(label: string): number | null {
 
 /** The last picture's own time with this model, in words: what the next one will roughly take. */
 export function lastPictureTime(messages: readonly ChatMessage[], modelId: string | undefined): number | null {
-  const last = [...messages].reverse().find((m) => m.generated && !m.generated.video && m.generated.modelId === modelId);
-  return last?.generated && last.generated.ms > 0 ? last.generated.ms / 1000 : null;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const result = messages[i].generated;
+    if (result && !result.video && result.modelId === modelId) return result.ms > 0 ? result.ms / 1000 : null;
+  }
+  return null;
 }
 
 const FLIGHT_MS = 280;
@@ -212,7 +215,10 @@ export async function saveStageFields(id: string, patch: Partial<ImageChatParams
   }
   const current = owner ?? await window.nekko.getSession(id, { pictures: 'refs' });
   if (!current) throw new Error('This chat could not be saved.');
-  return window.nekko.setSessionOptions(id, {
-    imageParams: { ...DEFAULT_IMAGE_CHAT_PARAMS, ...current.imageParams, ...patch },
-  });
+  const imageParams = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...current.imageParams, ...patch };
+  if (owner) {
+    if ('videoFrames' in patch) throw new Error('Update the paired computer to change clip length.');
+    delete imageParams.videoFrames;
+  }
+  return window.nekko.setSessionOptions(id, { imageParams });
 }

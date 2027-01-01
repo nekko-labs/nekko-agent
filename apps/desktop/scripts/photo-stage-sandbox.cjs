@@ -117,6 +117,8 @@ app.whenReady().then(async () => {
       await shot('again-missing');
       await check('Again explains incomplete inputs', '[...document.querySelectorAll(".picture-act")].some(b => b.textContent === "Again" && b.disabled && b.title.includes("source"))');
       await check('Compare never substitutes a later source', '![...document.querySelectorAll(".picture-act")].some(b => b.textContent === "Compare")');
+      await open({ legacy: true, type: 'video', reopen: '@paired:legacy', clean: false }); await sleep(700);
+      await check('older paired host disables Length', 'document.querySelector(".stage-length")?.disabled === true');
       await open({ legacy: true, type: 'video' });
       await run(`(() => { const i = document.querySelector('.stage-length'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '5'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(300);
       await check('legacy controls use the compatible settings write', 'photoStage.calls.some(c => c.imageParams?.videoFrames === 81) && photoStage.record.imageParams.videoFrames === 81');

@@ -22,7 +22,8 @@ import { formatBytes } from '../runtimes/verdict.js';
 import { ensureRecommendedOffload } from './imageOffload.js';
 import { pickerPlacement } from './pickerPlacement.js';
 import { MAX_EDIT_PHOTOS, photoSize } from './photoEdit.js';
-import { DETAILS, PHOTO_SHAPES, detailOf, clipShapeFrom, editChoice, readPictureModels, saveStageFields, stageWrite, stepsFor } from './photoStage.js';
+import { computerIdOf } from '@nekko-agent/shared';
+import { stageOwner, DETAILS, PHOTO_SHAPES, detailOf, clipShapeFrom, editChoice, readPictureModels, saveStageFields, stageWrite, stepsFor } from './photoStage.js';
 import './photoStart.css';
 import './photoStage.css';
 
@@ -211,6 +212,18 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
   const pushToast = useStore((s) => s.pushToast);
   const setView = useStore((s) => s.setView);
   const params: ImageChatParams = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...session.imageParams };
+  const paired = !!computerIdOf(session.id);
+  const [lengthOwner, setLengthOwner] = useState<string>();
+  useEffect(() => {
+    let live = true;
+    setLengthOwner(undefined);
+    if (paired && kind === 'video') {
+      void stageOwner(session.id).then(owner => {
+        if (live && owner?.photoFieldsSupported) setLengthOwner(session.id);
+      }).catch(() => {});
+    }
+    return () => { live = false; };
+  }, [paired, kind, session.id]);
   const photo = stage?.photos[0];
   const [library, setLibrary] = useState<{ kind: 'photo' | 'video'; models: LocalModel[]; statuses: Record<string, ImageCompanionStatus | null> } | null>(null);
   const [runtime, setRuntime] = useState(true);
@@ -275,7 +288,7 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
   };
   // A new chat starts on the first model rather than on nothing, and a mode comes back to the model it had.
   useEffect(() => {
-    if (!listed?.length) return;
+    if (paired || !listed?.length) return;
     const mine = `${session.id}:${kind}`;
     if (params.modelId && listed.some((m) => m.id === params.modelId)) { lastModel.set(mine, params.modelId); return; }
     void choose(listed.find((m) => m.id === lastModel.get(mine))?.id ?? listed[0].id);
@@ -454,7 +467,7 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
       {kind === 'video' && (
         <label className="stage-row" data-clip-length={seconds}>
           <span>Length</span>
-          <input type="range" className="stage-length" min={CLIP_SECONDS[0]} max={CLIP_SECONDS[CLIP_SECONDS.length - 1]} step={1} value={seconds} disabled={busy} aria-label="Clip length in seconds" aria-valuetext={`${seconds} seconds`}
+          <input type="range" className="stage-length" min={CLIP_SECONDS[0]} max={CLIP_SECONDS[CLIP_SECONDS.length - 1]} step={1} value={seconds} disabled={busy || (paired && lengthOwner !== session.id)} aria-label="Clip length in seconds" aria-valuetext={`${seconds} seconds`}
             onChange={(e) => void save({ videoFrames: Number(e.target.value) === 2 ? null : clipFrames(Number(e.target.value)) })} />
           <span className="tabular-nums">{seconds} s</span>
         </label>

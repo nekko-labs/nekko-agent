@@ -317,3 +317,5 @@ After leaving Video, Send and Queue refuse a private frame until it is removed a
 For paired stage edits the newest page from the owning computer advertises field patch support. Without that signal the viewer merges edits into the owner's latest full settings. Legacy full saves are not atomic. Local Photo Send and Again request only settings after queued writes; paired reads request one message, with older computers falling back to their existing chat read. Mixed-version transport is simulated, not verified live.
 
 Paired computers may submit validated imageFields and imageShape patches through the existing change gate; phone permissions are unchanged. Animate marks its frame private before the first draft write, even when switching modes is delayed or refused. Local settings-only reads use store metadata. Live paired transport remains unverified.
+
+Older paired computers without field patches disable Video Length, and full settings omit videoFrames. Switching a paired chat to Photo leaves the owner’s model unchanged. Photo admission uses the current Incognito setting under the chat lock, with private receipts held in memory. Live pairing remains unverified.
