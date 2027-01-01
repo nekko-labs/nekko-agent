@@ -430,9 +430,10 @@ describe("POST /v1/billing/withdraw", () => {
     const body = r.json();
     expect(body.refundMinor).toBe(0);
     expect(body.withdrawnAt).toBeTruthy();
-    // After withdrawal, subscription is canceled; account shows status=none (free plan).
+    // A withdrawn trial is ended, not a new Free account.
     const account = await call(u.token, "GET", "/v1/billing/account");
-    expect(account.json().status).toBe("none");
+    expect(account.statusCode).toBe(200);
+    expect(account.json().status).toBe("canceled");
     expect(account.json().plan).toBe("free");
   });
 

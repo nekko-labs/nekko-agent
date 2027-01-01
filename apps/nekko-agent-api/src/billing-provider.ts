@@ -167,9 +167,9 @@ export interface ChangePreview {
   toPlan: Plan;
   fromInterval: Interval;
   toInterval: Interval;
-  /** Credit for the unused portion of the current period (negative means credit). */
+  /** Positive credit for the unused portion of the current period. */
   proratedCreditMinor: number;
-  /** Amount charged immediately (0 for month-to-year upgrades that are deferred). */
+  /** Total charged immediately, including applicable tax (0 for deferred changes). */
   immediateChargeMinor: number;
   /** Date the change takes effect. null means immediately. */
   effectiveAt: string | null;

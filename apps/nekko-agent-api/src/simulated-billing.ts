@@ -376,6 +376,21 @@ function buyerSnapshot(d: DetailsRow | null, email: string) {
   };
 }
 
+function invoiceTax(details: DetailsRow | null, settings: SimSettings, amountMinor: number) {
+  const viesVerified = details?.tax_id_vies_status === "verified" ? true
+    : details?.tax_id_vies_status === "invalid" ? false : null;
+  return computeTax({
+    buyerCountry: details?.address_country,
+    taxIdType: details?.tax_id_type,
+    taxIdValue: details?.tax_id_value,
+    taxIdVerified: viesVerified,
+    collectingIn: settings.catalog.tax.collectingIn,
+    consumerPricesIncludeTaxIn: settings.catalog.tax.consumerPricesIncludeTaxIn,
+    sellerCountry: settings.sellerCountry,
+    displayedPriceMinor: amountMinor,
+  });
+}
+
 /** Create and immediately finalize a paid invoice for a subscription period. */
 async function createAndPayInvoice(
   db: Db, userId: string, email: string, sub: SubRow,
@@ -390,18 +405,7 @@ async function createAndPayInvoice(
   const buyer = buyerSnapshot(details, userEmail);
   const seller = sellerSnapshot(settings);
 
-  const viesVerified = details?.tax_id_vies_status === "verified" ? true
-    : details?.tax_id_vies_status === "invalid" ? false : null;
-  const taxResult = computeTax({
-    buyerCountry: details?.address_country,
-    taxIdType: details?.tax_id_type,
-    taxIdValue: details?.tax_id_value,
-    taxIdVerified: viesVerified,
-    collectingIn: settings.catalog.tax.collectingIn,
-    consumerPricesIncludeTaxIn: settings.catalog.tax.consumerPricesIncludeTaxIn,
-    sellerCountry: settings.sellerCountry,
-    displayedPriceMinor: amountMinor,
-  });
+  const taxResult = invoiceTax(details, settings, amountMinor);
 
   const number = await invoiceNumber(db, now.getFullYear());
   const id = uid();
@@ -744,18 +748,17 @@ export class SimulatedBillingProvider implements BillingProvider {
       const buyerCountry = details?.address_country ?? null;
       const displayPrices = displayPricesFor(buyerCountry);
 
-      // What the account should be told right now. A subscription that ended after its retries ran out
-      // has no live row, so it is read separately.
-      let endedForPayment: { canceledAt: string } | null = null;
-      if (!sub) {
-        const { rows: ended } = await db.query<{ canceled_at: string }>(
-          `select canceled_at from sim_subscriptions where user_id = $1 and canceled_at is not null and retry_count >= 3
-           order by canceled_at desc limit 1`, [caller.userId]);
-        if (ended[0]) endedForPayment = { canceledAt: new Date(ended[0].canceled_at).toISOString() };
-      }
+      // Keep the ended status after the payment notice expires so former
+      // subscribers are not offered another trial.
+      const ended = sub ? null : (await db.query<{ canceled_at: string; retry_count: number }>(
+        `select canceled_at, retry_count from sim_subscriptions where user_id = $1 and canceled_at is not null
+         order by canceled_at desc limit 1`, [caller.userId])).rows[0];
+      const status = sub ? sub.status as BillingAccount["status"] : ended ? "canceled" : "none";
+      const endedForPayment = ended && ended.retry_count >= 3
+        ? { canceledAt: new Date(ended.canceled_at).toISOString() } : null;
       const pmWalletId = pmWallet(pm);
       const notices = deriveNotices({
-        status: sub ? (sub.status as BillingAccount["status"]) : "none",
+        status,
         interval: sub ? (sub.interval as "month" | "year") : null,
         trialEndsAt: isoOrNull(sub?.trial_ends_at),
         currentPeriodEnd: isoOrNull(sub?.current_period_end),
@@ -771,7 +774,7 @@ export class SimulatedBillingProvider implements BillingProvider {
       const account: BillingAccount = {
         mode: "simulated",
         plan: caller.plan,
-        status: sub ? (sub.status as BillingAccount["status"]) : "none",
+        status,
         interval: sub ? (sub.interval as "month" | "year") : null,
         trialEndsAt: sub?.trial_ends_at ?? null,
         currentPeriodEnd: sub?.current_period_end ?? null,
@@ -1094,10 +1097,9 @@ export class SimulatedBillingProvider implements BillingProvider {
       const sub = await getSubscription(db, caller.userId);
       if (!sub || sub.status === "canceled") return reply.code(409).send({ error: "no-active-subscription" });
 
-      const { monthlyCents, yearlyCents, currency } = catalog.pro;
       const fromInterval = sub.interval as Interval;
-      const preview = buildChangePreview("pro", "pro", fromInterval, toInterval, sub, monthlyCents, yearlyCents, currency);
-      return preview;
+      const details = fromInterval === "month" && toInterval === "year" ? await getDetails(db, caller.userId) : null;
+      return buildChangePreview("pro", "pro", fromInterval, toInterval, sub, settings, details);
     });
 
     // ---- POST /v1/billing/change ----
@@ -1125,10 +1127,7 @@ export class SimulatedBillingProvider implements BillingProvider {
       const now = new Date();
       if (fromInterval === "month" && toInterval === "year") {
         // Upgrade: immediate, with proration credit for unused days.
-        const daysLeft = Math.max(0, Math.round((new Date(sub.current_period_end).getTime() - now.getTime()) / 86400000));
-        const totalDays = Math.round((new Date(sub.current_period_end).getTime() - new Date(sub.current_period_start).getTime()) / 86400000);
-        const credit = totalDays > 0 ? Math.round(monthlyCents * daysLeft / totalDays) : 0;
-        const charged = Math.max(0, yearlyCents - credit);
+        const { credit, amount } = yearlyUpgrade(sub, monthlyCents, yearlyCents, now);
         const newPeriodEnd = addYears(now, 1);
         // Set last_contract_change_at so the 14-day withdrawal window is refreshed for the new yearly contract.
         await db.query(
@@ -1141,7 +1140,7 @@ export class SimulatedBillingProvider implements BillingProvider {
         if (pm && TEST_METHODS[pm.test_method as TestMethodId]?.declines === false) {
           const updatedSub = { ...sub, interval: "year", current_period_start: now.toISOString(), current_period_end: newPeriodEnd.toISOString() };
           const lines = credit > 0 ? [{ kind: "proration", description: "Credit for unused monthly time", amount_minor: -credit }] : [];
-          await createAndPayInvoice(db, caller.userId, userRow[0]?.email ?? caller.email, updatedSub, charged, currency, pm, settings, lines, now);
+          await createAndPayInvoice(db, caller.userId, userRow[0]?.email ?? caller.email, updatedSub, amount, currency, pm, settings, lines, now);
         }
         await sink({ kind: "plan_changed", userId: caller.userId, email: userRow[0]?.email ?? caller.email,
           key: `${sub.id}:year:${Date.now()}`, data: { fromPlan: "pro", toPlan: "pro", fromInterval: "month", toInterval: "year", effectiveAt: now.toISOString() } }).catch(() => {});
@@ -1487,19 +1486,24 @@ export class SimulatedBillingProvider implements BillingProvider {
 // Helpers
 // ---------------------------------------------------------------------------
 
+function yearlyUpgrade(sub: SubRow, monthlyCents: number, yearlyCents: number, now: Date) {
+  const daysLeft = Math.max(0, Math.round((new Date(sub.current_period_end).getTime() - now.getTime()) / 86400000));
+  const totalDays = Math.round((new Date(sub.current_period_end).getTime() - new Date(sub.current_period_start).getTime()) / 86400000);
+  const credit = totalDays > 0 ? Math.round(monthlyCents * daysLeft / totalDays) : 0;
+  return { credit, amount: Math.max(0, yearlyCents - credit) };
+}
+
 function buildChangePreview(
   fromPlan: Plan, toPlan: Plan, fromInterval: Interval, toInterval: Interval,
-  sub: SubRow, monthlyCents: number, yearlyCents: number, currency: string,
+  sub: SubRow, settings: SimSettings, details: DetailsRow | null,
 ): ChangePreview {
-  const now = new Date();
+  const { monthlyCents, yearlyCents, currency } = settings.catalog.pro;
   if (fromInterval === "month" && toInterval === "year") {
-    const daysLeft = Math.max(0, Math.round((new Date(sub.current_period_end).getTime() - now.getTime()) / 86400000));
-    const totalDays = Math.round((new Date(sub.current_period_end).getTime() - new Date(sub.current_period_start).getTime()) / 86400000);
-    const credit = totalDays > 0 ? Math.round(monthlyCents * daysLeft / totalDays) : 0;
+    const { credit, amount } = yearlyUpgrade(sub, monthlyCents, yearlyCents, new Date());
     return {
       fromPlan, toPlan, fromInterval, toInterval,
       proratedCreditMinor: credit,
-      immediateChargeMinor: Math.max(0, yearlyCents - credit),
+      immediateChargeMinor: invoiceTax(details, settings, amount).totalMinor,
       effectiveAt: null, currency,
       note: "Switch to yearly now; unused monthly days become a credit.",
     };

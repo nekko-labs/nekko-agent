@@ -5,7 +5,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccountBilling } from './AccountBilling.js';
-import { BillingApi, type BillingRequest } from './billingApi.js';
+import { BillingApi, type BillingAccount, type BillingRequest, type ChangePreview } from './billingApi.js';
 import { createFakeBilling, fakeBillingStatus, type BillingState } from './fakeBilling.js';
 import { rawBillingNotices, setBillingNotices } from '../../billingNotices.js';
 
@@ -74,6 +74,15 @@ describe('Plan and billing', () => {
     expect(q('billing-change-preview')!.textContent).toContain('You stay on yearly until');
   });
 
+  it('shows the yearly upgrade total supplied by the service without recalculating tax', async () => {
+    await show('billingActive', (r) => (async (m, p, b) => p.endsWith('/change/preview')
+      ? { ...await r<ChangePreview>(m, p, b), immediateChargeMinor: 1131 }
+      : r(m, p, b)) as BillingRequest);
+    await press(radio('Yearly'));
+    const total = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'usd' }).format(11.31);
+    expect(q('billing-change-preview')?.textContent).toContain(`You pay ${total} now.`);
+  });
+
   it('cancels after asking, rests the banner, and takes it back from there', async () => {
     await show('billingActive');
     await press(q('billing-cancel'));
@@ -123,6 +132,19 @@ describe('Plan and billing', () => {
     // One trial per account: the API refuses a second.
     expect(q('trial-start-step')).toBeNull();
     expect(q('billing-pay')).toBeNull();
+  });
+
+  it.each(['none', 'canceled'])('shows the retry-ended notice in the banner when status is %s', async (status) => {
+    await show('billingFree', (r) => (async (m, p, b) => p.endsWith('/account')
+      ? { ...await r<BillingAccount>(m, p, b), status, notices: [{
+        id: 'payment-retries-ended:2027-03-01', kind: 'payment-retries-ended', severity: 'urgent',
+        dismissible: false, action: 'view-plan', date: '2027-03-01', text: 'Payment retries ended.', neutralText: '',
+      }] }
+      : r(m, p, b)) as BillingRequest);
+    expect(banner().textContent).toContain('Your plan has ended');
+    expect(banner().textContent).toContain('We could not take your payment.');
+    expect(q('trial-start-step')).toBeNull();
+    expect(host.textContent).not.toContain('Payment retries ended.'); // The banner already says it.
   });
 
   it('reads the account again after saving billing details, as the answer is not one', async () => {

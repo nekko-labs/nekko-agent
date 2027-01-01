@@ -197,7 +197,7 @@ What the real provider must map (task J): the Express Checkout Element with a Se
 | `POST /v1/billing/payment-method` | Add a named test method | SetupIntent + PaymentMethod.attach |
 | `DELETE /v1/billing/payment-method` | Remove it | PaymentMethod.detach |
 | `PUT /v1/billing/details` | Save invoice name, address, tax ID | Customer.update |
-| `POST /v1/billing/change/preview` | Preview a month/year interval change | Upcoming invoice |
+| `POST /v1/billing/change/preview` | Preview a month/year interval change. An immediate yearly upgrade returns `immediateChargeMinor` including applicable tax, using the same proration and tax rules as the invoice. | Upcoming invoice |
 | `POST /v1/billing/change` | Apply it | Subscription.update |
 | `POST /v1/billing/cancel` | Set cancel at period end | Subscription.update (cancel_at_period_end) |
 | `POST /v1/billing/resume` | Clear cancel at period end | Subscription.update |
@@ -253,6 +253,8 @@ Defined in `src/lifecycle-events.ts` (byte-identical across all branches): `tria
 | `renewal-coming` | A yearly plan renews within 30 days | info | yes |
 
 The email is the durable legal notice. A notice is an extra and never the only place a required sentence appears.
+
+In simulated billing, an account with an ended subscription and no live subscription returns `status: "canceled"` even after the notice expires. A new account with no subscription returns `"none"`. The desktop Plan and billing page uses the ended banner for either `"canceled"` or `"none"` with the retry-ended notice, and does not offer a second trial.
 
 **Schedules are configuration.** `NEKKO_BILLING_NOTICE_SCHEDULE` is JSON: `{"default": {...}, "byCountry": {"GB": {...}}}` with `trialEndingEmailDays`, `trialEndingNoticeDays`, `renewalReminderDays` and `methodExpiringDays`. The billing country picks the schedule for both the notices and the reminder emails, so a region whose rules start later (the UK's DMCC Act subscription rules are expected in early 2027) is switched on by setting, with no release and no date written in code. Whether the UK needs more than one reminder, and the cooling-off wording at renewal, is for a lawyer once the rules are in force; the schedule holds one number per reminder today.
 

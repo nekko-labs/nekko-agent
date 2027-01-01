@@ -22,12 +22,14 @@ The app cannot use Apple Pay or Google Pay itself, so there it offers **Continue
 
 After the trial starts you can:
 
-- **Switch billing interval** - change between monthly and yearly billing at any time. A preview shows the proration before you confirm.
+- **Switch billing interval** - change between monthly and yearly billing at any time. Before you confirm a switch to yearly, the preview shows any credit for unused monthly time and the total due now, including applicable tax.
 - **Cancel** - choose **Cancel plan** at the foot of the page. Your Pro access lasts until the end of the current period, then the account drops to Free. Your data is kept.
 - **Resume** - if you canceled but the period has not ended, choose **Keep my plan** on the same page to undo the cancellation.
 - **Notices** - the plan shows what needs your attention right now: a trial ending, a payment that did not go through and when we try again, a card about to expire, a cancellation date, a yearly renewal coming. The same words show on nekkoagent.com/account and in the app. The trial, payment, cancellation and renewal notices also arrive by email, and the email is the one that counts; a card about to expire is shown as a notice only. When your last payment attempt fails, the email says your account moves to the Free plan if it is not fixed. A trial you cancel is never charged: it ends on the Free plan on its end date and your data is kept.
 - **Update your payment method** - add or replace a card in Settings > Account > Plan and billing.
 - **Invoice address** - add your billing name, address and tax ID (VAT number) for the invoices. EU business buyers with a VAT number outside the seller's country are shown as reverse charge.
+
+If payment retries run out, **Plan and billing** in the app shows that your plan ended and you are back on Free. Your data is kept. There is no second free trial.
 
 ## Invoices
 

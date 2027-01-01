@@ -137,6 +137,8 @@ function Plan({ billing, status, since, ending, busy, setBusy, onReload }: Share
   const bonus = trialing && earlyCardBonusAvailable ? earlyCardBonusDays : 0;
   const action = (label: string, run: () => void, id: string) => <div className="member-action ml-0!"><button type="button" className="btn" disabled={!!busy} onClick={run} data-testid={id}>{label}</button></div>;
   const pro = tx('Nekko Cloud Pro');
+  const retriesEnded = told('payment-retries-ended');
+  const ended = billing.status === 'canceled' || (billing.status === 'none' && !!retriesEnded);
 
   const banner = () => {
     if (ending) return <PlanBanner tone="rest" kicker={pro} title={end ? tx('Ends {date}', { date: fmtDate(end) }) : tx('Ending')} line={tx('You keep everything until then. Your chats stay on your computers.')}>{action(busy === 'resume' ? tx('One moment…') : tx('Keep my plan'), () => void send('resume'), 'billing-resume')}</PlanBanner>;
@@ -151,7 +153,7 @@ function Plan({ billing, status, since, ending, busy, setBusy, onReload }: Share
       );
     }
     if (billing.status === 'past_due') return <PlanBanner tone="alert" kicker={pro} title={tx('Payment failed')} line={told('payment-failed')?.text ?? tx('Your bank declined it. Try another card to keep syncing.')}>{action(tx('Try another card'), chooseCard, 'billing-update-pm')}</PlanBanner>;
-    if (billing.status === 'canceled') return <PlanBanner tone="rest" kicker={pro} title={tx('Your plan has ended')} line={told('payment-retries-ended') ? tx('We could not take your payment. Your data is kept, and your chats stay on your computers.') : tx('You are on the Free plan. Your data is kept, and your chats stay on your computers.')} />;
+    if (ended) return <PlanBanner tone="rest" kicker={pro} title={tx('Your plan has ended')} line={retriesEnded ? tx('We could not take your payment. Your data is kept, and your chats stay on your computers.') : tx('You are on the Free plan. Your data is kept, and your chats stay on your computers.')} />;
     if (billing.status === 'none') return <PlanBanner tone="free" kicker={tx('Nekko Cloud')} title={tx('You are on the Free plan')} line={tx('Pro keeps your chats in sync and puts your computers to work together.')} />;
     const months = since ? Date.parse(since) : NaN;
     const stats = [
@@ -169,7 +171,7 @@ function Plan({ billing, status, since, ending, busy, setBusy, onReload }: Share
       {error && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{error}</p>}
       {trialing && end && !ending && <TrialDays endsAt={end} bonus={bonus} days={(paymentMethod ? billing.trialDaysWithMethod : undefined) ?? billing.trialDays ?? 0} />}
       {rest.length > 0 && <div className="mt-(--q-group)"><BillingNoticeList notices={rest} onAction={(a) => { if (a === 'resume') void send('resume'); else if (a !== 'view-plan') chooseCard(); }} /></div>}
-      {billing.status === 'none' && <StartTrial billing={billing} email={status.account?.email} onReload={onReload} />}
+      {billing.status === 'none' && !ended && <StartTrial billing={billing} email={status.account?.email} onReload={onReload} />}
       <PlanHave status={status} />
       {has && (
         <section className="mt-(--q-section)" data-testid="billing-pay">

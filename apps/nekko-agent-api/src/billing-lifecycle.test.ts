@@ -79,7 +79,22 @@ describe("notices on the account", () => {
     expect(n.map((x) => x.kind)).toEqual(["payment-retries-ended"]);
     expect(n[0].dismissible).toBe(false);
     const acc = (await call(u.token, "GET", "/v1/billing/account")).json();
-    expect(acc.plan).toBe("free");
+    expect(acc).toMatchObject({ plan: "free", status: "canceled" });
+
+    await db.query("update sim_subscriptions set canceled_at = $1 where user_id = $2", [new Date(Date.now() - 31 * DAY).toISOString(), u.id]);
+    const expired = await call(u.token, "GET", "/v1/billing/account");
+    expect(expired.statusCode).toBe(200);
+    expect(expired.json()).toMatchObject({ plan: "free", status: "canceled", notices: [] });
+    const trial = await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
+    expect(trial.statusCode).toBe(409);
+    expect(trial.json()).toMatchObject({ error: "trial-already-used" });
+  });
+
+  it("keeps a new Free account distinct from an ended subscription", async () => {
+    const u = await user("new@example.com");
+    const account = await call(u.token, "GET", "/v1/billing/account");
+    expect(account.statusCode).toBe(200);
+    expect(account.json()).toMatchObject({ plan: "free", status: "none", notices: [] });
   });
 
   it("canceled shows the end date and resume clears it", async () => {

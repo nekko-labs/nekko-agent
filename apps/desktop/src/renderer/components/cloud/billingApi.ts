@@ -32,7 +32,9 @@ export interface BillingAccount {
 }
 export interface ChangePreview {
   fromPlan: string; toPlan: string; fromInterval: string; toInterval: Interval;
-  proratedCreditMinor: number; immediateChargeMinor: number;
+  proratedCreditMinor: number;
+  /** Total charged immediately, including applicable tax. */
+  immediateChargeMinor: number;
   effectiveAt: string | null; currency: string; note: string;
 }
 export interface InvoiceSummary {

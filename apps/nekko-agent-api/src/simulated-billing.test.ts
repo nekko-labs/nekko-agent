@@ -599,6 +599,32 @@ describe("plan change", () => {
     expect(body.note).not.toMatch(/[A-Z]{3}\s+[\d.]+/);  // no "USD 12.34"
   });
 
+  it.each([
+    { country: "DE", subtotalMinor: 950, taxMinor: 181, totalMinor: 1131 }, // tax exclusive
+    { country: "GB", subtotalMinor: 792, taxMinor: 158, totalMinor: 950 }, // tax inclusive
+  ])("quotes the same total as the yearly upgrade invoice in $country", async ({ country, subtotalMinor, taxMinor, totalMinor }) => {
+    const u = await withActiveSubscription();
+    expect((await call(u.token, "PUT", "/v1/billing/details", { addressCountry: country })).statusCode).toBe(200);
+    expect((await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" })).statusCode).toBe(200);
+    const day = 86_400_000;
+    const now = Date.now();
+    await db.query(
+      "update sim_subscriptions set status = 'active', current_period_start = $1, current_period_end = $2 where user_id = $3",
+      [new Date(now - 15 * day).toISOString(), new Date(now + 15 * day).toISOString(), u.id],
+    );
+
+    const preview = await call(u.token, "POST", "/v1/billing/change/preview", { interval: "year" });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json()).toMatchObject({ proratedCreditMinor: 50, immediateChargeMinor: totalMinor });
+    const change = await call(u.token, "POST", "/v1/billing/change", { interval: "year", withdrawalWaiver: true });
+    expect(change.statusCode).toBe(200);
+    const invoices = await call(u.token, "GET", "/v1/billing/invoices");
+    expect(invoices.statusCode).toBe(200);
+    expect(invoices.json().invoices).toMatchObject([{ status: "paid", totalMinor: preview.json().immediateChargeMinor }]);
+    const { rows } = await db.query("select subtotal_minor, tax_minor from sim_invoices where user_id = $1", [u.id]);
+    expect(rows).toEqual([{ subtotal_minor: subtotalMinor, tax_minor: taxMinor }]);
+  });
+
   it("changes interval and returns effective date", async () => {
     const u = await withActiveSubscription();
     const r = await call(u.token, "POST", "/v1/billing/change", { interval: "year" });
