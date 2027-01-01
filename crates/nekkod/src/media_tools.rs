@@ -947,6 +947,16 @@ pub fn fusion_pick(models: &[Value], need: &str, strategy: &str) -> Option<(Valu
     Some((pick.clone(), format!("Fusion ({label}) chose {place}.")))
 }
 
+/// Check the final model, whether supplied by the caller or selected by Fusion.
+pub fn cloud_clip_route(input: &Value, private_frame: bool) -> Result<bool, &'static str> {
+    let cloud =
+        input.get("model").and_then(Value::as_str).is_some_and(|id| crate::cloud_media::parse_cloud_id(id).is_some());
+    if cloud && private_frame {
+        return Err("This first frame is private. Use a local clip model. No cloud clip was started.");
+    }
+    Ok(cloud)
+}
+
 /// Fusion's clip pick: Quality first takes a cloud video model when there is
 /// one, every other strategy a local one first.
 pub fn fusion_clip_pick(local: &[Value], cloud: &[Value], strategy: &str) -> Option<(Value, String)> {
@@ -1293,6 +1303,13 @@ mod tests {
         // Clips: Quality first goes to the cloud, the rest stay local.
         let local = vec![json!({ "id": "wan", "name": "Wan2.2 TI2V 5B" })];
         let cloud = vec![json!({ "id": "openrouter:p:google/veo-3.1", "name": "Veo 3.1", "source": "cloud" })];
+        let picked = fusion_clip_pick(&local, &cloud, "quality").unwrap().0;
+        for id in [&cloud[0]["id"], &picked["id"]] {
+            let input = json!({"model":id});
+            assert!(cloud_clip_route(&input, true).is_err());
+            assert_eq!(cloud_clip_route(&input, false), Ok(true));
+        }
+        assert_eq!(cloud_clip_route(&json!({"model":"wan"}), true), Ok(false));
         assert_eq!(fusion_clip_pick(&local, &cloud, "quality").unwrap().0["name"], "Veo 3.1");
         assert_eq!(fusion_clip_pick(&local, &cloud, "balanced").unwrap().0["name"], "Wan2.2 TI2V 5B");
         assert_eq!(fusion_clip_pick(&[], &cloud, "local-first").unwrap().0["name"], "Veo 3.1");

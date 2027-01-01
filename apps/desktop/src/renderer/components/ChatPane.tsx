@@ -1531,9 +1531,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   useEffect(() => {
     const off = window.nekko.onAgentEvent((e: AgentEvent) => {
       if (e.sessionId !== sessionId) return;
-      if (e.type === 'image_status' && loadDraft(sessionId)?.firstSendId) {
-        const origin = draftSync.current;
-        void loadSession(sessionId).then(s => origin?.confirmFirstSend(s?.clientMessageIds)).catch(() => {});
+      if (e.type === 'image_status') {
+        void draftSync.current?.checkPhotoReceipt(async () => (await loadSession(sessionId))?.clientMessageIds).catch(() => {});
       }
       // A reply may start host-side (a queued follow-up, or a task-driven run):
       // reflect it as streaming even though this pane didn't call send().
@@ -2113,8 +2112,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // equivalent model elsewhere. Never in offline chats, which must stay local.
   const autoSwitch = fusionEnabled(session);
 
+  const summaryType = useStore((st) => st.sessions.find((x) => x.id === sessionId)?.chatType);
+  const videoMode = (session ? session.chatType : summaryType) === 'video';
   // Earlier photos go to the model with every turn, so they count as much as the ones being sent.
-  const chatHasPhotos = pendingImages.length > 0 || !!session?.messages.some((m) => m.role === 'user' && m.images?.length);
+  const chatHasPhotos = (!videoMode && pendingImages.length > 0) || !!session?.messages.some((m) => m.role === 'user' && m.images?.length);
 
   /**
    * Resolve Fusion against a prompt, with the reasoning for the chip. Across
@@ -2584,7 +2585,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       return false;
     }
     // A file sent on its own still says what it is.
-    const typed = input.trim() || (images.length || videos.length || override !== undefined ? '' : attachmentOnlyText(sendablePaths));
+    const typed = input.trim() || (localClipFrame && !skills.length ? 'Animate the private first frame using a local clip model.' : '') || (images.length || videos.length || override !== undefined ? '' : attachmentOnlyText(sendablePaths));
     const text = skillsTurnText(skills.map((k) => k.template), typed);
     if (!text.trim() && images.length === 0 && videos.length === 0 && !activeSkills.length) return false;
     // A follow-up never interrupts work by accident. Queue the same payload the
@@ -3108,11 +3109,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
 
   const hasProvider = !!computer || !needsProviderSetup(providers, modelId ?? models[0]?.id);
-  const summaryType = useStore((st) => st.sessions.find((x) => x.id === sessionId)?.chatType);
   const imageMode = (session ? session.chatType : summaryType) === 'image';
   // A voice chat holds its Configurations but cannot speak yet: no voice engine runs one (spec/chat/chat-modes-and-configurations.md).
   const voiceMode = (session ? session.chatType : summaryType) === 'voice';
-  const videoMode = (session ? session.chatType : summaryType) === 'video';
   // Voice, Photo and Video unfold their Configurations inside the message box; Chat keeps its popover.
   const panelMode = panelModeOf(session ? session.chatType : summaryType);
   const [configurationsOpen, setConfigurationsOpen] = useConfigurationsOpen(session ?? null, setSession);

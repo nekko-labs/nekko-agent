@@ -5681,12 +5681,10 @@ impl TurnTools {
                 }
                 v
             };
-            if input
-                .get("model")
-                .and_then(Value::as_str)
-                .is_some_and(|m| crate::cloud_media::parse_cloud_id(m).is_some())
-            {
-                return Ok(routed(self.cloud_clip(id, call, &input, ctx).await));
+            match crate::media_tools::cloud_clip_route(&input, self.shared.local_frame.is_some()) {
+                Err(reason) => return Ok(error(id, reason)),
+                Ok(true) => return Ok(routed(self.cloud_clip(id, call, &input, ctx).await)),
+                Ok(false) => {}
             }
             let session = lock(&self.session).clone();
             let tc = ToolCall { id: id.to_string(), name: name.to_string(), input: input.clone() };

@@ -140,6 +140,9 @@ app.whenReady().then(async () => {
       await open({ type: 'video', open: false, failShape: true }); await paste(0); await sleep(800); await type('Keep frame');
       await click('[data-composer-action="send"]'); await sleep(700);
       await check('failed sizing retries without sending stale dimensions', 'photoStage.calls.filter(c => c.imageShape).length >= 2 && !photoStage.calls.some(c => c.chat) && document.querySelector(".composer [contenteditable]").textContent.includes("Keep frame")');
+      await open({ type: 'video' }); await paste(0); await sleep(800);
+      await click('[data-composer-action="send"]'); await until('photoStage.calls.some(c => c.chat)', 'frame-only send');
+      await check('frame alone gives a text-only local instruction', 'photoStage.calls.some(c => c.chat?.localClipFrame && !c.chat.images && c.chat.text.includes("local clip model"))');
       await open({ duplicate: true }); await type('Retry saved turn'); await click('[data-composer-action="send"]');
       await until('photoStage.calls.some(c => c.turn?.clientMessageId)', 'retry sent'); await sleep(500);
       await check('duplicate reloads the saved reply and exits generation without an event', `document.body.innerText.includes("Previously saved result") && !document.querySelector('[data-composer-action="stop"]')`);

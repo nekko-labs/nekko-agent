@@ -67,6 +67,20 @@ describe('host composer draft lifecycle', () => {
     expect(draftSessionIds().has('first')).toBe(false);
   });
 
+  it('skips idle image progress and checks a pending receipt only once at a time', async () => {
+    const { composer } = mount('progress', false);
+    let reads = 0;
+    const read = async () => { reads++; return ['a'.repeat(32)]; };
+    await composer.checkPhotoReceipt(read);
+    expect(reads).toBe(0);
+    const draft = contents('animate');
+    composer.update(draft);
+    composer.prepareFirstSend(draft, 'a'.repeat(32), true);
+    await Promise.all([composer.checkPhotoReceipt(read), composer.checkPhotoReceipt(read)]);
+    await composer.checkPhotoReceipt(read);
+    expect(reads).toBe(1);
+  });
+
   it('keeps unsent attachments when a parked Photo receipt arrives after switching modes', () => {
     const first = mount('photo', false);
     const draft = contents('edit', { images: [picture], videos: [clip], paths: ['/tmp/file'] });

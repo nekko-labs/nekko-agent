@@ -305,3 +305,5 @@ Every entry into Photo checks the saved model inside the queued mode change, inc
 Video stage first frames travel only in localClipFrame. The daemon removes that field before provider processing and supplies it only to local clip tools. Hosts without support and busy chats keep the draft rather than queueing provider-visible images. Photo mode changes patch only model and sampling on capable hosts. Live provider verification remains outstanding.
 
 Video Send requires at most one first frame. Multiple photos stay in the draft for selection. Send retries incomplete first-frame sizing and keeps the draft on failure. Again requires the original ready model rather than substituting another editor.
+
+With a private first frame, explicit and Fusion-selected cloud clip calls are refused before payment. A frame alone supplies a local animation instruction without requiring vision routing. Image progress checks only mounted pending Photo receipts, one request at a time.

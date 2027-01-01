@@ -158,6 +158,14 @@ class HostDraft {
     return this.firstSendId;
   }
 
+  private checkingReceipt = false;
+  async checkPhotoReceipt(read: () => Promise<readonly string[] | undefined>): Promise<void> {
+    if (!this.photoSend || !this.firstSendId || this.checkingReceipt || this.paused || this.finished) return;
+    this.checkingReceipt = true;
+    try { this.confirmFirstSend(await read()); }
+    finally { this.checkingReceipt = false; }
+  }
+
   /** The engine took this draft. Never clear newer text or another host revision. */
   confirmFirstSend(receipts: readonly string[] | undefined): boolean {
     const entry = mounted.get(this.id) ?? this;
