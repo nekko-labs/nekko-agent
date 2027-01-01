@@ -50,14 +50,14 @@ const bridge: any = {
   listInstalledSkills: async () => [], listExternalSkills: async () => [], listTools: async () => [], getMcpStatus: async () => [], listSkills: async () => [], listShells: async () => [], listChanges: async () => [], listFiles: async () => [], getUsageSummary: async () => null,
   previewContext: async () => ({ items: [], totalTokens: 0, budget: 128000 }), getGitStatus: async () => ({ repo: false }),
   setSessionOptions: async (_id: string, patch: any) => { calls.push(patch); await wait((window as any).photoStage.slow ?? 0); Object.assign(record, patch); return { ...record, messages: [...record.messages] }; },
-  engineStatus: async () => ({ install: { available: [] }, diffusionInstall: { available: [], binPath: '/engine/sd-server' }, running: false, resident: [], log: [], port: 11500, settings: {} }),
+  engineStatus: async () => (await wait((window as any).photoStage?.slowCheck ?? 0), { install: { available: [] }, diffusionInstall: { available: [], binPath: '/engine/sd-server' }, running: false, resident: [], log: [], port: 11500, settings: {} }),
   engineModels: async () => library, engineDownloads: async () => [], machineRecommendations: async () => null,
   engineImageCompanions: async (id: string) => (can[id] ? { label: id, ready: true, files: [], missingBytes: 0, capabilities: can[id][0], defaults: { steps: can[id][1], cfgScale: can[id][2] } } : null),
   onAgentEvent: (f: any) => { hear.add(f); return () => hear.delete(f); },
   stopChat: async () => { stopped = true; },
   generateImageTurn: async (o: any) => {
     calls.push({ turn: { ...o, images: o.images?.length ?? 0 } }); stopped = false;
-    if (!o.once) Object.assign(record, { imageParams: o.params });
+    if (!o.once || (window as any).photoStage.old) Object.assign(record, { imageParams: o.params, modelId: o.params.modelId });
     record.messages.push({ id: `u${now + record.messages.length}`, role: 'user', content: o.prompt, createdAt: Date.now(), ...(o.images ? { images: o.images } : {}) });
     const pace = (window as any).photoStage.pace ?? 60;
     say({ type: 'image_status', sessionId: chatId, stage: 'loading', label: 'Loading the image model' });

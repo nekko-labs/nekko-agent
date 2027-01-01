@@ -22,7 +22,7 @@ import { formatBytes } from '../runtimes/verdict.js';
 import { ensureRecommendedOffload } from './imageOffload.js';
 import { pickerPlacement } from './pickerPlacement.js';
 import { MAX_EDIT_PHOTOS, photoSize } from './photoEdit.js';
-import { DETAILS, PHOTO_SHAPES, detailOf, editChoice, nearestShape, readPictureModels, stepsFor } from './photoStage.js';
+import { DETAILS, PHOTO_SHAPES, detailOf, clipShapeFrom, editChoice, readPictureModels, stepsFor } from './photoStage.js';
 import './photoStart.css';
 import './photoStage.css';
 
@@ -174,8 +174,6 @@ const STARTERS = {
 
 /** The model a chat last used in each mode, so going to Video and back does not lose Photo's pick. Until the app quits. */
 const lastModel = new Map<string, string>();
-/** The photo a clip's shape was last taken from, so unfolding the stage does not undo a shape picked after. */
-let shapedFor = '';
 
 /** What the box holds for the stage, and what the stage can do to it. */
 export interface StagePhotos {
@@ -306,11 +304,8 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', sta
     photoSize(photo).then((size) => {
       if (!live) return;
       setOwn({ src: photo, ...size });
-      const key = `${session.id}:${photo}`;
-      if (kind !== 'video' || shapedFor === key) return;
-      shapedFor = key;
-      const [width, height] = nearestShape(PHOTO_SHAPES, size).size.split('x').map(Number);
-      void save({ width, height });
+      const shape = kind === 'video' ? clipShapeFrom(session.id, photo, size) : null;
+      if (shape) void save(shape);
     }).catch(() => {});
     return () => { live = false; };
   }, [photo, kind]);

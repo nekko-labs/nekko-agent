@@ -75,6 +75,21 @@ app.whenReady().then(async () => {
       await sleep(1200);
       await check('a clip keeps the length picked while its photo loaded', `(() => { const p = photoStage.record.imageParams; return p.videoFrames === 65 && p.width === 1024 && p.height === 576; })()`);
     }
+    if (!before) {
+      // The stage folded: a clip still takes its photo's shape.
+      await open({ type: 'video', open: false }); await run('Object.assign(photoStage.record.imageParams, { width: 576, height: 1024 })');
+      await paste(0); await sleep(900);
+      await check('a folded stage still takes the shape of the photo', `!document.querySelector('.photo-stage') && photoStage.record.imageParams.width === 1024 && photoStage.record.imageParams.height === 576`);
+      // The mode cannot move under a picture being sent, and a change already made keeps the draft.
+      await open({}); await type('A quiet valley'); await run('photoStage.slowCheck = 600'); await click('[data-composer-action="send"]'); await sleep(200);
+      await check('the mode is locked while Send checks', `document.querySelector('[data-chat-mode-trigger]').disabled`);
+      await run(`photoStage.record.chatType = 'video'`); await sleep(1200);
+      await check('a mode changed meanwhile keeps the draft', `!photoStage.calls.some((c) => c.turn) && document.querySelector('.composer [contenteditable]').textContent.includes('A quiet valley')`);
+      // An engine from before one-off settings saves them as the chat's: both are put back.
+      await open({ pictures: 2, open: false }, 1400, 860); await run('photoStage.old = true; photoStage.record.modelId = "gpt-fixture"');
+      await press('Again'); await until(`photoStage.calls.some((c) => c.turn) && !document.querySelector('[data-live-picture]')`, 'Again on an older engine'); await sleep(500);
+      await check('an older engine leaves no one-off model on the chat', `photoStage.record.imageParams.modelId === 'qwen' && photoStage.record.modelId === 'gpt-fixture'`);
+    }
     // A narrow pane keeps the picture in the reply; a wide one gives it a canvas.
     for (const [name, width] of [['narrow', 900], ['wide', 1400]]) {
       await open({ pictures: 3, open: false }, width, 860); await shot(`result-${name}`);

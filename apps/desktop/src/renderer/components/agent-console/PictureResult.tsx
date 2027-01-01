@@ -108,7 +108,7 @@ export function PictureCanvas({ sessionId, versions, chosen, live, actions, onCh
       {versions.length > 1 && (
         <div className="picture-strip" role="group" aria-label="Pictures in this chat">
           {versions.map((v, i) => (
-            <button key={v.id} type="button" aria-current={!live && v.id === version?.id} aria-label={`Picture ${i + 1}: ${v.prompt}`} title={v.prompt} disabled={!!live} onClick={() => onChoose(v.id)}><img src={v.src} alt="" /></button>
+            <button key={v.id} type="button" aria-current={!live && v.id === version?.id} aria-label={`Picture ${i + 1}: ${v.prompt}`} title={v.prompt} disabled={!!live} onClick={() => onChoose(v.id)}><img src={v.src} alt="" loading="lazy" decoding="async" /></button>
           ))}
         </div>
       )}

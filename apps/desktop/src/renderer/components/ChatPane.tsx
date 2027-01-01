@@ -125,7 +125,7 @@ import { EditModelOffer } from './agent-console/EditModelOffer.js';
 import { MAX_EDIT_PHOTOS, editSize, photoFiles, photoSize, readPhoto } from './agent-console/photoEdit.js';
 import { ImageLiveTurn } from './agent-console/ImageLiveTurn.js';
 import { PictureCanvas, Pictures, type PictureActions } from './agent-console/PictureResult.js';
-import { againSize, captureFlight, editChoice, lastPictureTime, pictureVersions, playFlight, readPictureModels, savedOneOff, switchedParams, type PictureVersion } from './agent-console/photoStage.js';
+import { againSize, captureFlight, clipShapeFrom, editChoice, lastPictureTime, pictureVersions, playFlight, readPictureModels, savedOneOff, switchedParams, type PictureVersion } from './agent-console/photoStage.js';
 import { ensureRecommendedOffload } from './agent-console/imageOffload.js';
 import type { StagePhotos } from './agent-console/ImageModeControls.js';
 import { durationText } from './engine/pictureModelText.js';
@@ -2195,6 +2195,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   };
 
   /** One image-chat turn: the prompt goes to the chat's image model, the picture comes back as the reply. */
+  const [checkingImage, setCheckingImage] = useState(false);
   const sendImage = async (prompt: string, fromDraft: boolean, admitted?: () => void, again?: PictureVersion): Promise<boolean> => {
     if (!session) return false;
     const kept = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...session.imageParams };
@@ -2210,6 +2211,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const sentDraft = { text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths };
     let images = again ? again.from : fromDraft ? pendingImages : [];
     let size: { width: number; height: number } | undefined;
+    // The mode stays put until the picture starts: the words and photos leave the box only for a Photo chat.
+    setCheckingImage(true);
     try {
       const [runtime, own] = await Promise.all([
         window.nekko.engineStatus(),
@@ -2250,9 +2253,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       }
       // Again is made at the size the picture was, whatever the chat's shape is now.
       if (images.length) size = again?.meta && !again.meta.video ? againSize(again.meta) : editSize(await photoSize(images[0]), params);
+      // A change of mode already on its way when Send was pressed, here or on a phone.
+      const saved = await window.nekko.getSession(sessionId);
+      if (saved && saved.chatType !== 'image') { setSession(saved); return false; }
     } catch {
       useStore.getState().pushToast('error', tx('Could not check image setup. Try again or open Model Server.'));
       return false;
+    } finally {
+      setCheckingImage(false);
     }
     captureSendOrigin();
     if (fromDraft) clearSentDraft(sentDraft, { ...sentDraft, text: '', images: [] });
@@ -2276,8 +2284,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       // chat's put back, so settings changed while this ran stand.
       if (params !== kept) {
         await window.nekko.getSession(sessionId)
-          .then((s) => (savedOneOff(s?.imageParams, picture) ? window.nekko.setSessionOptions(sessionId, { imageParams: kept }) : s))
-          .then((s) => { if (s) setSession((prev) => prev ? { ...prev, imageParams: s.imageParams } : prev); }).catch(() => {});
+          .then((s) => (s && savedOneOff(s.imageParams, picture)
+            ? window.nekko.setSessionOptions(sessionId, { imageParams: kept, ...(s.modelId === picture.modelId && session.modelId ? { modelId: session.modelId } : {}) })
+            : s))
+          .then((s) => { if (s) setSession((prev) => prev ? { ...prev, imageParams: s.imageParams, modelId: s.modelId } : prev); }).catch(() => {});
       }
     }
     return true;
@@ -4010,6 +4020,23 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // With the stage open the photo is on it, so the strip above the draft holds only what the stage does not show.
   const [stageShown, setStageShown] = useState(false);
   const stagedImages = stageShown && configurationsOpen && (imageMode ? pendingImages.length : videoMode ? 1 : 0);
+  // With the stage folded a clip still takes its photo's shape; open, the stage does it.
+  const clipPhoto = videoMode && !configurationsOpen ? pendingImages[0] : undefined;
+  const shapeNow = useRef(session);
+  shapeNow.current = session;
+  useEffect(() => {
+    if (!clipPhoto) return;
+    let live = true;
+    photoSize(clipPhoto).then((size) => {
+      const now = shapeNow.current;
+      const shape = live && now ? clipShapeFrom(sessionId, clipPhoto, size) : null;
+      if (!now || !shape) return;
+      const imageParams = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...now.imageParams, ...shape };
+      setSession((prev) => (prev ? { ...prev, imageParams } : prev));
+      return window.nekko.setSessionOptions(sessionId, { imageParams });
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [clipPhoto, sessionId]);
   const stagePhotos: StagePhotos = {
     photos: pendingImages,
     onShown: setStageShown,
@@ -5332,7 +5359,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     <div className="composer-foot-controls flex min-w-0 items-center gap-2" data-composer-foot>
                       {/* Where it runs comes before what it does: +, Run on, then the mode. */}
                       {modelInRow && canMoveChat(session) && <RunOnPicker chip session={session} disabled={streaming || !!pending} />}
-                      {modeInBar && session && <ChatModePicker session={session} onChange={setSession} disabled={hasLive} />}
+                      {modeInBar && session && <ChatModePicker session={session} onChange={setSession} disabled={hasLive || checkingImage} />}
                       {header && !wallWindow && <ChatControls session={session} isCloudModel={isCloudModel} onChange={setSession} draft={draft} toolsInWindow only="privacy" hidePrivacy={!showPrivacy} />}
                     </div>
                   )}

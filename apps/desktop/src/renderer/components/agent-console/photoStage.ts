@@ -64,6 +64,17 @@ export const PHOTO_SHAPES = [
   { size: '768x1024', label: 'Portrait', uses: 'Posters, prints' },
 ];
 
+/** The photo a clip's shape was last taken from, so unfolding the stage does not undo a shape picked after. */
+let shapedFor = '';
+/** The shape a clip takes from a photo of this size, the first time a chat's box holds that photo. */
+export function clipShapeFrom(sessionId: string, photo: string, size: { width: number; height: number }): { width: number; height: number } | null {
+  const key = `${sessionId}:${photo}`;
+  if (shapedFor === key) return null;
+  shapedFor = key;
+  const [width, height] = nearestShape(PHOTO_SHAPES, size).size.split('x').map(Number);
+  return { width, height };
+}
+
 /** The size Again asks for: a picture's own, and for a clip the shape it was asked in, because the engine sets a clip's pixels itself (832×480). */
 export function againSize(meta: GeneratedImageMeta): { width: number; height: number } {
   if (!meta.video) return { width: meta.width, height: meta.height };
