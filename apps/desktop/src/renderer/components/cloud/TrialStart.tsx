@@ -11,7 +11,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { cloudError } from '@nekko-agent/shared';
 import { ChoiceList } from '../SettingsSection.js';
-import { cloudApi } from '../../cloudApiHelper.js';
+import { useBillingApi } from './billingApi.js';
+import { CardChoices } from './PayCards.js';
 import {
   type TrialInterval, type TrialPriceBilling, type TrialDaysBilling,
   TEST_CARDS, trialDays, headline, yearlySaving, priceText, endDate, termsText, noCardText,
@@ -83,6 +84,7 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
   onDone: () => Promise<void>;
 }) {
   useTexts();
+  const { request } = useBillingApi();
   const [interval, setInterval] = useState<TrialInterval>('month');
   const [age, setAge] = useState(false);
   const [waiver, setWaiver] = useState(false);
@@ -96,6 +98,7 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
   const [previewTry, setPreviewTry] = useState(0);
   const [cardOpen, setCardOpen] = useState(false);
   const [cardId, setCardId] = useState(TEST_CARDS[0].id);
+  const [declined, setDeclined] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [started, setStarted] = useState<Started | null>(null);
@@ -125,11 +128,11 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
     setPreviewFailed(false);
     if (!countryCode) return;
     let stale = false;
-    cloudApi<{ display?: TrialPriceBilling['display'] }>('GET', `/v1/billing/plans?country=${encodeURIComponent(countryCode)}`)
+    request<{ display?: TrialPriceBilling['display'] }>('GET', `/v1/billing/plans?country=${encodeURIComponent(countryCode)}`)
       .then((res) => { if (!stale) setPreview(res?.display ?? null); })
       .catch(() => { if (!stale) setPreviewFailed(true); });
     return () => { stale = true; };
-  }, [countryCode, previewTry]);
+  }, [countryCode, previewTry, request]);
   const simulated = billing.mode === 'simulated';
   const hasWallets = (billing.wallets?.length ?? 0) > 0;
 
@@ -144,8 +147,9 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
     setPressed(button);
     setDone(false);
     setError('');
+    setDeclined(null);
     try {
-      const res = await cloudApi<Started>('POST', '/v1/billing/trial', {
+      const res = await request<Started>('POST', '/v1/billing/trial', {
         interval,
         ageConfirmed: true,
         ...(method ? { method } : {}),
@@ -165,6 +169,7 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
         setServerAsksWaiver(true);
         setError('The waiver below is needed for this payment method. Tick it and try again.');
       } else {
+        if (rawMsg.includes('payment-method-declined')) setDeclined(method);
         setError(rawMsg.includes('payment-method-declined')
           ? tx('That card was declined. Try another card, or continue in your browser to use a wallet.')
           : rawMsg);
@@ -275,12 +280,7 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
           {simulated && (
             <>
               <p className="text-2xs text-ink-faint">Test mode. Pick a test card. No real card is used and nothing is charged.</p>
-              <ChoiceList<string>
-                label={tx('Test card')}
-                value={cardId}
-                onChange={setCardId}
-                items={TEST_CARDS.map((c) => ({ value: c.id, label: c.label }))}
-              />
+              <CardChoices value={cardId} onPick={(id) => { setCardId(id); setDeclined(null); }} declined={declined} disabled={busy} />
             </>
           )}
           <button className="btn btn-primary mt-(--q-inline)" disabled={!ok} aria-busy={pressed === 'card'} onClick={() => void start(cardId, 'card')} data-testid="trial-card-start">

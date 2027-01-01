@@ -39,6 +39,8 @@ app.whenReady().then(async () => {
   const show = async (scene, theme) => {
     await run(`integration.show('${scene}')`); await sleep(900);
     await run(`document.documentElement.dataset.theme='${theme}'`); await sleep(300);
+    // The page opens on its map (#5815); the rows these scenes read are in the list.
+    if (scene !== 'bot-asks') { await run("[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent==='List')?.click()"); await sleep(300); }
   };
   // Both revisions scroll to the same place: the editor's Runs heading.
   const toRuns = "(()=>{const h=[...document.querySelectorAll('h3')].find(e=>e.textContent.trim()==='Runs');h&&h.scrollIntoView({block:'start'});return !!h})()";
@@ -53,6 +55,12 @@ app.whenReady().then(async () => {
         await check(`${theme}: the held schedule says it waits`, "document.querySelector('[data-flow-item=\"here/wf-local\"]')?.textContent.includes('Waits until you step away')");
         await check(`${theme}: a capped run says how it started`, "document.querySelector('[data-run-id=\"r3\"]')?.textContent.includes('low priority · waited 2 hr')");
       }
+      await show('bot-asks', theme);
+      await capture(`bot-asks-map-${theme}`);
+      if (!base) await check(`${theme}: the map shows what a bot's chat asks`, "document.querySelector('[data-program-question=\"bot\"]')?.textContent.includes('#1042 Review fixes')");
+      await run("[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent==='List').click()"); await sleep(500);
+      await capture(`bot-asks-list-${theme}`);
+      if (!base) await check(`${theme}: the list shows it too`, "!!document.querySelector('.automations-content [data-program-question=\"bot\"]')");
       for (const scene of ['needs-setup', 'stopped', 'paused-itself']) {
         await show(scene, theme);
         await run("document.querySelector('[data-flow-item=\"here/wf-invoice\"][aria-expanded=false]')?.click()"); await sleep(500);

@@ -5,8 +5,8 @@ import { expect, it, vi } from 'vitest';
 
 vi.mock('../store.js', () => ({ useStore: Object.assign(() => ({}), { getState: () => ({}) }) }));
 
-import { SettingsHub, SettingsHubHome, SettingsPageId, SettingsPanel } from './SettingsPanel.js';
-import { openSettingsPanel, useSettingsPanels } from './settingsPanels.js';
+import { SettingsHub, SettingsHubHome, SettingsPageId, SettingsPanel, SettingsSubPage } from './SettingsPanel.js';
+import { goToSettingsPanel, openSettingsPanel, useSettingsPanels } from './settingsPanels.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 Element.prototype.scrollIntoView = () => {}; // jsdom has none
@@ -82,4 +82,55 @@ it('on a hub page shows the overview when the open page goes away', async () => 
   expect(host.querySelector('[data-home]')!.closest('[hidden]')).toBeNull();
   expect(host.querySelector('#settings-support')!.hasAttribute('hidden')).toBe(false);
   useSettingsPanels.setState({}, true);
+});
+
+/** jsdom has no boxes: anything not under a hidden element counts as on screen. */
+const withBoxes = () => vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) { return (this.closest('[hidden]') ? [] : [{}]) as never; });
+
+it('comes back to the button that opened a page, when that was not its row', async () => {
+  const boxes = withBoxes();
+  const host = document.body.appendChild(document.createElement('div'));
+  await act(async () => { createRoot(host).render(
+    <div id="settings-account"><SettingsPageId.Provider value="account"><SettingsHub name="Account">
+      <SettingsHubHome><button data-edit onClick={() => goToSettingsPanel('profile')}>Edit</button></SettingsHubHome>
+      <SettingsPanel id="profile" title="Your profile" Icon={() => <svg />}><input /></SettingsPanel>
+    </SettingsHub></SettingsPageId.Provider></div>,
+  ); });
+  const q = (s: string) => host.querySelector<HTMLElement>(s)!;
+  await act(async () => { q('[data-edit]').focus(); q('[data-edit]').click(); });
+  await act(async () => q('[data-settings-back]').click());
+  expect(document.activeElement).toBe(q('[data-edit]'));
+  // From the row, back to the row.
+  await act(async () => { q('[data-settings-open="profile"]').focus(); q('[data-settings-open="profile"]').click(); });
+  await act(async () => q('[data-settings-back]').click());
+  expect(document.activeElement).toBe(q('[data-settings-open="profile"]'));
+  useSettingsPanels.setState({}, true);
+  boxes.mockRestore();
+});
+
+it('a page below a nested page takes its head, and gives it and the focus back', async () => {
+  const boxes = withBoxes();
+  const host = document.body.appendChild(document.createElement('div'));
+  const Storage = () => {
+    const [sub, setSub] = React.useState(false);
+    return <>{sub && <SettingsSubPage title="Idle worktrees" from="Storage" onBack={() => setSub(false)}><p data-sub /></SettingsSubPage>}<div hidden={sub}><button data-review onClick={() => setSub(true)}>Review</button></div></>;
+  };
+  await act(async () => { createRoot(host).render(
+    <div id="settings-account"><SettingsPageId.Provider value="account"><SettingsHub name="Account"><SettingsPanel id="storage" title="Storage" Icon={() => <svg />}><Storage /></SettingsPanel></SettingsHub></SettingsPageId.Provider></div>,
+  ); });
+  await act(async () => openSettingsPanel('storage'));
+  const q = (s: string) => host.querySelector<HTMLElement>(s)!;
+  const frame = () => act(async () => { await new Promise((r) => requestAnimationFrame(r)); });
+  const head = () => [q('[data-settings-back]').getAttribute('aria-label'), q('.settings-group-title').textContent];
+  expect(head()).toEqual(['Back to Account', 'Storage']);
+  await act(async () => { q('[data-review]').focus(); q('[data-review]').click(); });
+  await frame();
+  expect(head()).toEqual(['Back to Storage', 'Idle worktrees']);
+  expect(host.querySelectorAll('[data-settings-back]')).toHaveLength(1);
+  await act(async () => q('[data-settings-back]').click());
+  await frame();
+  expect(head()).toEqual(['Back to Account', 'Storage']);
+  expect(document.activeElement).toBe(q('[data-review]'));
+  useSettingsPanels.setState({}, true);
+  boxes.mockRestore();
 });

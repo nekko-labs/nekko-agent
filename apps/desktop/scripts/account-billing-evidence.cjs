@@ -331,8 +331,7 @@ async function main() {
       {
         const { p, ctx } = await open(theme);
         await gotoBilling(p, theme, 'active-monthly');
-        await p.waitForSelector('[data-testid="billing-switch-yearly"]', { timeout: 10000 });
-        await p.click('[data-testid="billing-switch-yearly"]');
+        await p.getByRole('radio', { name: 'Yearly' }).click({ timeout: 10000 });
         await p.waitForSelector('[data-testid="billing-change-preview"]', { timeout: 10000 });
         await shot(p, `${theme}-09-change-interval-preview`, 600);
         await ctx.close();
@@ -369,8 +368,6 @@ async function main() {
       {
         const { p, ctx } = await open(theme);
         await gotoBilling(p, theme, 'active-monthly');
-        await p.waitForSelector('[data-testid="billing-invoices-load"]', { timeout: 10000 });
-        await p.click('[data-testid="billing-invoices-load"]');
         await p.waitForSelector('[data-testid="billing-invoices-list"]', { timeout: 10000 });
         await shot(p, `${theme}-12-invoices`, 600);
         await ctx.close();

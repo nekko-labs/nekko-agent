@@ -85,11 +85,24 @@ describe('Organization section gating', () => {
   });
 });
 
+it('says how many of the fleet’s computers are on, and counts each model once', () => {
+  const c = (deviceId: string, online: boolean, models: string[]) => ({ deviceId, name: deviceId, os: 'windows', arch: 'x64', appVersion: '1', online, seenAt: null, you: deviceId === 'a', verified: true, models: models.map((label) => ({ id: label, label })) });
+  const out = html(props({ fleet: { computers: [c('a', true, ['Gemma 4']), c('b', true, ['Gemma 4', 'Qwen 3']), c('d', false, ['Llama 4'])] } as never }));
+  const section = out.slice(out.indexOf('data-testid="fleet-banner"'), out.indexOf('</section>'));
+  const banner = Array.from(section.matchAll(/>([^<]+)/g), (m) => m[1]).join('');
+  expect(banner).toContain('2 of 3 online');
+  expect(banner).toContain('models to use2');
+});
+
 describe('No organization yet', () => {
   it('offers to create one', () => {
     const out = html(props({ detail: null }));
-    expect(out).toContain('Create a fleet');
-    expect(out).not.toContain('Fleet name');
+    expect(out).toContain('No fleet yet');
+    expect(out).toContain('Fleet name');
+    expect(out).toContain('value="Home"');
+    // The page is the form: it has nothing to cancel, and opening it must not take the focus.
+    expect(out).not.toContain('>Cancel<');
+    expect(out).not.toContain('autofocus');
     expect(out).not.toContain('Share this computer');
   });
 

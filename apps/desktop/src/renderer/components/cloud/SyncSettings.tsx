@@ -3,7 +3,8 @@ import { type CloudStatus, type SyncDevice, type SyncKind, cloudError } from '@n
 import { Toggle } from '../primitives/Toggle.js';
 import { BannerCat } from '../look/BannerCat.js';
 import { SettingRow, SettingsSection } from '../SettingsSection.js';
-import { RecoveryKeyDialog } from './RecoveryKeyDialog.js';
+import { RecoveryKeyPage } from './RecoveryKeyPage.js';
+import { SettingsSubPage } from '../SettingsPanel.js';
 import { SyncVisual } from './SyncVisual.js';
 import { useDevicePoll } from './devicePoll.js';
 import '../account/account.css';
@@ -17,7 +18,9 @@ import { tx, useTexts } from '../../texts.js';
 export function SyncSettings() {
   useTexts();
   const [status, setStatus] = useState<CloudStatus | null>(null);
-  const [recovery, setRecovery] = useState<{ key: string | null } | null>(null);
+  // A new key, only in memory and only until it is confirmed: nothing else here can show it again.
+  const [newKey, setNewKey] = useState<string | null>(null);
+  const [recovery, setRecovery] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
 
@@ -47,7 +50,7 @@ export function SyncSettings() {
   const turnOn = (auto = false) => act('on', async () => {
     try {
       const r = await window.nekko.syncTurnOn();
-      if (r.recoveryKey) setRecovery({ key: r.recoveryKey });
+      if (r.recoveryKey) { setNewKey(r.recoveryKey); setRecovery(true); }
       return r;
     } catch (e) {
       // Started by a sign-in, an account that already syncs elsewhere just shows how to add this computer.
@@ -62,6 +65,8 @@ export function SyncSettings() {
   const pending = status?.sync.devices.filter((d) => !d.trusted && !d.revoked && !d.thisDevice && d.askedToJoin) ?? [];
 
   const signedIn = !!status?.signedIn;
+  const signedOut = !!status && !signedIn;
+  useEffect(() => { if (signedOut) { setNewKey(null); setRecovery(false); } }, [signedOut]);
   const synced = !!status && ['idle', 'syncing', 'paused', 'error'].includes(phase);
   const problem = error || status?.sync.error;
 
@@ -74,6 +79,12 @@ export function SyncSettings() {
 
   return (
     <>
+      {recovery && (
+        <SettingsSubPage title={tx('Recovery key')} from={tx('Sync')} onBack={() => setRecovery(false)}>
+          <RecoveryKeyPage recoveryKey={newKey} confirmed={status.sync.recoveryConfirmed} email={status.account?.email ?? ''} onConfirmed={() => setNewKey(null)} onLater={() => setRecovery(false)} />
+        </SettingsSubPage>
+      )}
+      <div hidden={recovery}>
       {/* Everything below needs an account: it appears once you sign in. */}
       {signedIn && (
         <SettingsSection bare id="sync" title={tx('Sync')} aria-label={tx('Sync')} data-testid="sync-settings">
@@ -102,7 +113,7 @@ export function SyncSettings() {
               {!status.sync.recoveryConfirmed && (
                 <div className="sync-row mt-(--q-inline) rounded-xl px-4" style={{ background: 'var(--warning-soft)' }} role="status">
                   <p className="text-xs text-ink">You haven't confirmed your recovery key yet. Without it, losing every device means losing your synced chats.</p>
-                  <button className="btn btn-ghost shrink-0 py-1! text-xs!" onClick={() => setRecovery({ key: null })}>{tx('Confirm it')}</button>
+                  <button className="btn btn-ghost shrink-0 py-1! text-xs!" onClick={() => setRecovery(true)} data-testid="recovery-open">{newKey ? tx('Save it') : tx('Confirm it')}</button>
                 </div>
               )}
               <div className="sync-row" ref={shownRef}>
@@ -115,6 +126,12 @@ export function SyncSettings() {
                   <Toggle label={tx('Sync this computer')} value={status.sync.enabled} onChange={(on) => void act('enable', () => window.nekko.syncSetEnabled(on))} />
                 </div>
               </div>
+              {status.sync.recoveryConfirmed && (
+                <div className="sync-row">
+                  <div className="text-sm"><div className="font-medium text-ink">{tx('Recovery key')}</div><div className="mt-(--q-tight) text-xs text-ink-faint">{tx('Saved. The way back if you lose every device.')}</div></div>
+                  <button className="btn shrink-0" onClick={() => setRecovery(true)} data-testid="recovery-open">{tx('Check my key')}</button>
+                </div>
+              )}
               <SyncKinds status={status} busy={!!busy} act={act} />
               <Devices devices={status.sync.devices} pending={pending} busy={!!busy} act={act} />
               {others === 0 && (
@@ -140,7 +157,7 @@ export function SyncSettings() {
         </div>
       )}
 
-      {recovery && <RecoveryKeyDialog recoveryKey={recovery.key} email={status?.account?.email ?? ''} onDone={() => setRecovery(null)} />}
+      </div>
     </>
   );
 }

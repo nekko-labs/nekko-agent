@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { SkillDef, Workflow, WorkflowTemplate, WorkflowsSnapshot } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
+import { ProgramChatQuestions } from '../components/ProgramChatQuestions.js';
 import { AutomationsPausedLine } from '../components/AutomationsPane.js';
 import { WorkflowEditor, type WorkflowSeed } from '../components/WorkflowEditor.js';
 import { TemplateGallery, TemplateSetup, templateSeed } from '../components/TemplateGallery.js';
@@ -119,6 +120,7 @@ export function WorkflowsView() {
         </div>
       </div>
       {paused && <AutomationsPausedLine onResume={() => void togglePaused(false)} />}
+      {!runnersOpen && <ProgramChatQuestions className="flow-automations-asks" />}
       {runnersOpen ? <div className="flow-runners"><CiRunnersView /></div>
         : <FlowPage page="automations" snapshot={loaded || loadFailed ? snapshot : null} onNew={() => setPicking(true)} onRunners={() => setRunnersOpen(true)}
           onEdit={(i) => { const wf = workflows.find((w) => w.id === i.id); if (wf) setEditing(wf); }} />}

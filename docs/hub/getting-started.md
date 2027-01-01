@@ -73,7 +73,7 @@ OpenAI now documents [GPT-6.3 Astra](https://developers.openai.com/api/docs/guid
 
 ## Returning to Agents
 
-New chats created through the API server, including benchmark runs, stay out of Agents. You can still list and resume them through the API. Older runs without a recorded origin may still appear.
+New chats created through the API server, including benchmark runs, stay out of Agents. You can still list and resume them through the API. When one needs your answer, it asks at the top of **Automations**. Older runs without a recorded origin may still appear.
 
 On desktop and the Local Web UI, the top of the Settings page shows an **← Agents / Settings** breadcrumb. Click **Agents** to return directly to your agents. Other pages keep their existing navigation.
 

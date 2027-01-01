@@ -67,7 +67,7 @@ Android launchers own presentation: some display a number, others a dot, and use
 
 User report (2027-01-01): many needs-you notifications, a tap that opened nothing, and no chat under Needs you. Each waiting chat had its own notification. Some were for chats started through the API server (the review bots), which the phone does not list (#5990), so neither the tap nor the list could show them.
 
-- A chat another program started never reaches a phone as a wait: no push, badge, card, Monitors row or event. The daemon marks its `chat:pending` entry and its question and approval events `apiCreated`. The program that started it still reads and answers it through the API. Nobody is told when such a run stalls on a question: that is the program's to handle.
+- A chat another program started never reaches a phone as a wait: no push, badge, card, Monitors row or event. The daemon marks its `chat:pending` entry and its question and approval events `apiCreated`. The program that started it still reads and answers it through the API. The computer's Automations page shows what such a chat asks and answers it there ([questions from programs' chats](../automation/questions-from-programs-chats.md), #6333); phones do not show it yet.
 - A sub-agent's approval or question still counts. Its parent chat is under Needs you, and a tap opens the sub-agent.
 - Every chat and automation that waits on a computer shares one notification (`apns-collapse-id` is a hash of the room). A new question updates it with a sound: "3 agents are waiting for you"
 - It always carries the tag of a chat that still waits, so a tap opens something to answer. When that one is answered elsewhere, the relay moves it on without a sound. The last answer takes it down.

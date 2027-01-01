@@ -1413,6 +1413,8 @@ async fn a_question_in_an_api_run_says_the_chat_is_not_listed() {
     wait_pending(rig.d.port, "s_api", "question", "c_q").await;
     let (_, pending) = post(rig.d.port, "chat:pending", json!([]), Some(TOKEN)).await;
     assert_eq!(pending["s_api"]["apiCreated"], true, "{pending}");
+    // No list has the chat, so what it waits on says its name (#6333).
+    assert_eq!(pending["s_api"]["title"], "Named", "{pending}");
     let answers = json!([{ "questionId": "q1", "labels": ["Yes"] }]);
     post(rig.d.port, "chat:answer", json!(["s_api", "c_q", answers]), Some(TOKEN)).await;
     let (events, end) = turn_record(&rig, "turn_api", "s_api").await;

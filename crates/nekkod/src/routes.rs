@@ -1255,6 +1255,19 @@ pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<V
             {
                 waits.retain(|_, w| w.get("apiCreated") != Some(&Value::Bool(true)));
             }
+            // The app's list leaves these chats out, so their waits bring the name (#6333).
+            if channel == "chat:pending"
+                && matches!(caller, Caller::Window | Caller::LocalWebUi)
+                && let Some(waits) = out.as_object_mut()
+            {
+                for (id, wait) in waits.iter_mut().filter(|(_, w)| w.get("apiCreated") == Some(&Value::Bool(true))) {
+                    if let Some(title) =
+                        ctx.profiles.stores_of(id).sessions.summary(id).and_then(|s| s.get("title").cloned())
+                    {
+                        wait["title"] = title;
+                    }
+                }
+            }
             Ok(out)
         }
         Some(bound) => {
