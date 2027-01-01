@@ -2,34 +2,6 @@ import NekkoKit
 import NekkoProtocol
 import SwiftUI
 
-/// The automations that wait for a yes, on top of the Automations list (#5806).
-struct WaitingAutomationsSection: View {
-    let runs: [WaitingAutomation]
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        Section {
-            ForEach(runs) { run in
-                NavigationLink(value: Route.automationQuestion(run.runId)) {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(palette.warning)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(run.title).font(.body.weight(.medium)).foregroundStyle(palette.ink)
-                            if !run.step.isEmpty {
-                                Text(run.step).font(.footnote).foregroundStyle(palette.inkSoft).lineLimit(3)
-                            }
-                            Text("See what it asks").font(.footnote.weight(.semibold)).foregroundStyle(palette.accent).padding(.top, 2)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-                .accessibilityIdentifier("automations.waiting")
-            }
-        } header: { SectionTitle(String(localized: "Needs you")) }
-    }
-}
-
 extension WaitingAutomation {
     var title: String { name.isEmpty ? String(localized: "An automation") : name }
 }

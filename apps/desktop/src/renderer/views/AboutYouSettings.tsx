@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { AppSettings, WorkProfile } from '@nekko-agent/shared';
+import { tx } from '../texts.js';
 import { useCloudAccountEmail } from '../components/cloud/useCloudAccountEmail.js';
 import { saveEmail } from '../components/onboarding/AboutYouSteps.js';
 import { PROFILES, validEmail } from '../components/onboarding/aboutYou.js';
@@ -45,7 +46,7 @@ export function AboutYouSection({ settings, update }: { settings: AppSettings; u
     || (unsent && emailDraft === undefined ? "Saved here, but it hasn't reached Nekko Cloud yet. Nekko will try again." : '')
     || (!savedEmail && cloudEmail && emailDraft === undefined ? 'From Nekko Cloud. Signing in doesn’t sign you up for updates.' : 'At most one email a month about new features and important fixes. Never sold or shared; unsubscribe from any email.');
   return (
-    <SettingsSection id="about-you" title="About you">
+    <SettingsSection id="about-you" title={tx('About you')}>
       <SettingRow title="What Nekko calls you" htmlFor="settings-user-name" className="mt-(--q-inline)" control={
         <input id="settings-user-name" className="quiet-field max-w-[220px] py-1.5" maxLength={60} placeholder="Your name" value={name}
           onChange={(e) => setName(e.target.value)} onBlur={commitName} />

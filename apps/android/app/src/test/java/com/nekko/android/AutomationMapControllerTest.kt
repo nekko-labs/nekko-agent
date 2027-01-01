@@ -44,7 +44,7 @@ class AutomationMapControllerTest {
         {"id":"report","name":"Monthly report","enabled":true,"lastStatus":"success","lastRunAt":1000,"nextRunAt":9999999999999,"shape":["start:schedule","prompt","action:gmail","approve"]},
         {"id":"watch","name":"Watch the board","enabled":true,"lastStatus":"running","shape":["start:connector:linear","action:slack"]},
         {"id":"old","name":"From an old list","enabled":true,"lastStatus":"failure"}]"""
-    private val tasks = """[{"id":"day","title":"Daily wrap","status":"active","nextRunAt":9999999999999}]"""
+    private val tasks = """[{"id":"day","title":"Daily wrap","status":"active","nextRunAt":9999999999999,"lastResult":"All 40 passed."}]"""
 
     private fun flow(updatedAt: Long = 5) = json(
         """{"workflow":{"id":"report","name":"Monthly report","updatedAt":$updatedAt,"enabled":true,
@@ -131,6 +131,8 @@ class AutomationMapControllerTest {
         val s = c.state.value
         assertEquals(listOf("Studio Mac", "GPU tower"), s.computers.map { it.name })
         assertEquals(listOf("report", "watch", "old", "day"), s.computers[0].items.map { it.id })
+        assertEquals(mapOf("day" to "All 40 passed."), s.results)
+        assertFalse("its answer is not kept on the phone", "All 40 passed." in cache.lists.values.joinToString { it.toString() })
         assertTrue(s.computers[0].active)
         val tower = s.computers[1]
         assertEquals(1_000L, tower.asOf)

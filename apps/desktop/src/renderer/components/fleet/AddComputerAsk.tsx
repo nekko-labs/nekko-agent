@@ -22,7 +22,7 @@ export function AddComputerAskView({ orgs, busy, onAnswer }: { orgs: ReadonlyArr
   const title = one ? tx('Add this computer to {name}?', { name: one.name }) : tx('Add this computer to your organizations?');
   const add = one ? [one.id] : picked;
   return (
-    <Modal title={title} labelledBy={TITLE_ID} initialFocus={no} closeOnScrimClick={false} onClose={() => onAnswer([])} className="card mx-4 flex max-h-[calc(100dvh-32px)] w-full max-w-md flex-col p-6">
+    <Modal title={title} labelledBy={TITLE_ID} initialFocus={no} closeOnScrimClick={false} onClose={() => { if (!busy) onAnswer([]); }} className="card mx-4 flex max-h-[calc(100dvh-32px)] w-full max-w-md flex-col p-6">
       <div data-add-computer className="flex min-h-0 flex-col">
         {/* The answers stay in view: only what is above them scrolls. */}
         <div className="min-h-0 overflow-y-auto">

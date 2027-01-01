@@ -45,7 +45,6 @@ export const EXPERIMENTAL_FLAGS = [
   { key: 'voice', label: 'Voice mode', desc: 'Add Voice beside Chat, Photo and Video in the message box: narration, voice-overs, edits and conversions. Narrate reads text and Markdown aloud with this computer\'s own voices; the other tasks wait for a voice model.' },
   { key: 'memory', label: 'Memory', desc: 'Show the Memory tab: browse and edit global and per-project memory.' },
   { key: 'fleet', label: 'Fleet', desc: 'Show Fleet in the sidebar before this account has a fleet. With a fleet it shows on its own.' },
-  { key: 'newAutomations', label: 'New automations', desc: 'For the new automations, which are still being built. Ask for one in a chat: the agent drafts it, and you turn it on.' },
   { key: 'workflowLoopbackListener', label: 'Scheduled task loopback listener', desc: 'Listen on 127.0.0.1:1441 for inbound scheduled task webhooks (desktop only).' },
 ] as const;
 
@@ -105,15 +104,15 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 /** Each Settings group with the sections it holds, so searching "hooks" or "guardrails" can jump there. */
 export const SETTINGS_PAGES: Array<{ group: string; label: string; keywords: string }> = [
   { group: 'usage', label: msg('Usage and limits'), keywords: 'spending budget electricity savings admin billing' },
-  { group: 'account', label: 'Account', keywords: 'membership plan sign in sign out milestones achievements member since' },
+  { group: 'account', label: 'Account', keywords: 'membership plan sign in milestones achievements member since' },
   { group: 'plan', label: 'Plan and billing', keywords: 'subscription pro enterprise trial invoices payment card upgrade cancel' },
-  { group: 'profile', label: 'Profiles and about you', keywords: 'about you name email what you do role work profile account me' },
+  { group: 'profile', label: 'Your profile', keywords: 'profiles and about you display name email devices sign out what you do role work profile account me' },
   { group: 'support', label: 'Help out the Nekko team', keywords: 'support star starred github improve usage crash reports telemetry privacy' },
   { group: 'cloud', label: 'Sync', keywords: 'nekko cloud sync chats library devices recovery key approve computer' },
   { group: 'fleet', label: 'Fleet', keywords: 'fleet management organization team members invite share computers' },
   { group: 'hosting', label: 'Nekko Cloud or your own server', keywords: 'nekko cloud self host self-host own server relay switch' },
   { group: 'storage', label: 'Storage', keywords: 'disk space cleanup caches chat history size nekko cloud storage' },
-  { group: 'data', label: 'Privacy and data', keywords: 'account download export email preferences signed-in devices close delete account display name' },
+  { group: 'data', label: 'Privacy and data', keywords: 'account download export email preferences signed-in devices close delete account' },
   { group: 'general', label: 'General', keywords: 'voice dictation voice downloads kokoro ffmpeg mp3 notifications chat history chats archive complete idle delete confirm desktop behavior close window tray low memory language tips setup wizard' },
   { group: 'customize', label: 'Look and layout', keywords: 'appearance look layout message box composer panel card terminal dock bottom ide your look export style plugin sync follow other computers this computer only customize view theme agents wall fun style fonts text size accessibility bigger larger smaller sidebar motion animation animations reduce what shows show hide pieces controls simple detailed working steps smart tool calls fold reasoning hide show developer screens desktops monitors new agents placement balanced main screen' },
   { group: 'agents', label: 'Agents', keywords: 'system prompt wrapper customization prompt size profiles hooks spec-driven development orchestration delegation routes automations' },

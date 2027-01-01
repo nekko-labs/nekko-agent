@@ -11,8 +11,7 @@ import '../flow/flow.css';
 import { COMPUTER_W, layoutAllocation, MODEL_W, SIZE_W, type Pick, type SizeSpot } from './allocationLayout.js';
 import { ComputerPart, RoutingPart } from './AllocationParts.js';
 import { ComputerArt } from './ComputerArt.js';
-import { liveWord, nameOf, partLine } from './FleetPanel.js';
-import { ART, type FleetRow } from './fleetRows.js';
+import { ART, liveWord, nameOf, partLine, type FleetRow } from './fleetRows.js';
 
 /** Narrower than this, the computers are a list: three columns would be too small to read. */
 const NARROW = 720;

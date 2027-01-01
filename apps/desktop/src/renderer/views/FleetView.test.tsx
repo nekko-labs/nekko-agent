@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
 HTMLCanvasElement.prototype.getContext = (() => null) as never;
+Object.assign(SVGElement.prototype, { pauseAnimations() {}, unpauseAnimations() {}, setCurrentTime() {} });
 const free = { chatActive: false, userActive: false, strain: [] };
 const soon = Date.now() + 3600e3;
 Object.assign(window, { nekko: {
@@ -14,6 +15,7 @@ Object.assign(window, { nekko: {
   computerEngineStatus: async () => ({ running: true, resident: [{ id: 'big-32b' }] }),
   listTasks: async () => [{ id: 't1', title: 'Weekly notes', status: 'active', nextRunAt: soon }, { id: 't2', title: 'Old one', status: 'paused', nextRunAt: soon }],
   listWorkflows: async () => ({ workflows: [{ id: 'w1', name: 'Release notes', enabled: true, nextRunAt: soon }], runs: [] }),
+  onTasksUpdated: () => () => {}, onWorkflowsUpdated: () => () => {}, onRunnersChanged: () => () => {},
   listRunners: async () => [{ config: { id: 'r1' }, slots: [{ state: 'running', vm: 'v1', job: { job: 'desktop tests', repo: 'acme/app' } }, { state: 'ready', job: null }] }],
   fleetRunners: async () => ({ orgs: [{ orgName: 'Acme', computers: [{ deviceId: 'bbbbbbbb-bbb0-4000-8000-000000000000', you: false, online: true, runners: [{ label: 'mac', state: 'running', busy: 2, slots: 2 }] }] }] }),
   computerRead: async (id: string, what: string) => what === 'workflows:list' ? id === 'busy' ? [{ id: 'w2', name: 'Review pull requests', enabled: true, lastStatus: 'running' }] : [] : what === 'tasks:list'
@@ -24,17 +26,14 @@ Object.assign(window, { nekko: {
 const { FleetView } = await import('./FleetView.js');
 const { useStore } = await import('../store.js');
 const { useFleet, readSaved } = await import('../fleet.js');
-const { liveOf, automated, ciElsewhere, doing } = await import('../components/fleet/fleetRows.js');
-const { couldTake } = await import('../components/fleet/FleetPanel.js');
+const { liveOf, ciElsewhere, runsTask } = await import('../components/fleet/fleetRows.js');
 
 const computer = (id: string, name: string, state = 'online') => ({ id, name, state, read: true, change: true, relayUrl: 'wss://relay.example.com' });
 const big = { model: 'big-32b', tier: 'Heavy' as const, dedicated: true };
 let root: Root;
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s)!;
-const press = (key: string) => act(async () => { $('canvas').dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); });
 const click = (e: Element | undefined | null) => act(async () => { (e as HTMLElement).click(); });
 const radio = (word: string) => [...document.querySelectorAll('[role=radio]')].find((b) => b.textContent === word);
-const total = (t: string) => $(`[data-fleet-total=${t}] b`).textContent;
 
 beforeEach(async () => {
   localStorage.clear();
@@ -47,59 +46,24 @@ beforeEach(async () => {
 });
 afterEach(async () => { await act(async () => root.unmount()); document.body.replaceChildren(); });
 
-it('opens on the map, with every computer in one total', () => {
-  expect($('[data-fleet-map] canvas').getAttribute('aria-label')).toContain('Map of your computers');
-  expect([total('working'), total('free'), total('person'), total('away')]).toEqual(['2', '1', '0', '1']);
-  const panel = $('[data-fleet-panel=all]').textContent!;
-  expect(panel).toContain('4 computers');
-  expect(panel).toContain('Move the tables');
-  expect(panel).toContain('Nightly tests');
-  expect(panel).toContain('Weekly notes');
-  expect(panel).not.toContain('Old one');
+it('opens on the flow map, with every computer on it', () => {
+  expect($('[data-fleet-page]').textContent).toContain('Studio');
+  expect($('[data-fleet-page]').textContent).toContain('Build box');
 });
 
-it('says what every computer is working on: chats, automations and CI jobs', () => {
-  const now = $('[data-fleet-now]').textContent!;
-  expect(now).toContain('desktop tests');
-  expect(now).toContain('acme/app');
-  expect(now).toContain('Review pull requests');
-  expect($('[data-fleet-panel=all]').textContent).toContain('Release notes');
-});
-
-it('names a running chat after its automation, once, and never guesses at one it cannot see', () => {
-  const auto = automated([{ id: 't', title: 'Nightly tests', status: 'active', lastSessionId: 'c1' }, { id: 'u', title: 'Idle', status: 'active', lastSessionId: 'c9' }], []);
-  const at = (running: string[], chats: { id: string; title: string }[]) => doing('mac', chats, new Set(running), auto, undefined).map((d) => [d.kind, d.title, d.sessionId]);
-  expect(at(['@mac:c1', '@mac:c2'], [{ id: '@mac:c1', title: 'Run 14' }, { id: '@mac:c2', title: 'Fix login' }])).toEqual([['automation', 'Nightly tests', '@mac:c1'], ['chat', 'Fix login', '@mac:c2']]);
-  expect(at(['@mac:c1'], [])).toEqual([['automation', 'Nightly tests', undefined]]);
-  expect(at(['c1'], [])).toEqual([]);
-});
-
-it('lists scheduled tasks with chat tasks, soonest first, and leaves out ones turned off', () => {
-  const flows = [{ id: 'a', name: 'Later', enabled: true, nextRunAt: 30 }, { id: 'b', name: 'Off', enabled: false, nextRunAt: 5 }];
-  expect(automated([{ id: 't', title: 'Soon', status: 'active', nextRunAt: 10 }], flows).next.map((a) => a.title)).toEqual(['Soon', 'Later']);
-  expect(automated([], { workflows: flows, runs: [] }).next.map((a) => a.title)).toEqual(['Later']);
-  // One made in a chat is in both answers and counts once.
-  expect(automated([{ id: 't', title: 'Soon', status: 'active', nextRunAt: 10 }], [{ id: 't', name: 'Soon', enabled: true, nextRunAt: 10, chat: {} }]).next).toHaveLength(1);
-});
-
-it('counts another computer’s CI jobs once, though two organizations list it', () => {
+it('counts a computer as working for a scheduled task or a CI job, each organization’s list read once', async () => {
+  await click([...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Computers'));
+  // This computer runs a CI job, Studio a scheduled task.
+  expect([...document.querySelectorAll('[data-fleet-live]')].map((e) => e.getAttribute('data-fleet-live'))).toEqual(['working', 'working', 'free', 'offline']);
+  expect(runsTask({ workflows: [{ lastStatus: 'running' }], runs: [] })).toBe(true);
+  expect(runsTask([{ lastStatus: 'success' }, null])).toBe(false);
   const c = { deviceId: '8ac1b572-a17f-4000-8000-000000000000', name: 'Studio', os: 'macos', online: true, seenAt: 1, you: false, runners: [{ label: 'mac', state: 'running' as const, busy: 2, slots: 2 }] };
-  const got = ciElsewhere({ orgs: [{ orgName: 'A', computers: [c] }, { orgName: 'B', computers: [c, { ...c, deviceId: 'ffffffff-ffff-4000-8000-000000000000', online: false }] }] });
-  expect(Object.entries(got).map(([id, d]) => [id, d[0].title])).toEqual([['f8ac1b572a17', '2 CI jobs']]);
+  expect(ciElsewhere({ orgs: [{ orgName: 'A', computers: [c] }, { orgName: 'B', computers: [{ ...c, deviceId: 'ffffffff-ffff-4000-8000-000000000000', online: false }] }] })).toEqual(['f8ac1b572a17']);
 });
 
-it('moves between computers with the keyboard and shows each one beside the map', async () => {
-  await press('ArrowRight');
-  expect($('[data-fleet-panel]').dataset.fleetPanel).toBe('here');
-  expect($('.fleet-map [role=status]').textContent).toContain('This computer');
-  await press('Escape');
-  expect($('[data-fleet-panel]').dataset.fleetPanel).toBe('all');
-});
-
-it('sets when a computer works from its panel, and keeps its hours while it is off', async () => {
-  await click([...document.querySelectorAll('[data-fleet-panel] button')].find((b) => b.textContent === 'Build box' ));
-  expect($('[data-fleet-panel]').dataset.fleetPanel).toBe('vm');
-  expect($('[data-computer-art]').getAttribute('data-computer-art')).toBe('vm');
+it('sets when a computer works, and keeps its hours while it is off', async () => {
+  await click([...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Allocation'));
+  await click($('[data-flow-computer=vm]'));
   await click(radio('Set hours'));
   expect(useFleet.getState().hosts.vm).toMatchObject({ dedicated: true, paused: false, hours: { from: '18:00', to: '08:00' } });
   await click($('[data-fleet-hours] button'));
@@ -127,19 +91,8 @@ it('says what a computer is doing, work first', () => {
   expect(liveOf(true, big, null)).toBe('unknown');
 });
 
-it('offers a waiting prompt only to a computer large enough for it', () => {
-  const q = [{ id: 'q', sessionId: 's', text: 'x', effort: 'Heavy' as const, at: 1 }];
-  expect(couldTake(big, q)).toHaveLength(1);
-  expect(couldTake({ ...big, tier: 'Quick' }, q)).toHaveLength(0);
-  expect(couldTake({ ...big, paused: true }, q)).toHaveLength(0);
-});
-
-it('draws Allocation as a map with New automations on, and changes a computer from it', async () => {
-  const tab = () => click([...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Allocation'));
-  await tab();
-  expect($('[data-fleet-allocation]')).toBeNull();
-  await act(async () => useStore.setState({ settings: { ...useStore.getState().settings, experimental: { newAutomations: true } } } as never));
-  await tab();
+it('draws Allocation as a map, and changes a computer from it', async () => {
+  await click([...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Allocation'));
   const map = $('[data-fleet-allocation]');
   expect(map.textContent).toContain('Heavy tasks');
   expect(map.textContent).toContain('big-32b');
@@ -149,5 +102,4 @@ it('draws Allocation as a map with New automations on, and changes a computer fr
   expect($('[data-fleet-allocation] select').getAttribute('aria-label')).toBe('Build box model');
   await click(radio('Quick'));
   expect(readSaved('default').hosts.vm.tier).toBe('Quick');
-  await act(async () => useStore.setState({ settings: { ...useStore.getState().settings, experimental: {} } } as never));
 });

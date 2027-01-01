@@ -98,6 +98,8 @@ final class AppModel {
     var openLibrary = false
     /// `nekko-agent://new` (the Control Center control): open New chat once.
     var newChatRequested = false
+    /// The Side button could not start Talk; show New chat or pairing guidance once.
+    var sideButtonFallbackRequested = false
     enum ComposerEntry { case text, photos }
     /// One-shot intent on the existing new-chat route; never a second draft.
     var composerEntry: ComposerEntry?

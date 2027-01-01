@@ -1,6 +1,9 @@
 //! A paired editor sends only changed controls. Never round-trip the library row,
 //! paths, opaque run options or unrelated load settings through a phone.
-use nekko_engine::{library::dependent_weights, server::flyx_reads_gguf};
+use nekko_engine::{
+    library::dependent_weights,
+    server::{flyx_reads_gguf, requested_gguf_runtime},
+};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -53,7 +56,39 @@ fn token(id: &str) -> String {
     format!("{:x}", Sha256::digest(id.as_bytes()))
 }
 
-pub fn edit(rows: &[Value], engines: &[Value], id: &str, patch: Option<&Value>) -> Result<(Value, Value), String> {
+fn draft_runs_on(runtime: &str, draft: &Value) -> bool {
+    match runtime {
+        "flyx" => format(draft) == "safetensors" || nekko_engine::drafters::dflash2_head(draft),
+        "llama" | "mlx" => format(draft) != "safetensors",
+        _ => false,
+    }
+}
+
+/// A preview is a distinct request, not a patch; older hosts reject the unknown key.
+pub fn request(
+    rows: &[Value],
+    engines: &[Value],
+    id: &str,
+    input: Option<&Value>,
+) -> Result<(Value, Option<Value>), String> {
+    if let Some(engine) = input.and_then(|v| v.get("previewEngine")) {
+        if input.and_then(Value::as_object).is_none_or(|p| p.len() != 1) {
+            return Err(INVALID.into());
+        }
+        let (view, _) = controls(rows, engines, id, None, Some(engine))?;
+        return Ok((view, None));
+    }
+    let (view, preset) = controls(rows, engines, id, input, None)?;
+    Ok((view, input.map(|_| preset)))
+}
+
+fn controls(
+    rows: &[Value],
+    engines: &[Value],
+    id: &str,
+    patch: Option<&Value>,
+    preview: Option<&Value>,
+) -> Result<(Value, Value), String> {
     let base = rows
         .iter()
         .find(|r| {
@@ -82,10 +117,35 @@ pub fn edit(rows: &[Value], engines: &[Value], id: &str, patch: Option<&Value>) 
             choices.insert(key.into(), e["name"].clone());
         }
     }
+    let changes = patch.map(|p| p.as_object().ok_or(INVALID)).transpose()?;
+    // Resolve the patched engine first, including Auto, before building the
+    // whitelist used by both the view and the rest of the patch.
+    if let Some(engine) = preview.or_else(|| changes.and_then(|p| p.get("engine"))) {
+        match engine.as_str() {
+            Some("") => {
+                preset.remove("engine");
+            }
+            Some(key) if choices.contains_key(key) => {
+                preset.insert("engine".into(), engine.clone());
+            }
+            _ => return Err(INVALID.into()),
+        }
+    }
+    let preferred = engines.iter().find(|e| e["inUse"] == true).and_then(|e| e["id"].as_str());
+    let runtime = if kind == "gguf" {
+        match requested_gguf_runtime(&Value::Object(preset.clone()), preferred) {
+            "flyx" if flyx_reads_gguf(base) => "flyx",
+            "bloomery" if base["preset"]["adapterModelId"].is_null() => "bloomery",
+            // Do not advertise controls based on a possible Bloomery refusal at load time.
+            _ => "llama",
+        }
+    } else {
+        kind
+    };
     fields.push(json!({"key":"engine", "choices":choices}));
-    if matches!(kind, "gguf" | "mlx") {
+    if matches!(runtime, "llama" | "flyx" | "mlx") {
         let mut options = json!({"none":"None"});
-        for row in rows.iter().filter(|d| draft_fits(base, d)) {
+        for row in rows.iter().filter(|d| draft_fits(base, d) && draft_runs_on(runtime, d)) {
             let Some(name) = row["name"].as_str().and_then(|s| s.rsplit(['/', '\\']).next()).filter(|s| !s.is_empty())
             else {
                 continue;
@@ -95,9 +155,11 @@ pub fn edit(rows: &[Value], engines: &[Value], id: &str, patch: Option<&Value>) 
             drafts.insert(key, row["id"].clone());
         }
         fields.push(json!({"key":"draftModelId", "choices":options}));
+    }
+    if matches!(kind, "gguf" | "mlx") {
         fields.push(json!({"key":"contextTokens", "min":1,"max":base["maxContext"].as_u64().unwrap_or(1048576).clamp(1,16777216)}));
     }
-    if kind == "gguf" {
+    if runtime == "llama" {
         fields.push(json!({"key":"parallelSlots","min":1,"max":8}));
         fields.push(json!({"key":"gpuLayers","min":0,"max":base["layers"].as_u64().unwrap_or(999)}));
         fields.push(json!({"key":"kvCacheDtype","choices":{"f16":"f16","q8_0":"q8_0","q4_0":"q4_0"}}));
@@ -121,8 +183,8 @@ pub fn edit(rows: &[Value], engines: &[Value], id: &str, patch: Option<&Value>) 
         fields.push(json!({"key":"ttlSeconds","min":0,"max":31536000}));
         fields.push(json!({"key":"thinking","choices":{"true":"On","false":"Off"}}));
     }
-    if let Some(changes) = patch {
-        for (key, v) in changes.as_object().ok_or(INVALID)? {
+    if let Some(changes) = changes {
+        for (key, v) in changes.iter().filter(|(key, _)| key.as_str() != "engine") {
             let field = fields.iter().find(|f| f["key"] == key.as_str()).ok_or(INVALID)?;
             let text = v.as_str().ok_or(INVALID)?;
             if key == "draftModelId" {
@@ -157,23 +219,13 @@ pub fn edit(rows: &[Value], engines: &[Value], id: &str, patch: Option<&Value>) 
         }
         // Check the final pair, not the order of the two edits. An unrelated edit
         // must still work when a previously configured draft is no longer installed.
-        if (changes.get("engine").is_some() || changes.get("draftModelId").is_some())
+        if runtime != "bloomery"
+            && (changes.contains_key("engine") || changes.contains_key("draftModelId"))
             && preset.get("speculative") != Some(&Value::Bool(false))
             && let Some(id) = preset.get("draftModelId").and_then(Value::as_str).filter(|s| !s.is_empty())
         {
             let draft = rows.iter().find(|d| d["id"] == id && draft_fits(base, d)).ok_or(INVALID)?;
-            let engine = preset.get("engine").and_then(Value::as_str).or_else(|| {
-                engines
-                    .iter()
-                    .find(|e| e["inUse"] == true)
-                    .and_then(|e| e["id"].as_str())
-                    .filter(|id| choices.contains_key(*id))
-            });
-            let dspine = draft["format"] == "safetensors";
-            if matches!(engine, Some("bloomery"))
-                || (dspine && engine != Some("flyx"))
-                || (engine == Some("flyx") && !dspine && !nekko_engine::drafters::dflash2_head(draft))
-            {
+            if !draft_runs_on(runtime, draft) {
                 return Err(INVALID.into());
             }
         }
@@ -185,7 +237,13 @@ pub fn edit(rows: &[Value], engines: &[Value], id: &str, patch: Option<&Value>) 
             if current == "" || preset.get("speculative") == Some(&Value::Bool(false)) {
                 "none".into()
             } else {
-                current.as_str().map(token).unwrap_or_default()
+                let selected = current.as_str().filter(|s| !s.is_empty()).map(token).unwrap_or_default();
+                if preview.is_some() && !selected.is_empty() && !drafts.contains_key(&selected) {
+                    field["requiresResolution"] = json!(true);
+                    String::new()
+                } else {
+                    selected
+                }
             }
         } else if let Some(s) = current.as_str() {
             if field["choices"].get(s).is_some() { s.to_owned() } else { String::new() }
@@ -196,12 +254,16 @@ pub fn edit(rows: &[Value], engines: &[Value], id: &str, patch: Option<&Value>) 
         };
         field["value"] = json!(text);
     }
-    Ok((json!({"fields":fields}), Value::Object(preset)))
+    Ok((json!({"fields":fields, "supportsEnginePreview":true}), Value::Object(preset)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn edit(rows: &[Value], engines: &[Value], id: &str, patch: Option<&Value>) -> Result<(Value, Value), String> {
+        controls(rows, engines, id, patch, None)
+    }
     #[test]
     fn engine_and_draft_must_work_together() {
         let engines = [
@@ -231,13 +293,115 @@ mod tests {
         assert!(edit(&rows, &engines, "small", None).is_err());
     }
 
+    fn field<'a>(view: &'a Value, key: &str) -> Option<&'a Value> {
+        view["fields"].as_array().unwrap().iter().find(|f| f["key"] == key)
+    }
+
+    #[test]
+    fn engine_preview_is_read_only_and_keeps_patch_validation() {
+        let engines = [
+            json!({"id":"llama","name":"llama.cpp","installed":true,"state":"usable"}),
+            json!({"id":"flyx","name":"flyx","installed":true,"state":"usable"}),
+            json!({"id":"bloomery","name":"Bloomery","installed":true,"state":"usable","inUse":true}),
+        ];
+        let rows = [json!({"id":"base","architecture":"qwen3","preset":{"engine":"llama","parallelSlots":2}})];
+        for engine in ["flyx", "bloomery", ""] {
+            let (view, write) = request(&rows, &engines, "base", Some(&json!({"previewEngine":engine}))).unwrap();
+            assert!(write.is_none());
+            assert_eq!(field(&view, "engine").unwrap()["value"], engine);
+            assert!(field(&view, "parallelSlots").is_none());
+            assert!(request(&rows, &engines, "base", Some(&json!({"engine":engine,"parallelSlots":"4"}))).is_err());
+            let (_, write) =
+                request(&rows, &engines, "base", Some(&json!({"engine":engine,"contextTokens":"4096"}))).unwrap();
+            assert_eq!(write.unwrap()["parallelSlots"], 2);
+        }
+        for bad in [json!({"previewEngine":"unknown"}), json!({"previewEngine":"llama","engine":"flyx"})] {
+            assert!(request(&rows, &engines, "base", Some(&bad)).is_err());
+        }
+    }
+
+    #[test]
+    fn preview_exposes_an_explicit_clear_when_leaving_bloomery_with_a_removed_draft() {
+        let engines = [
+            json!({"id":"llama","name":"llama.cpp","installed":true,"state":"usable"}),
+            json!({"id":"flyx","name":"flyx","installed":true,"state":"usable"}),
+            json!({"id":"bloomery","name":"Bloomery","installed":true,"state":"usable"}),
+        ];
+        let rows = [
+            json!({"id":"base","architecture":"qwen3","preset":{"engine":"bloomery","draftModelId":"/private/removed"}}),
+        ];
+        let (view, _) = request(&rows, &engines, "base", None).unwrap();
+        assert!(field(&view, "draftModelId").is_none());
+        for engine in ["llama", "flyx"] {
+            let (view, write) = request(&rows, &engines, "base", Some(&json!({"previewEngine":engine}))).unwrap();
+            assert!(write.is_none());
+            assert!(!view.to_string().contains("/private/removed"));
+            let draft = field(&view, "draftModelId").unwrap();
+            assert_eq!(draft["requiresResolution"], true);
+            assert_eq!(draft["value"], "");
+            assert_eq!(draft["choices"], json!({"none":"None"}));
+            assert!(request(&rows, &engines, "base", Some(&json!({"engine":engine}))).is_err());
+            let (_, write) =
+                request(&rows, &engines, "base", Some(&json!({"engine":engine,"draftModelId":"none"}))).unwrap();
+            let saved = write.unwrap();
+            assert_eq!(saved["engine"], engine);
+            assert_eq!(saved["draftModelId"], "");
+            assert_eq!(saved["speculative"], false);
+        }
+    }
+
+    #[test]
+    fn controls_follow_the_runtime_after_the_engine_edit() {
+        let engines = [
+            json!({"id":"bloomery","name":"Bloomery","installed":true,"state":"usable","inUse":true}),
+            json!({"id":"flyx","name":"flyx","installed":true,"state":"usable"}),
+            json!({"id":"llama","name":"llama.cpp","installed":true,"state":"usable"}),
+        ];
+        let mut rows =
+            [json!({"id":"base","architecture":"qwen3","layers":40,"preset":{"gpuLayers":7,"parallelSlots":4}})];
+        let check = |rows: &[Value], patch: Option<&Value>| edit(rows, &engines, "base", patch);
+        let (bloomery, _) = check(&rows, None).unwrap();
+        for key in ["parallelSlots", "gpuLayers", "draftModelId", "threads"] {
+            assert!(field(&bloomery, key).is_none(), "{key}");
+        }
+        assert!(field(&bloomery, "contextTokens").is_some());
+        assert!(check(&rows, Some(&json!({"draftModelId":"none"}))).is_err());
+        let (llama, preset) =
+            check(&rows, Some(&json!({"engine":"llama","gpuLayers":"0","parallelSlots":"2"}))).unwrap();
+        assert_eq!(field(&llama, "gpuLayers").unwrap()["value"], "0");
+        assert_eq!(field(&llama, "parallelSlots").unwrap()["value"], "2");
+        rows[0]["preset"] = preset;
+        for engine in ["flyx", "bloomery", ""] {
+            for key in ["gpuLayers", "parallelSlots"] {
+                let mut patch = json!({"engine":engine});
+                patch[key] = json!("2");
+                assert!(check(&rows, Some(&patch)).is_err(), "{patch}");
+            }
+        }
+        assert!(check(&rows, Some(&json!({"engine":"bloomery","draftModelId":"none"}))).is_err());
+        let (flyx, preset) = check(&rows, Some(&json!({"engine":"flyx","draftModelId":"none"}))).unwrap();
+        assert!(field(&flyx, "parallelSlots").is_none());
+        assert!(field(&flyx, "gpuLayers").is_none());
+        assert_eq!(field(&flyx, "draftModelId").unwrap()["value"], "none");
+        assert_eq!(preset["speculative"], false);
+        assert_eq!(preset["gpuLayers"], 0);
+        assert_eq!(preset["parallelSlots"], 2);
+
+        rows[0]["preset"] = json!({"runOption":"qwen3.8-27b/flyx/dspine"});
+        let (flyx, _) = check(&rows, None).unwrap();
+        assert!(field(&flyx, "gpuLayers").is_none());
+        rows[0]["architecture"] = json!("other");
+        let (llama, _) = check(&rows, None).unwrap();
+        assert!(field(&llama, "gpuLayers").is_some(), "unsupported architecture falls back to llama.cpp");
+    }
+
     #[test]
     fn only_edits_advertised_fields_and_keeps_local_values_private() {
         let rows = json!([{"id":"base","architecture":"q","sizeBytes":100,"layers":40,"preset":{"gpuLayers":0,"threads":7,"runOption":"/private/option"}}, {"id":"/private/small","name":"/private/Small","sizeBytes":10,"architecture":"q"}]);
         let rows = rows.as_array().unwrap();
         let (view, _) = edit(rows, &[], "base", None).unwrap();
         assert!(!view.to_string().contains("private"));
-        assert_eq!(view["fields"][4]["value"], "0");
+        assert_eq!(field(&view, "gpuLayers").unwrap()["value"], "0");
         let patch = json!({"contextTokens":"4096","parallelSlots":"2","draftModelId":token("/private/small")});
         let (_, preset) = edit(rows, &[], "base", Some(&patch)).unwrap();
         assert_eq!(preset["threads"], 7);

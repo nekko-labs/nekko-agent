@@ -536,7 +536,9 @@ pub(crate) fn flyx_args(model: &Value, port: &str, params: &Value, drafter: Opti
     args.push("--name".into());
     args.push(text(model.get("id")));
     args.push("--no-browser".into());
-    if let Some((kind, path)) = drafter {
+    if params["speculative"] == false {
+        args.push("--no-spec".into());
+    } else if let Some((kind, path)) = drafter {
         for a in ["--drafter", kind, "--drafter-file", path] {
             args.push(a.into());
         }

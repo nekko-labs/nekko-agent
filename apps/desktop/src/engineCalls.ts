@@ -155,6 +155,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     machineSpeedEstimates: (query) => call(IpcChannels.machineSpeedEstimates, query),
 
     fleetActivity: () => call(IpcChannels.activityState),
+    fleetSetAllocation: (change) => call(IpcChannels.fleetSetAllocation, change),
     getSystemStats: () => call(IpcChannels.systemStats),
     serversList: () => call(IpcChannels.serversList),
     simulatorsState: () => call(IpcChannels.simulatorsState),
@@ -219,7 +220,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     notebook: () => call(IpcChannels.notebookGet),
     updateNotebook: (ops) => call(IpcChannels.notebookUpdate, ops),
     approveTool: (sessionId, toolCallId, approved, scope) => call(IpcChannels.toolApprove, sessionId, toolCallId, approved, scope ?? null),
-    answerQuestion: (sessionId, callId, answers) => call(IpcChannels.chatAnswer, sessionId, callId, answers),
+    answerQuestion: (sessionId, callId, answers) => call(IpcChannels.chatAnswer, sessionId, callId, answers, true),
     provideSecret: (sessionId, callId, value) => call(IpcChannels.chatProvideSecret, sessionId, callId, value),
     secureRunCard: (sessionId, messageId, body) => call(IpcChannels.chatSecureRunCard, sessionId, messageId, body),
     secureRunState: (sessionId, messageId, body) => call(IpcChannels.chatSecureRunState, sessionId, messageId, body),

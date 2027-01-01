@@ -278,7 +278,7 @@ export function ModelPicker({
   };
   const q = query.trim().toLowerCase();
   const visibleProviders = providers.filter((p) => scope === 'all' || servesLocalModels(p) === (scope === 'local'));
-  const groups = filteredModelGroups(visibleProviders, modelsOf, query);
+  const groups = open || expanded ? filteredModelGroups(visibleProviders, modelsOf, query) : [];
   const recentModels = recent.map((key) => {
     const group = groups.find((g) => key.startsWith(`${g.provider.id}::`));
     const model = group?.models.find((m) => key === `${group.provider.id}::${m.id}`);
@@ -570,96 +570,99 @@ export function ModelPicker({
     return <Group as="div" dense title={<span className="text-xs font-medium text-ink-soft">{label}</span>}>{list.map((s) => row(s.provider, s.model, 'family'))}</Group>;
   };
 
-  const columns = [
-    { id: 'cloud', label: tx('Cloud'), models: tx('Cloud models'), Icon: CloudIcon, providers: visibleProviders.filter((p) => !servesLocalModels(p)) },
-    { id: 'local', label: tx('Local'), models: tx('Local models'), Icon: LaptopIcon, providers: visibleProviders.filter((p) => servesLocalModels(p)) },
-  ].filter((column) => column.providers.length > 0);
+  // Built only while it shows: every chat has a picker, and a closed one drew its whole list on each render (#1998).
+  const popup = () => {
+    const columns = [
+      { id: 'cloud', label: tx('Cloud'), models: tx('Cloud models'), Icon: CloudIcon, providers: visibleProviders.filter((p) => !servesLocalModels(p)) },
+      { id: 'local', label: tx('Local'), models: tx('Local models'), Icon: LaptopIcon, providers: visibleProviders.filter((p) => servesLocalModels(p)) },
+    ].filter((column) => column.providers.length > 0);
 
-  // Fusion is a column of its own (#4527): beside Cloud and Local on a wide window, beside the two of
-  // them sharing a column at medium width, and first in one scroll on a narrow one. It steps aside
-  // while searching for a model.
-  const fusionNode = fusionShown ? fusion!(providers.map((p) => ({ provider: p, models: modelsOf(p.id) })), pending) : null;
-  const layout: 'stack' | 'three' | 'two' | 'models' = narrow
-    ? 'stack'
-    : fusionNode ? (columns.length === 2 && viewport >= 1060 ? 'three' : 'two') : 'models';
-  // Partial dividers: the line stops short of the menu's edges instead of running border to border.
-  const hairline = (stack: boolean) => (stack ? { background: 'linear-gradient(var(--line), var(--line)) no-repeat top center / calc(100% - 24px) 1px', marginTop: 'var(--q-group)', paddingTop: 16 } : { background: 'linear-gradient(var(--line), var(--line)) no-repeat left center / 1px calc(100% - 24px)' });
-  /** One source's models. `own`: it scrolls by itself, side by side with the others. */
-  const modelSection = (column: (typeof columns)[number], index: number, own: boolean) => (
-    <section key={column.id} aria-label={column.models} className={own ? 'flex min-h-0 min-w-0 flex-col' : 'min-w-0'} style={index > 0 ? hairline(!own) : undefined} data-model-column={column.id}>
-      {/* The same glyphs as the Cloud and Local source filters, beside each column's header (#2482). */}
-      {(columns.length === 2 || fusionNode) && <h3 className="quiet-group-label-dense flex shrink-0 items-center gap-1.5 px-4 pb-2"><column.Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{column.label}</h3>}
-      <div className={own ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-1' : 'px-1'} data-model-scroll={column.id}>
-        {pinnedGroup(tx('Recent'), recentModels, column.providers)}
-        {pinnedGroup(tx('★ Starred'), starred, column.providers)}
-        {families.map((f) => familyGroup(f, column.providers))}
-        {q && !groups.some((g) => column.providers.includes(g.provider)) && <p className="px-3 py-1 text-2xs text-ink-faint">{tx('No matches.')}</p>}
-      </div>
-    </section>
-  );
-  const fusionColumn = (scrolls: boolean) => fusionNode && (
-    <div className={scrolls ? 'flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain' : 'min-w-0'} style={scrolls ? hairline(false) : undefined} data-model-fusion={scrolls ? 'column' : 'stack'}>{fusionNode}</div>
-  );
-  const searching = !!query.trim();
-
-  const popup = (
-        <div ref={popupRef} style={expanded ? undefined : placement} className={expanded ? 'flex h-full min-h-0 w-full flex-col text-left' : 'quiet-popover fixed z-50 flex flex-col overflow-y-auto overscroll-contain p-2'} data-model-picker data-model-layout={layout}>
-          {(expanded || searching || total > 1) && (
-            // One long field; the All / Cloud / Local filter only appears inside it once there is a search term.
-            <div className="relative mb-2 flex shrink-0 items-center px-1">
-              <input
-                className="quiet-field min-w-0 flex-1 text-xs"
-                style={searching ? { paddingRight: 220 } : undefined}
-                placeholder={tx('Search models')}
-                value={query}
-                autoFocus={!expanded}
-                aria-label={tx('Filter models')}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-              {searching && <div role="group" aria-label={tx('Model source')} className="absolute right-2 flex items-center gap-1" data-model-source>
-                {([
-                  ['all', msg('All'), msg('All models'), GridIcon], ['cloud', msg('Cloud'), msg('Cloud models'), CloudIcon], ['local', msg('Local'), msg('Local models'), LaptopIcon],
-                ] as const).map(([value, label, title, Icon]) => (
-                  <button key={value} type="button" aria-pressed={scope === value}
-                    title={tx(title)}
-                    onClick={() => setScope(value)}
-                    className="quiet-tab items-center">
-                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{tx(label)}
-                  </button>
-                ))}
-              </div>}
-            </div>
-          )}
-          <div className={`flex flex-1 flex-col ${expanded ? 'min-h-0' : narrow ? 'min-h-8' : 'min-h-14'}`} role="listbox" aria-label={tx('Model')}>
-            {providers.length === 0 && <p className="px-3 py-1 text-2xs text-ink-faint">{tx('No provider configured.')}</p>}
-            {providers.length > 0 && groups.length === 0 && (
-              <p className="px-3 py-1 text-2xs text-ink-faint">{q ? tx('No models match.') : pending ? tx('Loading models…') : tx('No models available.')}</p>
-            )}
-            {layout === 'stack' ? (
-              // Narrow: one scroll, Fusion first so the easy option is what a small screen shows.
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-model-columns={columns.length}>
-                {fusionColumn(false)}
-                {columns.map((column, index) => modelSection(column, fusionNode ? index + 1 : index, false))}
-              </div>
-            ) : layout === 'three' ? (
-              <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)]" data-model-columns={3}>
-                {columns.map((column, index) => modelSection(column, index, true))}
-                {fusionColumn(true)}
-              </div>
-            ) : layout === 'two' ? (
-              <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]" data-model-columns={2}>
-                <div className="min-h-0 min-w-0 overflow-y-auto overscroll-contain">{columns.map((column, index) => modelSection(column, index, false))}</div>
-                {fusionColumn(true)}
-              </div>
-            ) : (
-              <div className={`grid min-h-0 flex-1 ${columns.length === 2 ? 'grid-cols-2' : 'grid-cols-1'}`} data-model-columns={columns.length}>
-                {columns.map((column, index) => modelSection(column, index, true))}
-              </div>
-            )}
-          </div>
-          {footer}
+    // Fusion is a column of its own (#4527): beside Cloud and Local on a wide window, beside the two of
+    // them sharing a column at medium width, and first in one scroll on a narrow one. It steps aside
+    // while searching for a model.
+    const fusionNode = fusionShown ? fusion!(providers.map((p) => ({ provider: p, models: modelsOf(p.id) })), pending) : null;
+    const layout: 'stack' | 'three' | 'two' | 'models' = narrow
+      ? 'stack'
+      : fusionNode ? (columns.length === 2 && viewport >= 1060 ? 'three' : 'two') : 'models';
+    // Partial dividers: the line stops short of the menu's edges instead of running border to border.
+    const hairline = (stack: boolean) => (stack ? { background: 'linear-gradient(var(--line), var(--line)) no-repeat top center / calc(100% - 24px) 1px', marginTop: 'var(--q-group)', paddingTop: 16 } : { background: 'linear-gradient(var(--line), var(--line)) no-repeat left center / 1px calc(100% - 24px)' });
+    /** One source's models. `own`: it scrolls by itself, side by side with the others. */
+    const modelSection = (column: (typeof columns)[number], index: number, own: boolean) => (
+      <section key={column.id} aria-label={column.models} className={own ? 'flex min-h-0 min-w-0 flex-col' : 'min-w-0'} style={index > 0 ? hairline(!own) : undefined} data-model-column={column.id}>
+        {/* The same glyphs as the Cloud and Local source filters, beside each column's header (#2482). */}
+        {(columns.length === 2 || fusionNode) && <h3 className="quiet-group-label-dense flex shrink-0 items-center gap-1.5 px-4 pb-2"><column.Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{column.label}</h3>}
+        <div className={own ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-1' : 'px-1'} data-model-scroll={column.id}>
+          {pinnedGroup(tx('Recent'), recentModels, column.providers)}
+          {pinnedGroup(tx('★ Starred'), starred, column.providers)}
+          {families.map((f) => familyGroup(f, column.providers))}
+          {q && !groups.some((g) => column.providers.includes(g.provider)) && <p className="px-3 py-1 text-2xs text-ink-faint">{tx('No matches.')}</p>}
         </div>
-  );
+      </section>
+    );
+    const fusionColumn = (scrolls: boolean) => fusionNode && (
+      <div className={scrolls ? 'flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain' : 'min-w-0'} style={scrolls ? hairline(false) : undefined} data-model-fusion={scrolls ? 'column' : 'stack'}>{fusionNode}</div>
+    );
+    const searching = !!query.trim();
+
+    return (
+          <div ref={popupRef} style={expanded ? undefined : placement} className={expanded ? 'flex h-full min-h-0 w-full flex-col text-left' : 'quiet-popover fixed z-50 flex flex-col overflow-y-auto overscroll-contain p-2'} data-model-picker data-model-layout={layout}>
+            {(expanded || searching || total > 1) && (
+              // One long field; the All / Cloud / Local filter only appears inside it once there is a search term.
+              <div className="relative mb-2 flex shrink-0 items-center px-1">
+                <input
+                  className="quiet-field min-w-0 flex-1 text-xs"
+                  style={searching ? { paddingRight: 220 } : undefined}
+                  placeholder={tx('Search models')}
+                  value={query}
+                  autoFocus={!expanded}
+                  aria-label={tx('Filter models')}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                {searching && <div role="group" aria-label={tx('Model source')} className="absolute right-2 flex items-center gap-1" data-model-source>
+                  {([
+                    ['all', msg('All'), msg('All models'), GridIcon], ['cloud', msg('Cloud'), msg('Cloud models'), CloudIcon], ['local', msg('Local'), msg('Local models'), LaptopIcon],
+                  ] as const).map(([value, label, title, Icon]) => (
+                    <button key={value} type="button" aria-pressed={scope === value}
+                      title={tx(title)}
+                      onClick={() => setScope(value)}
+                      className="quiet-tab items-center">
+                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{tx(label)}
+                    </button>
+                  ))}
+                </div>}
+              </div>
+            )}
+            <div className={`flex flex-1 flex-col ${expanded ? 'min-h-0' : narrow ? 'min-h-8' : 'min-h-14'}`} role="listbox" aria-label={tx('Model')}>
+              {providers.length === 0 && <p className="px-3 py-1 text-2xs text-ink-faint">{tx('No provider configured.')}</p>}
+              {providers.length > 0 && groups.length === 0 && (
+                <p className="px-3 py-1 text-2xs text-ink-faint">{q ? tx('No models match.') : pending ? tx('Loading models…') : tx('No models available.')}</p>
+              )}
+              {layout === 'stack' ? (
+                // Narrow: one scroll, Fusion first so the easy option is what a small screen shows.
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-model-columns={columns.length}>
+                  {fusionColumn(false)}
+                  {columns.map((column, index) => modelSection(column, fusionNode ? index + 1 : index, false))}
+                </div>
+              ) : layout === 'three' ? (
+                <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)]" data-model-columns={3}>
+                  {columns.map((column, index) => modelSection(column, index, true))}
+                  {fusionColumn(true)}
+                </div>
+              ) : layout === 'two' ? (
+                <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]" data-model-columns={2}>
+                  <div className="min-h-0 min-w-0 overflow-y-auto overscroll-contain">{columns.map((column, index) => modelSection(column, index, false))}</div>
+                  {fusionColumn(true)}
+                </div>
+              ) : (
+                <div className={`grid min-h-0 flex-1 ${columns.length === 2 ? 'grid-cols-2' : 'grid-cols-1'}`} data-model-columns={columns.length}>
+                  {columns.map((column, index) => modelSection(column, index, true))}
+                </div>
+              )}
+            </div>
+            {footer}
+          </div>
+    );
+  };
 
   return (
     // min-w-20: squeezed by a phone-width strip, the chip used to wrap its name one letter per line.
@@ -687,7 +690,7 @@ export function ModelPicker({
       </button>}
       {/* Portalled out of the pane's overflow clipping and clamped to the viewport. */}
       {(open || expanded) && (
-        expanded ? popup : createPortal(popup, document.body)
+        expanded ? popup() : createPortal(popup(), document.body)
       )}
     </div>
   );

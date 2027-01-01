@@ -155,59 +155,12 @@ app.whenReady().then(async () => {
       check('Fleet page has no prompt box', !(await has('[data-fleet-page] textarea')));
       await sleep(600);
       await shot('5-fleet-map', await rectOf('[data-fleet-page]'));
-      const doing = await run(`document.querySelector('[data-fleet-now]')?.textContent ?? ''`);
-      check('the whole fleet lists its automations and CI jobs', doing.includes('Review pull requests') && doing.includes('desktop tests'));
-      // The map (#5856): every computer is on it, a click picks one, and its hours are set beside it (#5796).
-      const drawn = () => run(`Number(document.querySelector('[data-fleet-map] canvas').dataset.drawn)`);
-      check('the map draws every computer', (await drawn()) === 4);
-      const press = (key) => run(`document.querySelector('[data-fleet-map] canvas').dispatchEvent(new KeyboardEvent('keydown',{key:${js(key)},bubbles:true}))`);
-      const box = await rectOf('[data-fleet-map]');
-      const at = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
-      let hit = null;
-      for (let i = 0; i < 24 && !hit; i++) {
-        const dx = -250 + (i % 8) * 70, dy = [-130, 0, 130][Math.floor(i / 8)];
-        for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: at.x + dx, y: at.y + dy, button: 'left', clickCount: 1 });
-        await sleep(120);
-        hit = await run(`(()=>{const p=document.querySelector('[data-fleet-panel]').dataset.fleetPanel;return p==='all'?null:p})()`);
-      }
-      check('a click on the map picks a computer', hit);
-      await press('Escape'); await sleep(200);
-      check('Escape goes back to the whole fleet', await has('[data-fleet-panel=all]'));
-      const to = async (id) => { await press('Escape'); await sleep(100); for (let i = 0; i < 6 && !(await has('[data-fleet-panel=' + id + ']')); i++) { await press('ArrowRight'); await sleep(100); } if (!(await has('[data-fleet-panel=' + id + ']'))) await run(`[...document.querySelectorAll('[data-fleet-panel] button')].find(b=>b.textContent==='Studio')?.click()`); await sleep(500); };
-      await to('studio');
-      await shot('5-map-working', await rectOf('[data-fleet-page]'));
-      await to('mini');
-      await run(`[...document.querySelectorAll('[data-fleet-panel] [role=radio]')].find(b=>b.textContent.trim()==='Set hours').click()`); await sleep(400);
-      check('Set hours opens its days and times', await has('[data-fleet-panel] [data-fleet-hours]'));
-      await shot('5-map-hours', await rectOf('[data-fleet-page]'));
-      await run(`document.documentElement.dataset.theme='light'`); await sleep(300);
-      await shot('5-map-light', await rectOf('[data-fleet-page]'));
-      await run(`document.documentElement.dataset.theme='dark'`);
-      win.setContentSize(620, 900); await sleep(600);
-      check('narrow: the panel goes under the map', await run(`document.querySelector('[data-fleet-panel]').getBoundingClientRect().top>=document.querySelector('[data-fleet-map]').getBoundingClientRect().bottom`));
-      await shot('5-map-narrow', await rectOf('[data-fleet-page]'));
-      win.setContentSize(1300, 900); await sleep(400);
-      await press('Escape');
-      // A large fleet: how long each redraw takes while it is scrolled, then with all of it in view.
-      await run(`(()=>{const read=window.nekko.computerRead;window.nekko.computerRead=async(id,what)=>{const n=Number(String(id).slice(1));return Number.isNaN(n)?read(id,what):what==='tasks:list'?[]:{chatActive:n%4===0,userActive:n%9===1,strain:[],form:['vm','server','laptop','desktop'][n%4]}}})()`);
-      await setComputers(Array.from({ length: 2400 }, (_, i) => ({ ...STUDIO, id: 'n' + i, name: 'Computer ' + i, state: i % 13 === 0 ? 'offline' : 'online' })));
-      for (let i = 0; i < 100 && (await run(`Number(document.querySelector('[data-fleet-total=working] b').textContent.replace(/\\D/g,''))`)) < 500; i++) await sleep(100);
-      const timed = () => run(`new Promise(done=>{const c=document.querySelector('[data-fleet-map] canvas'),raf=window.requestAnimationFrame.bind(window),took=[];let n=0;window.requestAnimationFrame=f=>raf(t=>{const a=performance.now();f(t);took.push(performance.now()-a)});const go=()=>{if(n++>=60){window.requestAnimationFrame=raf;took.sort((a,b)=>a-b);return done({frames:took.length,median:took[took.length>>1],worst:took[took.length-1],drawn:Number(c.dataset.drawn)})}c.dispatchEvent(new WheelEvent('wheel',{deltaY:n%2?24:-24,bubbles:true,cancelable:true}));setTimeout(go,30)};go()})`);
-      await shot('5-map-2400', await rectOf('[data-fleet-page]'));
-      report.notes.largeOpening = await timed();
-      await click('[data-fleet-map-fit]'); await sleep(400);
-      report.notes.largeAll = await timed();
-      check('Fit shows every one of 2,401 computers', report.notes.largeAll.drawn === 2401);
-      check('a redraw stays within a frame', report.notes.largeAll.median < 16);
-      await shot('5-map-2400-fit', await rectOf('[data-fleet-page]'));
-      await setComputers([STUDIO, MINI, LAB]); await sleep(500);
+      check('the map draws every computer', (await run(`document.querySelectorAll('[data-flow-computer]').length`)) === 4);
       await tab('Computers');
       await run(`document.querySelector('[data-fleet-page] input[type=checkbox]').click()`); await sleep(300);
       check('selecting a computer raises the action bar', await has('[data-fleet-bulk]'));
       await shot('6-fleet-computers', await rectOf('[data-fleet-page]'));
       await tab('Allocation');
-      await run(`(()=>{const s=document.querySelector('[data-fleet-page] select[aria-label=Computer]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,'mini');s.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-      await sleep(400);
       await run(`[...document.querySelectorAll('[data-fleet-page] [role=radio]')].find(b=>b.textContent.includes('Favor dedicated')).click()`); await sleep(300);
       check('favoring one group warns about a bottleneck', await has('[data-fleet-bottleneck]'));
       await shot('7-fleet-allocation', await rectOf('[data-fleet-page]'));
@@ -275,7 +228,7 @@ app.whenReady().then(async () => {
       check('a first job is offered', (await run(`document.querySelectorAll('[data-fleet-first-job]:not([disabled])').length`)) === 3);
       await shot('12-guide-first-job', await rectOf('[data-fleet-page]'));
       await run(`document.querySelector('.fleet-guide-foot button').click()`); await sleep(400);
-      check('then the map is there', !(await has('[data-fleet-setup]')) && await has('[data-fleet-map]') && await has('[data-fleet-figures]'));
+      check('then the map is there', !(await has('[data-fleet-setup]')) && await has('[data-flow-page]'));
       await shot('13-map', await rectOf('[data-fleet-page]'));
       // Set up stays in the head and opens it again; the agent path starts the fleet-setup skill.
       await click('[data-fleet-setup-open]'); await wait('[data-fleet-setup="computers"]');

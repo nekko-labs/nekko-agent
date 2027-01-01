@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { getSessionWorkspaceIds, guessContextWindow, officialSurfaces, placeOf, reportedClaudeCodeContext, shortModelName } from '@nekko-agent/shared';
+import { useCtxEstimates } from '../ctxEstimates.js';
 import { useStore } from '../store.js';
 import { useShown } from '../simpleMode.js';
 import { usePlacements } from '../placements.js';
@@ -39,7 +40,7 @@ export function useStatusFacts(): StatusFacts | null {
   const session = useStore((s) => (sessionId ? s.sessions.find((c) => c.id === sessionId) ?? null : null));
   const folders = useStore((s) => s.settings?.workspaces);
   const models = useStore((s) => s.models);
-  const liveCtx = useStore((s) => (sessionId ? s.sessionCtxEstimate[sessionId] : undefined));
+  const liveCtx = useCtxEstimates((s) => (sessionId ? s[sessionId] : undefined));
   const git = useGitStatus(session ? `session:${session.id}` : undefined);
   return useMemo(() => {
     if (!session) return null;

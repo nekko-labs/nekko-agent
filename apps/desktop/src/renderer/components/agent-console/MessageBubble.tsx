@@ -28,6 +28,7 @@ import { tx } from '../../texts.js';
  */
 export const MessageBubble = memo(function MessageBubble({
   message,
+  pendingPrompt,
   voice,
   likelyNote,
   basePath,
@@ -47,6 +48,8 @@ export const MessageBubble = memo(function MessageBubble({
   stamp,
 }: {
   message: ChatMessage;
+  /** A first prompt awaiting receipt: do not mount Markdown resources yet. */
+  pendingPrompt?: boolean;
   /** Its time, shown when the reader swipes the transcript left. Only text outside a transcript row (the live turn) needs it: a row carries its own. */
   stamp?: string;
   /** How this text reads in its turn: a note, something left for the reader, or the reply. */
@@ -235,7 +238,9 @@ export const MessageBubble = memo(function MessageBubble({
         {/* Your own messages render as markdown too: people type dashed lists and
             `code` in the composer and expect them to come out formatted. */}
         {message.transcript && <TranscriptReply transcript={message.transcript} text={message.content} entering={entering} />}
-        {displayText && !message.transcript && <div data-chat-search-text><ReplyArtifactCards.Provider value={isUser ? null : cards ?? null}><ReplyChoicesMessage.Provider value={choicesId}><Markdown basePath={basePath} text={isUser ? displayText : replyText} runnable={!isUser} /></ReplyChoicesMessage.Provider></ReplyArtifactCards.Provider></div>}
+        {displayText && !message.transcript && (pendingPrompt
+          ? <div data-chat-search-text className="whitespace-pre-wrap break-words">{displayText}</div>
+          : <div data-chat-search-text><ReplyArtifactCards.Provider value={isUser ? null : cards ?? null}><ReplyChoicesMessage.Provider value={choicesId}><Markdown basePath={basePath} text={isUser ? displayText : replyText} runnable={!isUser} /></ReplyChoicesMessage.Provider></ReplyArtifactCards.Provider></div>)}
         {message.toolCalls?.map((c) => <ToolCard key={c.id} call={c} />)}
         {!isUser && !entering && <DoneRow done={!message.interrupted && !message.toolCalls?.length} stats={message.turnStats} />}
         {!isUser && !entering && !message.interrupted && <ReplyChoicesMessage.Provider value={message.id}><UntestedRow untested={message.turnStats?.untested} /></ReplyChoicesMessage.Provider>}

@@ -98,14 +98,14 @@ extension AppModel {
     }
 
     /// A new chat, already listening, once the app lock is passed. With no chat to
-    /// make (no computer in reach, no model picked), New chat opens and says why.
+    /// make, open New chat, or pairing guidance if no chats can run yet.
     func talkInNewChat() async {
         backgroundReturn.cancel()
         guard await passAppLock() else { return }
         start(force: true)
         store.resume()
         guard let id = (try? await makeChat()) ?? nil else {
-            newChatRequested = true
+            sideButtonFallbackRequested = true
             return
         }
         talkIn = id

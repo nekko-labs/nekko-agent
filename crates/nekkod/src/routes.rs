@@ -452,8 +452,9 @@ impl Table {
             &["chat:answer"],
             handler!(|ctx, channel, args| {
                 let (sid, cid) = (str_arg(&args, 0).unwrap_or_default(), str_arg(&args, 1).unwrap_or_default());
-                ctx.turns.pending.answer(sid, cid, arg(&args, 2).clone());
-                Ok(Value::Null)
+                let accepted = ctx.turns.pending.answer(sid, cid, arg(&args, 2).clone());
+                // Only clients requesting an acknowledgement expect a boolean. Older clients expect null.
+                Ok(if arg(&args, 3) == &Value::Bool(true) { json!(accepted) } else { Value::Null })
             }),
         );
         // #2594: the chat's secret box. The value goes into the chat's secrets
@@ -1025,6 +1026,7 @@ impl Table {
         register_routes!(t, notebook);
         register_routes!(t, plugins);
         register_routes!(t, activity);
+        register_routes!(t, fleet_allocation);
         register_routes!(t, fleet_setup);
         register_routes!(t, processes);
         t.add(crate::servers::CHANNELS, handler!(|ctx, channel, args| crate::servers::route(channel, &args).await));
@@ -1211,6 +1213,9 @@ pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<V
     if matches!(caller, Caller::ApiToken { .. }) && crate::security::action_of(channel).is_some() {
         let (security, ch) = (ctx.security.clone(), channel.to_string());
         tokio::task::spawn_blocking(move || security.refuse_unattended(&ch)).await.map_err(|e| e.to_string())??;
+    }
+    if matches!(caller, Caller::Phone) && channel == "fleet:setAllocation" {
+        crate::fleet_allocation::admit_phone(ctx).await?;
     }
     let bound = callers::admit(ctx, caller, channel, &mut args)?;
     if channel == "session:create" {

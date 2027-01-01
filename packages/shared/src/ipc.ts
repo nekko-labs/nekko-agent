@@ -821,6 +821,10 @@ export const IpcChannels = {
   fleetList: 'fleet:list',
   fleetStatus: 'fleet:status',
   fleetRunners: 'fleet:runners',
+  /** Fleet's Allocation as it stands, for the phones (#6197): `FleetAllocationView`, or null while Fleet is off. */
+  fleetAllocation: 'fleet:allocation',
+  /** Change one computer's part or who goes first (`FleetAllocationChange`); answers with the setting. */
+  fleetSetAllocation: 'fleet:setAllocation',
   /** A phone asks this computer to show Fleet setup (#5794); answered with what was shown. */
   fleetOpenSetup: 'fleet:openSetup',
   /** Main tells the engine what it showed for a `fleet:setupAsked`: `(id, 'window' | 'notice' | 'muted')`. */
@@ -915,6 +919,8 @@ export const IpcEvents = {
   runnersFleetAlert: 'runners:fleetAlert',
   /** A phone asked for Fleet setup here (`{ id, open }`): main opens it, or shows a notification when someone is at the computer. */
   fleetSetupAsked: 'fleet:setupAsked',
+  /** Fleet's Allocation changed, here or from a phone (a `FleetAllocation`). */
+  fleetAllocationChanged: 'fleet:allocationChanged',
   /** The to-dos or notes changed (a `TodoBook`), from the panel, an agent or a reminder rolling on. */
   todosUpdated: 'todos:updated',
   /** A to-do's reminder came due (`TodoReminder`): main shows a notification. */
@@ -1384,6 +1390,9 @@ export interface NekkoApi {
   getGpuStats(): Promise<import('./models.js').GpuStats | null>;
   /** CPU load + RAM use for the monitor surfaces (null if unavailable). */
   fleetActivity?(): Promise<unknown>;
+  /** Lay a change over Fleet's Allocation (`fleet:setAllocation`). */
+  fleetSetAllocation?(change: import('./fleet-allocation.js').FleetAllocationChange): Promise<import('./fleet-allocation.js').FleetAllocation>;
+  onFleetAllocation?(cb: (now: import('./fleet-allocation.js').FleetAllocationEvent) => void): () => void;
   getSystemStats(): Promise<import('./monitor.js').SystemStats | null>;
   /** The web pages served on this computer (`servers:list`). Absent where the host cannot look. */
   serversList?(): Promise<import('./servers.js').ServedSites>;
@@ -1478,7 +1487,7 @@ export interface NekkoApi {
   abortChat(sessionId: string): Promise<void>;
   stopTask(sessionId: string, toolUseId: string): Promise<void>;
   backgroundTask(sessionId: string, toolUseId: string): Promise<void>;
-  compactSession(sessionId: string, opts?: { newChat?: boolean }): Promise<Session>;
+  compactSession(sessionId: string, opts?: { newChat?: boolean; preserveLastTurn?: boolean }): Promise<Session>;
   cancelSessionCompaction(sessionId: string): Promise<void>;
   /** Append a prompt to a chat's run-queue (runs when the current turn ends). */
   queuePrompt(sessionId: string, input: string | import('./chat.js').QueuePayload): Promise<Session | null>;
@@ -1533,7 +1542,7 @@ export interface NekkoApi {
     sessionId: string,
     callId: string,
     answers: import('./ask.js').AskAnswer[],
-  ): Promise<void>;
+  ): Promise<boolean | null>; // false if already answered; older engines return null.
   /**
    * Answer a `request_secret` call from the chat's secret box (#2594): the
    * value goes to the engine, which sets it for the chat's commands and tells

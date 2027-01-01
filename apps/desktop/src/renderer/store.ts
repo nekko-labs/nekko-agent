@@ -276,8 +276,6 @@ export interface UiState {
   sessions: SessionSummary[];
   /** The chat list has arrived at least once: until then an empty list means "not here yet", not "none". */
   sessionsLoaded: boolean;
-  sessionCtxEstimate: Record<string, number>;
-  setSessionCtxEstimate: (sessionId: string, tokens: number | null) => void;
   activeSessionId: string | null;
   providers: ProviderConfig[];
   models: ModelInfo[];
@@ -866,18 +864,6 @@ export const useStore = create<UiState>((set, get) => ({
   view: 'command',
   sessions: [],
   sessionsLoaded: false,
-  sessionCtxEstimate: {},
-  setSessionCtxEstimate: (sessionId, tokens) => set((state) => {
-    if (tokens == null) {
-      if (!(sessionId in state.sessionCtxEstimate)) return state;
-      const next = { ...state.sessionCtxEstimate };
-      delete next[sessionId];
-      return { sessionCtxEstimate: next };
-    }
-    return state.sessionCtxEstimate[sessionId] === tokens
-      ? state
-      : { sessionCtxEstimate: { ...state.sessionCtxEstimate, [sessionId]: tokens } };
-  }),
   activeSessionId: null,
   providers: [],
   computers: [],

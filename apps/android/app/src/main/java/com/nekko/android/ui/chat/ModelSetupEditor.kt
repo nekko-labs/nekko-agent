@@ -51,7 +51,10 @@ private val labels = mapOf(
     "thinking" to R.string.setup_thinking,
 )
 
-private data class Control(val id: String, val value: String, val choices: Map<String, String>?, val bounds: LongRange?) {
+private data class Control(
+    val id: String, val value: String, val choices: Map<String, String>?, val bounds: LongRange?,
+    val requiresResolution: Boolean,
+) {
     fun valid(text: String) = text.isEmpty() || choices?.containsKey(text) ?: (text.toLongOrNull()?.let { bounds?.contains(it) } == true)
 }
 
@@ -61,7 +64,8 @@ private fun controls(reply: JsonElement) = reply.jsonObject.getValue("fields").j
     if (id !in labels) return@mapNotNull null
     val choices = row["choices"]?.jsonObject?.mapValues { it.value.jsonPrimitive.content }
     val bounds = if (choices == null) row.getValue("min").jsonPrimitive.long..row.getValue("max").jsonPrimitive.long else null
-    Control(id, row.getValue("value").jsonPrimitive.content, choices, bounds)
+    Control(id, row.getValue("value").jsonPrimitive.content, choices, bounds,
+        row["requiresResolution"]?.jsonPrimitive?.booleanOrNull == true)
 }
 
 @Composable
@@ -73,12 +77,24 @@ internal fun ModelSetupEditor(computer: String, model: String, call: ModelSetupC
     var more by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf(false) }
-    suspend fun request(changes: Map<String, String>?) {
+    var savedEngine by remember { mutableStateOf("") }
+    var supportsPreview by remember { mutableStateOf(false) }
+    suspend fun request(changes: Map<String, String>?, engine: String? = null) {
         busy = true
         error = false
         try {
-            fields = controls(call(computer, model, changes))
-            edits.clear()
+            val preview = engine?.takeIf { it != savedEngine }?.let { mapOf("previewEngine" to it) }
+            val reply = call(computer, model, preview ?: changes)
+            fields = controls(reply)
+            supportsPreview = reply.jsonObject["supportsEnginePreview"]?.jsonPrimitive?.booleanOrNull == true
+            if (engine == null) {
+                savedEngine = fields.firstOrNull { it.id == "engine" }?.value.orEmpty()
+                edits.clear()
+            } else if (engine == savedEngine) {
+                edits.remove("engine")
+            } else {
+                edits["engine"] = engine
+            }
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { error = true }
         finally { busy = false }
@@ -90,9 +106,13 @@ internal fun ModelSetupEditor(computer: String, model: String, call: ModelSetupC
     (main + advanced).forEach { field ->
         if (field == advanced.firstOrNull()) SetupDisclosure(R.string.setup_more, more) { more = !more }
         if (!more && field in advanced) return@forEach
-        val text = edits[field.id] ?: field.value
+        val text = edits[field.id]?.takeIf { field.choices == null || field.valid(it) } ?: field.value
         val label = stringResource(labels.getValue(field.id))
-        val set: (String) -> Unit = { if (it == field.value) edits.remove(field.id) else edits[field.id] = it }
+        val set: (String) -> Unit = { next ->
+            if (field.id == "engine" && supportsPreview) {
+                if (next != field.value) scope.launch { request(null, engine = next) }
+            } else if (next == field.value) edits.remove(field.id) else edits[field.id] = next
+        }
         val stops = remember(field) { field.bounds?.let { setupStops(field.id, it, field.value.toLongOrNull()) } }
         if (!stops.isNullOrEmpty()) {
             SetupSlider(field.id, label, stops, text, !busy, set)
@@ -125,11 +145,21 @@ internal fun ModelSetupEditor(computer: String, model: String, call: ModelSetupC
             }
         }
     }
+    val incompatible = edits.filter { (key, text) ->
+        key != "engine" && fields.none { it.id == key && (it.choices == null || it.valid(text)) }
+    }.keys
+    val needsDraft = fields.any { it.requiresResolution } && edits["draftModelId"].isNullOrEmpty()
+    if (incompatible.isNotEmpty()) {
+        Text(stringResource(R.string.setup_incompatible_edits), style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { incompatible.forEach { edits.remove(it) } }, enabled = !busy,
+            modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.setup_discard_incompatible)) }
+    }
+    if (needsDraft) Text(stringResource(R.string.setup_resolve_draft), style = MaterialTheme.typography.bodySmall)
     var showDetails by remember { mutableStateOf(false) }
     if (fields.isNotEmpty()) SetupDisclosure(R.string.setup_details, showDetails) { showDetails = !showDetails }
     if (showDetails || (error && fields.isEmpty())) details()
     if (fields.isNotEmpty()) Button(onClick = { scope.launch { request(edits.toMap()) } },
-        enabled = !busy && edits.isNotEmpty() && fields.all { f -> edits[f.id]?.let(f::valid) != false },
+        enabled = !busy && edits.isNotEmpty() && incompatible.isEmpty() && !needsDraft && fields.all { f -> edits[f.id]?.let(f::valid) != false },
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("setup.save")) { Text(stringResource(R.string.setup_apply)) }
 }
 

@@ -17,6 +17,7 @@ export * from './ui-layout.js';
 export * from './customizations.js';
 export * from './surfaces.js';
 export * from './computers.js';
+export * from './fleet-allocation.js';
 export * from './connections.js';
 export * from './telemetry.js';
 export * from './models.js';

@@ -12,8 +12,8 @@ Nekko Agent can import Claude conversations and selected saved memory from your 
 ## Import one conversation
 
 1. In Claude on the web or desktop, request an export from **Settings > Privacy > Export data**. If your organization manages your account, an owner may need to enable exports.
-2. In Nekko Agent, open **Settings > System > Backup and import** and choose the export's `conversations` file. Preview the list and select one chat you want to keep.
-3. Import it and check the receipt and the resulting history. Imported chats are read-only; **Continue in a new chat** copies the conversation into a new chat. Attachments, tool steps, reasoning and other branches are left out. A new Claude Agent chat does not yet see earlier messages.
+2. In Nekko Agent, open **Settings > System > Backup and import** and choose the export's `conversations` file. New chats are selected by default. If **Select none** is available, click it, then check only the chat you want to keep.
+3. Confirm the button says **Import 1 chat** before clicking it. Then check the receipt and the resulting history. Imported chats are read-only; **Continue in a new chat** copies the conversation into a new chat. Attachments, tool steps, reasoning and other branches are left out. A new Claude Agent chat does not yet see earlier messages.
 
 To import saved memory separately, choose the `memories` file and review the entries before selecting them. The importer reads the export locally without asking a model. If you continue in a new chat and select a hosted provider, the copied conversation may be sent as context. Imported history can sync to your other devices if you use sync; an import can be undone from Backup and import. Keep the original export somewhere you control, or remove it when you no longer need it.
 

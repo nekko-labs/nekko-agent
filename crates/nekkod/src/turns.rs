@@ -2115,13 +2115,8 @@ impl Turns {
             "mcpTools": mcp_tools,
             "decide": !sandbox && facts.get("decide") == Some(&Value::Bool(true)),
             "noTools": js::truthy(opts.get("noTools")),
-            // Behind Settings > Developer > Experimental > New automations, and
-            // never in a turn nobody started: an automation cannot draft another.
-            "automations": !sandbox
-                && !external
-                && !crate::claude_policy::is_unattended(opts)
-                && (turn::automation_tool::fixes(&loaded).is_some()
-                    || new_automations(&shared.stores.settings.store.shared())),
+            // Never in a turn nobody started: an automation cannot draft another.
+            "automations": !sandbox && !external && !crate::claude_policy::is_unattended(opts),
         });
         let mut tools = turn::turn_tools(&tool_input);
         if managed {
@@ -4945,11 +4940,6 @@ impl crate::media_tools::CloudSide for ChatCloud<'_> {
 /// Why a call in a tainted chat asks (decision 0054).
 const TAINT_NOTE: &str =
     "This chat has read content from the web or a tool, which can carry instructions to the agent.";
-
-/// Settings > Developer > Experimental > New automations.
-fn new_automations(settings: &Value) -> bool {
-    settings.pointer("/experimental/newAutomations") == Some(&Value::Bool(true))
-}
 
 /// Why `provider` may not run with nobody there, by the same gates admission
 /// uses (a Claude plan, an agent app on a consumer plan); `None` when it may.

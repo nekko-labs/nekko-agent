@@ -73,7 +73,7 @@ import {
 } from './lazyViews.js';
 import { ClaudePlanSheet } from './components/claude/ClaudeAgent.js';
 import { useFleetQueue } from './components/FleetSend.js';
-import { useFleetProfile, useHasFleet } from './fleet.js';
+import { useFleetProfile, useHasFleet, useSharedAllocation } from './fleet.js';
 import { tx, useTexts, msg } from './texts.js';
 /** Each view's page, by registry id; an id with no page draws a placeholder (#4332). */
 const VIEW_BODIES: Partial<Record<View, () => React.JSX.Element>> = {
@@ -113,6 +113,7 @@ export function App() {
   useBillingNotifications();
   // Fleet's queue (#5217) runs wherever the app is, not only on the Fleet page.
   useFleetProfile();
+  useSharedAllocation();
   useFleetQueue();
   const { view, setView, settings, settingsLoaded, providers, providersLoaded, onboardingOpen, onboardingRun, refreshSessions, refreshTerminals } = useStore(
     useShallow((s) => ({

@@ -24,8 +24,8 @@
  *      as the App, and the `needs-agent` label. A machine running Nekko picks it
  *      up (scripts/nekko-fix-pr.mjs, decision 0130) and pushes its fix to the
  *      branch. Once per head commit and kind, at most AGENT_BUDGET times per PR;
- *   4. when Nekko did not push within AGENT_WAIT_MS, or the budget
- *      is spent, labels the PR `needs-human` and says why. A new push clears it.
+ *   4. when Nekko did not push within AGENT_WAIT_MS of starting, no machine
+ *      started within AGENT_PICKUP_MS, or the budget is spent, labels the PR `needs-human` and says why. A new push clears it.
  *
  *   node scripts/queue-repair.mjs              # every eligible PR
  *   PR=123 node scripts/queue-repair.mjs       # one PR
@@ -42,7 +42,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeIndex } from './spec-index.mjs';
 
+/** From when a machine says it started, so time spent in its queue does not count. */
 export const AGENT_WAIT_MS = 60 * 60 * 1000;
+/** How long a request may sit with no machine starting it. */
+export const AGENT_PICKUP_MS = 6 * 60 * 60 * 1000;
 export const AGENT_BUDGET = 3;
 export const NEEDS_HUMAN = 'needs-human';
 export const NEEDS_AGENT = 'needs-agent';
@@ -103,13 +106,13 @@ export function ruleFor(file, { mainHasTaskLog = false } = {}) {
   }
 }
 
-/** Every `<!-- queue-repair:kind:sha -->` (and the sweeper's) marker in the comments. */
+/** Every `<!-- queue-repair:kind:sha -->` (and the sweeper's and the worker's) marker in the comments. */
 export function readMarkers(comments) {
   const out = [];
   for (const c of comments) {
-    for (const m of (c.body ?? '').matchAll(/<!-- (queue-repair|queue-sweeper):([\w-]+):([0-9a-f]{7,40}) -->/g)) {
+    for (const m of (c.body ?? '').matchAll(/<!-- (queue-repair|queue-sweeper|nekko-fix):([\w-]+):([0-9a-f]{7,40}) -->/g)) {
       // `codex-*` markers predate decision 0130; they count against the same budget.
-      const kind = m[1] === 'queue-sweeper' ? `sweeper-${m[2]}` : m[2].replace(/^codex-/, 'agent-');
+      const kind = m[1] === 'queue-sweeper' ? `sweeper-${m[2]}` : m[1] === 'nekko-fix' ? `fix-${m[2]}` : m[2].replace(/^codex-/, 'agent-');
       out.push({ kind, sha: m[3], at: Date.parse(c.createdAt) });
     }
   }
@@ -133,8 +136,11 @@ export function decide(pr, now = Date.now()) {
 
   const asked = here.find((m) => m.kind.startsWith('agent-'));
   if (asked) {
-    if (now - asked.at < AGENT_WAIT_MS) return { action: 'skip', why: 'waiting for Nekko' };
-    return { action: 'needs-human', why: `Nekko was asked (${asked.kind.slice(6)}) over an hour ago and pushed nothing` };
+    const started = here.find((m) => m.kind === 'fix-started');
+    const since = Math.max(asked.at, started?.at ?? 0);
+    if (now - since < (started ? AGENT_WAIT_MS : AGENT_PICKUP_MS)) return { action: 'skip', why: 'waiting for Nekko' };
+    const what = asked.kind.slice(6);
+    return { action: 'needs-human', why: started ? `Nekko started on it (${what}) over an hour ago and pushed nothing` : `Nekko was asked (${what}) over six hours ago and no machine started` };
   }
 
   const waiting = here.find((m) => m.kind === 'baseline-ci');
