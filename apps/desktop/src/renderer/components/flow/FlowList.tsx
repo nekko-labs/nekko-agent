@@ -139,7 +139,7 @@ function Line({ item, step, onStep, note, after }: { item: FlowItem; step: strin
       const inner = <><span className="flow-stop-mark"><StopGlyph stop={s} size={18} /></span><StopWords stop={s} /></>;
       const same = { className: 'flow-stop', 'data-role': s.role, 'data-did': s.did, 'data-change': s.change, 'data-flow-stop': s.key, ...(s.app && s.change !== 'removed' ? { 'data-flow-from': `${item.key}:${s.key}`, 'data-flow-apps': s.app, 'data-flow-look': s.change ? 'new' : 'lit', 'data-flow-run': '1' } : {}) };
       return <li key={s.key}>
-        {item.remote || item.runner ? <div {...same}>{inner}</div> : <button type="button" {...same} aria-pressed={step === s.key} onClick={() => onStep(s, item)}>{inner}</button>}
+        {item.remote ? <div {...same}>{inner}</div> : <button type="button" {...same} aria-pressed={step === s.key} onClick={() => onStep(s, item)}>{inner}</button>}
         {after === n && note && <div className="flow-inline">{note}</div>}
       </li>;
     })}

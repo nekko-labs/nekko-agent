@@ -124,7 +124,7 @@ function openNotifiedChat(sessionId: string): void {
   s.focusChatOnWall(sessionId, { keepLayout: true });
 }
 
-/** Show the waiting prompts even if Automations is already on another section. */
+/** Show the waiting prompts above the Automations map, even from CI runners. */
 export function openProgramQuestions(): void {
   useStore.setState({ programQuestionsFocus: true });
   useStore.getState().setView('workflows');

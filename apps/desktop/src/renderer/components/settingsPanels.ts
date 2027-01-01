@@ -41,6 +41,8 @@ export function goToSettingsPanel(id: string, page = settingsPageOf(id)): void {
   }
   openSettingsPanel(id, page);
   requestAnimationFrame(() => {
+    // Back was pressed first: the focus is already where it belongs.
+    if (useSettingsPanels.getState()[page] !== id) return;
     const panel = document.getElementById(`settings-${id}`);
     if (panel?.hasAttribute('data-nested')) {
       if (scroller) scroller.scrollTop = 0;

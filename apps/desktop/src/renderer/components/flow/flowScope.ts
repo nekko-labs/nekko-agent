@@ -35,8 +35,8 @@ export interface FlowUndo { chat: string; id: string; name: string; back: Partia
 /** The key of the item a new automation is drawn as until it is turned on. */
 export const DRAFT_KEY = 'draft';
 
-interface Look { tags: Tags; open: string | null; step: string | null; saying: Saying | null; draft: FlowDraft | null; camera: Camera | null }
-const REST: Look = { tags: {}, open: null, step: null, saying: null, draft: null, camera: null };
+interface Look { tags: Tags; open: string | null; step: string | null; /** An earlier run shown on the line, in place of the latest. */ run: string | null; saying: Saying | null; draft: FlowDraft | null; camera: Camera | null }
+const REST: Look = { tags: {}, open: null, step: null, run: null, saying: null, draft: null, camera: null };
 
 interface FlowScope extends Look {
   page: FlowPage;
@@ -51,7 +51,8 @@ interface FlowScope extends Look {
   show: (tags: Tags) => void;
   openItem: (key: string | null) => void;
   pickStep: (key: string | null) => void;
-  /** One level out: the draft, the step, the automation, then the tags. */
+  pickRun: (id: string | null) => void;
+  /** One level out: the draft, the step, an earlier run, the automation, then the tags. */
   out: () => void;
   fit: () => void;
   look: (camera: Camera | null) => void;
@@ -73,20 +74,21 @@ export const useFlowScope = create<FlowScope>((set, get) => ({
   enter: (page) => { if (get().page !== page) set({ ...REST, page }); },
   tap: (kind, value, items) => set((s) => ({ ...REST, tags: tapTag(s.tags, kind, value, items) })),
   drop: (what) => set((s) => {
-    if (what === 'open') return { open: null, step: null, saying: null, draft: null, camera: null };
+    if (what === 'open') return { open: null, step: null, run: null, saying: null, draft: null, camera: null };
     if (what === 'step') return { step: null, saying: null };
     const tags = { ...s.tags }; delete tags[what];
     return { tags, saying: null, camera: null };
   }),
   show: (tags) => set({ ...REST, tags }),
-  openItem: (open) => set((s) => ({ open: s.open === open ? null : open, step: null, saying: null, draft: null, camera: null })),
+  openItem: (open) => set((s) => ({ open: s.open === open ? null : open, step: null, run: null, saying: null, draft: null, camera: null })),
   pickStep: (step) => set((s) => ({ step: s.step === step ? null : step, saying: null })),
+  pickRun: (run) => set({ run, step: null, saying: null }),
   out: () => set((s) => (s.saying && !s.draft ? { saying: null, camera: null } : s.draft ? { draft: null, saying: null, camera: null, ...(s.open === DRAFT_KEY ? { open: null } : {}) }
-    : s.step ? { step: null } : s.open ? { open: null, camera: null } : tagged(s.tags) ? { tags: {}, camera: null } : { camera: null })),
+    : s.step ? { step: null } : s.run ? { run: null } : s.open ? { open: null, camera: null } : tagged(s.tags) ? { tags: {}, camera: null } : { camera: null })),
   fit: () => set({ ...REST }),
   look: (camera) => set({ camera }),
   say: (saying) => set({ saying }),
-  propose: (draft, open) => set({ draft, open, step: null, camera: null }),
+  propose: (draft, open) => set({ draft, open, step: null, run: null, camera: null }),
   read: (text, names, matches) => {
     const said = readScope(text, names);
     if (!said) return false;

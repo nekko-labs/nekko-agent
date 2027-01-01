@@ -60,7 +60,7 @@ Promise.all([import('react'), import('react-dom/client'), import('../src/rendere
       const [prefs, setPrefs] = React.useState<any>({ show: true, side: 'right', tab: scene.tab ?? 'did' });
       return <div className="flex h-full min-h-0 flex-col" style={{ padding: '8px 12px 12px' }} data-wall-toolbar>
         <div className="next-up-host" data-next-up-side="right">
-          <NextUpPanel prefs={prefs} setPrefs={(u: any) => setPrefs(u)} pending={{}} sessions={[]} running={new Set()} onOpenChat={() => {}} onHandToAgent={() => {}} />
+          <NextUpPanel prefs={prefs} setPrefs={(u: any) => setPrefs(u)} pending={{}} sessions={[]} running={new Set()} onOpenChat={() => {}} onHandToAgent={() => {} onReviewUnfinished={() => {}}} />
           <div className="wall-workspace"><div style={{ flex: 1, display: 'grid', placeItems: 'center', borderRadius: 12, background: 'var(--surface)', color: 'var(--ink-faint)' }}>Agent windows</div></div>
         </div>
       </div>;

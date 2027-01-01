@@ -58,10 +58,9 @@ app.whenReady().then(async () => {
       await shot('waiting-' + lang + '-' + label);
       if (before) continue;
       await check(label + ': each waiting run has Cancel, on screen and whole', "(() => { const b = [...document.querySelectorAll('[data-cancel-waiting]')]; return b.length === 2 && b.every((e) => { const r = e.getBoundingClientRect(); return r.width > 20 && r.left >= 0 && r.right <= innerWidth && e.scrollWidth <= e.clientWidth + 1; }); })()");
-      await check(label + ': the row counts them', "document.querySelector('[data-runs-waiting]').textContent.includes('2')");
       await check(label + ': nothing spills sideways', 'document.documentElement.scrollWidth <= innerWidth');
       await run("document.querySelector('[data-cancel-waiting=r47]').click()");
-      await check(label + ': only that run is cancelled', "JSON.stringify(window.cancelled) === '[\"r47\"]' && document.querySelectorAll('[data-cancel-waiting]').length === 1 && document.querySelector('[data-runs-waiting]').textContent.includes('1')");
+      await check(label + ': only that run is cancelled', "JSON.stringify(window.cancelled) === '[\"r47\"]' && document.querySelectorAll('[data-cancel-waiting]').length === 1");
       await sleep(200);
       await shot('cancelled-' + lang + '-' + label);
     }

@@ -11,7 +11,7 @@ const chat = { id: 'a', title: 'Billing migration', createdAt: 0, updatedAt: Dat
 const pending: Record<string, PendingInput> = { a: { sessionId: 'a', question: { callId: 'c', askedAt: Date.now() - 42 * 60000, questions: [{ id: 'q', header: 'Prices', question: 'Keep the old price IDs?', options: [] }] } } };
 
 function panel(prefs: Partial<NextUpPrefs>) {
-  return renderToStaticMarkup(<NextUpPanel prefs={{ ...DEFAULT_NEXT_UP, ...prefs }} setPrefs={vi.fn()} pending={pending} sessions={[chat]} running={new Set()} onOpenChat={vi.fn()} onHandToAgent={vi.fn()} />);
+  return renderToStaticMarkup(<NextUpPanel prefs={{ ...DEFAULT_NEXT_UP, ...prefs }} setPrefs={vi.fn()} pending={pending} sessions={[chat]} running={new Set()} onOpenChat={vi.fn()} onHandToAgent={vi.fn()} onReviewUnfinished={() => {}} />);
 }
 
 describe('Next up panel', () => {
