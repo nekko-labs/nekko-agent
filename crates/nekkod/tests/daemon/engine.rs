@@ -349,13 +349,13 @@ async fn downloads_models_itself_and_merges_the_hosts_jobs() {
 /// system's own tar (bsdtar on Windows and macOS writes zip from the name).
 fn engine_archive(dir: &std::path::Path) -> (String, &'static str, Vec<u8>) {
     let (build, name, exe) = if cfg!(windows) {
-        ("win-x64-cpu", "llama-b13714-bin-win-cpu-x64.zip", "llama-server.exe")
+        ("win-x64-cpu", "llama-b13718-bin-win-cpu-x64.zip", "llama-server.exe")
     } else if cfg!(target_os = "macos") {
-        ("macos-arm64-metal", "llama-b13714-bin-macos-arm64.tar.gz", "llama-server")
+        ("macos-arm64-metal", "llama-b13718-bin-macos-arm64.tar.gz", "llama-server")
     } else if cfg!(target_arch = "aarch64") {
-        ("linux-arm64-cpu", "llama-b13714-bin-ubuntu-arm64.tar.gz", "llama-server")
+        ("linux-arm64-cpu", "llama-b13718-bin-ubuntu-arm64.tar.gz", "llama-server")
     } else {
-        ("linux-x64-cpu", "llama-b13714-bin-ubuntu-x64.tar.gz", "llama-server")
+        ("linux-x64-cpu", "llama-b13718-bin-ubuntu-x64.tar.gz", "llama-server")
     };
     let src = dir.join("archive-src/build/bin");
     std::fs::create_dir_all(&src).unwrap();
@@ -403,11 +403,11 @@ async fn fake_github_inner(name: &str, archive: Vec<u8>, download_delay_ms: u64)
     let port = listener.local_addr().unwrap().port();
     let digest: String = sha2::Sha256::digest(&archive).iter().map(|b| format!("{b:02x}")).collect();
     let release = json!({
-        "tag_name": "b13714",
+        "tag_name": "b13718",
         "assets": [{ "name": name, "browser_download_url": format!("http://127.0.0.1:{port}/dl/{name}"), "size": archive.len(), "digest": format!("sha256:{digest}") }],
     });
     let app = axum::Router::new()
-        .route("/repos/ggml-org/llama.cpp/releases/tags/b13714", get(move || async move { axum::Json(release) }))
+        .route("/repos/ggml-org/llama.cpp/releases/tags/b13718", get(move || async move { axum::Json(release) }))
         .route(
             &format!("/dl/{name}"),
             get(move || async move {
@@ -437,12 +437,12 @@ async fn installs_and_removes_the_engine_itself() {
     let (_, preview) = post(d.port, "engine:installPreview", json!(["llama", build]), Some(TOKEN)).await;
     assert_eq!(
         (preview["version"].clone(), preview["files"][0]["name"].clone()),
-        (json!("b13714"), json!(name)),
+        (json!("b13718"), json!(name)),
         "{preview}"
     );
     let (status, started) = post(d.port, "engine:install", json!([build, "llama"]), Some(TOKEN)).await;
     assert_eq!(status, 200, "{started}");
-    assert_eq!(started["message"], "Downloading llama.cpp b13714.", "{started}");
+    assert_eq!(started["message"], "Downloading llama.cpp b13718.", "{started}");
     let job =
         job_until(d.port, started["jobId"].as_str().unwrap(), |j| j["state"] == "done" || j["state"] == "failed").await;
     assert_eq!(job["state"], "done", "{job}");
@@ -452,7 +452,7 @@ async fn installs_and_removes_the_engine_itself() {
     assert!(!data.join("engine").join(&build).join(name).exists(), "the archive is gone once unpacked");
     let record: Value =
         serde_json::from_str(&std::fs::read_to_string(data.join("engine/engine.json")).unwrap()).unwrap();
-    assert_eq!((record["buildId"].clone(), record["version"].clone()), (json!(build), json!("b13714")));
+    assert_eq!((record["buildId"].clone(), record["version"].clone()), (json!(build), json!("b13718")));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -462,7 +462,7 @@ async fn installs_and_removes_the_engine_itself() {
     let (_, detected) = post(d.port, "engine:detect", json!(["llama"]), Some(TOKEN)).await;
     assert_eq!(
         (detected["source"].clone(), detected["version"].clone()),
-        (json!("managed"), json!("b13714")),
+        (json!("managed"), json!("b13718")),
         "{detected}"
     );
     assert!(
@@ -614,9 +614,9 @@ fn seed_managed_engine(
 ///
 /// Layout:
 /// * Fake HF serves a tiny GGUF (chat modality).
-/// * Pre-seeded managed engine at version `b1` (behind the pin `b13714`).
+/// * Pre-seeded managed engine at version `b1` (behind the pin `b13718`).
 /// * A `<model>.probe_fail` marker makes the fake tokenize exit non-zero initially.
-/// * Fake GitHub serves the b13714 archive for the update.
+/// * Fake GitHub serves the b13718 archive for the update.
 /// * After the engine installs, the marker is removed and the re-probe passes.
 #[tokio::test(flavor = "multi_thread")]
 async fn probe_saves_verdict_queues_update_in_model_group_and_reprobe_clears_block() {
@@ -630,12 +630,12 @@ async fn probe_saves_verdict_queues_update_in_model_group_and_reprobe_clears_blo
     let tokenize_bin = fake_llama_tokenize();
 
     // Build the engine archive that contains the fake llama-tokenize binary.
-    let (build_id, archive_name, archive_bytes) = engine_archive_with_tokenize(&root, "b13714", &tokenize_bin);
+    let (build_id, archive_name, archive_bytes) = engine_archive_with_tokenize(&root, "b13718", &tokenize_bin);
     // Use a slow-archive fake GitHub so the engine archive download gives the
     // test 500 ms to remove the .probe_fail marker before the reprobe fires.
     let gh = fake_github_slow_archive(&archive_name, archive_bytes, 500).await;
 
-    // Pre-seed the managed engine at version b1 (behind the pin b13714).
+    // Pre-seed the managed engine at version b1 (behind the pin b13718).
     // The probe will fire after the model downloads and find this engine.
     let fake_server = root.join(format!("fake-server{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&fake_server, b"not really llama-server").unwrap();
@@ -738,7 +738,7 @@ async fn probe_saves_verdict_queues_update_in_model_group_and_reprobe_clears_blo
         let Ok(lib) = serde_json::from_str::<Value>(&raw) else { continue };
         let reads = &lib["models"][lib_model_id]["engineReads"];
         if reads["ok"] == true {
-            // Verdict was updated with the new engine version (b13714).
+            // Verdict was updated with the new engine version (b13718).
             assert_ne!(reads["version"].as_str(), Some("b1"), "re-probe must use new engine version");
             break;
         }
