@@ -315,6 +315,9 @@ let transcribeFailing = false;
 let lastFailure: string | null = null;
 /** The chat whose Send is waiting for its last words: they land there even when another chat is opened meanwhile. */
 let finishing: string | null = null;
+/** Whether that chat is still the one in front of the person. Left, its words are typed and no command runs. */
+let stillThere: () => boolean = () => true;
+const leftSend = () => finishing !== null && !stillThere();
 let generation = 0;
 
 function setPending(pending: VoicePending | null): void {
@@ -348,8 +351,13 @@ function typeText(text: string): void {
 }
 
 async function act(intent: VoiceIntent, epoch = generation): Promise<void> {
-  const current = () => epoch === generation;
-  if (!current()) return;
+  const current = () => epoch === generation && !leftSend();
+  if (epoch !== generation) return;
+  if (leftSend()) {
+    // An answer to a voice question is not composer text either.
+    if (intent.kind === 'dictation' && snap.pending?.kind !== 'ask') typeText(intent.text);
+    return;
+  }
   try {
     const before = snap.pending;
     const pending = await runVoiceIntent(intent, focusedTarget()?.() ?? null, before, typeText, current);
@@ -494,15 +502,18 @@ export const voiceListener = {
   /**
    * Send while dictating: stop listening and wait for the last words. True once they are all in the
    * draft; false when some were lost (said in a toast) or a lock dropped them, so nothing half-heard is sent.
+   * Once `there` says the chat was left, its last words are still typed there, but no command in them runs.
    */
-  async finish(sessionId: string): Promise<boolean> {
+  async finish(sessionId: string, there: () => boolean = () => true): Promise<boolean> {
     const epoch = generation;
     finishing = sessionId;
+    stillThere = there;
     set({ version: snap.version + 1 });
     try {
       if (capture) await voiceListener.stop(); else await queue.drain();
     } finally {
       finishing = null;
+      stillThere = () => true;
       set({ version: snap.version + 1 });
     }
     if (epoch !== generation) return false;

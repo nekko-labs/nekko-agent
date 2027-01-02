@@ -34,6 +34,7 @@ class ContinuousDictationTest {
         val chunks = Channel<ShortArray>(Channel.UNLIMITED)
         val phoneSays = ArrayDeque<String>()
         var phoneCalls = 0
+        override var phoneMissed = false
         override suspend fun record(onProgress: (Int, Float) -> Unit): ShortArray = error("one-shot not used")
         override suspend fun stream(onChunk: (ShortArray) -> Unit, onProgress: (Int, Float) -> Unit) {
             var n = 0
@@ -47,7 +48,10 @@ class ContinuousDictationTest {
         override fun phoneAvailable() = true
         override suspend fun phoneListen(language: String, onLevel: (Float) -> Unit): String {
             phoneCalls++
-            return phoneSays.removeFirstOrNull() ?: ""
+            val said = phoneSays.removeFirstOrNull() ?: ""
+            // "?" is speech it could not make out.
+            phoneMissed = said == "?"
+            return if (phoneMissed) "" else said
         }
         override fun stopPhone() = Unit
 
@@ -316,6 +320,24 @@ class ContinuousDictationTest {
         settle()
         assertEquals(MicState.Idle, c.state.value)
         assertEquals(listOf("one", "two"), box)
+    }
+
+    @Test fun `Send is refused when the phone's recognizer heard speech it could not make out, but not for silence`() = runTest {
+        for ((last, sends) in listOf("?" to false, "" to true)) {
+            val mic = StreamMic().apply { phoneSays += listOf("open the door", last) }
+            val c = controller(mic, FakeCaller { JsonPrimitive("") }, EngineChoice.PHONE)
+            val box = mutableListOf<String>()
+            c.toggle(continuous = true) { box += it }
+            runCurrent()
+            testScheduler.advanceTimeBy(DictationController.PHONE_RELISTEN_MS + 1)
+            runCurrent()
+            var all: Boolean? = null
+            backgroundScope.launch { all = c.finish() }
+            settle()
+            assertEquals(listOf("open the door"), box)
+            assertEquals(sends, all)
+            assertEquals(!sends, c.error.value != null)
+        }
     }
 
     @Test fun `tap mode's bar shows the time listened, with no cap`() {

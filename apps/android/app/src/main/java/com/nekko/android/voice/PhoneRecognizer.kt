@@ -24,12 +24,18 @@ class PhoneRecognizer(private val context: Context) {
     @Volatile var heardLanguage: String? = null
         private set
 
+    /** The last [listen] heard someone speak and could not make out the words: not the same as silence. */
+    @Volatile var missed: Boolean = false
+        private set
+
     /** Listens until the user pauses, then returns what was said. [onLevel] gets 0..1 while listening. */
     suspend fun listen(language: String, onLevel: (Float) -> Unit): String = listen(Listening(language), onLevel)
 
     @SuppressLint("NewApi")
     suspend fun listen(listening: Listening, onLevel: (Float) -> Unit): String = suspendCancellableCoroutine { cont ->
         heardLanguage = null
+        missed = false
+        var spoke = false
         val sr = SpeechRecognizer.createSpeechRecognizer(context)
         current = sr
         fun done() {
@@ -40,19 +46,22 @@ class PhoneRecognizer(private val context: Context) {
             override fun onResults(results: Bundle) {
                 val text = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                 done()
+                missed = spoke && text.isBlank()
                 if (cont.isActive) cont.resume(text)
             }
 
             override fun onError(error: Int) {
                 done()
                 if (!cont.isActive) return
-                if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) cont.resume("")
-                else cont.resumeWithException(IllegalStateException(message(error)))
+                if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                    missed = spoke && error == SpeechRecognizer.ERROR_NO_MATCH
+                    cont.resume("")
+                } else cont.resumeWithException(IllegalStateException(message(error)))
             }
 
             override fun onRmsChanged(rmsdB: Float) = onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
             override fun onReadyForSpeech(params: Bundle?) = Unit
-            override fun onBeginningOfSpeech() = Unit
+            override fun onBeginningOfSpeech() { spoke = true }
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() = Unit
             override fun onPartialResults(partialResults: Bundle?) = Unit

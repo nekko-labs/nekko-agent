@@ -487,6 +487,21 @@ describe('voiceListener', () => {
       expect(store.state.pushToast.mock.calls.filter((c: string[]) => c[0] === 'error')).toEqual([['error', 'Could not turn speech into text: engine down']]);
       off();
     });
+    it('types the words but runs no command once the chat was left', async () => {
+      const transcript = deferred<string>();
+      const { a, off } = await begin([1]);
+      nekko.voiceTranscribe.mockReturnValueOnce(transcript.promise);
+      let there = true;
+      const finished = voiceListener.finish('s1', () => there);
+      await flush();
+      there = false;
+      transcript.resolve('The last words. Nekko, send it.');
+      await finished;
+      expect(a.text.join(' ')).toContain('The last words.');
+      expect(a.text.join(' ')).not.toContain('send it');
+      expect(a.calls).not.toContain('send');
+      off();
+    });
     it('says why and refuses when the last words were lost', async () => {
       const { off } = await begin([1]);
       nekko.voiceTranscribe.mockRejectedValueOnce(new Error('engine down'));

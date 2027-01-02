@@ -168,7 +168,7 @@ struct PhoneChatView: View {
         // Send waits for the photos, as in a computer chat.
         .task(id: photos) {
             let selection = photos
-            guard !selection.isEmpty else { return }
+            guard !selection.isEmpty else { loadedPhotos = []; return }
             let loaded = await ImageAttachments.load(selection)
             guard !Task.isCancelled, photos == selection else { return }
             images = loaded
@@ -196,6 +196,16 @@ struct PhoneChatView: View {
     /// This chat was just started in New chat and its first message is still on its way.
     private var start: ChatStart? { app.chatStart.flatMap { $0.sessionId == chatId ? $0 : nil } }
     private func endStart() { if start != nil { app.chatStart = nil } }
+
+    /// Dictated words go into the box and its saved draft together. Those that come after the phone locked are
+    /// written down at once: iOS may end the app before anything else saves them.
+    private var spokenDraft: Binding<String> {
+        Binding(get: { text }, set: { now in
+            text = now
+            phone.setDraft(chatId, now)
+            if UIApplication.shared.applicationState != .active { phone.saveDrafts() }
+        })
+    }
 
     private func transcript(_ chat: PhoneChat) -> some View {
         GeometryReader { geo in
@@ -381,7 +391,7 @@ struct PhoneChatView: View {
             .accessibilityLabel("Model: \(modelName(chat))")
             .accessibilityIdentifier("phoneChat.model")
             Spacer(minLength: 0)
-            ComposerDictationMic(dictation: dictation, draft: $text, allowComputer: false, owner: VoiceSessions.chat(chatId),
+            ComposerDictationMic(dictation: dictation, draft: spokenDraft, allowComputer: false, owner: VoiceSessions.chat(chatId),
                                  parkOnLeave: {
                                      guard finishingVoice else { return nil }
                                      let phone = phone, chatId = chatId

@@ -2860,7 +2860,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if (!voiceListener.dictatingIn(sessionId)) { void send(); return; }
     const visit = voiceSendVisit.current;
     setVoiceDue({ waiting: sessionId, ready: null });
-    void voiceListener.finish(sessionId).then(
+    void voiceListener.finish(sessionId, () => visit === voiceSendVisit.current).then(
       (ok) => setVoiceDue({ waiting: null, ready: ok ? { sessionId, visit } : null }),
       () => setVoiceDue({ waiting: null, ready: null }),
     );

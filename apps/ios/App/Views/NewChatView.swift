@@ -63,7 +63,9 @@ struct NewChatView: View {
     private static let addMenuSpace = "newChat.addMenu"
     @State private var typing = false
     @State private var images: [String] = []
-    @State private var loadingPhotos = false
+    @State private var loadedPhotos: [PhotosPickerItem] = []
+    // Selection changes before its loading task starts; Send must already see it as pending.
+    private var loadingPhotos: Bool { !photos.isEmpty && photos != loadedPhotos }
     @State private var busy = false
     /// Start was pressed while dictating and waits for the last words.
     @State private var finishingVoice = false
@@ -370,20 +372,20 @@ struct NewChatView: View {
             if case .success(let urls) = result { fileTray.add(urls) }
         }
         .task(id: photos) {
-            guard !photos.isEmpty else { return }
-            loadingPhotos = true
+            let selection = photos
+            guard !selection.isEmpty else { loadedPhotos = []; return }
             // Videos go as files. Leaving the selection runs this again for the photos alone.
             let videos = photos.filter(\.isVideo)
             if !videos.isEmpty {
                 await fileTray.add(videos: videos)
                 guard !Task.isCancelled else { return }
-                loadingPhotos = false
                 photos.removeAll(where: \.isVideo)
                 return
             }
-            let loaded = await ImageAttachments.load(photos)
-            if !Task.isCancelled { images = loaded }
-            loadingPhotos = false
+            let loaded = await ImageAttachments.load(selection)
+            guard !Task.isCancelled, photos == selection else { return }
+            images = loaded
+            loadedPhotos = selection
         }
         .onAppear(perform: restoreDraft)
         .onAppear(perform: takeKind)

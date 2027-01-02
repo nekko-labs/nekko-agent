@@ -1607,7 +1607,9 @@ struct Composer: View {
     @State private var pickingRepo = false
     @State private var repoAdded: String?
     @State private var images: [String] = []
-    @State private var loadingPhotos = false
+    @State private var loadedPhotos: [PhotosPickerItem] = []
+    // Selection changes before its loading task starts; Send must already see it as pending.
+    private var loadingPhotos: Bool { !photos.isEmpty && photos != loadedPhotos }
     @State private var error: String?
     /// Listening, its commands and Talk are held by the app, per chat: turning a large iPhone rebuilds this box,
     /// and what is being said carries on (#6077).
@@ -1806,8 +1808,8 @@ struct Composer: View {
         }
         // Send waits for the photos (it used to send without them, and they came back later).
         .task(id: photos) {
-            guard !photos.isEmpty else { return }
-            loadingPhotos = true
+            let selection = photos
+            guard !selection.isEmpty else { loadedPhotos = []; return }
             // Videos go as files. Leaving the selection runs this again for the photos alone.
             let videos = photos.filter(\.isVideo)
             if !videos.isEmpty {
@@ -1816,13 +1818,13 @@ struct Composer: View {
                     guard !Task.isCancelled else { return }
                     uploadFiles()
                 } else { fileTray.error = String(localized: "Files go only while your computer is connected.") }
-                loadingPhotos = false
                 photos.removeAll(where: \.isVideo)
                 return
             }
-            let loaded = await ImageAttachments.load(photos, toEdit: chat.isImageChat)
-            if !Task.isCancelled { images = loaded }
-            loadingPhotos = false
+            let loaded = await ImageAttachments.load(selection, toEdit: chat.isImageChat)
+            guard !Task.isCancelled, photos == selection else { return }
+            images = loaded
+            loadedPhotos = selection
         }
         .onChange(of: dictation.error) { _, e in if let e { error = e } }
         // What is typed is kept on the phone (drafts survive leaving the chat and iOS ending the app).

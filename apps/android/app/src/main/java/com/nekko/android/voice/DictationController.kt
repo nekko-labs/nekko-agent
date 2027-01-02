@@ -54,6 +54,8 @@ interface MicHardware {
 
     /** The same with the user's words as hints and, in a translating chat, two languages to hear. */
     suspend fun phoneListen(listen: Listening, onLevel: (Float) -> Unit): String = phoneListen(listen.language, onLevel)
+    /** The last [phoneListen] heard speech it could not turn into words. Silence is not that. */
+    val phoneMissed: Boolean get() = false
     fun stopPhone()
 }
 
@@ -327,6 +329,10 @@ class DictationController(
                 if (Dictation.clean(text).isNotEmpty()) {
                     heard = true
                     onText(text)
+                } else if (hardware.phoneMissed) {
+                    // A waiting Send must not go out with those words missing.
+                    lost = true
+                    _error.value = "Didn’t catch some of what you said. Check the message before you send it."
                 }
             }
             if (stopAsked) break
