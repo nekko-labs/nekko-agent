@@ -145,7 +145,7 @@ final class Dictation {
     static var micGranted: Bool { AVAudioApplication.shared.recordPermission == .granted }
 
     var status: String {
-        if recording { return holding ? "Listening… let go when you’re done" : "Listening… tap stop when you’re done" }
+        if recording { return holding ? "Listening… let go when you’re done" : "Listening… tap send or stop when you’re done" }
         if let transcribingOn { return "Transcribing on \(transcribingOn)…" }
         return transcribing ? "Transcribing…" : ""
     }
@@ -165,11 +165,13 @@ final class Dictation {
     /// arrive meanwhile instead of writing them into a box that is gone. Listening itself goes on.
     func detachSink() {
         guard sink != nil else { return }
+        composerVisit += 1
         sink = { [weak self] words in self?.keptWords.append(words) }
     }
 
     /// Nobody took over: the words kept meanwhile are parked in the chat's draft, and no view takes more.
     func releaseSink() {
+        composerVisit += 1
         let waiting = keptWords
         keptWords = []
         sink = nil
@@ -178,6 +180,7 @@ final class Dictation {
 
     /// The rebuilt view takes over: the words kept meanwhile go first, in the order they came.
     func attach(sink next: @escaping (Words) -> Void) {
+        composerVisit += 1
         let waiting = keptWords
         keptWords = []
         sink = next
@@ -214,6 +217,13 @@ final class Dictation {
     private var transcribingOn: String?
     /// A failed transcription is said once per failing run, not on every pause.
     private var failing = false
+    /// Segments that never became words, and how often the view that takes the words changed or
+    /// the app left the screen: a waiting Send checks both.
+    private var lost = false
+    private(set) var composerVisit = 0
+    /// Send waits for the last words since this recording and visit, and a "Nekko, send it" among them already sent.
+    private var sendPress: (Int, Int)?
+    private var spokenSend = false
     private var hold = HoldToTalk()
     /// The background time iOS gives to transcribe the last words after the app leaves the screen.
     private var grace = UIBackgroundTaskIdentifier.invalid
@@ -313,6 +323,7 @@ final class Dictation {
         self.store = store
         audioCancelled = false
         captureGeneration += 1
+        lost = false
         clearPreview()
         let generation = captureGeneration
         self.computerId = allowComputer ? (computerId ?? store.activeId) : nil
@@ -433,6 +444,8 @@ final class Dictation {
 
     /// Tests: listening as if the microphone were open, without one.
     func listenWithoutMicrophone() {
+        captureGeneration += 1
+        lost = false
         claimMicrophone()
         begin(holding: false)
     }
@@ -544,6 +557,33 @@ final class Dictation {
         resetPreviewSegment()
     }
 
+    /// Send was pressed while dictating: stop, and wait for the last words. False when some never became words
+    /// (`error` says why), the words were dropped, or the message box went away meanwhile, so nothing partial is sent,
+    /// and when the words themselves said to send: what follows them stays in the box.
+    func finish(visit: Int? = nil, afterDrain: () async -> Void = {}) async -> Bool {
+        let before = (captureGeneration, visit ?? composerVisit)
+        sendPress = before
+        spokenSend = false
+        defer { sendPress = nil }
+        stopComposerListening()
+        await drain()
+        // Also when words were lost or the phone locked: a command among them must run while this Send still holds it back.
+        await afterDrain()
+        return !lost && !spokenSend && before == (captureGeneration, composerVisit)
+    }
+
+    /// "Nekko, send it". While a Send waits this is that same send: it too refuses when words were lost. A segment
+    /// after this one can still fail, and a message that went cannot be taken back, so it waits for them all.
+    func sendSpoken(_ send: () async -> Bool) async -> Bool {
+        if let press = sendPress {
+            await drain()
+            guard !lost && !spokenSend && press == (captureGeneration, composerVisit) else { return false }
+        }
+        let sent = await send()
+        if sent && sendPress != nil { spokenSend = true }
+        return sent
+    }
+
     /// Another chat's microphone opens: this one closes first, since the audio session is shared.
     private func claimMicrophone() {
         if let other = Self.current, other !== self { other.stoppedUnasked() }
@@ -566,6 +606,8 @@ final class Dictation {
     /// only if iOS gives the time to.
     func abort() {
         clearPreview()
+        // A Send waiting for these words must not go out behind the lock screen: they stay in the draft.
+        composerVisit += 1
         if starting { startCancelled = true }
         var tail: [[Float]] = []
         if recording {
@@ -886,6 +928,7 @@ final class Dictation {
             if conversing { turnParts.append(words) } else { deliver(words) }
         } catch let e as DictationError {
             guard generation == captureGeneration else { return }
+            lost = true
             if conversing { turnFailed = true }
             // Dictation is off: nothing more is recorded.
             error = e.localizedDescription
@@ -894,6 +937,7 @@ final class Dictation {
             if recording { _ = close() }
         } catch {
             guard generation == captureGeneration else { return }
+            lost = true
             if conversing { turnFailed = true }
             if !failing { self.error = "Couldn’t turn speech into text: \(error.localizedDescription)" }
             failing = true

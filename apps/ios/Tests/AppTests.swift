@@ -1751,6 +1751,57 @@ final class VoiceTests: XCTestCase {
         return d
     }
 
+    func testFinishForSendWaitsForTheLastWords() async {
+        let d = Dictation()
+        var typed: [String] = []
+        d.attach { typed.append($0.text) }
+        d.transcribe = { _ in try await Task.sleep(for: .milliseconds(50)); return "the tail" }
+        d.enqueue([0.1])
+        XCTAssertTrue(d.endsWithSend)
+        let all = await d.finish()
+        XCTAssertTrue(all)
+        XCTAssertEqual(typed, ["the tail"])
+        XCTAssertFalse(d.endsWithSend)
+    }
+
+    func testFinishForSendRefusesAnEarlierFailureEvenWhenTheTailSucceeds() async {
+        let d = Dictation()
+        var typed: [String] = []
+        d.attach { typed.append($0.text) }
+        d.listenWithoutMicrophone()
+        d.transcribe = { _ in throw URLError(.timedOut) }
+        d.enqueue([0.1])
+        await d.drain()
+        XCTAssertNotNil(d.error)
+
+        d.transcribe = { _ in "the tail" }
+        d.enqueue([0.1])
+        let incomplete = await d.finish()
+        XCTAssertFalse(incomplete)
+        XCTAssertEqual(typed, ["the tail"])
+
+        d.listenWithoutMicrophone()
+        d.enqueue([0.1])
+        let complete = await d.finish()
+        XCTAssertTrue(complete)
+    }
+
+    func testFinishForSendRefusesLostWordsAndABoxThatWentAway() async {
+        let lost = Dictation()
+        lost.transcribe = { _ in throw URLError(.timedOut) }
+        lost.enqueue([0.1])
+        let all = await lost.finish()
+        XCTAssertFalse(all)
+        XCTAssertNotNil(lost.error)
+
+        let left = Dictation()
+        left.attach { _ in }
+        left.transcribe = { _ in left.detachSink(); return "parked" }
+        left.enqueue([0.1])
+        let kept = await left.finish()
+        XCTAssertFalse(kept, "The words wait in the draft of a box that is gone")
+    }
+
     func testSendItSendsWhatWasSaidBeforeIt() async {
         let box = Box()
         let d = await hear(["Fix it. Nekko, send it."])

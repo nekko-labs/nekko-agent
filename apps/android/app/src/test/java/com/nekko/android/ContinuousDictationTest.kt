@@ -2,6 +2,7 @@ package com.nekko.android
 
 import com.nekko.android.voice.ComputerVoice
 import com.nekko.android.voice.Dictation
+import com.nekko.android.voice.DictationCommands
 import com.nekko.android.voice.DictationController
 import com.nekko.android.voice.Engine
 import com.nekko.android.voice.EngineChoice
@@ -9,9 +10,11 @@ import com.nekko.android.voice.MicHardware
 import com.nekko.android.voice.MicState
 import com.nekko.android.voice.Wav
 import com.nekko.protocol.Channels
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -31,6 +34,7 @@ class ContinuousDictationTest {
         val chunks = Channel<ShortArray>(Channel.UNLIMITED)
         val phoneSays = ArrayDeque<String>()
         var phoneCalls = 0
+        override var phoneMissed = false
         override suspend fun record(onProgress: (Int, Float) -> Unit): ShortArray = error("one-shot not used")
         override suspend fun stream(onChunk: (ShortArray) -> Unit, onProgress: (Int, Float) -> Unit) {
             var n = 0
@@ -44,7 +48,10 @@ class ContinuousDictationTest {
         override fun phoneAvailable() = true
         override suspend fun phoneListen(language: String, onLevel: (Float) -> Unit): String {
             phoneCalls++
-            return phoneSays.removeFirstOrNull() ?: ""
+            val said = phoneSays.removeFirstOrNull() ?: ""
+            // "?" is speech it could not make out.
+            phoneMissed = said == "?"
+            return if (phoneMissed) "" else said
         }
         override fun stopPhone() = Unit
 
@@ -96,6 +103,177 @@ class ContinuousDictationTest {
         // Each piece is its own short WAV, not the whole recording.
         sent.forEach { assertTrue((it.args.single() as JsonArray).size < Wav.HEADER + Wav.SAMPLE_RATE * 2 * 3) }
         assertTrue(caller.calls.none { it.channel == Channels.CHAT_SEND })
+    }
+
+    @Test fun `Send while dictating stops and waits for the last words`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val caller = FakeCaller { c -> if (c.channel == Channels.VOICE_TRANSCRIBE) { gate.await(); JsonPrimitive("the tail") } else JsonPrimitive("") }
+        val mic = StreamMic()
+        val c = controller(mic, caller)
+        val box = mutableListOf<String>()
+        c.toggle(continuous = true) { box += it }
+        runCurrent()
+        mic.speak(0.8)
+        runCurrent()
+        var all: Boolean? = null
+        backgroundScope.launch { all = c.finish() }
+        settle()
+        assertEquals("the words are still on their way", null, all)
+        gate.complete(Unit)
+        settle()
+        assertEquals(listOf("the tail"), box)
+        assertEquals(true, all)
+    }
+
+    @Test fun `Send is refused when the last words never came`() = runTest {
+        val caller = FakeCaller { c -> if (c.channel == Channels.VOICE_TRANSCRIBE) error("asleep") else JsonPrimitive("") }
+        val mic = StreamMic()
+        val c = controller(mic, caller)
+        c.toggle(continuous = true) { }
+        runCurrent()
+        mic.speak(0.8)
+        runCurrent()
+        assertEquals(false, c.finish())
+        assertTrue(c.error.value!!.contains("asleep"))
+    }
+
+    @Test fun `Send refuses an earlier failed segment even when the tail succeeds`() = runTest {
+        var calls = 0
+        val caller = FakeCaller {
+            if (++calls == 1) error("asleep")
+            JsonPrimitive("the tail")
+        }
+        val mic = StreamMic()
+        val c = controller(mic, caller)
+        val box = mutableListOf<String>()
+        c.toggle(continuous = true) { box += it }
+        runCurrent()
+        mic.speak(0.8); mic.pause(1.5)
+        runCurrent()
+        assertTrue(c.error.value!!.contains("asleep"))
+        mic.speak(0.8)
+        runCurrent()
+        assertEquals(false, c.finish())
+        assertEquals(listOf("the tail"), box)
+    }
+
+    @Test fun `Send keeps the microphone out of Idle until queued words have applied`() = runTest {
+        checkQueuedWords(drop = false)
+    }
+
+    @Test fun `Send refuses a partial draft when the command queue dropped a segment`() = runTest {
+        checkQueuedWords(drop = true)
+    }
+
+    private suspend fun TestScope.checkQueuedWords(drop: Boolean) {
+        val gate = CompletableDeferred<Unit>()
+        var calls = 0
+        val caller = FakeCaller { JsonPrimitive(if (++calls == 1) "earlier command" else "the tail") }
+        val mic = StreamMic()
+        val c = controller(mic, caller)
+        val box = mutableListOf<String>()
+        val queue = DictationCommands.Run(backgroundScope) { words ->
+            if (words == "earlier command") {
+                gate.await()
+                if (drop) throw CancellationException("lost authority")
+            }
+            // The voice controls release the lease at Idle, not while the queue is draining.
+            assertTrue(c.state.value !is MicState.Idle)
+            box += words
+        }
+        c.toggle(continuous = true, settle = queue::settle, onText = queue::enqueue)
+        runCurrent()
+        mic.speak(0.8); mic.pause(1.5); mic.speak(0.8)
+        runCurrent()
+        val sending = backgroundScope.launch { assertEquals(!drop, c.finish()) }
+        runCurrent()
+        assertEquals(2, calls)
+        assertEquals(MicState.Transcribing(Engine.COMPUTER), c.state.value)
+        assertTrue(sending.isActive)
+        assertTrue(box.isEmpty())
+        gate.complete(Unit)
+        sending.join()
+        assertEquals(if (drop) listOf("the tail") else listOf("earlier command", "the tail"), box)
+        assertEquals(MicState.Idle, c.state.value)
+    }
+
+    @Test fun `a spoken send among the last words is the one send`() = runTest {
+        val said = spokenSend { JsonPrimitive("send it") }
+        assertEquals(1, said.sends)
+        assertEquals("what follows stays in the box", false, said.sendsAgain)
+    }
+
+    @Test fun `a spoken send refuses too when an earlier segment was lost`() = runTest {
+        var calls = 0
+        val said = spokenSend { if (++calls == 1) error("asleep") else JsonPrimitive("send it") }
+        assertEquals(0, said.sends)
+        assertEquals(false, said.sendsAgain)
+    }
+
+    @Test fun `a spoken send waits for the segments after it, and refuses when one is lost`() = runTest {
+        val tail = CompletableDeferred<Unit>()
+        var calls = 0
+        val mic = StreamMic()
+        val c = controller(mic, FakeCaller { if (++calls == 1) JsonPrimitive("send it") else { tail.await(); error("asleep") } })
+        val start = CompletableDeferred<Unit>()
+        var sends = 0
+        val queue = DictationCommands.Run(backgroundScope) { words ->
+            start.await()
+            if (words == "send it") c.sendSpoken { sends++; true }
+        }
+        c.toggle(continuous = true, settle = queue::settle, onText = queue::enqueue)
+        runCurrent()
+        mic.speak(0.8); mic.pause(1.5); mic.speak(0.8)
+        runCurrent()
+        var again: Boolean? = null
+        backgroundScope.launch { again = c.finish() }
+        runCurrent()
+        start.complete(Unit)
+        runCurrent()
+        assertEquals("the last segment is still on its way", 0, sends)
+        tail.complete(Unit)
+        settle()
+        assertEquals(0, sends)
+        assertEquals(false, again)
+    }
+
+    private class Spoken(val sends: Int, val sendsAgain: Boolean)
+
+    /** Two segments, the last of them "send it", and one press of Send. */
+    private suspend fun TestScope.spokenSend(answer: (Int) -> JsonPrimitive): Spoken {
+        var heard = 0
+        val mic = StreamMic()
+        val c = controller(mic, FakeCaller { answer(++heard) })
+        var sends = 0
+        val queue = DictationCommands.Run(backgroundScope) { words ->
+            if (words == "send it") c.sendSpoken { sends++; true }
+        }
+        c.toggle(continuous = true, settle = queue::settle, onText = queue::enqueue)
+        runCurrent()
+        mic.speak(0.8); mic.pause(1.5)
+        runCurrent()
+        // Only what is said while Send waits counts as its send.
+        sends = 0
+        mic.speak(0.8)
+        runCurrent()
+        val again = c.finish()
+        return Spoken(sends, again)
+    }
+
+    @Test fun `Send is refused when dictation is cancelled meanwhile`() = runTest {
+        val caller = FakeCaller { c -> if (c.channel == Channels.VOICE_TRANSCRIBE) kotlinx.coroutines.awaitCancellation() else JsonPrimitive("") }
+        val mic = StreamMic()
+        val c = controller(mic, caller)
+        c.toggle(continuous = true) { }
+        runCurrent()
+        mic.speak(0.8)
+        runCurrent()
+        var all: Boolean? = null
+        backgroundScope.launch { all = c.finish() }
+        runCurrent()
+        c.cancel()
+        settle()
+        assertEquals(false, all)
     }
 
     @Test fun `a long stretch without a pause is cut at 30 s, so one piece fits a relay frame`() = runTest {
@@ -205,6 +383,24 @@ class ContinuousDictationTest {
         settle()
         assertEquals(MicState.Idle, c.state.value)
         assertEquals(listOf("one", "two"), box)
+    }
+
+    @Test fun `Send is refused when the phone's recognizer heard speech it could not make out, but not for silence`() = runTest {
+        for ((last, sends) in listOf("?" to false, "" to true)) {
+            val mic = StreamMic().apply { phoneSays += listOf("open the door", last) }
+            val c = controller(mic, FakeCaller { JsonPrimitive("") }, EngineChoice.PHONE)
+            val box = mutableListOf<String>()
+            c.toggle(continuous = true) { box += it }
+            runCurrent()
+            testScheduler.advanceTimeBy(DictationController.PHONE_RELISTEN_MS + 1)
+            runCurrent()
+            var all: Boolean? = null
+            backgroundScope.launch { all = c.finish() }
+            settle()
+            assertEquals(listOf("open the door"), box)
+            assertEquals(sends, all)
+            assertEquals(!sends, c.error.value != null)
+        }
     }
 
     @Test fun `tap mode's bar shows the time listened, with no cap`() {

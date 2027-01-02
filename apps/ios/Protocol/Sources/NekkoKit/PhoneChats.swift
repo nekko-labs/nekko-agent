@@ -103,6 +103,8 @@ public final class PhoneChats {
     private let newId: () -> String
     @ObservationIgnored public var onAcceptedSend: (() -> Void)?
     @ObservationIgnored public var onReplyCompleted: (() -> Void)?
+    /// What is typed or dictated in a chat and not sent, by chat id. Not observed: only its own composer reads it, as it opens.
+    @ObservationIgnored private var drafts: [String: String] = [:]
     @ObservationIgnored private var attempts: [String: String] = [:]
     @ObservationIgnored private var providerEpoch: [String: UUID] = [:]
     @ObservationIgnored private var modelLoads: [String: UUID] = [:]
@@ -115,6 +117,7 @@ public final class PhoneChats {
     static let providersFile = "phone-providers"
     static let usageFile = "phone-usage"
     static let toneFile = "phone-tone"
+    static let draftsFile = "phone-drafts"
 
     public init(secrets: SecureStore, files: OfflineFiles?, http: PhoneHTTP, available: Bool = true,
                 now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
@@ -129,6 +132,7 @@ public final class PhoneChats {
         chats = Self.decode([PhoneChat].self, files?.load(PhoneProviders.computerId, Self.file)) ?? []
         usage = Self.decode(PhoneUsageLedger.self, files?.load(PhoneProviders.computerId, Self.usageFile)) ?? PhoneUsageLedger()
         tone = Self.decode(PhoneTone.self, files?.load(PhoneProviders.computerId, Self.toneFile)) ?? .standard
+        drafts = Self.decode([String: String].self, files?.load(PhoneProviders.computerId, Self.draftsFile)) ?? [:]
         // A reply cut off when the app was closed is not still coming.
         for i in chats.indices {
             if let j = chats[i].messages.indices.last, chats[i].messages[j].role == .assistant, (chats[i].messages[j].incomplete == true || chats[i].messages[j].text.isEmpty),
@@ -441,6 +445,28 @@ public final class PhoneChats {
         stop(chatId)
         chats.removeAll { $0.id == chatId }
         save()
+        if drafts.removeValue(forKey: chatId) != nil { saveDrafts() }
+    }
+
+    public func draft(_ chatId: String) -> String { drafts[chatId] ?? "" }
+
+    /// Keep what the chat's composer holds. Written to disk by `saveDrafts`, not on every key.
+    public func setDraft(_ chatId: String, _ text: String) {
+        guard index(chatId) != nil else { return }
+        drafts[chatId] = text.isEmpty ? nil : text
+    }
+
+    /// Words for a chat whose composer is gone: after its draft, and never sent.
+    public func addToDraft(_ chatId: String, _ words: String) {
+        let text = draft(chatId)
+        setDraft(chatId, text + (text.isEmpty || text.last?.isWhitespace == true ? "" : " ") + words)
+        saveDrafts()
+    }
+
+    /// Write the drafts now: the chat closes, or the app leaves the screen.
+    public func saveDrafts() {
+        guard let files, let v = Self.encode(drafts) else { return }
+        files.save(PhoneProviders.computerId, Self.draftsFile, v)
     }
 
     /// Forget everything on this iPhone: every provider, its key, and every chat.
@@ -454,6 +480,7 @@ public final class PhoneChats {
         for p in providers { secrets.set(PhoneProviders.keyName(p.id), nil) }
         providers = []
         chats = []
+        drafts = [:]
         models = [:]
         modelErrors = [:]
         rateLimits = [:]

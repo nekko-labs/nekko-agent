@@ -21,5 +21,7 @@ class AndroidMic(context: Context) : MicHardware {
 
     override suspend fun phoneListen(listen: Listening, onLevel: (Float) -> Unit): String = phone.listen(listen, onLevel)
 
+    override val phoneMissed: Boolean get() = phone.missed
+
     override fun stopPhone() = phone.stop()
 }

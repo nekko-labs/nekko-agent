@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.util.Locale
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -129,7 +130,8 @@ fun ChatVoiceControls(
                 vm.ui.value.running -> "Working"
                 else -> "Ready"
             }
-            override suspend fun send(): Boolean {
+            override suspend fun send(): Boolean = vm.dictation?.sendSpoken(::sendDraft) ?: sendDraft()
+            private suspend fun sendDraft(): Boolean {
                 val run = leaseEpoch
                 requireAllowed(run)
                 val draft = currentComposer.read()
@@ -259,7 +261,7 @@ fun ChatVoiceControls(
      * so each pause's words are typed or run as commands with the same checks as Hold to talk.
      * Null (type plainly) when voice can't run here now.
      */
-    fun beginDictation(): ((String) -> Unit)? {
+    fun beginDictation(): DictationCommands.Run? {
         if (!baseAllowed() || conversationOpen || talk.state.value.active) return null
         if (listening.state.value.active || hold.holding) abort()
         link = runCatching { vm.repo.remote() }.getOrNull() ?: return null
@@ -268,16 +270,14 @@ fun ChatVoiceControls(
         dictating = true
         VoiceAudioOwner.claim(token) { epoch++; dictating = false; vm.dictation?.cancel(); hold.reset(); listening.abort(); talk.stop(); stepResult?.cancel(); stepUp = null }
         runner.started()
-        return { words ->
-            if (voiceAllowed() && epoch == run && dictating) scope.launch {
-                // Refused authority ends quietly: the lease's owner already said why.
-                try { runner.hear(words) } catch (_: kotlinx.coroutines.CancellationException) { }
-            }
+        return DictationCommands.Run(scope) { words ->
+            if (!voiceAllowed() || epoch != run || !dictating) throw CancellationException("Dictation lost its voice lease.")
+            runner.hear(words)
         }
     }
     DisposableEffect(dictation) {
         dictation?.claim = ::beginDictation
-        onDispose { if (dictation?.claim != null) dictation.claim = null }
+        onDispose { dictation?.claim = null }
     }
     // Dictation over (Stop and its last words typed, or cancelled): a confirmation it offered ends, the lease goes.
     val micState = vm.dictation?.state?.collectAsState()?.value

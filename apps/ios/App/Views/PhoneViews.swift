@@ -100,8 +100,11 @@ struct PhoneChatView: View {
     @Environment(PhoneChats.self) private var phone
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
     @State private var text = ""
     private var dictation: Dictation { app.voices.dictation(for: VoiceSessions.chat(chatId)) }
+    /// Send was pressed while dictating and waits for the last words.
+    @State private var finishingVoice = false
     @Environment(AppModel.self) private var app
     @Environment(ComputersStore.self) private var store
     @State private var picking = false
@@ -112,7 +115,9 @@ struct PhoneChatView: View {
     @State private var pickingPhotos = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var images: [String] = []
-    @State private var loadingPhotos = false
+    @State private var loadedPhotos: [PhotosPickerItem] = []
+    // Selection changes before its loading task starts; Send must already see it as pending.
+    private var loadingPhotos: Bool { !photos.isEmpty && photos != loadedPhotos }
     @State private var photoError: String?
     @State private var viewing: PhotoSet?
 
@@ -137,6 +142,10 @@ struct PhoneChatView: View {
                     }
                     .onChange(of: app.talkIn, initial: true) { _, _ in if app.takeTalk(chatId) { startTalk() } }
                     .onChange(of: chat.interpret, initial: true) { _, pair in dictation.pair = pair }
+                    .onAppear { if text.isEmpty { text = phone.draft(chatId) } }
+                    .onChange(of: text) { _, now in phone.setDraft(chatId, now) }
+                    .onDisappear { phone.saveDrafts() }
+                    .onChange(of: phase) { _, now in if now != .active { phone.saveDrafts() } }
             } else {
                 Text("This chat was deleted.").font(.subheadline).foregroundStyle(palette.inkSoft)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -158,11 +167,12 @@ struct PhoneChatView: View {
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: PhoneProviders.maxImages, matching: .images)
         // Send waits for the photos, as in a computer chat.
         .task(id: photos) {
-            guard !photos.isEmpty else { return }
-            loadingPhotos = true
-            let loaded = await ImageAttachments.load(photos)
-            if !Task.isCancelled { images = loaded }
-            loadingPhotos = false
+            let selection = photos
+            guard !selection.isEmpty else { loadedPhotos = []; return }
+            let loaded = await ImageAttachments.load(selection)
+            guard !Task.isCancelled, photos == selection else { return }
+            images = loaded
+            loadedPhotos = selection
         }
         .fullScreenCover(item: $viewing) { set in ImageViewer(photos: set.photos, index: set.index) }
         .alert(photoError ?? "", isPresented: Binding(get: { photoError != nil }, set: { if !$0 { photoError = nil } })) {
@@ -186,6 +196,16 @@ struct PhoneChatView: View {
     /// This chat was just started in New chat and its first message is still on its way.
     private var start: ChatStart? { app.chatStart.flatMap { $0.sessionId == chatId ? $0 : nil } }
     private func endStart() { if start != nil { app.chatStart = nil } }
+
+    /// Dictated words go into the box and its saved draft together. Those that come after the phone locked are
+    /// written down at once: iOS may end the app before anything else saves them.
+    private var spokenDraft: Binding<String> {
+        Binding(get: { text }, set: { now in
+            text = now
+            phone.setDraft(chatId, now)
+            if UIApplication.shared.applicationState != .active { phone.saveDrafts() }
+        })
+    }
 
     private func transcript(_ chat: PhoneChat) -> some View {
         GeometryReader { geo in
@@ -309,10 +329,23 @@ struct PhoneChatView: View {
         }
     }
 
+    private func send(_ takesPhotos: Bool) {
+        guard !loadingPhotos, !dictation.blocksComposerSend, !phone.running.contains(chatId),
+              !(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty) else { return }
+        phone.send(chatId, text, images: takesPhotos ? images : [])
+        text = ""
+        // Now, not when the chat closes: a crash before then would bring the sent words back.
+        phone.setDraft(chatId, "")
+        phone.saveDrafts()
+        images = []
+        photos = []
+        loadedPhotos = []
+    }
+
     private func composer(_ chat: PhoneChat) -> some View {
         let running = phone.running.contains(chatId)
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty
-        let canSend = !empty && !loadingPhotos && !dictation.blocksComposerSend
+        let canSend = !loadingPhotos && !dictation.starting && !finishingVoice && (!empty || dictation.endsWithSend)
         // Only models that can't take photos lose the button; unknown ones keep it.
         let takesPhotos = phone.acceptsImages(providerId: chat.providerId, modelId: chat.modelId)
         return VStack(spacing: 6) {
@@ -330,6 +363,7 @@ struct PhoneChatView: View {
                 ComposerPhotos(photos: images) { index in
                     images.remove(at: index)
                     photos = []
+                    loadedPhotos = []
                 }
             }
             if let pair = chat.interpret {
@@ -360,7 +394,12 @@ struct PhoneChatView: View {
             .accessibilityLabel("Model: \(modelName(chat))")
             .accessibilityIdentifier("phoneChat.model")
             Spacer(minLength: 0)
-            ComposerDictationMic(dictation: dictation, draft: $text, allowComputer: false, owner: VoiceSessions.chat(chatId), showTalk: startTalk)
+            ComposerDictationMic(dictation: dictation, draft: spokenDraft, allowComputer: false, owner: VoiceSessions.chat(chatId),
+                                 parkOnLeave: {
+                                     guard finishingVoice else { return nil }
+                                     let phone = phone, chatId = chatId
+                                     return { phone.addToDraft(chatId, $0) }
+                                 }, showTalk: startTalk)
             if running {
                 Button { phone.stop(chatId) } label: {
                     Image(systemName: "stop.fill").font(.body.weight(.bold))
@@ -374,11 +413,14 @@ struct PhoneChatView: View {
                 .accessibilityIdentifier("phoneChat.stop")
             } else {
                 Button {
-                    guard !dictation.blocksComposerSend else { return }
-                    phone.send(chatId, text, images: takesPhotos ? images : [])
-                    text = ""
-                    images = []
-                    photos = []
+                    guard dictation.endsWithSend else { send(takesPhotos); return }
+                    // One press while dictating ends the dictation, waits for the last words and sends.
+                    finishingVoice = true
+                    let visit = dictation.composerVisit
+                    Task {
+                        defer { finishingVoice = false }
+                        if await dictation.finish(visit: visit) { send(takesPhotos) }
+                    }
                 } label: {
                     Image(systemName: "arrow.up").font(.body.weight(.bold))
                         .frame(width: 36, height: 36)
