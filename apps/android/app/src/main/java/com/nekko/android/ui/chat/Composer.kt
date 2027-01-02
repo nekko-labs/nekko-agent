@@ -327,8 +327,8 @@ internal fun Composer(
             try { sendDue = finish() } finally { finishing = false }
         }
     }
-    // Sent from the composition that holds the last words.
-    LaunchedEffect(sendDue) { if (sendDue) { sendDue = false; send() } }
+    // Sent from the composition that holds the last words, unless the phone locked or the chat lost focus since.
+    LaunchedEffect(sendDue) { if (sendDue) { sendDue = false; if (mic?.maySend?.invoke() == true) send() } }
 
     // A clean start's panel sits 16 dp in from the edges, as on the iPhone; a chat's, 12.
     // A chat's box floats on the chat's glow, as on the iPhone: no ground of its own and no line over it.
@@ -1064,6 +1064,8 @@ class MicUi(
     val onTalk: ((start: () -> Unit) -> Unit)? = null,
     /** Send while dictating: stop, and wait for the last words. False when some were lost; null sends at once. */
     val onFinish: (suspend () -> Boolean)? = null,
+    /** Whether what was dictated may still be sent, asked as it goes: the phone may have locked since [onFinish]. */
+    val maySend: () -> Boolean = { true },
     /** Tap: start, or stop and transcribe. The screen asks for the microphone permission first. */
     val onTap: (onText: (String) -> Unit) -> Unit,
 )

@@ -139,7 +139,7 @@ class DictationController(
         val waits = synchronized(guard) { transcribed.takeIf { finishing } }
         if (waits != null) {
             waits.await()
-            if (synchronized(guard) { lost }) return false
+            if (synchronized(guard) { lost || spokenSend }) return false
         }
         val sent = send()
         if (sent) synchronized(guard) { if (finishing) spokenSend = true }

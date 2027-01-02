@@ -120,6 +120,31 @@ final class VoiceSessionsTests: XCTestCase {
         XCTAssertFalse(sent, "a partial draft is not sent")
     }
 
+    func testASpokenSendCannotGoOutAfterTheAppLeavesTheScreen() async {
+        let dictation = Dictation()
+        var sent = false
+        var command: Task<Bool, Never>?
+        dictation.attach { _ in command = Task { await dictation.sendSpoken { sent = true; return true } } }
+        dictation.transcribe = { _ in
+            dictation.abort()
+            return "send it"
+        }
+        dictation.enqueue([0.1])
+        let finished = await dictation.finish { _ = await command?.value }
+        XCTAssertFalse(finished)
+        XCTAssertFalse(sent, "nothing is sent behind the lock screen")
+    }
+
+    func testASecondSpokenSendIsNotAnotherMessage() async {
+        let dictation = Dictation()
+        dictation.attach { _ in }
+        var sends = 0
+        _ = await dictation.finish {
+            for _ in 0..<2 { _ = await dictation.sendSpoken { sends += 1; return true } }
+        }
+        XCTAssertEqual(sends, 1)
+    }
+
     func testASpokenSendRefusesWhenWordsWereLost() async {
         let dictation = Dictation()
         var sent = false

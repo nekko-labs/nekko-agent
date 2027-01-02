@@ -1334,7 +1334,7 @@ internal fun rememberMic(
         onDispose { authorityJob.cancel(); dispose(); safety.close(); com.nekko.android.voice.VoiceAudioOwner.release(token) }
     }
     LaunchedEffect(allowed()) { if (!allowed()) { com.nekko.android.voice.VoiceAudioOwner.release(token); d.cancel() } }
-    return MicUi(state, error, d.computerName(), onCancel = { com.nekko.android.voice.VoiceAudioOwner.release(token); d.cancel() }, onTalk = { start -> if (allowed()) gate.talk(start) }, onFinish = { d.finish() && allowed() }, onTap = { onText ->
+    return MicUi(state, error, d.computerName(), onCancel = { com.nekko.android.voice.VoiceAudioOwner.release(token); d.cancel() }, onTalk = { start -> if (allowed()) gate.talk(start) }, onFinish = { d.finish() && allowed() }, maySend = { allowed() }, onTap = { onText ->
         if (allowed()) {
             // Tap mode (the iPhone's): listens until Stop, each pause's words as they come. Stopping needs no permission.
             if (d.state.value !is com.nekko.android.voice.MicState.Idle) {

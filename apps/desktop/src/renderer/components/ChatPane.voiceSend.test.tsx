@@ -166,7 +166,7 @@ describe('Send while dictating', () => {
     const v = await dictate();
     act(() => button()!.click());
     await v.settle();
-    v.say('Fix the login page. Nekko, send it. Then check the logs.');
+    v.say('Fix the login page. Nekko, send it. Then check the logs. Nekko, send it.');
     await v.settle();
     expect(v.sendChat).toHaveBeenCalledOnce();
     expect(v.sendChat).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('Fix the login page') }));

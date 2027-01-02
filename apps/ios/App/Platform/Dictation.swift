@@ -221,8 +221,8 @@ final class Dictation {
     /// the app left the screen: a waiting Send checks both.
     private var lost = false
     private(set) var composerVisit = 0
-    /// Send waits for the last words, and a "Nekko, send it" among them already sent.
-    private var finishing = false
+    /// Send waits for the last words since this recording and visit, and a "Nekko, send it" among them already sent.
+    private var sendPress: (Int, Int)?
     private var spokenSend = false
     private var hold = HoldToTalk()
     /// The background time iOS gives to transcribe the last words after the app leaves the screen.
@@ -562,13 +562,12 @@ final class Dictation {
     /// and when the words themselves said to send: what follows them stays in the box.
     func finish(visit: Int? = nil, afterDrain: () async -> Void = {}) async -> Bool {
         let before = (captureGeneration, visit ?? composerVisit)
-        finishing = true
+        sendPress = before
         spokenSend = false
-        defer { finishing = false }
+        defer { sendPress = nil }
         stopComposerListening()
         await drain()
-        guard before == (captureGeneration, composerVisit) else { return false }
-        // Also when words were lost: a command among the rest must run while this Send still holds it back.
+        // Also when words were lost or the phone locked: a command among them must run while this Send still holds it back.
         await afterDrain()
         return !lost && !spokenSend && before == (captureGeneration, composerVisit)
     }
@@ -576,13 +575,12 @@ final class Dictation {
     /// "Nekko, send it". While a Send waits this is that same send: it too refuses when words were lost. A segment
     /// after this one can still fail, and a message that went cannot be taken back, so it waits for them all.
     func sendSpoken(_ send: () async -> Bool) async -> Bool {
-        if finishing {
-            let before = (captureGeneration, composerVisit)
+        if let press = sendPress {
             await drain()
-            guard !lost && before == (captureGeneration, composerVisit) else { return false }
+            guard !lost && !spokenSend && press == (captureGeneration, composerVisit) else { return false }
         }
         let sent = await send()
-        if sent && finishing { spokenSend = true }
+        if sent && sendPress != nil { spokenSend = true }
         return sent
     }
 

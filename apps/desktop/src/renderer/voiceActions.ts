@@ -326,7 +326,7 @@ const sendOnce = (target: VoiceTarget): VoiceTarget => ({
     // A segment after this one can still fail, and a message that went cannot be taken back.
     const epoch = generation;
     await queue.transcribed();
-    if (epoch !== generation || leftSend() || lastFailure !== null) return false;
+    if (epoch !== generation || leftSend() || lastFailure !== null || spokenSend) return false;
     const sent = await target.onSend();
     if (sent) spokenSend = true;
     return sent;

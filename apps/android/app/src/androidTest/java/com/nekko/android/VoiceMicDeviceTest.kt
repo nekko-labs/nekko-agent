@@ -73,6 +73,34 @@ class VoiceMicDeviceTest {
         assertEquals(listOf("Fix the login page."), sent)
     }
 
+    /** The phone locks after the last words are in and before they go: they stay in the box. */
+    @Test fun aLockBetweenTheLastWordsAndTheSendKeepsThemInTheBox() {
+        val sent = mutableListOf<String>()
+        var type: ((String) -> Unit)? = null
+        var asked = false
+        compose.setContent {
+            NekkoTheme(dark = false) {
+                Composer(
+                    running = false, blocked = null, queued = emptyList(), onSend = { text, _, _ -> sent += text }, onStop = {},
+                    mic = MicUi(state, null, "Mac", onFinish = {
+                        type!!("Fix the login page.")
+                        state = MicState.Idle
+                        true
+                    }, maySend = { asked = true; false }) { onText ->
+                        type = onText
+                        state = MicState.Recording(Engine.COMPUTER, 0, 0f, continuous = true)
+                    },
+                )
+            }
+        }
+        compose.onNodeWithTag("composer.mic").performClick()
+        compose.onNodeWithTag("composer.send").performClick()
+        compose.waitUntil(5_000) { asked }
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), sent)
+        compose.onNodeWithTag("composer.send").assertIsEnabled()
+    }
+
     private fun show() = compose.setContent {
         NekkoTheme(dark = false) {
             Composer(
