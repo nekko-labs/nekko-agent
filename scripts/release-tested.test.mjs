@@ -33,10 +33,10 @@ test('every workflow that publishes a tag waits for the tests', () => {
   assert.match(workflow('docker.yml'), /\n  build:\n(?: {4}.*\n)*? {4}needs: tested\n/, 'the build pushes to the registry');
   assert.equal(workflow('promote-stable.yml').match(/if ! checked "\$(pick|tag)"; then/g)?.length, 2);
   assert.match(release, /\nconcurrency:\n  group: release-\$\{\{ inputs\.release_tag \|\| github\.ref_name \}\}\n/, 'one run per tag');
-  assert.match(release, /releases\/tags\/\$RELEASE_TAG/, 'found by tag, not on the first page of a list');
+  const tested = release.slice(release.indexOf('\n  tested:'), release.indexOf('\n  release:'));
+  assert.ok(tested.indexOf('hold-release.sh') > 0 && tested.indexOf('hold-release.sh') < tested.indexOf('release-tested.mjs'), 'held back before the tests, in case they fail');
   const build = release.slice(release.indexOf('\n  release:'), release.indexOf('\n  publish-release:'));
-  assert.ok(build.indexOf('already public') > 0 && build.indexOf('already public') < build.indexOf('npm run release'), 'checked in the job that uploads, so a re-run checks again');
-  assert.match(release, /already public/, 'a rebuild never replaces files people are downloading');
+  assert.ok(build.indexOf('run: bash .release-tools/scripts/hold-release.sh') > 0 && build.indexOf('run: bash .release-tools/scripts/hold-release.sh') < build.indexOf('npm run release'), 'and in the job that uploads, so a re-run checks again');
   assert.match(release, /\n  nekkod-npm:\n(?: {4}.*\n)*? {4}needs: tested\n/, 'npm waits too, alone or not');
   assert.doesNotMatch(release.slice(release.indexOf('\n  tested:'), release.indexOf('\n  release:')), /^ {4}if:/m, 'no input skips the tests');
   const nightly = workflow('nightly-release.yml');

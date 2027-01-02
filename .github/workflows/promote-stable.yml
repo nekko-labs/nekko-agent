@@ -66,13 +66,20 @@ jobs:
             cutoff=$(date -u -d "-${MIN_AGE_HOURS} hours" +%Y-%m-%dT%H:%M:%SZ)
             # Published nightlies only: a draft is a nightly whose build failed
             # or has not finished, and pr-media-* evidence releases are not versions.
-            pick=$(jq -r --arg cutoff "$cutoff" '
+            candidates=$(jq -r --arg cutoff "$cutoff" '
               map(select(.draft == false and .prerelease == true
                 and .published_at <= $cutoff))
-              | map(.tag_name) | .[]' <<<"$releases" | sort -V | tail -1)
+              | map(.tag_name) | .[]' <<<"$releases" | sort -rV)
+            # The newest one that was held to the release checks.
+            pick=
+            for tag in $candidates; do
+              if [ "$(printf '%s\n%s\n' "$stable" "$tag" | sort -V | tail -1)" = "$stable" ]; then break; fi
+              if checked "$tag"; then pick=$tag; break; fi
+              echo "$tag is from before the release checks; not promoting it."
+            done
           fi
           if [ -z "$pick" ]; then
-            echo "No nightly at least ${MIN_AGE_HOURS}h old to promote; $stable stays stable."
+            echo "No newer nightly at least ${MIN_AGE_HOURS}h old that passed the release checks; $stable stays stable."
             echo "promote=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi

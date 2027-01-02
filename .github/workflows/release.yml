@@ -59,12 +59,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 240
     permissions:
-      contents: read
+      # To turn a release made on the web page back into a draft.
+      contents: write
       actions: write
     steps:
       - uses: actions/checkout@v7
         with:
           sparse-checkout: scripts
+      # Before the tests: an empty release must not stay public if they fail.
+      - name: Nothing is public until every check has passed
+        if: ${{ !inputs.npm_only }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/hold-release.sh
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/release-tested.mjs check --tag "$RELEASE_TAG" --start --wait 220
@@ -111,29 +118,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ env.RELEASE_TAG }}
-      # The build uploads as it goes, before the installer is opened, so the
-      # release must be a draft until publish-release. Here rather than in `tested`, so
-      # re-running one build job checks it again.
-      - name: Nothing is public until every check has passed
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          # This finds public releases only, however old: a draft is a 404 here.
-          if ! release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" 2>"$RUNNER_TEMP/lookup.txt"); then
-            if grep -q 'HTTP 404' "$RUNNER_TEMP/lookup.txt"; then exit 0; fi
-            cat "$RUNNER_TEMP/lookup.txt" >&2
-            exit 1
-          fi
-          if [ "$(jq '.assets | length' <<<"$release")" != 0 ]; then
-            echo "::error::$RELEASE_TAG is already public and people are downloading it. Release a new version instead of rebuilding it." >&2
-            exit 1
-          fi
-          # A release made on the web page is public before it has any files.
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$(jq -r .id <<<"$release")" -F draft=true --silent
-          echo "$RELEASE_TAG is a draft until it is built and checked."
-
       - name: Record immutable application source
         shell: bash
         run: |
@@ -148,8 +132,16 @@ jobs:
             scripts/release-electron.mjs
             scripts/release-builder-tools.mjs
             scripts/check-windows-setup.ps1
+            scripts/hold-release.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
+
+      # Again in the job that uploads: re-running one build job skips `tested`.
+      - name: Nothing is public until every check has passed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: bash .release-tools/scripts/hold-release.sh
 
       # A tagged release that is *partially* configured is the dangerous case:
       # it would publish a signed-but-unnotarized app that Gatekeeper still
