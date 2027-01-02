@@ -179,9 +179,15 @@ fn headless_run(installer: Box<dyn Installer>, open_after: bool) -> ExitCode {
             }
             Ok(Msg::Done) => {
                 println!("100% done");
-                let _ = cmd.send(if open_after { Cmd::Open } else { Cmd::Quit });
+                if open_after {
+                    // Answered with Opened, or Failed when the app did not start.
+                    let _ = cmd.send(Cmd::Open);
+                    continue;
+                }
+                let _ = cmd.send(Cmd::Quit);
                 break ExitCode::SUCCESS;
             }
+            Ok(Msg::Opened) => break ExitCode::SUCCESS,
             Ok(Msg::Failed(f)) => {
                 eprintln!("failed: {} {}\n{}", f.summary, f.hint, f.detail);
                 let _ = cmd.send(Cmd::Quit);

@@ -508,7 +508,7 @@ mod tests {
         scene.render_frame(&f, 2.0, &mut pixmap);
         f.action = Some(Action {
             button: "Open".into(),
-            sub: Sub::Plain("Nekko is ready. Let's make something great!".into()),
+            sub: Sub::Plain("Nekko is ready. Let's make something beautiful!".into()),
         });
         f.reveal = 0.5;
         f.check = 0.7;

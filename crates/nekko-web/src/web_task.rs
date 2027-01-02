@@ -26,20 +26,25 @@ pub const IDLE: Duration = Duration::from_secs(30 * 60);
 /// (`co.jp`, `com.au`): naming one would cover every site in that country.
 const REGISTRY_LABELS: &[&str] = &["co", "com", "org", "net", "ne", "or", "ac", "go", "gov", "edu"];
 
-/// One approved task: the sites it covers and when it was last used.
+/// One approved task: the sites it covers and when it ends unless it is used again.
 #[derive(Clone, Debug)]
 pub struct TaskScope {
     pub sites: Vec<String>,
-    pub last_used: Instant,
+    pub ends: Instant,
 }
 
 impl TaskScope {
     pub fn new(sites: Vec<String>) -> Self {
-        Self { sites, last_used: Instant::now() }
+        Self { sites, ends: Instant::now() + IDLE }
     }
 
     pub fn expired(&self) -> bool {
-        self.last_used.elapsed() >= IDLE
+        Instant::now() >= self.ends
+    }
+
+    /// The task was used: it lasts another [`IDLE`].
+    pub fn touch(&mut self) {
+        self.ends = Instant::now() + IDLE;
     }
 
     pub fn covers(&self, host: &str) -> bool {
@@ -464,8 +469,10 @@ mod tests {
         let mut scope = TaskScope::new(sites(&["fly.io"]));
         assert!(!scope.expired());
         let mut old = scope.clone();
-        old.last_used = Instant::now().checked_sub(IDLE).expect("the clock is past the idle limit");
+        old.ends = Instant::now();
         assert!(old.expired());
+        old.touch();
+        assert!(!old.expired());
         scope.add("stripe.com".into());
         scope.add("stripe.com".into());
         assert_eq!(scope.sites, sites(&["fly.io", "stripe.com"]));
