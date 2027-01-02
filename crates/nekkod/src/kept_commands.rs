@@ -354,7 +354,12 @@ mod tests {
         };
         let r = records(&running, &[(p, file.clone())], "b1");
         assert_eq!((&r[0]["pid"], &r[0]["pidStart"], &r[0]["booted"]), (&json!(77), &json!(5), &json!("b1")));
-        assert!(r[0]["file"].is_string() && r[1].get("file").is_none(), "only a file seen being written");
+        // Only Unix records a device/inode identity for the matched writer.
+        #[cfg(unix)]
+        assert!(r[0]["file"].is_string());
+        #[cfg(not(unix))]
+        assert_eq!(r[0].get("file"), Some(&Value::Null));
+        assert!(r[1].get("file").is_none(), "no writer for the second command");
         assert_eq!(r[0]["deadlineAt"], json!(1_000 + DEFAULT_LIMIT_MS));
         assert!(r[1].get("pid").is_none(), "ended meanwhile: {}", r[1]);
         assert!(r[2].get("output").is_none() && r[2]["id"] == "m1", "{}", r[2]);

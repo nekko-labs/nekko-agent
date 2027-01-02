@@ -536,6 +536,8 @@ app.whenReady().then(async () => {
           await hit('item');
           await check('Focus mode still saves',"integration.calls.some(c=>c.method==='options'&&c.id==='existing'&&c.options.mode==='ask')");
           await run("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+          // Wait for the renderer to unmount after a single Escape, not a fixed frame count.
+          for (let i = 0; i < 20 && await run("!!document.querySelector('[data-mode-panel]')"); i++) await sleep(50);
           await check('Escape dismisses mode panel',"!document.querySelector('[data-mode-panel]')");
         }
       }
