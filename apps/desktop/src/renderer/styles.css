@@ -934,13 +934,13 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 [data-theme='dark'] .composer-drawer { --drawer-fill: color-mix(in srgb, var(--surface) 55%, var(--paper)); }
 .composer-drawer:not(:has(> :not(:empty))) { display: none; }
 .composer-drawer > [data-composer-mode-row] { padding-inline: 6px; padding-bottom: 6px; }
-/* Behind glass (a new chat's frosted card) the tucked part would show through. */
+/* A new chat's card is frosted glass, so anything tucked behind it shows through.
+   There the drawer starts at the card's bottom edge instead; its row stays put. */
 [data-clean-start] .clean-start .composer-drawer {
+  --drawer-tuck: 0px;
   background: color-mix(in srgb, var(--drawer-fill) 55%, transparent);
   -webkit-backdrop-filter: blur(12px) saturate(160%);
   backdrop-filter: blur(12px) saturate(160%);
-  -webkit-mask-image: linear-gradient(transparent var(--drawer-tuck), var(--ink) var(--drawer-tuck));
-  mask-image: linear-gradient(transparent var(--drawer-tuck), var(--ink) var(--drawer-tuck));
 }
 
 /* The send control is Aphelion herself, not a filled button: no background,
