@@ -163,6 +163,16 @@ pub fn spawn_worker<S: Sink>(
     (tx, handle)
 }
 
+/// Run the launcher and report a rejected launch as an error, not a successful spawn.
+#[cfg(any(target_os = "macos", test))]
+pub fn run_open_command(command: &mut std::process::Command) -> anyhow::Result<()> {
+    use anyhow::Context;
+
+    let status = command.status().context("opening Nekko Agent")?;
+    anyhow::ensure!(status.success(), "opening Nekko Agent: launcher returned {status}");
+    Ok(())
+}
+
 /// The app's executable, from the icon path in its Windows uninstall entry.
 ///
 /// electron-builder writes `<folder>\\<app>.exe,0` there, or
@@ -213,11 +223,16 @@ mod tests {
             Ok(())
         }
         fn open(&self) -> anyhow::Result<()> {
-            let mut calls = self.calls.lock().unwrap();
-            calls.push("open");
-            let opened = calls.iter().filter(|c| **c == "open").count();
-            anyhow::ensure!(opened > self.failures, "not a valid Win32 application");
-            Ok(())
+            let opened = {
+                let mut calls = self.calls.lock().unwrap();
+                calls.push("open");
+                calls.iter().filter(|c| **c == "open").count()
+            };
+            let code = if opened <= self.failures { "42" } else { "0" };
+            #[cfg(windows)]
+            return run_open_command(std::process::Command::new("cmd.exe").args(["/D", "/C", "exit", code]));
+            #[cfg(not(windows))]
+            run_open_command(std::process::Command::new("/bin/sh").args(["-c", &format!("exit {code}")]))
         }
     }
 
@@ -239,9 +254,18 @@ mod tests {
         cmd.send(Cmd::Open).unwrap();
         let Ok(Msg::Failed(failure)) = rx.recv() else { panic!("a failed open says so") };
         assert!(failure.summary.contains("did not open"), "{}", failure.summary);
+        assert!(failure.detail.contains("42"), "{}", failure.detail);
         cmd.send(Cmd::Retry).unwrap();
         assert!(matches!(rx.recv(), Ok(Msg::Opened)));
         worker.join().unwrap();
         assert_eq!(*calls.lock().unwrap(), ["install", "open", "open"]);
+    }
+
+    #[test]
+    fn headless_open_returns_failure_when_the_launcher_exits_nonzero() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let installer = Box::new(Fake { failures: 1, calls: calls.clone() });
+        assert_eq!(crate::headless_run(installer, true), std::process::ExitCode::FAILURE);
+        assert_eq!(*calls.lock().unwrap(), ["install", "open"]);
     }
 }
