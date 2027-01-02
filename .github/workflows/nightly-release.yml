@@ -50,16 +50,33 @@ jobs:
         run: |
           set -euo pipefail
           sha=$(node scripts/release-tested.mjs newest --wait 200)
+          # main may have moved since this job's checkout.
+          git fetch origin "$sha"
           git checkout --detach "$sha"
 
       - name: Skip a night with nothing new
         id: check
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # A commit already in a release (last night's nightly, or a hand-made
-          # one that is newer) has nothing new to ship.
-          existing=$(git tag --contains HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          # release.yml runs as it is at the tag, so a commit from before these
+          # checks would be released without them.
+          if [ ! -f scripts/check-windows-setup.ps1 ]; then
+            echo "$(git rev-parse --short HEAD) is from before the release checks; waiting for a newer tested commit."
+            echo "fresh=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Nothing new to ship: this commit is tagged, or is already in a newer
+          # published release. A newer tag that was never published (its tests
+          # failed, or it is still a draft) does not count.
+          existing=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          if [ -z "$existing" ]; then
+            for tag in $(git tag --contains HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true); do
+              if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --silent 2>/dev/null; then existing=$tag; break; fi
+            done
+          fi
           if [ -n "$existing" ]; then
             echo "$(git rev-parse --short HEAD) is already released in $existing; nothing to do."
             echo "fresh=false" >> "$GITHUB_OUTPUT"

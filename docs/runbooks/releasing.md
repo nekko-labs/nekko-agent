@@ -49,8 +49,8 @@ Re-run a night by hand with `gh workflow run nightly-release.yml`. It does nothi
 
 ## Nothing ships untested
 
-- `release.yml` starts with **Every test passed on this commit**: the full CI run (every OS) must have passed on the tag's commit. A tag pushed by hand gets that run first, usually about 30 minutes, more when macOS runners queue. `docker.yml` builds its images meanwhile, and publishes them only once the same run has passed.
-- On Windows it then installs through the setup card, presses Open, and checks that the app shows a window and its engine runs. Until that passes, the release stays a draft.
+- `release.yml` starts with **Every test passed on this commit**: the full CI run (every OS) must have passed on the tag's commit. A tag pushed by hand gets that run first, usually about 30 minutes, more when macOS runners queue. The npm packages wait for the same run. `docker.yml` builds its images meanwhile, and publishes them only once the same run has passed.
+- On Windows it then opens the setup card, lets it install, clicks Open with the mouse, and checks that the app shows a window and its engine runs. Until that passes, the release stays a draft.
 - A red night ships nothing new. Fix `main`, run `gh workflow run ci.yml --ref main`, then `gh workflow run nightly-release.yml` once it is green. If a test failed by chance, re-running its failed jobs is enough.
 
 There is no switch to skip this.

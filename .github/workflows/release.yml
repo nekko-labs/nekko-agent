@@ -51,7 +51,6 @@ jobs:
   # by hand gets a full run here first. There is no way past a red one.
   tested:
     name: Every test passed on this commit
-    if: ${{ !inputs.npm_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 240
     permissions:
@@ -646,6 +645,9 @@ jobs:
 
   nekkod-npm:
     name: Build nekkod for npm
+    # publish-web and publish-cli need this job, so they wait for the tests too,
+    # an npm_only run included.
+    needs: tested
     if: ${{ !inputs.release_tag && inputs.channel != 'nightly' }}
     uses: ./.github/workflows/nekkod-npm.yml
     with:
