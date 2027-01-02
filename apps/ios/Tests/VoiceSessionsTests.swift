@@ -87,6 +87,21 @@ final class VoiceSessionsTests: XCTestCase {
         XCTAssertFalse(finished, "returning to the same chat does not revive the old Send")
     }
 
+    func testSendCannotGoOutAfterTheAppLeavesTheScreen() async {
+        let dictation = Dictation()
+        var draft: [String] = []
+        dictation.attach { draft.append($0.text) }
+        let visit = dictation.composerVisit
+        dictation.transcribe = { _ in
+            dictation.abort()
+            return "last words"
+        }
+        dictation.enqueue([0.1])
+        let finished = await dictation.finish(visit: visit)
+        XCTAssertFalse(finished, "nothing is sent behind the lock screen")
+        XCTAssertEqual(draft, ["last words"], "the words stay in the draft")
+    }
+
     func testLeavingNewChatDuringSendParksBufferedAndLateWords() async {
         let dictation = Dictation()
         let drafts = DraftStore(files: nil)

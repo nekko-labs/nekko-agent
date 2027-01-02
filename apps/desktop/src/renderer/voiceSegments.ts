@@ -11,13 +11,14 @@ export function createSegmentQueue(transcribe: (wav: number[]) => Promise<string
   let tail: Promise<void> = Promise.resolve();
   let waiting = 0;
   return {
-    push(wav: number[]) {
+    /** `failed` hears of this segment's own failure, besides `onError`. */
+    push(wav: number[], failed?: (error: unknown) => void) {
       waiting++;
       const result = transcribing.then(() => transcribe(wav));
       transcribing = result.catch(() => {});
       tail = tail.then(async () => {
         let text: string;
-        try { text = (await result).trim(); } catch (e) { onError(e); return; }
+        try { text = (await result).trim(); } catch (e) { failed?.(e); onError(e); return; }
         if (text && !onlyAnnotations(text)) await apply(text);
       }).catch(() => {}).finally(() => { waiting--; });
     },

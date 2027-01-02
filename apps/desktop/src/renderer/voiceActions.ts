@@ -402,13 +402,17 @@ function segmentQueue(epoch: number) {
     return applyText(text, epoch);
   }, e => {
     if (epoch !== generation) return;
-    lastFailure = (e as Error)?.message ?? String(e);
-    // Said once per failing run, not on every pause, while the engine keeps refusing. A waiting Send says it itself.
-    if (!transcribeFailing && !finishing) useStore.getState().pushToast('error', `Could not turn speech into text: ${(e as Error)?.message ?? e}`);
+    // Said once per failing run, not on every pause, while the engine keeps refusing. A waiting Send says its own.
+    if (!transcribeFailing && !(finishing && lastFailure !== null)) useStore.getState().pushToast('error', `Could not turn speech into text: ${(e as Error)?.message ?? e}`);
     transcribeFailing = true;
   });
 }
 let queue = segmentQueue(generation);
+/** Counts recordings: words still on their way from the one before must not fail the Send of this one. */
+let recording = 0;
+const failedIn = (mine: number, epoch: number) => (e: unknown) => {
+  if (epoch === generation && mine === recording) lastFailure = (e as Error)?.message ?? String(e);
+};
 let abandoned: Promise<unknown> = Promise.resolve();
 
 function end({ keepStop = false, keepQuestion = false } = {}): void {
@@ -440,6 +444,7 @@ export const voiceListener = {
     set({ busy: 'starting', error: '' });
     // The toggle-off tail still applies after listening ends, so a carried wake word is reset here, not there.
     transcribeFailing = false; lastFailure = null; carried = null;
+    const failed = failedIn(++recording, epoch);
     // Subscribed before the microphone opens, so a lock or voice-off while it opens is not missed.
     // Voice-off is watched here, not in a composer, because listening outlives every composer.
     const stop = () => { if (epoch === generation) voiceListener.abort(); };
@@ -452,7 +457,7 @@ export const voiceListener = {
       const status = await window.nekko.voiceStatus();
       if (epoch !== generation) { off(); return 'failed'; }
       if (!voice?.enabled || !status.installed) { off(); set({ busy: null }); return 'setup'; }
-      const local = await startVoiceCapture({ ...voice, onLevel: level => { if (epoch === generation) set({ level }); }, onSilence: () => {}, onSegment: wav => { if (epoch === generation) queue.push(wav); } });
+      const local = await startVoiceCapture({ ...voice, onLevel: level => { if (epoch === generation) set({ level }); }, onSilence: () => {}, onSegment: wav => { if (epoch === generation) queue.push(wav, failed); } });
       if (epoch !== generation || !useStore.getState().settings?.voice?.enabled) { off(); local.abort(); return 'failed'; }
       capture = local;
       offStop = off;
@@ -472,7 +477,7 @@ export const voiceListener = {
     end({ keepStop: true, keepQuestion: finishing !== null && snap.pending?.kind === 'ask' });
     try {
       const tail = current.stop();
-      if (tail.length) pendingQueue.push(tail);
+      if (tail.length) pendingQueue.push(tail, failedIn(recording, epoch));
       if (pendingQueue.waiting()) set({ busy: 'transcribing' });
       await pendingQueue.drain();
     } finally {

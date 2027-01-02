@@ -217,7 +217,8 @@ final class Dictation {
     private var transcribingOn: String?
     /// A failed transcription is said once per failing run, not on every pause.
     private var failing = false
-    /// Segments that never became words, and how often the view that takes the words changed: a waiting Send checks both.
+    /// Segments that never became words, and how often the view that takes the words changed or
+    /// the app left the screen: a waiting Send checks both.
     private var lost = false
     private(set) var composerVisit = 0
     private var hold = HoldToTalk()
@@ -586,6 +587,8 @@ final class Dictation {
     /// only if iOS gives the time to.
     func abort() {
         clearPreview()
+        // A Send waiting for these words must not go out behind the lock screen: they stay in the draft.
+        composerVisit += 1
         if starting { startCancelled = true }
         var tail: [[Float]] = []
         if recording {

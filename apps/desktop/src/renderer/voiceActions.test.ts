@@ -469,6 +469,24 @@ describe('voiceListener', () => {
       expect(voiceListener.sendWaiting()).toBe(false);
       off();
     });
+    it('sends a new recording though one from before it failed late', async () => {
+      const old = deferred<string>();
+      const { a, off } = await begin([1]);
+      nekko.voiceTranscribe.mockReturnValueOnce(old.promise);
+      const stopped = voiceListener.stop();
+      await flush();
+      await voiceListener.start('s1');
+      capture.tail = [2];
+      nekko.voiceTranscribe.mockResolvedValueOnce('New words.');
+      const finished = voiceListener.finish('s1');
+      old.reject(new Error('engine down'));
+      expect(await finished).toBe(true);
+      await stopped;
+      expect(a.text).toEqual(['New words.']);
+      // Still said: those words are missing from the draft.
+      expect(store.state.pushToast.mock.calls.filter((c: string[]) => c[0] === 'error')).toEqual([['error', 'Could not turn speech into text: engine down']]);
+      off();
+    });
     it('says why and refuses when the last words were lost', async () => {
       const { off } = await begin([1]);
       nekko.voiceTranscribe.mockRejectedValueOnce(new Error('engine down'));

@@ -100,6 +100,7 @@ struct PhoneChatView: View {
     @Environment(PhoneChats.self) private var phone
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
     @State private var text = ""
     private var dictation: Dictation { app.voices.dictation(for: VoiceSessions.chat(chatId)) }
     /// Send was pressed while dictating and waits for the last words.
@@ -141,6 +142,10 @@ struct PhoneChatView: View {
                     }
                     .onChange(of: app.talkIn, initial: true) { _, _ in if app.takeTalk(chatId) { startTalk() } }
                     .onChange(of: chat.interpret, initial: true) { _, pair in dictation.pair = pair }
+                    .onAppear { if text.isEmpty { text = phone.draft(chatId) } }
+                    .onChange(of: text) { _, now in phone.setDraft(chatId, now) }
+                    .onDisappear { phone.saveDrafts() }
+                    .onChange(of: phase) { _, now in if now != .active { phone.saveDrafts() } }
             } else {
                 Text("This chat was deleted.").font(.subheadline).foregroundStyle(palette.inkSoft)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -376,7 +381,12 @@ struct PhoneChatView: View {
             .accessibilityLabel("Model: \(modelName(chat))")
             .accessibilityIdentifier("phoneChat.model")
             Spacer(minLength: 0)
-            ComposerDictationMic(dictation: dictation, draft: $text, allowComputer: false, owner: VoiceSessions.chat(chatId), showTalk: startTalk)
+            ComposerDictationMic(dictation: dictation, draft: $text, allowComputer: false, owner: VoiceSessions.chat(chatId),
+                                 parkOnLeave: {
+                                     guard finishingVoice else { return nil }
+                                     let phone = phone, chatId = chatId
+                                     return { phone.addToDraft(chatId, $0) }
+                                 }, showTalk: startTalk)
             if running {
                 Button { phone.stop(chatId) } label: {
                     Image(systemName: "stop.fill").font(.body.weight(.bold))
@@ -393,9 +403,10 @@ struct PhoneChatView: View {
                     guard dictation.endsWithSend else { send(takesPhotos); return }
                     // One press while dictating ends the dictation, waits for the last words and sends.
                     finishingVoice = true
+                    let visit = dictation.composerVisit
                     Task {
                         defer { finishingVoice = false }
-                        if await dictation.finish() { send(takesPhotos) }
+                        if await dictation.finish(visit: visit) { send(takesPhotos) }
                     }
                 } label: {
                     Image(systemName: "arrow.up").font(.body.weight(.bold))
