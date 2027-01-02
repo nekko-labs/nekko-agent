@@ -81,6 +81,14 @@ class ChatActionsTest {
         compose.onNodeWithTag("chat.more").performClick()
         settle()
         shot("1-menu")
+        compose.onNodeWithTag("chat.copyID").performScrollTo().performClick()
+        settle()
+        compose.runOnIdle {
+            val clipboard = compose.activity.getSystemService(android.content.ClipboardManager::class.java)
+            assertEquals("s1", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        }
+        compose.onNodeWithTag("chat.more").performClick()
+        settle()
 
         // Chat mode: the chat follows the computer's default until it has its own.
         compose.onNodeWithTag("chat.toolMode").performClick()

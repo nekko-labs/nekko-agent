@@ -27,6 +27,8 @@ import com.nekko.android.ui.chat.givesWayToNekko
 import com.nekko.android.ui.chat.nekkoPage
 import java.io.File
 import com.nekko.android.ui.chat.MicUi
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.runtime.setValue
@@ -195,6 +197,7 @@ import com.nekko.android.ui.security.PendingStepUp
 import com.nekko.android.ui.security.StepUpSheet
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.outlined.PushPin
@@ -323,6 +326,7 @@ private fun ChatScreenContent(
         if (isVoice && online) voiceOptions = try { vm.voiceOptions() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
     }
     // A voice reply's files are fetched from the computer when played or saved, into the phone's cache.
+    val clipboard = LocalClipboard.current
     val voiceCache = LocalContext.current.cacheDir
     val voiceFiles: (suspend (String, com.nekko.protocol.VoiceFile) -> File)? = remember(vm, isVoice) {
         if (!isVoice) null else { messageId, file ->
@@ -745,6 +749,16 @@ private fun ChatScreenContent(
                                         onClick = { showMenu = false; chatAction(res.getString(R.string.chats_change_this_failed)) { vm.setPinned(!pinned) } },
                                         enabled = online,
                                         modifier = Modifier.testTag("chat.pin"),
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.chat_copy_id)) },
+                                        leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+                                        onClick = {
+                                            showMenu = false
+                                            val clip = ClipData.newPlainText("Chat ID", vm.sessionId)
+                                            scope.launch { clipboard.setClipEntry(ClipEntry(clip)) }
+                                        },
+                                        modifier = Modifier.testTag("chat.copyID"),
                                     )
                                     if (archivedAt == null) {
                                         DropdownMenuItem(

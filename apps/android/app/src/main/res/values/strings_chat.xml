@@ -68,6 +68,7 @@
     <string name="chat_line_added">Added line %1$d: %2$s</string>
     <string name="chat_line_removed">Removed line %1$d: %2$s</string>
     <string name="chat_line_unchanged">Unchanged line %1$d: %2$s</string>
+    <string name="chat_copy_id">Copy chat ID</string>
     <string name="chat_rename_chat">Rename chat</string>
     <string name="chat_title">Title</string>
     <string name="chat_rename">Rename</string>

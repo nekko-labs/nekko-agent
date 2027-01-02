@@ -524,6 +524,8 @@ struct ChatView: View {
                         Button { act { try await store.archiveChat(sessionId) } } label: { Label("Archive", systemImage: "archivebox") }
                     }
                     .disabled(chat.savedAt != nil)
+                    Button { UIPasteboard.general.string = sessionId } label: { Label("Copy chat ID", systemImage: "doc.on.doc") }
+                        .accessibilityIdentifier("chat.copyID")
                     Button { pull.refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                 } label: { Label("More", systemImage: "ellipsis.circle") }
                 .accessibilityIdentifier("chat.more")
