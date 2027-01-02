@@ -9,7 +9,7 @@ import { shownNow } from '../../simpleMode.js';
 import { tx } from '../../texts.js';
 import { ContextAction, ContextMenu } from '../ContextMenu.js';
 import { ComputerGlyph, computerBlock, thisComputerName } from '../ComputerChip.js';
-import { canMoveChat, moveBlankChat } from '../RunOnPicker.js';
+import { canMoveChat, moveBlankChat, routesThroughFleet } from '../RunOnPicker.js';
 import { useDragOrder } from './dragOrder.js';
 import { FLEET, HERE, SANDBOX, moved, pinnedPlaces, savePanelPrefs, withPins, type PanelPrefs } from './panelPrefs.js';
 import { IconButton, Tiles } from './parts.js';
@@ -37,9 +37,9 @@ export function usePlaces(session: Session, { prefs, setPrefs, onSandboxSetup, s
     window.nekko.cloudStatus?.().then((s) => { if (live) setCloud(s); }).catch(() => {});
     return () => { live = false; };
   }, [fleetPage, movable]);
-  // Shown to someone who has a fleet: the plan or a server of their own, with its page on.
-  const fleet = fleetPage && movable && fleetGate(cloud, computers) === 'ready';
-  const onFleet = fleet && chosen;
+  const onFleet = routesThroughFleet(session, fleetPage, chosen);
+  // Keep the route visible while a fresh lookup decides whether Fleet can be newly chosen.
+  const fleet = onFleet || (fleetPage && movable && fleetGate(cloud, computers) === 'ready');
   const current = onFleet ? FLEET : away ?? (sandbox ? SANDBOX : HERE);
   const [moving, setMoving] = useState<string | null>(null);
 

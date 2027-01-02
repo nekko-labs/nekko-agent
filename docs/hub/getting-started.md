@@ -302,7 +302,7 @@ On desktop, the **Configurations** chip is always under the message box in Chat 
 
 The panel opens on what most chats change: **Incognito**, **Run on**, **Folders** and **Approvals**. **Workspace**, **Access** and **Approach** open beside it, and so do your saved configurations when you click the name at the top. Turn on **Always show** at the top right of a side panel to have it open every time. Changes apply as you make them; **Save for next time** keeps them in the configuration, and the arrow beside it undoes them. An info button next to a setting explains it.
 
-Under **Run on**, drag computers into the order you want. Right-click one to unpin or manage it, and choose **All computers** to pin another. **Fleet** is there when you have a fleet. Under **Access**, **Tools** and **Apps** list what the agent can use: open one to see what it does, when it asks you first and where it came from. Something you added can be removed there too.
+Under **Run on**, drag computers into the order you want. Right-click one to unpin or manage it, and choose **All computers** to pin another. **Fleet** is there when you have a fleet. If you choose it, reopening Configurations keeps Fleet selected for your first prompt even if the plan check fails. Under **Access**, **Tools** and **Apps** list what the agent can use: open one to see what it does, when it asks you first and where it came from. Something you added can be removed there too.
 
 On iPhone and Android, the slider at the top left of Configurations still switches between **Simple** and **Advanced**.
 
