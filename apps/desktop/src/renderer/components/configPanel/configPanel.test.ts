@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import type { PluginMcpConnector, Session } from '@nekko-agent/shared';
 
 vi.hoisted(() => { Object.assign(globalThis, { window: {}, localStorage: { getItem: () => null, setItem: () => {} } }); });
 import { sideColumns, sideRoom } from '../ModePanel.js';
-import { appOn, chatApps } from './AppsPanel.js';
-import { asksFirst, groupTools, toolState, toolsPatch } from './ToolsPanel.js';
+import { AppDetail, AppsPanel, appOn, chatApps } from './AppsPanel.js';
+import { ToolDetail, ToolsPanel, asksFirst, groupTools, toolState, toolsPatch } from './ToolsPanel.js';
 import { foldFrames } from './foldMotion.js';
 import { moved, pinnedPlaces, readPanelPrefs, withPins } from './panelPrefs.js';
 
@@ -99,6 +101,30 @@ describe('apps', () => {
     expect(on(session({ disabledConnectors: ['github'], disabledMcpServers: ['notes'] }))).toEqual(['mcp:x-charts']);
     expect(on(session({ offline: true }))).toEqual([]);
     expect(on(session(), true)).toEqual([]);
+  });
+});
+
+describe('a chat that runs elsewhere', () => {
+  const nothing = async () => {};
+  const tools = [tool('bash'), tool('mcp__notes__add'), tool('mcp__x-charts__draw')];
+  const servers = [{ id: 'notes', name: 'Team notes' }];
+  const apps = chatApps({ connectors: [{ kind: 'github', connected: true }], mcpServers: [{ id: 'notes', name: 'Team notes', enabled: true, command: 'notes' }] } as never, [plugin], tools);
+  const every = (elsewhere?: string) => [
+    createElement(AppsPanel, { session: session(), apps, sandbox: false, status: null, onSet: () => {}, onOpen: () => {}, elsewhere }),
+    ...apps.map((app) => createElement(AppDetail, { key: app.id, session: session(), app, sandbox: false, status: null, onSet: () => {}, onSetTools: () => {}, onOpenTool: () => {}, onRemove: nothing, elsewhere })),
+    createElement(ToolsPanel, { session: session(), tools, plugins: [plugin], servers, onSet: () => {}, onOpen: () => {}, onRemovePlugin: nothing, elsewhere }),
+    createElement(ToolDetail, { session: session(), tool: tools[2]!, mode: 'guardrails', plugins: [plugin], servers, installed: [], onSet: () => {}, onRemovePlugin: nothing, elsewhere }),
+  ].map((e) => renderToStaticMarkup(e));
+  const changes = /data-remove-app|data-remove-plugin|data-connect-app|data-add-mcp|>Manage<|>Open Plugins</;
+  it('offers no way to add, remove or manage what is on this computer, and says where to', () => {
+    for (const html of every('Open Nekko on Studio.')) { expect(html).not.toMatch(changes); expect(html).toContain('Open Nekko on Studio.'); }
+    for (const html of every()) { expect(html).toMatch(changes); expect(html).not.toContain('data-elsewhere'); }
+  });
+  it('opens the details of an MCP server\'s tool from its app, and names that app', () => {
+    expect(every()[2]).toContain('aria-label="About Add"');
+    const html = renderToStaticMarkup(createElement(ToolDetail, { session: session(), tool: tools[1]!, mode: 'ask', plugins: [], servers, installed: [], onSet: () => {}, onRemovePlugin: nothing }));
+    expect(html).toContain('Team notes');
+    expect(html).toContain('Every time');
   });
 });
 

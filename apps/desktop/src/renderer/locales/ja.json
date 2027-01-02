@@ -3702,6 +3702,8 @@
   "Title": "タイトル",
   "Title bar": "タイトルバー",
   "To add a folder, switch to {profile}. Folders are kept per profile.": "フォルダーを追加するには {profile} に切り替えてください。フォルダーはプロファイルごとに保存されます。",
+  "To add or remove tools and apps, open Nekko on {computer}.": "ツールやアプリを追加または削除するには、{computer}でNekkoを開いてください。",
+  "To add or remove tools and apps, switch to {profile}.": "ツールやアプリを追加または削除するには、{profile}に切り替えてください。",
   "today": "今日",
   "Today": "今日",
   "Token": "トークン",

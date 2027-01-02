@@ -20,14 +20,16 @@ let settings = {
   connectors: [{ kind: 'github', connected: true }, { kind: 'gmail', connected: true }, { kind: 'slack', connected: true }, { kind: 'linear', connected: true }],
   providers: [{ id: 'openai', kind: 'openai', label: 'OpenAI', enabled: true, baseUrl: '' }], defaultChatMode: 'guardrails', gitManagement: { mode: 'worktree' }, effort: 'normal', experimental: { fleet: true },
   savedModes: [{ id: 'evenings', name: 'Evenings', icon: 'sparkle', options: { ...STARTER_MODES[0]!.options, mode: 'guardrails' } }, ...STARTER_MODES], defaultSavedModeId: 'evenings',
-  prompts: [{ id: 'style', name: 'House style', body: 'Short sentences.' }, { id: 'tests', name: 'Write the test first', body: 'Start with a failing test.' }], defaultWorkspaceIds: ['acme-app'], pinnedViews: ['fleet'], views: { fleet: true },
+  prompts: [{ id: 'style', name: 'House style', body: 'Short sentences.' }, { id: 'tests', name: 'Write the test first', body: 'Start with a failing test.' }], defaultWorkspaceIds: ['acme-app'], profiles: [{ id: 'work', name: 'Work' }], pinnedViews: ['fleet'], views: { fleet: true },
 } as unknown as AppSettings;
 
 const builtIn: [string, string][] = [['read_file', 'Read a file'], ['write_file', 'Write a file'], ['edit_file', 'Edit a file'], ['glob', 'Find files'], ['grep', 'Search in files'], ['list_dir', 'List a folder'], ['bash', 'Run a command'], ['start_process', 'Start a process'], ['read_process', 'Read a process'], ['kill_process', 'Stop a process'], ['fetch_url', 'Read a page'], ['browser', 'Use the browser'], ['capture', 'Take a screenshot'], ['generate_image', 'Make an image'], ['spawn_agent', 'Start a subagent'], ['update_plan', 'Keep a plan'], ['remember', 'Save a note']];
 let plugins: InstalledPlugin[] = [{ id: 'com.example.charts', name: 'Chart maker', version: '1.2.0', level: 'mod', enabled: true, permissions: [], showsLevel: true, contentHash: '', fingerprint: '', verified: true, installedAt: now - 9 * 86400_000 } as unknown as InstalledPlugin];
 const contributions = (): PluginContribution[] => plugins.map((p) => ({ kind: 'connector', id: `${p.id}:charts`, part: 'charts', label: 'Charts', from: { plugin: p.id, name: p.name }, detail: { command: 'charts', args: ['serve'] } }) as unknown as PluginContribution);
 const chartTools = () => plugins.flatMap((p) => ['draw_chart', 'export_svg', 'list_styles'].map((t) => ({ name: `mcp__${connectorServerId(`${p.id}:charts`)}__${t}`, description: t === 'draw_chart' ? 'Draws a line, bar or scatter chart from rows of data and returns a picture.' : `Chart maker: ${t.replace('_', ' ')}` })));
-const tools = () => [...builtIn.map(([name, description]) => ({ name, description })), ...chartTools(), { name: 'mcp__notes__search', description: 'Search the notes' }, { name: 'mcp__notes__add', description: 'Add a note' }, { name: 'mcp__status__incidents', description: 'List incidents' }];
+// This server connects, and brings its tool, only once its status is asked for.
+let asked = false;
+const tools = () => [...builtIn.map(([name, description]) => ({ name, description })), ...chartTools(), { name: 'mcp__notes__search', description: 'Search the notes' }, { name: 'mcp__notes__add', description: 'Add a note' }, { name: 'mcp__status__incidents', description: 'List incidents' }, ...(asked ? [{ name: 'mcp__notes__tidy', description: 'Tidy the notes' }] : [])];
 
 let session = { id: 'chat', title: 'New chat', createdAt: now, updatedAt: now, messages: [], mode: 'guardrails', executionMode: 'worktree', gitIsolation: true, providerId: 'openai', modelId: 'gpt-5.5', savedModeId: 'evenings', workspaceId: 'acme-app', supportingWorkspaceIds: ['acme/infra', 'docs'] } as unknown as Session;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -36,7 +38,7 @@ const api: Record<string, unknown> = {
   listPlugins: async () => plugins,
   pluginContributions: async () => ({ items: contributions() }),
   removePlugin: async (id: string) => { calls.push(['removePlugin', id]); plugins = plugins.filter((p) => p.id !== id); },
-  getMcpStatus: async () => [{ id: 'notes', connected: true, tools: 2 }, { id: 'status', connected: false, error: 'No answer from status.example.com' }, { id: connectorServerId('com.example.charts:charts'), connected: true }],
+  getMcpStatus: async () => { calls.push(['mcpStatus']); asked = true; return [{ id: 'notes', connected: true, tools: 2 }, { id: 'status', connected: false, error: 'No answer from status.example.com' }, { id: connectorServerId('com.example.charts:charts'), connected: true }]; },
   listSkills: async () => [{ name: 'review', description: 'Reviews a change before it goes out', source: 'user', enabled: true }, { name: 'release-notes', description: 'Writes the notes for a release', source: 'user', enabled: true }],
   setSessionOptions: async (_id: string, patch: object) => { calls.push(['options', patch]); await wait(60); if (failing) throw new Error('The engine did not answer.'); session = { ...session, ...patch }; return session; },
   setSessionWorkspace: async (_id: string, workspaceId: string | null) => { session = { ...session, workspaceId: workspaceId ?? undefined }; return session; },
@@ -53,6 +55,9 @@ async function start() {
   const { useStore } = await import('../../src/renderer/store');
   const { useFleet } = await import('../../src/renderer/fleet');
   const { ChatControls } = await import('../../src/renderer/components/ChatControls');
+  const { ChatProfileContext } = await import('../../src/renderer/chatProfileSettings');
+  const { applyEvent, clearLiveRun } = await import('../../src/renderer/liveRuns');
+  const { openRepoBrowser } = await import('../../src/renderer/chatOpeners');
   const computers = ([['studio', 'Studio', 'desktop', 'online'], ['laptop', 'Travel laptop', 'laptop', 'online'], ['rack', 'Rack', 'server', 'online'], ['mini', 'Mini', 'desktop', 'offline'], ['attic', 'Attic', 'server', 'online']] as const)
     .map(([id, name, icon, state]) => ({ id, name, icon, state, route: null, read: true, change: true, owner: true }) as unknown as ComputerStatus);
   const sessions = ['ledger', 'search', 'photos'].map((workspaceId, i) => ({ id: `old-${i}`, title: workspaceId, workspaceId, updatedAt: now - i * 1000, createdAt: now }));
@@ -62,14 +67,18 @@ async function start() {
 
   function Host() {
     const [shown, setShown] = useState(session);
+    const [profile, setProfile] = useState<string | null>(null);
+    Object.assign(window, { host: { become: (id: string) => { session = { ...session, id }; setShown(session); }, profile: setProfile } });
     return <main style={{ height: '100vh', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', background: 'var(--paper)', color: 'var(--ink)' }}>
       <div style={{ width: 'min(760px, 100% - 24px)', margin: '0 auto', paddingBottom: 20 }}>
         <div style={{ borderRadius: 20, background: 'var(--surface)', boxShadow: 'var(--shadow-card)', padding: '20px 20px 48px', color: 'var(--ink-faint)', fontSize: 14 }}>Ask for anything</div>
-        <div style={{ display: 'flex', gap: 8, paddingTop: 8 }}><ChatControls session={shown} isCloudModel modelId={shown.modelId} providerId={shown.providerId} onChange={(s) => { if (s) { session = s; setShown(s); } }} only="mode" /></div>
+        <div style={{ display: 'flex', gap: 8, paddingTop: 8 }}><ChatProfileContext.Provider value={profile}><ChatControls session={shown} isCloudModel modelId={shown.modelId} providerId={shown.providerId} onChange={(s) => { if (s) { session = s; setShown(s); } }} only="mode" /></ChatProfileContext.Provider></div>
       </div>
     </main>;
   }
   createRoot(document.getElementById('root')!).render(<Host />);
-  Object.assign(window, { integration: { calls, fail: (on: boolean) => { failing = on; }, session: () => session } });
+  Object.assign(window, { integration: { calls, fail: (on: boolean) => { failing = on; }, session: () => session,
+    repos: () => openRepoBrowser(session.id), busy: (on: boolean) => (on ? applyEvent({ type: 'text', sessionId: session.id, delta: 'Working' } as unknown as Parameters<typeof applyEvent>[0]) : clearLiveRun(session.id)),
+  } });
 }
 start().catch((e) => { document.body.dataset.e2eError = String(e); });

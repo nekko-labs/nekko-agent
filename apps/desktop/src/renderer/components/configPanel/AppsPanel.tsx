@@ -80,8 +80,8 @@ const trouble = (app: ChatApp, status: McpServerStatus[] | null) => {
 const addApp = () => useStore.getState().setView('connectors');
 const addOwn = () => openSettingsGroup('mcp-servers');
 
-export function AppsPanel({ session, apps, sandbox, status, onSet, onOpen, openApp }: {
-  session: Session; apps: readonly ChatApp[]; sandbox: boolean; status: McpServerStatus[] | null; onSet: (app: ChatApp, on: boolean) => void; onOpen: (id: string) => void; openApp?: string;
+export function AppsPanel({ session, apps, sandbox, status, onSet, onOpen, openApp, elsewhere }: {
+  session: Session; apps: readonly ChatApp[]; sandbox: boolean; status: McpServerStatus[] | null; onSet: (app: ChatApp, on: boolean) => void; onOpen: (id: string) => void; openApp?: string; /** Where to add or remove apps instead, when this chat's are not managed here. */ elsewhere?: string;
 }) {
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
@@ -105,14 +105,14 @@ export function AppsPanel({ session, apps, sandbox, status, onSet, onOpen, openA
         </div>
       </React.Fragment>;
     })}
-    <div className="cfg-foot"><button type="button" className="cfg-b" onClick={addApp} data-connect-app><PlusIcon aria-hidden="true" />{tx('Connect an app')}</button>
-      <button type="button" className="cfg-b" onClick={addOwn} data-add-mcp>{tx('Add your own')}</button></div>
+    {elsewhere ? <p className="cfg-note" data-elsewhere>{elsewhere}</p> : <div className="cfg-foot"><button type="button" className="cfg-b" onClick={addApp} data-connect-app><PlusIcon aria-hidden="true" />{tx('Connect an app')}</button>
+      <button type="button" className="cfg-b" onClick={addOwn} data-add-mcp>{tx('Add your own')}</button></div>}
   </>;
 }
 
 /** One app: how it connects, what it can do, and taking it away. */
-export function AppDetail({ session, app, sandbox, status, onSet, onSetTools, onRemove }: {
-  session: Session; app: ChatApp; sandbox: boolean; status: McpServerStatus[] | null; onSet: (app: ChatApp, on: boolean) => void; onSetTools: (names: string[], on: boolean) => void; onRemove: (app: ChatApp) => Promise<void>;
+export function AppDetail({ session, app, sandbox, status, elsewhere, onSet, onSetTools, onOpenTool, onRemove }: {
+  session: Session; app: ChatApp; sandbox: boolean; status: McpServerStatus[] | null; elsewhere?: string; onSet: (app: ChatApp, on: boolean) => void; onSetTools: (names: string[], on: boolean) => void; onOpenTool: (name: string) => void; onRemove: (app: ChatApp) => Promise<void>;
 }) {
   const [open, setOpen] = useState(true);
   const problem = trouble(app, status);
@@ -128,11 +128,11 @@ export function AppDetail({ session, app, sandbox, status, onSet, onSetTools, on
       <span className="cfg-g"><span className="cfg-t">{tx(app.type)}</span><span className={`cfg-s ${problem ? 'text-warning-text' : ''}`}>{problem ?? tx(app.where)}</span></span>
       {!problem && (!mcp || status?.some((s) => s.id === appKey(app.id) && s.connected)) && <span className="cfg-dot" title={tx('Connected')} />}</div>
     <p className="cfg-lab is-gap">{tx('What it can do')}</p>
-    {mcp ? app.tools.length ? <Group label={tx('Tools')} count={app.tools.length} open={open} onToggle={() => setOpen((o) => !o)}>{app.tools.map((t) => <ToolRow key={t.name} session={session} tool={t} onSet={onSetTools} />)}</Group>
+    {mcp ? app.tools.length ? <Group label={tx('Tools')} count={app.tools.length} open={open} onToggle={() => setOpen((o) => !o)}>{app.tools.map((t) => <ToolRow key={t.name} session={session} tool={t} onSet={onSetTools} onOpen={() => onOpenTool(t.name)} told />)}</Group>
       : <p className="cfg-note">{tx('Its tools show here once it connects.')}</p>
       : <p className="cfg-say">{tx('Adds a few recent items to what this chat knows.')} {app.about}</p>}
-    <div className="cfg-foot"><button type="button" className="cfg-b" onClick={() => (app.plugin ? useStore.getState().openPlugins('installed') : mcp ? addOwn() : addApp())}>{tx('Manage')}</button><span className="flex-1" />
+    {elsewhere ? <p className="cfg-note" data-elsewhere>{elsewhere}</p> : <div className="cfg-foot"><button type="button" className="cfg-b" onClick={() => (app.plugin ? useStore.getState().openPlugins('installed') : mcp ? addOwn() : addApp())}>{tx('Manage')}</button><span className="flex-1" />
       <ConfirmButton label={mcp ? tx('Remove') : tx('Disconnect')} icon={<TrashIcon aria-hidden="true" />} onConfirm={() => onRemove(app)} data-remove-app={app.id}
-        question={app.plugin ? tx('Remove {name}? Its tools go from every chat.', { name: app.plugin.name }) : mcp ? tx('Remove {name} from every chat?', { name: app.name }) : tx('Disconnect {name} from every chat?', { name: app.name })} /></div>
+        question={app.plugin ? tx('Remove {name}? Its tools go from every chat.', { name: app.plugin.name }) : mcp ? tx('Remove {name} from every chat?', { name: app.name }) : tx('Disconnect {name} from every chat?', { name: app.name })} /></div>}
   </div>;
 }

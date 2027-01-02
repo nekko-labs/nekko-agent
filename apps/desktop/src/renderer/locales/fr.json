@@ -3702,6 +3702,8 @@
   "Title": "Titre",
   "Title bar": "Barre de titre",
   "To add a folder, switch to {profile}. Folders are kept per profile.": "Pour ajouter un dossier, passez à {profile}. Les dossiers sont propres à chaque profil.",
+  "To add or remove tools and apps, open Nekko on {computer}.": "Pour ajouter ou retirer des outils et des applications, ouvrez Nekko sur {computer}.",
+  "To add or remove tools and apps, switch to {profile}.": "Pour ajouter ou retirer des outils et des applications, passez à {profile}.",
   "today": "aujourd’hui",
   "Today": "Aujourd’hui",
   "Token": "Jeton",

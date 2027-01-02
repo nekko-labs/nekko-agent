@@ -1,11 +1,12 @@
-import React, { useEffect, useRef, useState, type ReactNode } from 'react';
+import React, { useContext, useEffect, useState, type ReactNode } from 'react';
 import './configPanel/configPanel.css';
 import { allowModeChange } from './YoloWarning.js';
 import type { ChatMemory, ChatMode, ConnectorKind, EffortLevel, ExecutionMode, GuidanceLevel, InstalledPlugin, ModelScope, OrchestrationStrategy, SavedMode, SavedModeIcon, SavedModeSummaryPart, Session, ToolApproach } from '@nekko-agent/shared';
 import {
-  CHAT_MODE_LABEL, chatModelScope, chatStrategy, defaultSavedMode, getExecutionMode, matchSavedMode, modePatchSkips, newSavedModeId, savedModeSummaryParts, savedModes,
+  CHAT_MODE_LABEL, chatModelScope, chatStrategy, computerIdOf, defaultSavedMode, getExecutionMode, matchSavedMode, modePatchSkips, newSavedModeId, savedModeSummaryParts, savedModes,
   sessionModeOptions, sessionPatchForMode,
 } from '@nekko-agent/shared';
+import { ChatProfileContext } from '../chatProfileSettings.js';
 import { ADD_REPO_EVENT, OPEN_FOLDER_EVENT } from '../chatOpeners.js';
 import { useStore } from '../store.js';
 import { effectiveToolApproach, isExternalEngine, useChatEngine, type ChatEngine } from './codeModeLock.js';
@@ -265,6 +266,16 @@ export function chatModeState(session: Session, settings: Parameters<typeof save
   return { modes, current, active, edited: active ? undefined : own };
 }
 
+/** Where to go to add or remove a chat's tools and apps, when that is not here: another computer, or another profile. */
+function useElsewhere(sessionId: string): string | undefined {
+  const computerId = computerIdOf(sessionId);
+  const computer = useStore((s) => (computerId ? s.computers?.find((c) => c.id === computerId)?.name ?? computerId : undefined));
+  const profileId = useContext(ChatProfileContext);
+  const profile = useStore((s) => (profileId ? s.settings?.profiles?.find((p) => p.id === profileId)?.name ?? '' : undefined));
+  return computer !== undefined ? tx('To add or remove tools and apps, open Nekko on {computer}.', { computer })
+    : profile !== undefined ? tx('To add or remove tools and apps, switch to {profile}.', { profile }) : undefined;
+}
+
 type Pane = 'saved' | 'runon' | KeptPane;
 /** What opens one step further in: a list, one tool or app (`tool:x`, `app:x`), one place's folders (`dir:path`). */
 type Sub = string;
@@ -302,12 +313,13 @@ export function ModePanel({
   const settings = useStore((s) => s.settings);
   // Counts what was removed here, so the lists of tools and plugins are read again.
   const [version, setVersion] = useState(0);
-  const tools = toolsFor(session, useChatTools(version));
   const pluginConnectors = usePluginConnectors(version);
   const [installed, setInstalled] = useState<InstalledPlugin[]>([]);
   const [prefs, setPrefs] = useState<PanelPrefs>(readPanelPrefs);
   const [open, setOpen] = useState<Pane | null>(openFolders ? 'folders' : null);
   const [sub, setSub] = useState<Sub | null>(null);
+  /** The list or app a tool's details were opened from, for the way back. */
+  const [toolFrom, setToolFrom] = useState<Sub>('tools');
   /** Kept panels closed with their × stay closed for this visit. */
   const [hidden, setHidden] = useState<KeptPane[]>([]);
   const [naming, setNaming] = useState(false);
@@ -328,23 +340,35 @@ export function ModePanel({
   const sandbox = execution === 'sandbox';
   // Where it runs and its folders can change once the reply finishes, as in the composer.
   const busy = !!useLiveRun(session.id);
+  const appsOpen = !!sub?.startsWith('app');
+  // The tools and apps listed are those of this computer and its active profile. A chat that runs elsewhere
+  // can switch them, but adding, removing or starting one from here would change the wrong place.
+  const elsewhere = useElsewhere(session.id);
+  const status = useAppStatus(appsOpen && !sandbox && !session.offline && !elsewhere, version);
+  // Asking for the status connects the servers, which is when their tools appear: read the tools again after it.
+  const tools = toolsFor(session, useChatTools(version, status));
   const places = usePlaces(session, { prefs, setPrefs, onSandboxSetup, setExecution: actions.setExecution });
   const folders = useChatFolders(session, { onChange, onSaved });
 
+  const [askedRepos, setAskedRepos] = useState(openFolders === 'repos');
   // The status bar and + > Repository can ask for the folders while the panel is open.
   useEffect(() => {
     const show = (e: Event) => {
       if ((e as CustomEvent<{ sessionId?: string }>).detail?.sessionId !== session.id) return;
       setOpen('folders');
-      setSub(e.type === ADD_REPO_EVENT ? 'repos' : null);
+      setSub(null);
+      setAskedRepos(e.type === ADD_REPO_EVENT);
     };
     window.addEventListener(OPEN_FOLDER_EVENT, show);
     window.addEventListener(ADD_REPO_EVENT, show);
     return () => { window.removeEventListener(OPEN_FOLDER_EVENT, show); window.removeEventListener(ADD_REPO_EVENT, show); };
   }, [session.id]);
   const mayBrowse = folders.repos === 'browse' && !busy;
-  const askedRepos = useRef(openFolders === 'repos');
-  useEffect(() => { if (askedRepos.current && mayBrowse) { askedRepos.current = false; setSub('repos'); } }, [mayBrowse]);
+  // The shortcut opens the same browser the Folders panel does, under the same conditions; otherwise Folders says why not.
+  useEffect(() => {
+    if (askedRepos && (mayBrowse || busy)) { setAskedRepos(false); if (mayBrowse) setSub('repos'); }
+    else if (!mayBrowse) setSub((s) => (s === 'repos' || (s === 'path' && busy) ? null : s));
+  }, [askedRepos, mayBrowse, busy]);
 
   const strategy = chatStrategy(session.orchestrationMode, settings?.orchestration?.strategy);
   const delegationLock = claudeAgent ? (engine === 'claude-agent' ? tx('Claude Code manages its own subagents.') : tx('The agent app manages its own subagents.'))
@@ -362,8 +386,6 @@ export function ModePanel({
   const toolCount = { on: listed.filter((t) => toolState(session, t.name).on).length, total: listed.length };
   const apps = chatApps(settings, pluginConnectors, tools);
   const appCount = { on: apps.filter((a) => appOn(session, a, sandbox)).length, total: apps.length };
-  const appsOpen = !!sub?.startsWith('app');
-  const status = useAppStatus(appsOpen && !sandbox && !session.offline, version);
   useEffect(() => {
     if (!sub?.startsWith('tool')) return;
     let live = true;
@@ -395,8 +417,9 @@ export function ModePanel({
   const height = Math.min(TALLEST, typeof style?.maxHeight === 'number' ? style.maxHeight : TALLEST);
 
   const toggle = (p: Pane) => { setSub(null); setNaming(false); setHidden((h) => h.filter((x) => x !== p)); setOpen((o) => (o === p ? null : p)); };
-  const into = (p: Pane, s: Sub) => { setOpen(p); setSub((o) => (o === s || (o?.startsWith(`${s.slice(0, -1)}:`) && (s === 'tools' || s === 'apps')) ? null : s)); };
-  const up = (s: Sub) => (s.startsWith('tool:') ? 'tools' : s.startsWith('app:') ? 'apps' : null);
+  const into = (p: Pane, s: Sub) => { setOpen(p); setSub((o) => (o && (o === s || up(o) === s) ? null : s)); };
+  const up = (s: Sub) => (s.startsWith('tool:') ? toolFrom : s.startsWith('app:') ? 'apps' : null);
+  const openTool = (name: string, from: Sub) => { setToolFrom(from); setSub(`tool:${name}`); };
   const keep = (p: KeptPane) => {
     const on = !prefs.kept.includes(p);
     const next = { ...prefs, kept: KEPT_PANES.filter((k) => (k === p ? on : prefs.kept.includes(k))) };
@@ -450,14 +473,14 @@ export function ModePanel({
       case 'approach': return { title: tx('Approach'), body: <ApproachPane strategy={strategy.id} lock={delegationLock} actions={actions}><CodeModeRow on={approach === 'code'} locked={approachLock} onToggle={(on) => void actions.setToolApproach(on ? 'code' : 'list')} /></ApproachPane> };
       case 'skills': return { title: tx('Skills'), body: <SkillsPanel chosen={skills} actions={actions} onLeave={() => setSub(null)} /> };
       case 'prompts': return { title: tx('Saved prompt'), body: <PromptsPanel chosen={prompts} actions={actions} onLeave={() => setSub(null)} /> };
-      case 'tools': return { title: tx('Tools'), info: <p>{info.tools}</p>, body: <ToolsPanel session={session} tools={tools} plugins={pluginConnectors} servers={servers} onSet={setTools} onOpen={(n) => setSub(`tool:${n}`)} onRemovePlugin={removePlugin} /> };
-      case 'apps': return { title: tx('Apps'), info: <p>{info.apps}</p>, body: <AppsPanel session={session} apps={apps} sandbox={sandbox} status={status} onSet={setApp} onOpen={(a) => setSub(`app:${a}`)} /> };
+      case 'tools': return { title: tx('Tools'), info: <p>{info.tools}</p>, body: <ToolsPanel session={session} tools={tools} plugins={pluginConnectors} servers={servers} onSet={setTools} onOpen={(n) => openTool(n, 'tools')} elsewhere={elsewhere} onRemovePlugin={removePlugin} /> };
+      case 'apps': return { title: tx('Apps'), info: <p>{info.apps}</p>, body: <AppsPanel session={session} apps={apps} sandbox={sandbox} status={status} onSet={setApp} onOpen={(a) => setSub(`app:${a}`)} elsewhere={elsewhere} /> };
     }
     if (id.startsWith('dir:')) return { title: id.slice(4), body: <FolderPlacePanel f={folders} path={id.slice(4)} disabled={busy} /> };
     const tool = id.startsWith('tool:') && tools.find((t) => t.name === id.slice(5));
-    if (tool) return { title: toolOwnLabel(tool.name), body: <ToolDetail session={session} tool={tool} mode={sandbox ? 'ask' : current.mode} plugins={pluginConnectors} installed={installed} onSet={setTools} onRemovePlugin={removePlugin} /> };
+    if (tool) return { title: toolOwnLabel(tool.name), body: <ToolDetail session={session} tool={tool} mode={sandbox ? 'ask' : current.mode} plugins={pluginConnectors} servers={servers} installed={installed} elsewhere={elsewhere} onSet={setTools} onRemovePlugin={removePlugin} /> };
     const app = id.startsWith('app:') && apps.find((a) => a.id === id.slice(4));
-    if (app) return { title: app.name, body: <AppDetail session={session} app={app} sandbox={sandbox} status={status} onSet={setApp} onSetTools={setTools} onRemove={removeApp} /> };
+    if (app) return { title: app.name, body: <AppDetail session={session} app={app} sandbox={sandbox} status={status} onSet={setApp} onSetTools={setTools} onOpenTool={(n) => openTool(n, `app:${app.id}`)} elsewhere={elsewhere} onRemove={removeApp} /> };
     return { title: '', body: <p className="cfg-note">{tx('It is not here any more.')}</p> };
   };
   const pane = (id: string) => {

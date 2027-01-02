@@ -244,10 +244,11 @@ export function ToolsMenu({ session, onChange }: { session: Session; onChange: (
 }
 
 /** The built-in and MCP tools, fetched once after the first paint. */
-export function useChatTools(version = 0) {
+/** Read again whenever `version` or `after` changes. */
+export function useChatTools(version = 0, after?: unknown) {
   const [tools, setTools] = useState<Array<{ name: string; description: string }>>([]);
   // After the first frame: a pane that just opened paints before it asks.
-  useEffect(() => afterPaint(() => { window.nekko.listTools().then(setTools).catch(() => {}); }), [version]);
+  useEffect(() => afterPaint(() => { window.nekko.listTools().then(setTools).catch(() => {}); }), [version, after]);
   return tools;
 }
 

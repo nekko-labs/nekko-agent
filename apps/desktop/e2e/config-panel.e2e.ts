@@ -128,6 +128,53 @@ test('configurations panel', async ({ scenario, shot }) => {
     await shot('app');
   });
 
+  await test.step('an app lists the tools it brought when it connected, and each opens its details', async () => {
+    await panel.locator('[data-cfg-back]').last().click();
+    await panel.locator('[data-app="mcp:notes"] button').first().click();
+    await expect(panel.locator('[data-app-detail] [data-tool-name="mcp__notes__tidy"]')).toBeVisible();
+    await panel.locator('[data-app-detail] [data-tool-name="mcp__notes__add"] button').first().click();
+    await expect(panel.locator('[data-tool-detail]')).toContainText('Team notes');
+    await expect(panel.locator('[data-tool-detail]')).toContainText('Asks you first');
+    await panel.locator('[data-cfg-back]').last().click();
+    await expect(panel.locator('[data-app-detail="mcp:notes"]')).toBeVisible();
+  });
+
+  await test.step('the repository shortcut waits for the reply, and never browses for another profile', async () => {
+    const act = (name: string, arg?: unknown) => page.evaluate(([n, a]) => (window as any).integration[n as string](a), [name, arg]);
+    await act('repos');
+    await expect(pane('repos')).toBeVisible();
+    await act('busy', true);
+    await expect(pane('repos')).toHaveCount(0);
+    await act('repos');
+    await expect(pane('folders')).toContainText('once the reply finishes');
+    await expect(pane('repos')).toHaveCount(0);
+    await act('busy', false);
+    await expect(pane('folders')).not.toContainText('once the reply finishes');
+    await expect(pane('repos')).toHaveCount(0);
+    await page.evaluate(() => (window as any).host.profile('work'));
+    await act('repos');
+    await expect(pane('folders')).toContainText('switch to Work');
+    await expect(pane('repos')).toHaveCount(0);
+    await page.evaluate(() => (window as any).host.profile(null));
+    await pane('folders').locator('[data-cfg-pane-close]').click();
+  });
+
+  await test.step('a chat on another computer removes nothing from this one', async () => {
+    await page.evaluate(() => (window as any).host.become('@studio:chat'));
+    const asked = (await calls('mcpStatus')).length;
+    await row('access').click();
+    await panel.locator('[data-mode-fly="apps"]').click();
+    await expect(pane('apps')).toContainText('open Nekko on Studio');
+    await expect(pane('apps').locator('[data-connect-app], [data-add-mcp]')).toHaveCount(0);
+    await shot('apps-elsewhere');
+    await panel.locator('[data-app="mcp:notes"] button').first().click();
+    await expect(panel.locator('[data-app-detail]')).toContainText('open Nekko on Studio');
+    await expect(panel.locator('[data-remove-app]')).toHaveCount(0);
+    expect(await calls('mcpStatus')).toHaveLength(asked);
+    await page.evaluate(() => (window as any).host.become('chat'));
+    await expect(panel.locator('[data-remove-app]')).toHaveCount(1);
+  });
+
   await test.step('a narrow window shows one panel at a time, with a way back', async () => {
     await scenario.resize(390, 800);
     await expect(panel.locator('[data-app-detail]')).toBeVisible();

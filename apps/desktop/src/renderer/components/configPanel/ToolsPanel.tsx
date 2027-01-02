@@ -68,14 +68,14 @@ export function asksFirst(name: string, mode: ChatMode): string {
 /** What a tool does: in our words when built in, else as it describes itself. */
 const toolAbout = (t: Tool) => { const own = TOOL_INFO[t.name]?.about; return own ? tx(own) : t.description; };
 
-export function ToolRow({ session, tool, onSet, onOpen, selected }: { session: Session; tool: Tool; onSet: (names: string[], on: boolean) => void; onOpen?: () => void; selected?: boolean }) {
+/** `told`: with the tool's own description under its name. */
+export function ToolRow({ session, tool, onSet, onOpen, selected, told }: { session: Session; tool: Tool; onSet: (names: string[], on: boolean) => void; onOpen: () => void; selected?: boolean; told?: boolean }) {
   const { on, locked } = toolState(session, tool.name);
   const label = toolOwnLabel(tool.name);
-  const text = <><span className="cfg-t">{label}</span>{locked && <span className="cfg-s">{locked === 'internet' ? tx('Needs the internet') : tx('Its app is off in this chat')}</span>}</>;
+  const text = <><span className="cfg-t">{label}</span>{locked && <span className="cfg-s">{locked === 'internet' ? tx('Needs the internet') : tx('Its app is off in this chat')}</span>}{told && !locked && tool.description && <span className="cfg-s is-told">{tool.description}</span>}</>;
   return <div className="cfg-row cfg-tool" data-tool-name={tool.name} data-on={selected || undefined}>
-    {onOpen ? <><button type="button" className="cfg-hit is-text" onClick={onOpen} title={toolAbout(tool)}>{text}</button>
-      <IconButton label={tx('About {name}', { name: label })} title={tx('What this does')} onClick={onOpen}><InfoIcon aria-hidden="true" /></IconButton></>
-      : <span className="cfg-hit is-text" title={tool.description}>{text}{!locked && tool.description && <span className="cfg-s is-told">{tool.description}</span>}</span>}
+    <button type="button" className="cfg-hit is-text" onClick={onOpen} title={toolAbout(tool)}>{text}</button>
+      <IconButton label={tx('About {name}', { name: label })} title={tx('What this does')} onClick={onOpen}><InfoIcon aria-hidden="true" /></IconButton>
     <Switch on={on} label={label} disabled={!!locked} onClick={() => onSet([tool.name], !on)} />
   </div>;
 }
@@ -85,9 +85,9 @@ const counted = (session: Session, tools: readonly Tool[]) => {
   return on === tools.length ? String(on) : tx('{n} of {total}', { n: on, total: tools.length });
 };
 
-export function ToolsPanel({ session, tools, plugins, servers, onSet, onOpen, openTool, onRemovePlugin }: {
+export function ToolsPanel({ session, tools, plugins, servers, onSet, onOpen, openTool, elsewhere, onRemovePlugin }: {
   session: Session; tools: readonly Tool[]; plugins: readonly PluginMcpConnector[]; servers: readonly { id: string }[];
-  onSet: (names: string[], on: boolean) => void; onOpen: (name: string) => void; openTool?: string; onRemovePlugin: (id: string, name: string) => Promise<void>;
+  onSet: (names: string[], on: boolean) => void; onOpen: (name: string) => void; openTool?: string; elsewhere?: string; onRemovePlugin: (id: string, name: string) => Promise<void>;
 }) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string[] | null>(null);
@@ -111,19 +111,20 @@ export function ToolsPanel({ session, tools, plugins, servers, onSet, onOpen, op
       {added.length > 0 && <p className="cfg-lab">{tx('Added')}</p>}
       {added.map((a) => <Group key={a.id} icon={<PlugIcon />} label={a.name} count={counted(session, a.tools)} open={isOpen(`+${a.id}`)} onToggle={() => flip(`+${a.id}`)} data-tool-group={a.id}>
         {a.tools.map(row)}
-        <div className="cfg-in">{allButton(a.tools, a.name)}{a.pluginId && <ConfirmButton label={tx('Remove {name}', { name: a.name })} icon={<TrashIcon aria-hidden="true" />} question={tx('Remove {name}? Its tools go from every chat.', { name: a.name })} onConfirm={() => onRemovePlugin(a.pluginId!, a.name)} data-remove-plugin={a.pluginId} />}</div>
+        <div className="cfg-in">{allButton(a.tools, a.name)}{a.pluginId && !elsewhere && <ConfirmButton label={tx('Remove {name}', { name: a.name })} icon={<TrashIcon aria-hidden="true" />} question={tx('Remove {name}? Its tools go from every chat.', { name: a.name })} onConfirm={() => onRemovePlugin(a.pluginId!, a.name)} data-remove-plugin={a.pluginId} />}</div>
       </Group>)}
       {added.length > 0 && <p className="cfg-lab is-gap">{tx('Built in')}</p>}
       {builtIn.map((g) => <Group key={g.id} icon={g.icon} label={tx(g.label)} count={counted(session, g.tools)} open={isOpen(g.id)} onToggle={() => flip(g.id)} data-tool-group={g.id}>
         {g.tools.map(row)}<div className="cfg-in">{allButton(g.tools, tx(g.label))}</div>
       </Group>)}
     </>}
+    {elsewhere && <p className="cfg-note" data-elsewhere>{elsewhere}</p>}
   </>;
 }
 
 /** One tool: what it does, what it can touch, when it asks, and where it came from. */
-export function ToolDetail({ session, tool, mode, plugins, installed, onSet, onRemovePlugin }: {
-  session: Session; tool: Tool; mode: ChatMode; plugins: readonly PluginMcpConnector[]; installed: readonly InstalledPlugin[];
+export function ToolDetail({ session, tool, mode, plugins, servers, installed, elsewhere, onSet, onRemovePlugin }: {
+  session: Session; tool: Tool; mode: ChatMode; plugins: readonly PluginMcpConnector[]; servers: readonly { id: string; name: string }[]; installed: readonly InstalledPlugin[]; elsewhere?: string;
   onSet: (names: string[], on: boolean) => void; onRemovePlugin: (id: string, name: string) => Promise<void>;
 }) {
   const info = TOOL_INFO[tool.name];
@@ -139,11 +140,11 @@ export function ToolDetail({ session, tool, mode, plugins, installed, onSet, onR
     <dl className="cfg-facts">
       {can && <Fact label={tx('What it can do')}>{can}</Fact>}
       <Fact label={tx('Asks you first')}>{asksFirst(tool.name, mode)}</Fact>
-      <Fact label={tx('From|where a tool came from')}>{source ? tx('{name}, a plugin', { name: source.pluginName }) : mcp ? mcp.server : tx('Built into Nekko')}</Fact>
+      <Fact label={tx('From|where a tool came from')}>{source ? tx('{name}, a plugin', { name: source.pluginName }) : mcp ? servers.find((s) => s.id === mcp.server)?.name ?? mcp.server : tx('Built into Nekko')}</Fact>
       {plugin && <><Fact label={tx('Level')}>{PLUGIN_LEVELS[plugin.level] ? tx(PLUGIN_LEVELS[plugin.level].name) : plugin.level}</Fact><Fact label={tx('Added')}>{new Date(plugin.installedAt).toLocaleDateString()}</Fact></>}
       <Fact label={tx('Name for the model')}><code>{tool.name}</code></Fact>
     </dl>
-    {source ? <div className="cfg-foot"><button type="button" className="cfg-b" onClick={() => useStore.getState().openPlugins('installed')}>{tx('Open Plugins')}</button><span className="flex-1" />
+    {source ? elsewhere ? <p className="cfg-note" data-elsewhere>{elsewhere}</p> : <div className="cfg-foot"><button type="button" className="cfg-b" onClick={() => useStore.getState().openPlugins('installed')}>{tx('Open Plugins')}</button><span className="flex-1" />
       <ConfirmButton label={tx('Remove')} icon={<TrashIcon aria-hidden="true" />} question={tx('Remove {name}? Its tools go from every chat.', { name: source.pluginName })} onConfirm={() => onRemovePlugin(source.pluginId, source.pluginName)} data-remove-plugin={source.pluginId} /></div>
       : !mcp && <p className="cfg-note">{tx('Built-in tools can be turned off, not removed.')}</p>}
   </div>;
