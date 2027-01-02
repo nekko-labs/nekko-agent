@@ -83,6 +83,13 @@ describe('withSummaryFields', () => {
     expect(withSummaryFields(base(), summary({ messageCount: 3 }))).toBeNull();
   });
 
+  it('is null when the notice is under a message the copy does not hold, one replaced in place', () => {
+    const s = { ...base(), turnFailure: { message: 'x', afterMessageId: 'm1' } } as unknown as Session;
+    expect(withSummaryFields(s, summary({ turnFailure: { message: 'x', afterMessageId: 'm2' } }))).toBeNull();
+    // The same notice again is no news, whatever it is under.
+    expect(withSummaryFields(s, summary({ turnFailure: { message: 'x', afterMessageId: 'm1' } }))).toBe(s);
+  });
+
   it('counts the messages a connected computer left out, so a long chat is not read again', () => {
     const long = { ...base(), omittedMessages: 700 };
     expect(withSummaryFields(long, summary({ messageCount: 701 }))).toBe(long);

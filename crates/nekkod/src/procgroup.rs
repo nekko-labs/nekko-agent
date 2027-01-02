@@ -18,6 +18,8 @@
 //! recorded, so a recycled pid belonging to something else is left alone.
 //! Processes in another session are never touched: that is how a program
 //! that must outlive the daemon (the updater's install script) detaches.
+//! A chat's background commands outlive a clean stop on purpose
+//! (kept_commands.rs).
 
 // The record and its matching are Unix-only at run time (tested everywhere).
 #![cfg_attr(not(unix), allow(dead_code))]
@@ -486,6 +488,39 @@ mod tracking {
     }
 }
 
+/// The live process `pid`, where the platform can tell it from a later one.
+pub fn info(pid: i32) -> Option<Proc> {
+    #[cfg(unix)]
+    return sys::info(pid);
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// End `p`'s process group: asked first, then killed.
+pub fn end_group(p: Proc) {
+    #[cfg(unix)]
+    tracking::end(&[Target { proc: p, group: p.pgid == p.pid }], Duration::from_millis(500));
+    #[cfg(not(unix))]
+    let _ = p;
+}
+
+/// Kill the group `leader` leads, at once.
+#[cfg(unix)]
+pub fn kill_group(leader: i32) {
+    if leader > 1 {
+        sys::signal(leader, true, libc::SIGKILL);
+    }
+}
+
+/// The children of `parent` that lead a group of their own.
+#[cfg(unix)]
+pub fn children_leading_groups(parent: i32) -> Vec<Proc> {
+    sys::processes().into_iter().filter(|p| p.ppid == parent && p.pgid == p.pid).collect()
+}
+
 /// Every process this daemon is responsible for now (not itself): on
 /// Windows the members of its job object (so a server whose shell exited is
 /// still found, and a program that broke away on purpose is not), on Unix
@@ -616,6 +651,34 @@ mod tests {
 
     fn p(pid: i32, ppid: i32, pgid: i32, start: u64) -> Proc {
         Proc { pid, ppid, pgid, start }
+    }
+
+    /// A worker that ignores the polite signal ends with its group though the shell that led it is gone.
+    #[cfg(unix)]
+    #[test]
+    fn ending_a_group_ends_a_member_that_outlives_its_leader() {
+        use std::os::unix::process::CommandExt;
+        let file = std::env::temp_dir().join(format!("nekko-group-{}", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let script = r#"(trap '' TERM; echo ready > "$1"; while :; do sleep 0.1; done) & wait"#;
+        let mut leader = std::process::Command::new("/bin/sh")
+            .args(["-c", script, "sh", file.to_str().unwrap()])
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        while !file.exists() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let pid = leader.id() as i32;
+        end_group(info(pid).unwrap());
+        leader.wait().unwrap();
+        let members = || sys::processes().into_iter().filter(|p| p.pgid == pid).count();
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while members() > 0 && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(members(), 0);
+        let _ = std::fs::remove_file(file);
     }
 
     #[test]

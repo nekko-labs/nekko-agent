@@ -21,9 +21,23 @@ On desktop and Local Web UI, the context menu of a single idle chat with armed N
 
 `[implemented; daemon test over a fake Claude Code; the exchange was checked once by hand against Claude Code 2.1.339]`
 
-- **`session:watches` lists them** as `kind: "background"`: Claude Code's tool-use id, its name, when it started, no deadline. They live in memory with the chat's Claude Code process and are never written to disk.
+- **`session:watches` lists them** as `kind: "background"`: Claude Code's tool-use id, its name, when it started, no deadline. While Nekko Agent runs they live in memory with the chat's Claude Code process; a stop writes them down (next section).
 - **`session:cancelWatch` stops one** by asking Claude Code to stop that task (`stop_task`). The watcher stays listed until Claude Code says it ended. Only background tasks that Nekko counts as watchers can be stopped this way, so a phone gains no way to stop a sub-agent or another command.
 - **It works while the chat is idle.** The request used to wait for the chat's next turn. It is now sent at once, and Claude Code's answer and its "stopped" notice do not start a turn.
+
+## Background commands carry on through a restart (2027-01-02, #6391)
+
+`[implemented on macOS and Linux; daemon tests stop and restart nekkod over a fake Claude Code that starts a real process; not yet tried with a real Claude Code or a real update]`
+
+**User intent:** when Nekko Agent restarts, "watchers pick back up and things continue as they were", without sending tokens again where possible.
+
+- **The command itself keeps running.** As nekkod stops, it notes each background command of every chat's Claude Code in `agent-watches.json`, ends Claude Code and leaves the command alone. The next nekkod follows the same process. Nothing is run twice and no model is called while it waits.
+- **Its end is one message**, with the last 4,000 bytes it printed and where the rest is. That file is read only when nekkod saw the command writing to it, and it is still the same file; a path known only from a tool's text is named, not opened. Its exit status is not known, and the message says so.
+- **On a Claude plan the message waits in the chat** under the *Reply interrupted* notice, and **Continue** sends it, because Nekko starts no turn by itself there ([Claude policy](../product/claude-policy.md), `unattended_runs`). Several results that end meanwhile are one waiting message.
+- **It stays listed and can be cancelled.** `session:watches` shows it as `kind: "background"` with its name and start. Cancelling it, stopping, archiving or deleting the chat ends the process.
+- **It keeps Claude Code's own time limit** (30 minutes unless the command asked for another, at most 2 hours), also when Nekko Agent is never opened again.
+- **What cannot carry on is said, not lost:** a Monitor (it writes to Claude Code itself), any command on Windows, and everything after the computer restarted. The chat is told it stopped.
+- **Not covered:** a nekkod that crashed or was force-quit notes nothing. Incognito chats are not kept. A sub-agent's own commands are ended.
 
 ## Watchers on the phones (2026-12-24)
 

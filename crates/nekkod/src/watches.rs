@@ -179,6 +179,10 @@ pub fn view(w: &Value) -> Value {
     if js::truthy(w.get("url")) {
         put("url", field("url"));
     }
+    if str_of(w, "kind") == Some("background") {
+        put("name", field("name"));
+        put("startedAt", field("startedAt"));
+    }
     put("status", field("status"));
     put("deadlineAt", field("deadlineAt"));
     put("nextPollAt", field("nextPollAt"));
@@ -252,6 +256,14 @@ pub trait WatchHost: Send + Sync {
     /// The PR at `url` now, read with the GitHub sign-in of chat `session_id`'s profile.
     fn snapshot<'a>(&'a self, session_id: &'a str, url: &'a str) -> BoxFut<'a, Result<String, String>>;
     fn resume<'a>(&'a self, session_id: &'a str, text: &'a str) -> BoxFut<'a, Result<(), String>>;
+    /// Whether Nekko may start this chat's next turn by itself.
+    fn may_wake<'a>(&'a self, _session_id: &'a str) -> BoxFut<'a, bool> {
+        Box::pin(async { true })
+    }
+    /// Put the wake-up in the chat for the person to continue from.
+    fn offer(&self, _session_id: &str, _text: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 type BoxFut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
@@ -326,6 +338,53 @@ impl WatchHost for HostSide {
                 None => Ok(()),
             }
         })
+    }
+
+    /// A Claude Code chat on a plan takes no turn nobody started (claude_policy.rs).
+    fn may_wake<'a>(&'a self, session_id: &'a str) -> BoxFut<'a, bool> {
+        Box::pin(async move {
+            let (Some(s), Some(d)) = (self.store.meta(session_id), self.dispatch.get()) else { return false };
+            let args =
+                vec![s.get("providerId").cloned().unwrap_or_default(), json!("unattended_runs"), json!(session_id)];
+            match d("claude:capability".into(), args).await {
+                Ok(c) => crate::pr_autowatch::wakes_allowed(Some(&c)),
+                Err(_) => false,
+            }
+        })
+    }
+
+    /// The wake-up becomes the chat's last message with the interrupted notice
+    /// under it, whose Continue sends it. One still waiting takes this one in too.
+    fn offer(&self, session_id: &str, text: &str) -> Result<(), String> {
+        self.store
+            .update_if(session_id, |s| {
+                let waiting = s.get("turnFailure").and_then(|f| f.get("afterMessageId")).cloned();
+                let Some(list) = s.entry("messages").or_insert_with(|| json!([])).as_array_mut() else {
+                    return Err("Chat cannot be read".into());
+                };
+                let id = match list.last_mut().filter(|m| {
+                    m["role"] == "user"
+                        && Some(&m["id"]) == waiting.as_ref()
+                        && str_of(m, "content").is_some_and(|c| c.starts_with(WAKE_MARK))
+                }) {
+                    // A new id: a copy of the chat held elsewhere counts as many messages, and learns from it to read them again.
+                    Some(m) => {
+                        *m =
+                            Turns::steering_message(&format!("{}\n\n{text}", str_of(m, "content").unwrap_or_default()));
+                        m["id"].clone()
+                    }
+                    None => {
+                        let m = Turns::steering_message(text);
+                        let id = m["id"].clone();
+                        list.push(m);
+                        id
+                    }
+                };
+                s.insert("turnFailure".into(), json!({ "message": crate::boot::INTERRUPTED, "afterMessageId": id }));
+                Ok(true)
+            })?
+            .map(|_| ())
+            .ok_or_else(|| "Chat no longer exists".to_string())
     }
 }
 
@@ -514,7 +573,7 @@ impl Watches {
             .iter()
             .filter(|w| str_of(w, "status") == Some("active"))
             // A clip's deadline is only a safety net, not when the chat wakes: its chip says how it is doing.
-            .filter(|w| str_of(w, "kind") != Some("clip"))
+            .filter(|w| !matches!(str_of(w, "kind"), Some("clip" | "background")))
             .map(|w| num(w, "deadlineAt"))
             .collect();
         if deadlines.is_empty() {
@@ -549,6 +608,7 @@ impl Watches {
         for w in &mut watches {
             if str_of(w, "sessionId") == Some(session_id) && str_of(w, "status") == Some("active") {
                 self.stop_clip(str_of(w, "id").unwrap_or_default());
+                crate::kept_commands::stop(w);
                 w["status"] = json!("cancelled");
                 w["pending"] = Value::Null;
                 w["lastError"] = json!("Chat stopped or closed");
@@ -564,6 +624,17 @@ impl Watches {
             self.host.status_changed(session_id);
         }
         Ok(())
+    }
+
+    /// Follow a chat's background commands from now on (kept_commands.rs).
+    pub async fn keep(&self, session_id: &str, kept: Vec<Value>) -> Result<(), String> {
+        let _guard = self.write.lock().await;
+        let mut watches = self.list(None)?;
+        watches.retain(|w| {
+            str_of(w, "sessionId") != Some(session_id) || !kept.iter().any(|k| str_of(k, "id") == str_of(w, "id"))
+        });
+        watches.extend(kept);
+        self.save(&watches)
     }
 
     /// `patch(id, patch)`: only an active watch changes. `null` removes a key
@@ -618,6 +689,7 @@ impl Watches {
             mark_ended(w, (self.now)());
             let id = str_of(w, "id").unwrap_or_default().to_string();
             self.stop_clip(&id);
+            crate::kept_commands::stop(w);
             if changed {
                 self.prune_in(&mut watches);
             }
@@ -821,6 +893,7 @@ impl Watches {
             }
             let session_id = str_of(w, "sessionId").unwrap_or_default().to_string();
             if !self.host.exists(&session_id) {
+                crate::kept_commands::stop(w);
                 self.patch(&id, json!({ "status": "cancelled", "lastError": "Chat deleted or archived" })).await;
                 continue;
             }
@@ -844,8 +917,11 @@ impl Watches {
 
     async fn deliver(&self, turns: Option<&Turns>, w: &Value, id: &str, session_id: &str) -> Result<(), String> {
         let mut pending = str_of(w, "pending").filter(|p| !p.is_empty()).map(str::to_string);
+        let background = str_of(w, "kind") == Some("background");
         if pending.is_none() {
-            if (self.now)() >= num(w, "deadlineAt") {
+            if background {
+                pending = crate::kept_commands::news(w, (self.now)());
+            } else if (self.now)() >= num(w, "deadlineAt") {
                 let last = str_of(w, "lastError")
                     .filter(|e| !e.is_empty())
                     .map(|e| format!(" Last polling error: {e}"))
@@ -887,7 +963,11 @@ impl Watches {
             pending.unwrap_or_default(),
             str_of(w, "prompt").unwrap_or_default()
         );
-        self.host.resume(session_id, &text).await?;
+        if background && !self.host.may_wake(session_id).await {
+            self.host.offer(session_id, &text)?;
+        } else {
+            self.host.resume(session_id, &text).await?;
+        }
         self.patch(id, json!({ "status": "done", "pending": null, "lastError": null })).await;
         Ok(())
     }
@@ -1074,6 +1154,28 @@ mod tests {
 
     fn timer(prompt: &str, delay: u64) -> Value {
         json!({ "action": "create", "kind": "timer", "prompt": prompt, "delay_seconds": delay })
+    }
+
+    #[test]
+    fn results_that_wait_for_continue_are_one_message_under_a_new_id() {
+        let r = rig("host-offer");
+        let store = Arc::new(SessionStore::new(&r.dir));
+        std::fs::create_dir_all(r.dir.join("sessions")).unwrap();
+        let chat = json!({ "id": "s", "title": "t", "messages": [], "createdAt": 1, "updatedAt": 1 });
+        std::fs::write(r.dir.join("sessions/s.json"), chat.to_string()).unwrap();
+        let host = HostSide { store: store.clone(), hub: crate::hub::Hub::new(), dispatch: Arc::default() };
+        let after = |text: &str| {
+            host.offer("s", text).unwrap();
+            let s = store.get("s").unwrap();
+            let all = s["messages"].as_array().unwrap().clone();
+            assert_eq!(all.len(), 1, "{all:?}");
+            assert_eq!(s["turnFailure"]["afterMessageId"], all[0]["id"]);
+            all[0].clone()
+        };
+        let first = after("[Agent watch a]\nA ended.");
+        let both = after("[Agent watch b]\nB ended.");
+        assert_eq!(both["content"], "[Agent watch a]\nA ended.\n\n[Agent watch b]\nB ended.");
+        assert_ne!(first["id"], both["id"]);
     }
 
     #[test]

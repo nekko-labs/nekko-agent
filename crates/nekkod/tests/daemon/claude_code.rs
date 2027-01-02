@@ -348,6 +348,40 @@ pub fn fake_claude() {
             );
             out(assistant("m_cf", json!([{ "type": "text", "text": "compacted" }])));
             out(result("compacted", "completed"));
+        } else if text == "keep waiting" {
+            // A background command as Claude Code runs one: it leads a session of
+            // its own and writes to a file, so it does not need Claude Code to live.
+            let output = std::env::current_dir().unwrap().join("b7.output");
+            let input = json!({ "command": "./wait-for-ci", "description": "Wait for CI", "run_in_background": true });
+            out(assistant("m_kw", json!([{ "type": "tool_use", "id": "toolu_kw", "name": "Bash", "input": input }])));
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::CommandExt;
+                let file = std::fs::File::create(&output).unwrap();
+                let script = "echo $$ >> started; echo waiting; i=0; until [ -f ci-done ]; do i=$((i+1)); [ $i -lt 1200 ] || exit 1; sleep 0.1; done; echo CI passed";
+                let mut cmd = std::process::Command::new("/bin/sh");
+                cmd.args(["-c", script]).stdin(std::process::Stdio::null());
+                cmd.stdout(file.try_clone().unwrap()).stderr(file);
+                // SAFETY: setsid is async-signal-safe and takes nothing.
+                unsafe {
+                    cmd.pre_exec(|| {
+                        libc::setsid();
+                        Ok(())
+                    })
+                };
+                // Not waited for: it is meant to outlive this process.
+                #[allow(clippy::zombie_processes)]
+                cmd.spawn().unwrap();
+            }
+            out(json!({ "type": "user", "message": { "role": "user", "content": [{
+                "type": "tool_result", "tool_use_id": "toolu_kw",
+                "content": format!("Command running in background with ID: b7. Output is being written to: {}. You will be notified when it completes.", output.display()),
+            }] }, "parent_tool_use_id": null }));
+            out(
+                json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": [{ "task_id": "b7", "task_type": "local_bash", "description": "Wait for CI" }] }),
+            );
+            out(assistant("m_kw2", json!([{ "type": "text", "text": "waiting for CI" }])));
+            out(result("waiting for CI", "completed"));
         } else if text == "watch until stopped" {
             // A watcher that never ends by itself. Stopped between turns, Claude Code
             // says so and starts no turn (2.1.339).
@@ -2820,4 +2854,109 @@ async fn a_reply_the_daemon_s_own_stop_cuts_off_is_interrupted_not_failed() {
     assert_eq!((&last["role"], &last["interrupted"]), (&json!("assistant"), &json!(true)), "{last}");
     assert_eq!(after["messages"].to_string().matches("half a reply").count(), 1, "{after}");
     assert!(after.get("turnFailure").is_none() && !after.to_string().contains("unrecognized_model"), "{after}");
+}
+
+/// Stop the daemon as the app does and start it again on the same data.
+#[cfg(unix)]
+fn restart(rig: &mut Rig) {
+    // SAFETY: signalling our own child.
+    unsafe { libc::kill(rig.t.d.child.id() as i32, libc::SIGTERM) };
+    rig.t.d.child.wait().unwrap();
+    let path = format!("{}:/usr/bin:/bin", rig.bin.display());
+    let config = rig.data.join("claude-config").to_string_lossy().into_owned();
+    let env = [("PATH", Some(&*path)), ("CLAUDE_CONFIG_DIR", Some(&*config)), ("ANTHROPIC_API_KEY", None)];
+    rig.t.d = start_with_env(&rig.data, json!({}), &env);
+}
+
+/// A chat waiting for a background command, across a restart. Returns the command's process.
+#[cfg(unix)]
+async fn waiting_through_a_restart(rig: &mut Rig, auth: Value) -> i32 {
+    let provider = json!({ "id": "cc", "kind": "claude-code", "label": "Claude Agent", "baseUrl": "", "enabled": true, "claudeCode": auth });
+    let workspace = json!({ "id": "w1", "name": "project", "path": rig.workspace.to_string_lossy() });
+    write_settings(rig, json!({ "providers": [provider.clone()], "workspaces": [workspace] })).await;
+    let chat = json!({ "id": "s_cc", "title": "cc", "workspaceId": "w1", "messages": [], "mode": "guardrails", "providerId": "cc", "modelId": "opus", "createdAt": 1, "updatedAt": 1 });
+    std::fs::write(rig.data.join("sessions/s_cc.json"), chat.to_string()).unwrap();
+    let (status, body) =
+        post(rig.d.port, "chat:turn", json!([spec_on(rig, "kw1", "keep waiting", provider)]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    turn_record(rig, "kw1", "s_cc").await;
+    let started = rig.workspace.join("started");
+    let pid = until("the command to start", Duration::from_secs(10), || async {
+        std::fs::read_to_string(&started).ok()?.trim().parse::<i32>().ok()
+    })
+    .await;
+
+    restart(rig);
+    // SAFETY: signal 0 only asks whether the process is there.
+    assert_eq!(unsafe { libc::kill(pid, 0) }, 0, "the command outlives the daemon");
+    let listed = post(rig.d.port, "session:watches", json!(["s_cc"]), Some(TOKEN)).await.1;
+    assert_eq!(listed.as_array().map(Vec::len), Some(1), "{listed}");
+    assert_eq!(
+        (&listed[0]["id"], &listed[0]["kind"], &listed[0]["name"], &listed[0]["status"]),
+        (&json!("toolu_kw"), &json!("background"), &json!("Wait for CI"), &json!("active")),
+        "{listed}"
+    );
+    pid
+}
+
+#[cfg(unix)]
+fn last_message(rig: &Rig) -> Value {
+    saved(rig)["messages"].as_array().unwrap().last().unwrap().clone()
+}
+
+/// A restart loses nothing a chat waits for: the same command carries on, no
+/// message is sent for it, and its end is one turn with what it printed (#6391).
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_command_carries_on_through_a_restart_and_then_wakes_its_chat() {
+    let mut rig = rig("kept-key", "guardrails", true);
+    waiting_through_a_restart(&mut rig, json!({ "authSource": "nekko-anthropic-key" })).await;
+    let before = saved(&rig)["messages"].as_array().unwrap().len();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(saved(&rig)["messages"].as_array().unwrap().len(), before, "nothing is sent while it waits");
+
+    std::fs::write(rig.workspace.join("ci-done"), "").unwrap();
+    until("the chat to be woken", Duration::from_secs(60), || async {
+        let all = saved(&rig)["messages"].as_array().unwrap().clone();
+        (all.len() > before + 1 && all.last().unwrap()["role"] == "assistant").then_some(())
+    })
+    .await;
+    let all = saved(&rig)["messages"].as_array().unwrap().clone();
+    let wake = all[before]["content"].as_str().unwrap();
+    assert!(wake.starts_with("[Agent watch toolu_kw]\nWait for CI: ended.") && wake.contains("CI passed"), "{wake}");
+    assert_eq!(std::fs::read_to_string(rig.workspace.join("started")).unwrap().lines().count(), 1, "run once");
+    let launches = std::fs::read_to_string(rig.data.join("claude-config/fake-launches.log")).unwrap();
+    assert!(launches.lines().last().unwrap().starts_with("resume"), "{launches}");
+}
+
+/// On a plan Nekko starts no turn by itself: the result waits in the chat with Continue.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn on_a_plan_a_kept_commands_result_waits_for_continue() {
+    let mut rig = rig("kept-plan", "guardrails", true);
+    waiting_through_a_restart(&mut rig, json!({})).await;
+    std::fs::write(rig.workspace.join("ci-done"), "").unwrap();
+    until("the result to reach the chat", Duration::from_secs(60), || async {
+        saved(&rig)["turnFailure"].is_object().then_some(())
+    })
+    .await;
+    let last = last_message(&rig);
+    assert_eq!((&last["role"], &saved(&rig)["turnFailure"]["afterMessageId"]), (&json!("user"), &last["id"]));
+    assert!(last["content"].as_str().unwrap().contains("CI passed"), "{last}");
+    assert_eq!(post(rig.d.port, "chat:running", json!([]), Some(TOKEN)).await.1, json!([]));
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kept_command_can_be_cancelled_after_the_restart() {
+    let mut rig = rig("kept-cancel", "guardrails", true);
+    let pid = waiting_through_a_restart(&mut rig, json!({})).await;
+    let (status, body) = post(rig.d.port, "session:cancelWatch", json!(["s_cc", "toolu_kw"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    until("the command to end", Duration::from_secs(5), || async {
+        // SAFETY: signal 0 only asks whether the process is there.
+        (unsafe { libc::kill(pid, 0) } != 0).then_some(())
+    })
+    .await;
+    assert!(last_message(&rig)["content"].as_str().unwrap().contains("waiting for CI"), "the chat is not woken");
 }

@@ -138,6 +138,9 @@ pub struct Harness {
     /// Which of those tasks are watchers, by chat id, for the chat summaries and
     /// `session:watches`; a chat with none is not listed.
     watchers: Mutex<HashMap<String, Vec<nekko_harness::Watcher>>>,
+    /// Each saved chat's child: its process and the background commands it runs,
+    /// for the daemon's stop, which cannot wait for a slot a turn holds.
+    children: Mutex<HashMap<String, (u32, nekko_harness::BackgroundCommands)>>,
     /// Sub-agents still running, by parent chat and delegating call. They
     /// outlive a turn when they run in the background (subagents.rs).
     subagents: Mutex<HashMap<String, HashMap<String, crate::subagents::Run>>>,
@@ -438,6 +441,27 @@ impl Harness {
         }
         put(&self.background, session_id, (n > 0).then_some(n));
         put(&self.watchers, session_id, (!watchers.is_empty()).then(|| watchers.to_vec()));
+    }
+
+    /// The chat's child as launched. A private chat's is not noted: nothing of it is kept.
+    pub fn note_child(&self, session_id: &str, child: &Session) {
+        let mut all = lock(&self.children);
+        match child.pid().filter(|_| !child.spec.private) {
+            Some(pid) => all.insert(session_id.to_string(), (pid, child.commands.clone())),
+            None => all.remove(session_id),
+        };
+    }
+
+    /// The chats whose Claude Code runs something in the background now.
+    pub fn running_background(&self) -> Vec<crate::kept_commands::Running> {
+        let (children, watchers) = (lock(&self.children), lock(&self.watchers));
+        let all = children.iter().map(|(id, (pid, commands))| crate::kept_commands::Running {
+            session_id: id.clone(),
+            pid: *pid,
+            commands: lock(commands).clone(),
+            monitors: watchers.get(id).cloned().unwrap_or_default(),
+        });
+        all.filter(|r| !r.commands.is_empty() || !r.monitors.is_empty()).collect()
     }
 
     pub fn add_subagent(&self, parent: &str, call_id: &str, run: crate::subagents::Run) {
