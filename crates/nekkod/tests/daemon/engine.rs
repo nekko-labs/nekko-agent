@@ -750,7 +750,14 @@ async fn probe_saves_verdict_queues_update_in_model_group_and_reprobe_clears_blo
 }
 
 /// Serves the pinned release and a list containing a newer stable build.
-async fn fake_github_with_latest(pin: &str, pin_name: &str, pin_bytes: Vec<u8>, latest: &str, prerelease: &str) -> u16 {
+async fn fake_github_with_latest(
+    pin: &str,
+    pin_name: &str,
+    pin_bytes: Vec<u8>,
+    latest: &str,
+    latest_bytes: Vec<u8>,
+    prerelease: &str,
+) -> u16 {
     use axum::routing::get;
     use sha2::Digest;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -758,7 +765,7 @@ async fn fake_github_with_latest(pin: &str, pin_name: &str, pin_bytes: Vec<u8>, 
 
     let pin_digest: String = sha2::Sha256::digest(&pin_bytes).iter().map(|b| format!("{b:02x}")).collect();
     let latest_name = pin_name.replacen(pin, latest, 1);
-    let latest_bytes = pin_bytes.clone();
+    let latest_digest: String = sha2::Sha256::digest(&latest_bytes).iter().map(|b| format!("{b:02x}")).collect();
 
     let pin_release = json!({
         "tag_name": pin,
@@ -775,7 +782,7 @@ async fn fake_github_with_latest(pin: &str, pin_name: &str, pin_bytes: Vec<u8>, 
             "name": latest_name,
             "browser_download_url": format!("http://127.0.0.1:{port}/dl/{latest_name}"),
             "size": latest_bytes.len(),
-            "digest": format!("sha256:{pin_digest}"),
+            "digest": format!("sha256:{latest_digest}"),
         }],
     });
     // The list as GitHub orders it, newest first, with what must be passed over:
@@ -819,8 +826,14 @@ async fn install_tag_latest_clears_at_pin_block() {
     let build_number = pin.strip_prefix('b').unwrap().parse::<u64>().unwrap();
     let latest = format!("b{}", build_number + 1);
     let prerelease = format!("b{}", build_number + 2);
+
+    // Only the newer tokenizer reads the model. Keep the failure marker for the
+    // whole test so a late second probe with the pinned engine still fails.
     let (build_id, pin_archive_name, pin_archive_bytes) = engine_archive_with_tokenize(&root, pin, &tokenize_bin);
-    let gh = fake_github_with_latest(pin, &pin_archive_name, pin_archive_bytes, &latest, &prerelease).await;
+    std::fs::write(root.join("tok-archive-src/build/bin/reads-every-tokenizer"), "").unwrap();
+    let (_, _, latest_bytes) = engine_archive_with_tokenize(&root, &latest, &tokenize_bin);
+    let gh =
+        fake_github_with_latest(pin, &pin_archive_name, pin_archive_bytes, &latest, latest_bytes, &prerelease).await;
 
     // Pre-seed the managed engine at the pin.
     let fake_server = root.join(format!("fake-server{}", std::env::consts::EXE_SUFFIX));
@@ -884,9 +897,6 @@ async fn install_tag_latest_clears_at_pin_block() {
         !jobs.as_array().is_some_and(|a| a.iter().any(|j| j["id"] == engine_job_id)),
         "at-pin: engine update must NOT be auto-queued: {jobs}"
     );
-
-    // Remove the marker so the reprobe after engine:installLatest succeeds.
-    let _ = std::fs::remove_file(&marker_path);
 
     // The manual install skips both decoys and picks the newer stable build.
     let (status, res) = post(d.port, "engine:installLatest", json!(["llama"]), Some(TOKEN)).await;

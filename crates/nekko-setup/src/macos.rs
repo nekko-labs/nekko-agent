@@ -134,8 +134,7 @@ impl Installer for Mac {
     }
 
     fn open(&self) -> anyhow::Result<()> {
-        Command::new("/usr/bin/open").arg(self.target()).status().context("opening Nekko Agent")?;
-        Ok(())
+        crate::install::run_open_command(Command::new("/usr/bin/open").arg(self.target()))
     }
 
     fn cleanup(&self) {

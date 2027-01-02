@@ -4,6 +4,8 @@
 //! - `<model_path>.probe_fail` → exits non-zero and prints a failure line
 //!   (e.g. `unknown pre-tokenizer type: 'qwen4'`)
 //! - absent → exits 0 (success)
+//! - a `reads-every-tokenizer` file beside this program → exits 0 whatever the
+//!   marker says, like a newer llama.cpp that learned the model's tokenizer
 //!
 //! Accepts `-m <model>`, `-p <text>`, `--ids`, `--verbose` (and ignores the
 //! rest), which matches what the probe issues.
@@ -18,7 +20,8 @@ fn main() {
     }
 
     let fail_marker = format!("{}.probe_fail", model);
-    if std::path::Path::new(&fail_marker).is_file() {
+    let newer = std::env::current_exe().is_ok_and(|exe| exe.with_file_name("reads-every-tokenizer").is_file());
+    if !newer && std::path::Path::new(&fail_marker).is_file() {
         // Read optional custom message from the marker, else use a default.
         let msg = std::fs::read_to_string(&fail_marker)
             .ok()
