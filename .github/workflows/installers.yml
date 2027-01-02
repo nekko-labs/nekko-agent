@@ -21,6 +21,8 @@ on:
       - scripts/check-mac-entitlements.sh
       - crates/nekkod/vm/**
       - apps/desktop/scripts/gen-dmg-art.mjs
+      - scripts/check-windows-setup.ps1
+      - crates/nekko-setup/**
       - .github/workflows/installers.yml
       - .github/workflows/release.yml
   schedule:
@@ -154,6 +156,12 @@ jobs:
           Start-Sleep -Seconds 5
           if (Test-Path (Join-Path $dir 'NekkoAgent.exe')) { throw 'Uninstall left NekkoAgent.exe behind.' }
           'Install and uninstall OK.'
+
+      # The file people download: the card, and its Open button.
+      - name: Install through the card and press Open
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/check-windows-setup.ps1
 
       # The installer card window (decision 0135): the background, the Finder
       # layout, "Install Nekko Agent.app" and the app in the install folder all

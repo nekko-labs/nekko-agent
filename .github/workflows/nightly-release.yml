@@ -14,6 +14,9 @@ name: Nightly release
 #
 # Why this tags *and* dispatches: a tag pushed with GITHUB_TOKEN starts no
 # workflow (as in version-release.yml), so release.yml is dispatched at it.
+#
+# Only a commit that passed the full nightly CI run is released: the newest one
+# on main (scripts/release-tested.mjs). A red night ships nothing new.
 # No npm packages and no Docker image for a nightly: those follow Stable on Mondays.
 
 on:
@@ -34,21 +37,31 @@ jobs:
   tag-and-release:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      - name: Take the newest commit that passed every test
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sha=$(node scripts/release-tested.mjs newest --wait 200)
+          git checkout --detach "$sha"
 
       - name: Skip a night with nothing new
         id: check
         shell: bash
         run: |
           set -euo pipefail
-          # A commit that already carries a release tag (last night's nightly,
-          # or a hand-made release) has nothing new to ship.
-          existing=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          # A commit already in a release (last night's nightly, or a hand-made
+          # one that is newer) has nothing new to ship.
+          existing=$(git tag --contains HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
           if [ -n "$existing" ]; then
-            echo "main ($(git rev-parse --short HEAD)) is already released as $existing; nothing to do."
+            echo "$(git rev-parse --short HEAD) is already released in $existing; nothing to do."
             echo "fresh=false" >> "$GITHUB_OUTPUT"
           else
             echo "fresh=true" >> "$GITHUB_OUTPUT"

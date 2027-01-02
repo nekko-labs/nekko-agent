@@ -14,7 +14,24 @@ permissions:
   packages: write
 
 jobs:
+  # As in release.yml, which starts the full run for a tag pushed by hand.
+  tested:
+    name: Every test passed on this commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/release-tested.mjs check --tag "$GITHUB_REF_NAME" --wait 220
+
   image:
+    needs: tested
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -44,6 +61,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=agent-image
 
   relay-image:
+    needs: tested
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
