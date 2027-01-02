@@ -1,5 +1,10 @@
 name: Docker
 
+# Each image is built on a machine of its own kind (Intel/AMD and Arm), then the
+# two are joined under one tag, so Apple silicon and Arm servers can pull it too.
+# Only a run at a release tag publishes. A run on a branch builds both and
+# publishes nothing, which is how to test a Dockerfile change.
+
 on:
   push:
     tags:
@@ -14,61 +19,90 @@ permissions:
   packages: write
 
 jobs:
-  image:
-    runs-on: ubuntu-latest
+  build:
+    name: ${{ matrix.image.key }} ${{ matrix.platform.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - { key: agent, name: nekko-agent, file: Dockerfile }
+          - { key: relay, name: nekko-agent-relay, file: apps/relay-server/Dockerfile }
+        platform:
+          - { arch: amd64, os: ubuntu-latest }
+          - { arch: arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.platform.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        if: github.ref_type == 'tag'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
-        id: meta
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        id: build
         with:
-          images: ghcr.io/nekko-labs/nekko-agent
-          tags: |
-            type=ref,event=tag
-            type=raw,value=latest
+          context: .
+          file: ${{ matrix.image.file }}
+          platforms: linux/${{ matrix.platform.arch }}
           labels: |
             org.opencontainers.image.url=https://nekkoagent.com/
             org.opencontainers.image.vendor=Nekko Labs
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+          # By digest, with no tag: the publish job tags both kinds at once.
+          outputs: ${{ github.ref_type == 'tag' && format('type=image,name=ghcr.io/nekko-labs/{0},push-by-digest=true,name-canonical=true,push=true', matrix.image.name) || 'type=cacheonly' }}
+          cache-from: type=gha,scope=${{ matrix.image.key }}-image-${{ matrix.platform.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image.key }}-image-${{ matrix.platform.arch }}
+      - name: Keep the digest
+        if: github.ref_type == 'tag'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+      - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag'
         with:
-          context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=agent-image
-          cache-to: type=gha,mode=max,scope=agent-image
+          name: digest-${{ matrix.image.key }}-${{ matrix.platform.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
 
-  relay-image:
+  publish:
+    name: publish ${{ matrix.image.key }}
+    if: github.ref_type == 'tag'
+    needs: build
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - { key: agent, name: nekko-agent }
+          - { key: relay, name: nekko-agent-relay }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: digest-${{ matrix.image.key }}-*
+          path: digests
+          merge-multiple: true
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
-        id: meta
-        with:
-          images: ghcr.io/nekko-labs/nekko-agent-relay
-          tags: |
-            type=ref,event=tag
-            type=raw,value=latest
-          labels: |
-            org.opencontainers.image.url=https://nekkoagent.com/
-            org.opencontainers.image.vendor=Nekko Labs
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          context: .
-          file: apps/relay-server/Dockerfile
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=relay-image
-          cache-to: type=gha,mode=max,scope=relay-image
+      - name: Tag both kinds as one image
+        working-directory: digests
+        env:
+          IMAGE: ghcr.io/nekko-labs/${{ matrix.image.name }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          refs=()
+          for digest in *; do refs+=("$IMAGE@sha256:$digest"); done
+          [ "${#refs[@]}" = 2 ] || { echo "Expected 2 builds, found ${#refs[@]}." >&2; exit 1; }
+          docker buildx imagetools create -t "$IMAGE:$TAG" -t "$IMAGE:latest" "${refs[@]}"
+          docker buildx imagetools inspect "$IMAGE:$TAG"
