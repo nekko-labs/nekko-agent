@@ -6,6 +6,8 @@ split-from: SPEC.md (2026-10-22)
 
 # Your agent in your pocket (the iOS and Android app)
 
+**Copy chat ID** (implemented, device verification pending): More in an open chat copies the current session ID as plain text on iOS and Android. No computer connection is required.
+
 **Availability** `[limited beta, 2026-10-24]`: the native iOS app ([spec](native-ios-app.md)) and the native Android app ([spec](native-android-app.md)) are both available in a **limited beta**. Neither is on public sale: the App Store and Google Play releases are still to come (#615), and so is a public beta. The iOS beta goes out through TestFlight (`.github/workflows/ios-testflight.yml` uploads from `main`).
 
 `[in build 2026-10-03]` A native app for iPhone and Android with three tabs: **Chats**, **On this phone**, and **Computers**. It is built for one-handed check-ins rather than as a copy of the desktop.

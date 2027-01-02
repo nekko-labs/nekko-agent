@@ -4,6 +4,8 @@ Drive the Nekko Agent running on your computer from your phone: start and manage
 training runs and goals, approve risky commands, and get a push when a long run finishes. Inference
 and tools always execute on **your** machine, under its guardrails; the phone is a thin client.
 
+To share a chat ID on iPhone or Android, open the chat and tap **More → Copy chat ID**. This copies just the ID, not the title or messages.
+
 ## Choose how your iPhone connects
 
 - **Nekko Cloud** is the recommended option for secure access from anywhere. Sign in with the same account you use on the computer. Eligible computers with Remote access and account devices enabled appear without a pairing code.
