@@ -9,6 +9,8 @@ For supported models, the model's page shows **Ways to run**: a list of tested c
 
 An opened model starts with its **setup**: the variant, the **Engine** it loads on and its **Draft model**, side by side. Each pick is saved for that file and used by every load, so different models can run on different engines (llama.cpp for one, flyx for another). The Engines block still sets the default a model uses until you pick. Search covers every file type by default (**All formats**), and **Drafts** lists draft models. A drafter downloads on its own even before its base model is here; opened, it links to the base models in the list it is made for, and once both are on disk you pick it as the base's **Draft model**.
 
+In a chat, the model menu lists this computer's models first, loaded ones at the top, with **Load** and **Unload** on each row and the memory in use under the computer's name. The sliders button on a row opens its details beside the list: memory with the model loaded, context, where the file is, and its engine, draft model and other settings. Models on your other connected computers are listed under each computer's name. Press **Local** or **Cloud** to fold that part of the list. Drag a name to change the order.
+
 In the desktop chat picker, if a load setting fails to save, use **Retry save** or change another load setting to retry it. A newer choice saved in the model’s setup takes precedence for that setting.
 
 ## Create and edit photos

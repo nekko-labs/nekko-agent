@@ -1,6 +1,7 @@
 import type { DownloadJob } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { CheckIcon } from '../../icons.js';
+import { progressLine } from './DownloadsPanel.js';
 import { DownloadProgress } from './DownloadProgress.js';
 import { isActive, type DownloadGroup } from './downloadGroups.js';
 import { tx, useTexts } from '../../texts.js';
@@ -34,6 +35,7 @@ export function EngineUpdateStatus({ download, onChanged }: { download: RuntimeT
         </button>
       </div>
       {isActive(job.state) && <DownloadProgress group={{ jobs: [job], receivedBytes: job.receivedBytes, totalBytes: job.totalBytes }} />}
+      {job.state === 'downloading' && <p className="mt-1 text-2xs tabular-nums text-ink-faint" data-engine-transfer>{progressLine(job)}</p>}
       {job.state === 'failed' && job.message && <p className="text-danger-text">{job.message}</p>}
     </div>)}
   </div>;

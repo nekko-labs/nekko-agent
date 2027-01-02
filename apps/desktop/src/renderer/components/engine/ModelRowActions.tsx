@@ -91,10 +91,11 @@ export function useModelRowActions(providerId: string, onChanged: () => void | P
     isDefault: (m: LocalModel) => settings?.defaultProviderId === providerId && settings.defaultModelId === m.id,
     favorite: (m: LocalModel) => run(() => save({ favoriteModels: nextFavoriteModels(choices()?.favoriteModels, key(m)) })),
     setDefault: (m: LocalModel) => run(() => save({ defaultProviderId: providerId, defaultModelId: m.id })),
-    remove: async (m: LocalModel) => {
+    /** `ask`: confirm first even where Undo would do (the model picker's Delete). */
+    remove: async (m: LocalModel, { ask = false }: { ask?: boolean } = {}) => {
       // Folders and files another app or the user owns still ask first, naming the path.
       // On another computer it always asks, naming the computer: nobody is there to notice.
-      if (computer || needsConfirmedPath(m)) {
+      if (ask || computer || needsConfirmedPath(m)) {
         return run(async () => {
           if (!await confirmDeletion(deletionPrompt(m, computer?.name), { required: true })) return;
           const result = await deleteModel(m, m.path);

@@ -1,5 +1,5 @@
 /** Viewport coordinates for the portalled composer model picker. */
-export function pickerPlacement(anchor: { left: number; top: number; bottom: number }, width: number, height: number, preferredWidth = 416, minAnchoredHeight = 0) {
+export function pickerPlacement(anchor: { left: number; top: number; bottom: number }, width: number, height: number, preferredWidth = 416, minAnchoredHeight = 0, tallest = 500) {
   const margin = 16;
   const gap = 8;
   const menuWidth = Math.min(preferredWidth, Math.max(0, width - margin * 2));
@@ -16,11 +16,11 @@ export function pickerPlacement(anchor: { left: number; top: number; bottom: num
   // On a short pane, don't sacrifice the model rows to keep the trigger exposed.
   const room = opensAbove ? above : below;
   if (room < minAnchoredHeight) {
-    return { ...horizontal, top: margin, maxHeight: Math.min(500, availableHeight) };
+    return { ...horizontal, top: margin, maxHeight: Math.min(tallest, availableHeight) };
   }
   return {
     ...horizontal,
-    maxHeight: Math.min(500, room),
+    maxHeight: Math.min(tallest, room),
     ...(opensAbove ? { bottom: Math.max(margin, height - anchorTop + gap) } : { top: Math.max(margin, anchorBottom + gap) }),
   };
 }

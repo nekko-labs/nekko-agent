@@ -108,7 +108,7 @@ function RowShell({ row, children, trailing, onSelect, selectLabel }: { row: Eng
  * progress during, Use or Uninstall after. Installing always asks first, with
  * the disk space and the parts it brings, read from the install preview.
  */
-export function ManagedRow({ row, runtime, builds, open, onChanged }: { row: EngineRow; runtime: EngineRuntime; builds: EngineBuild[]; open: boolean; onChanged: () => void }) {
+export function ManagedRow({ row, runtime, builds, open, onChanged, showTransfer = runtime !== 'llama' }: { row: EngineRow; runtime: EngineRuntime; builds: EngineBuild[]; open: boolean; onChanged: () => void; showTransfer?: boolean }) {
   useTexts();
   const pushToast = useStore((s) => s.pushToast);
   const download = useDownloadAction({ runtime });
@@ -180,8 +180,8 @@ export function ManagedRow({ row, runtime, builds, open, onChanged }: { row: Eng
       </button>)}
     {row.removable && <button type="button" className="btn btn-ghost quiet-row-action py-1 text-xs text-danger-text" disabled={waiting} onClick={uninstall}>{tx('Uninstall')}</button>}
   </>}>
-    {/* llama.cpp's transfer already shows under Model server, below. */}
-    {runtime !== 'llama' && <EngineUpdateStatus download={download} onChanged={onChanged} />}
+    {/* On the Models page llama.cpp's transfer already shows under Model server, below. */}
+    {showTransfer && <EngineUpdateStatus download={download} onChanged={onChanged} />}
     {asking && <EngineInstallDialog name={row.name} preview={preview} loading={!checked} onInstall={install} onClose={() => setAsking(false)} />}
   </RowShell>;
 }

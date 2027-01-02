@@ -55,41 +55,23 @@ describe('default model in the picker', () => {
   });
 });
 
-describe('cloud and local columns', () => {
+describe('one list, local first', () => {
   const providers = [
-    { id: 'local', kind: 'llamacpp' as const, label: 'Local engine', enabled: true, baseUrl: '' },
     { id: 'cloud', kind: 'openai' as const, label: 'Cloud API', enabled: true, baseUrl: '' },
+    { id: 'local', kind: 'llamacpp' as const, label: 'Local engine', enabled: true, baseUrl: '' },
   ];
   const props = { expanded: true, open: true, providers, providerId: 'local', modelId: 'm', models: [{ id: 'm', providerId: 'local', name: 'Local model' }], onOpenChange: () => {}, onProvider: () => {}, onModel: () => {} };
-  it('puts cloud first regardless of provider order, with separate scroll containers', () => {
+  it('puts local groups above cloud regardless of provider order, in one list', () => {
     const out = renderToStaticMarkup(<ModelPicker {...props} />);
-    expect(out).toContain('data-model-columns="2"');
-    expect(out.indexOf('data-model-column="cloud"')).toBeLessThan(out.indexOf('data-model-column="local"'));
-    expect(out).toMatch(/overflow-y-auto overscroll-contain px-1" data-model-scroll="cloud"/);
-    expect(out).toMatch(/overflow-y-auto overscroll-contain px-1" data-model-scroll="local"/);
-    expect(out).toContain('</svg>Cloud</h3>');
-    expect(out).toContain('</svg>Local</h3>');
+    expect(out.match(/data-provider-group=/g)).toHaveLength(2);
+    expect(out.indexOf('Local model')).toBeGreaterThan(0);
+    expect(out.indexOf('Local model')).toBeLessThan(out.indexOf('data-provider-heading="true">OpenAI'));
+    expect(out.match(/role="listbox"/g)).toHaveLength(1);
   });
-  it('puts a decorative cloud or laptop glyph before each column header (#2482)', () => {
-    const out = renderToStaticMarkup(<ModelPicker {...props} />);
-    const headers = [...out.matchAll(/<h3[^>]*>(.*?)<\/h3>/g)].map((m) => m[1]).filter((h) => /(Cloud|Local)$/.test(h));
-    expect(headers).toHaveLength(2);
-    for (const h of headers) {
-      expect(h).toMatch(/^<svg[^>]*aria-hidden="true"/);
-      // The header's text stays just its label, so screen readers hear "Cloud" and "Local".
-      expect(h.replace(/<svg[\s\S]*?<\/svg>/, '')).toMatch(/^(Cloud|Local)$/);
-    }
-    // The two headers carry different glyphs (the source filter, shown while searching, uses the same ones).
-    const glyph = (label: string) => {
-      const end = out.indexOf(`</svg>${label}</h3>`);
-      return out.slice(out.lastIndexOf('<svg', end), end);
-    };
-    expect(glyph('Cloud')).not.toBe(glyph('Local'));
-  });
-  it('uses one column after provider filtering', () => {
+  it('lists only what the filter keeps', () => {
     const out = renderToStaticMarkup(<ModelPicker {...props} filterProviders={(p) => p.id === 'local'} />);
-    expect(out).toContain('data-model-columns="1"');
-    expect(out).not.toContain('data-model-column="cloud"');
+    expect(out).toContain('Local model');
+    expect(out.match(/data-provider-group=/g)).toHaveLength(1);
   });
 });
 
@@ -108,7 +90,7 @@ describe('local models and provider headings', () => {
     expect(out).not.toContain('>lmstudio/lmstudio-community</span>');
     expect(out).toContain('aria-label="Model details: Qwen3 8B"');
     expect(out).not.toContain('data-model-name="true">lmstudio/');
-    expect(out).toMatch(/text-sm font-semibold text-ink"><span data-provider-heading="true">Nekko Agent engine/);
+    expect(out).toMatch(/text-xs font-semibold text-ink"><span data-provider-heading="true">Nekko Agent engine/);
   });
   it('offers configuration only for the writable Model Server on this computer', () => {
     const picker = (id: string, readOnly = false) => renderToStaticMarkup(<ModelPicker expanded open readOnly={readOnly}
@@ -123,31 +105,23 @@ describe('local models and provider headings', () => {
     expect(picker('@away:nekko-engine')).not.toContain('data-configure-model');
     expect(picker('other')).not.toContain('data-configure-model');
   });
-  it('lists a connected computer’s Model Server under Local, name first', () => {
+  it('lists every computer under its own name, this one first, without file paths', () => {
     // An openai-compat provider on loopback: only computerId says it is someone's machine, not a cloud.
     const providers = [
       { id: 'cc', kind: 'claude-code' as const, label: 'Claude subscription', enabled: true, baseUrl: '' },
       { id: 'computer:win', kind: 'openai-compat' as const, label: 'studio-pc Model Server', enabled: true, baseUrl: 'http://127.0.0.1:5000/win/v1', computerId: 'win' },
+      { id: 'nekko-engine', kind: 'llamacpp' as const, label: 'Nekko Agent engine', enabled: true, baseUrl: 'http://127.0.0.1:11500/v1' },
     ];
     const path = 'C:\\Users\\alex\\.nekko\\nekko-agent\\models\\Qwen3-8B-Q4_K_M.gguf';
     const models = [{ id: path, providerId: 'computer:win', name: 'Qwen3-8B-Q4_K_M', details: { path } }];
-    // No local provider here, so the connected computer's models still list.
     const out = renderToStaticMarkup(<ModelPicker expanded open providers={providers} providerId="computer:win" modelId={null} models={models} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
-    const local = out.slice(out.indexOf('data-model-column="local"'));
-    expect(out).toContain('data-model-column="local"');
-    expect(local).toContain('studio-pc Model Server');
-    expect(out.slice(0, out.indexOf('data-model-column="local"'))).not.toContain('studio-pc Model Server');
-    expect(local).toContain('data-model-name="true">Qwen3-8B-Q4_K_M<');
-    expect(local).not.toContain(path);
-  });
-  it('hides another computer\u2019s Model Server models when this machine runs its own Model Server', () => {
-    const providers = [
-      { id: 'local', kind: 'llamacpp' as const, label: 'Nekko Agent engine', enabled: true, baseUrl: 'http://127.0.0.1:11500/v1' },
-      { id: 'computer:win', kind: 'openai-compat' as const, label: 'studio-pc Model Server', enabled: true, baseUrl: 'http://127.0.0.1:5000/win/v1', computerId: 'win' },
-    ];
-    const out = renderToStaticMarkup(<ModelPicker expanded open providers={providers} providerId="local" modelId={null} models={[{ id: 'local-model', providerId: 'local', name: 'Local model' }]} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
-    expect(out).toContain('Local model');
-    expect(out).not.toContain('studio-pc Model Server');
+    const headings = [...out.matchAll(/data-provider-heading="true">([^<]*)</g)].map((m) => m[1]);
+    expect(headings).toHaveLength(3);
+    expect(headings[1]).toMatch(/^studio-pc/);
+    expect(headings[2]).toBe('Claude');
+    expect(out).toContain('data-model-name="true">Qwen3-8B-Q4_K_M<');
+    // The path is the row's key, not something it says.
+    expect([...out.matchAll(/>([^<]+)</g)].map((m) => m[1]).join(' ')).not.toContain(path);
   });
   it('lists a connected computer\u2019s Model Server when this machine has none of its own', () => {
     const providers = [
@@ -233,7 +207,7 @@ it('keeps the source filter out of sight until there is a search term (#4527)', 
   expect(html).not.toContain('</svg>Fusion</button>');
 });
 
-describe('Fusion as the third column (#4527)', () => {
+describe('Automatic in the list (#4527)', () => {
   const two = [
     { id: 'cloud', kind: 'openai' as const, label: 'Cloud', enabled: true, baseUrl: 'https://api.example' },
     { id: 'local', kind: 'ollama' as const, label: 'Ollama', enabled: true, baseUrl: 'http://127.0.0.1:11434' },
@@ -243,14 +217,6 @@ describe('Fusion as the third column (#4527)', () => {
     const out = renderToStaticMarkup(<ModelPicker {...props} fusion={() => <div>Fusion column</div>} />);
     expect(out).not.toContain('Auto · this provider');
     expect(out).not.toContain('Picks models without changing provider');
-  });
-  it('draws Fusion as a third column beside Cloud and Local, given what the picker listed', () => {
-    let seen: string[] = [];
-    const out = renderToStaticMarkup(<ModelPicker {...props} fusion={(catalog) => { seen = catalog.map((c) => `${c.provider.id}:${c.models.length}`); return <div data-test-fusion>Fusion column</div>; }} />);
-    expect(out).toContain('data-model-layout="three"');
-    expect(out).toContain('data-model-columns="3"');
-    expect(out.indexOf('data-test-fusion')).toBeGreaterThan(out.indexOf('data-model-column="local"'));
-    expect(seen).toEqual(['cloud:2', 'local:0']);
   });
   it('leaves the Fusion column out where routing is not offered', () => {
     expect(renderToStaticMarkup(<ModelPicker {...props} allowAuto={false} fusion={() => <div data-test-fusion />} />)).not.toContain('data-test-fusion');
@@ -383,7 +349,7 @@ describe('agent apps', () => {
     expect(out).not.toContain('data-provider-heading="true">Agent apps<');
     expect(out).not.toContain('data-model-name="true">OpenCode<');
     expect(out).not.toContain('data-model-name="true">Hermes Agent<');
-    expect(out).toContain('data-model-columns="1"');
+    expect(out.match(/data-provider-group=/g)).toHaveLength(1);
   });
   it('lists a subscription app (Antigravity CLI) under its plan, and still hides the others', () => {
     const agy: ProviderConfig = { id: 'acp-antigravity', kind: 'acp-agent', label: 'Antigravity CLI', baseUrl: '', enabled: true, acpAgent: { appId: 'antigravity' } };
@@ -399,7 +365,7 @@ describe('agent apps', () => {
 });
 
 describe('provider curation', () => {
-  it('collapses older releases, keeps pinned rows, and gives Fusion the original catalog', () => {
+  it('collapses older releases, and keeps pinned rows', () => {
     const prev = useStore.getState().settings;
     useStore.setState({ settings: { ...prev, favoriteModels: ['p::claude-sonnet-4-5'], defaultProviderId: 'p', defaultModelId: 'claude-haiku-4-5' } as NonNullable<typeof prev> });
     const provider: ProviderConfig = { id: 'p', kind: 'anthropic', label: 'Claude API', baseUrl: '', enabled: true };
@@ -408,14 +374,12 @@ describe('provider curation', () => {
       ['claude-haiku-4-5', 'Default Haiku'], ['claude-haiku-5-5', 'Current Haiku'],
       ['claude-sonnet-4-5', 'Starred Sonnet'], ['claude-sonnet-4-6', 'Recent Sonnet'], ['claude-sonnet-5-5', 'Current Sonnet'],
     ].map(([id, name]) => ({ providerId: 'p', id, name }));
-    const fusion = vi.fn(() => null);
     try {
-      const out = renderToStaticMarkup(<ModelPicker expanded open providers={[provider]} providerId="p" modelId="claude-opus-4-5" models={models} recent={['p::claude-sonnet-4-6']} fusion={fusion} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
+      const out = renderToStaticMarkup(<ModelPicker expanded open providers={[provider]} providerId="p" modelId="claude-opus-4-5" models={models} recent={['p::claude-sonnet-4-6']} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
       expect(out).toContain('aria-expanded="false" data-model-show-more="true"');
       expect(out).toContain('Show more (1)');
       expect(out).not.toContain('Hidden Opus');
       for (const { name } of models.filter((m) => m.name !== 'Hidden Opus')) expect(out).toContain(`>${name}<`);
-      expect(fusion).toHaveBeenCalledWith([{ provider, models }], false);
     } finally { useStore.setState({ settings: prev }); }
   });
 });

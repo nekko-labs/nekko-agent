@@ -1,30 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelInfo, ProviderConfig } from '@nekko-agent/shared';
-import { pickerListsProvider, pickerModels } from './modelPickerInteractions.js';
+import { loadedFirst, orderPickerGroups, pickerModels } from './modelPickerInteractions.js';
 
 const provider = (over: Partial<ProviderConfig>): ProviderConfig => ({
   id: 'p', kind: 'openai-compat', label: 'p', baseUrl: '', enabled: true, ...over,
 });
 
-describe('pickerListsProvider', () => {
-  it('always lists a provider that is not another computer\u2019s Model Server', () => {
-    expect(pickerListsProvider(provider({}), true)).toBe(true);
-    expect(pickerListsProvider(provider({ kind: 'llamacpp' }), true)).toBe(true);
-  });
+describe('orderPickerGroups', () => {
+  const group = (id: string, over: Partial<ProviderConfig>) => ({ id, providers: [provider({ id, ...over })] });
+  const cloud = group('claude', { kind: 'claude-code' });
+  const here = group('nekko-engine', { kind: 'llamacpp' });
+  const studio = group('computer:win', { computerId: 'win' });
 
-  it('lists a connected computer\u2019s Model Server only when this machine has none of its own', () => {
-    const other = provider({ id: 'computer:win', computerId: 'win' });
-    expect(pickerListsProvider(other, false)).toBe(true);
-    expect(pickerListsProvider(other, true)).toBe(false);
+  it('lists this computer, then connected computers, then the cloud', () => {
+    expect(orderPickerGroups([cloud, studio, here], []).map((g) => g.id)).toEqual(['nekko-engine', 'computer:win', 'claude']);
   });
+  it('keeps the order someone gave it inside Local and Cloud, and drops ids that are gone', () => {
+    expect(orderPickerGroups([cloud, studio, here], ['claude', 'gone', 'computer:win', 'nekko-engine']).map((g) => g.id)).toEqual(['computer:win', 'nekko-engine', 'claude']);
+  });
+  it('puts a group it has no place for after its own kind, before the cloud', () => {
+    expect(orderPickerGroups([cloud, here, studio], ['nekko-engine', 'claude']).map((g) => g.id)).toEqual(['nekko-engine', 'computer:win', 'claude']);
+  });
+});
 
-  it('lists the connected computer whose id is this machine\u2019s own', () => {
-    // A pair of machines can name each other: this machine's own Model Server,
-    // recorded with the pairing, still lists when the machine runs its server.
-    const own = provider({ id: 'computer:win', computerId: 'win', ownComputerId: 'win' });
-    expect(pickerListsProvider(own, true)).toBe(true);
-    // An older daemon records no own id: it lists as before.
-    expect(pickerListsProvider(provider({ id: 'computer:win', computerId: 'win' }), false)).toBe(true);
+describe('loadedFirst', () => {
+  it('moves what is loaded up and keeps every other order', () => {
+    expect(loadedFirst(['a', 'b', 'c', 'd'], (m) => m === 'c' || m === 'd')).toEqual(['c', 'd', 'a', 'b']);
   });
 });
 
