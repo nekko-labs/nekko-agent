@@ -121,7 +121,7 @@ describe('local models and provider headings', () => {
     expect(headings[2]).toBe('Claude');
     expect(out).toContain('data-model-name="true">Qwen3-8B-Q4_K_M<');
     // The path is the row's key, not something it says.
-    expect(out.replace(/<[^>]*>/g, '')).not.toContain(path);
+    expect([...out.matchAll(/>([^<]+)</g)].map((m) => m[1]).join(' ')).not.toContain(path);
   });
   it('lists a connected computer\u2019s Model Server when this machine has none of its own', () => {
     const providers = [
