@@ -29,7 +29,7 @@ test('every workflow that publishes a tag waits for the tests', () => {
   assert.match(release, /\n  release:\n    needs: tested\n/);
   assert.match(release, /release-tested\.mjs check --tag "\$RELEASE_TAG" --start/);
   assert.ok(release.indexOf('check-windows-setup.ps1') < release.indexOf('\n  publish-release:'), 'Open is pressed before the draft is published');
-  assert.equal(workflow('docker.yml').match(/\n    needs: tested\n/g)?.length, 2);
+  assert.match(workflow('docker.yml'), /\n  publish:\n(?: {4}.*\n)*? {4}needs: \[build, tested\]\n/);
   const nightly = workflow('nightly-release.yml');
   assert.ok(nightly.indexOf('release-tested.mjs newest') < nightly.indexOf('git tag -a'), 'the commit is chosen before it is tagged');
 });

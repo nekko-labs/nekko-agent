@@ -36,6 +36,7 @@ For a measured improvement, put the user-visible result in the PR title and a **
 
 - `nightly-release.yml` (04:47 JST) takes the newest commit on `main` that passed the full nightly CI run, tags it `v<version>` if it is not released yet, and dispatches `release.yml -f channel=nightly`, which publishes a signed **prerelease**. Installs on the Nightly channel update to it.
 - `promote-stable.yml` (daily 10:00 JST) makes the newest complete nightly at least 24 hours old the latest release, without rebuilding. Stable, the default, updates to it. Monday's run also dispatches the npm-only Release and Docker workflows at the current stable tag, even if nothing was promoted. Manual promotion is desktop only.
+- `docker.yml` builds both images for Intel/AMD and Arm and publishes only from a release tag, which also moves `latest`. Run it on a branch to test a Dockerfile change: it builds everything and publishes nothing.
 - Inspect https://nekkoagent.com/release.json after publication (five-minute CDN cache). Downloads use its stable version. [/whatsnew](https://nekkoagent.com/whatsnew) lists up to seven recent builds with notes and links from GitHub, separate from the hand-written line highlights.
 
 Promote a particular nightly now (a fix that should not wait a day):
@@ -48,7 +49,7 @@ Re-run a night by hand with `gh workflow run nightly-release.yml`. It does nothi
 
 ## Nothing ships untested
 
-- `release.yml` starts with **Every test passed on this commit**: the full CI run (every OS) must have passed on the tag's commit. A tag pushed by hand gets that run first, usually about 30 minutes, more when macOS runners queue. `docker.yml` waits for the same run.
+- `release.yml` starts with **Every test passed on this commit**: the full CI run (every OS) must have passed on the tag's commit. A tag pushed by hand gets that run first, usually about 30 minutes, more when macOS runners queue. `docker.yml` builds its images meanwhile, and publishes them only once the same run has passed.
 - On Windows it then installs through the setup card, presses Open, and checks that the app shows a window and its engine runs. Until that passes, the release stays a draft.
 - A red night ships nothing new. Fix `main`, run `gh workflow run ci.yml --ref main`, then `gh workflow run nightly-release.yml` once it is green. If a test failed by chance, re-running its failed jobs is enough.
 
