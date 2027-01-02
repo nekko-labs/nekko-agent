@@ -19,7 +19,7 @@ import { PROVIDER_KEEPS_NOTE } from '../incognito.js';
 import { BrainCircuitIcon, CHAT_MODE_ICON, FusionIcon, GfLockIcon } from '../gentleface-icons.js';
 import { pickInList, writeAfterPicks } from '../pickQueue.js';
 import { usePluginConnectors } from './pluginConnectors.js';
-import { toolOwnLabel } from './toolPresentation.js';
+import { mcpToolParts, toolOwnLabel } from './toolPresentation.js';
 import { useLiveRun } from '../liveRuns.js';
 import { msg, tx, useTexts } from '../texts.js';
 import { AppDetail, AppsPanel, appKey, appOn, chatApps, useAppStatus, type ChatApp } from './configPanel/AppsPanel.js';
@@ -347,7 +347,10 @@ export function ModePanel({
   const status = useAppStatus((appsOpen || version > 0) && !sandbox && !session.offline && !elsewhere, version);
   // Asking for the status connects the servers and drops removed ones, which is when their tools come and go:
   // ask after every change too, and read the tools again after it.
-  const tools = toolsFor(session, useChatTools(version, status));
+  const known = useChatTools(version, status);
+  // A chat blocked from the internet asks no server, so the engine still lists what was just removed.
+  const [gone, setGone] = useState<readonly string[]>([]);
+  const tools = toolsFor(session, known.filter((t) => !gone.includes(mcpToolParts(t.name)?.server ?? '')));
   const places = usePlaces(session, { prefs, setPrefs, onSandboxSetup, setExecution: actions.setExecution });
   const folders = useChatFolders(session, { onChange, onSaved });
 
@@ -396,7 +399,7 @@ export function ModePanel({
 
   const setTools = (names: string[], on: boolean) => void actions.setOptions(toolsPatch(session, names, on));
   const setApp = (app: ChatApp, on: boolean) => void (app.id.startsWith('mcp:') ? actions.setMcpServer(appKey(app.id), on) : actions.setConnector(appKey(app.id), on));
-  const removePlugin = async (id: string) => { if (await actions.removePlugin(id)) { setVersion((v) => v + 1); setSub((s) => (s?.startsWith('tool') ? 'tools' : 'apps')); } };
+  const removePlugin = async (id: string) => { if (await actions.removePlugin(id)) { setGone((g) => [...g, ...pluginConnectors.filter((c) => c.pluginId === id).map((c) => c.serverId)]); setVersion((v) => v + 1); setSub((s) => (s?.startsWith('tool') ? 'tools' : 'apps')); } };
   const removeApp = async (app: ChatApp) => {
     if (app.plugin) { await removePlugin(app.plugin.id); return; }
     if (await actions.removeApp(app.id)) { setVersion((v) => v + 1); setSub('apps'); }

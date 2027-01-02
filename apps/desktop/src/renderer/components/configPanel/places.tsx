@@ -49,7 +49,7 @@ export function usePlaces(session: Session, { prefs, setPrefs, onSandboxSetup, s
     { id: HERE, name: thisComputerName(), icon: hereIcon ? <ComputerGlyph icon={hereIcon} className="" /> : <LaptopIcon />, sub: tx('The computer you are on'), folders: away && movable ? myFolders : undefined },
     ...(movable ? computers : computers.filter((c) => c.id === away)).map((c): Place => {
       const block = computerBlock(c) ?? undefined;
-      return { id: c.id, name: c.name, icon: <ComputerGlyph icon={c.icon ?? 'desktop'} className="" />, block, sub: block, online: c.state === 'online', folders: movable ? catalogs[c.id]?.workspaces : undefined };
+      return { id: c.id, name: c.name, icon: <ComputerGlyph icon={c.icon ?? 'desktop'} className="" />, block, sub: block, online: c.state === 'online', folders: movable && c.id !== away ? catalogs[c.id]?.workspaces : undefined };
     }),
     ...(fleet ? [{ id: FLEET, name: tx('Fleet'), icon: <FleetColorIcon />, sub: fleetCount ? tx('Picks a free computer') : tx('No computer in it yet') }] : []),
     ...(away ? [] : [{ id: SANDBOX, name: tx('Sandbox'), icon: <CubeIcon />, sub: tx('A container on this computer') }]),
@@ -62,6 +62,7 @@ export function usePlaces(session: Session, { prefs, setPrefs, onSandboxSetup, s
     savePanelPrefs(p);
   };
 
+  /** `folderId`: a folder on another computer, where the chat starts again. On the same one Folders changes it in place. */
   const pick = async (id: string, folderId?: string) => {
     if (moving) return;
     if (id === FLEET) {
@@ -71,7 +72,7 @@ export function usePlaces(session: Session, { prefs, setPrefs, onSandboxSetup, s
     }
     if (chosen) useFleet.getState().choose(session.id, false);
     if (id === SANDBOX) { onSandboxSetup(); return; }
-    if (id === (away ?? HERE) && !folderId) { if (sandbox) await setExecution(session.gitIsolation === false ? 'unified' : 'worktree'); return; }
+    if (id === (away ?? HERE)) { if (sandbox) await setExecution(session.gitIsolation === false ? 'unified' : 'worktree'); return; }
     setMoving(id);
     try { await moveBlankChat(session.id, id === HERE ? null : id, folderId); } finally { setMoving(null); }
   };

@@ -26,8 +26,8 @@ let settings = {
 const builtIn: [string, string][] = [['read_file', 'Read a file'], ['write_file', 'Write a file'], ['edit_file', 'Edit a file'], ['glob', 'Find files'], ['grep', 'Search in files'], ['list_dir', 'List a folder'], ['bash', 'Run a command'], ['start_process', 'Start a process'], ['read_process', 'Read a process'], ['kill_process', 'Stop a process'], ['fetch_url', 'Read a page'], ['browser', 'Use the browser'], ['capture', 'Take a screenshot'], ['generate_image', 'Make an image'], ['spawn_agent', 'Start a subagent'], ['update_plan', 'Keep a plan'], ['remember', 'Save a note']];
 let plugins: InstalledPlugin[] = [{ id: 'com.example.charts', name: 'Chart maker', version: '1.2.0', level: 'mod', enabled: true, permissions: [], showsLevel: true, contentHash: '', fingerprint: '', verified: true, installedAt: now - 9 * 86400_000 } as unknown as InstalledPlugin];
 const contributions = (): PluginContribution[] => plugins.map((p) => ({ kind: 'connector', id: `${p.id}:charts`, part: 'charts', label: 'Charts', from: { plugin: p.id, name: p.name }, detail: { command: 'charts', args: ['serve'] } }) as unknown as PluginContribution);
-// As in the engine: the tools of a removed plugin stay listed until the servers are asked again.
-let connected = plugins;
+// As in the engine for a chat off the internet: the tools of a removed plugin stay listed.
+const connected = plugins;
 const chartTools = () => connected.flatMap((p) => ['draw_chart', 'export_svg', 'list_styles'].map((t) => ({ name: `mcp__${connectorServerId(`${p.id}:charts`)}__${t}`, description: t === 'draw_chart' ? 'Draws a line, bar or scatter chart from rows of data and returns a picture.' : `Chart maker: ${t.replace('_', ' ')}` })));
 // This server connects, and brings its tool, only once its status is asked for.
 let asked = false;
@@ -40,7 +40,7 @@ const api: Record<string, unknown> = {
   listPlugins: async () => plugins,
   pluginContributions: async () => ({ items: contributions() }),
   removePlugin: async (id: string) => { calls.push(['removePlugin', id]); plugins = plugins.filter((p) => p.id !== id); },
-  getMcpStatus: async () => { calls.push(['mcpStatus']); asked = true; connected = plugins; return [{ id: 'notes', connected: true, tools: 2 }, { id: 'status', connected: false, error: 'No answer from status.example.com' }, { id: connectorServerId('com.example.charts:charts'), connected: true }]; },
+  getMcpStatus: async () => { calls.push(['mcpStatus']); asked = true; return [{ id: 'notes', connected: true, tools: 2 }, { id: 'status', connected: false, error: 'No answer from status.example.com' }, { id: connectorServerId('com.example.charts:charts'), connected: true }]; },
   listSkills: async () => [{ name: 'review', description: 'Reviews a change before it goes out', source: 'user', enabled: true }, { name: 'release-notes', description: 'Writes the notes for a release', source: 'user', enabled: true }],
   setSessionOptions: async (_id: string, patch: object) => { calls.push(['options', patch]); await wait(60); if (failing) throw new Error('The engine did not answer.'); session = { ...session, ...patch }; return session; },
   setSessionWorkspace: async (_id: string, workspaceId: string | null) => { session = { ...session, workspaceId: workspaceId ?? undefined }; return session; },

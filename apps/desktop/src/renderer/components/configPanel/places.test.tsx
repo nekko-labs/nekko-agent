@@ -85,6 +85,12 @@ it('moves a blank chat into the folder chosen on the other computer', async () =
     await act(async () => container.querySelector<HTMLButtonElement>('[data-place-folders="desk"]')!.click());
     await act(async () => container.querySelector<HTMLButtonElement>('[data-place-folder="w1"]')!.click());
     expect(moveBlankChat).toHaveBeenCalledWith('blank', 'desk', 'w1');
+    // Once there, its folders are changed in Folders, which keeps the chat and its settings.
+    session.id = '@desk:blank';
+    await act(async () => root.render(<Panel key="there" />));
+    expect(container.querySelector('[data-place="desk"]')).not.toBeNull();
+    expect(container.querySelector('[data-place-folders="desk"]')).toBeNull();
+    expect(container.querySelector('[data-place-folders="here"]')).not.toBeNull();
   } finally {
     act(() => root.unmount());
     container.remove();
