@@ -36,6 +36,7 @@ pub const LOOK_EVERY_MS: u64 = 15_000;
 /// One chat's Claude Code and what it runs.
 pub struct Running {
     pub session_id: String,
+    #[cfg(unix)]
     pub pid: u32,
     pub commands: Vec<BackgroundCommand>,
     /// Its Monitors: id, name and when each started.
@@ -345,6 +346,7 @@ mod tests {
         let monitor = nekko_harness::Watcher { id: "m1".into(), name: "Errors".into(), started_at: 2_000 };
         let running = Running {
             session_id: "s".into(),
+            #[cfg(unix)]
             pid: 9,
             commands: vec![
                 command(file.to_str()),

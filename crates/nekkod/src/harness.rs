@@ -455,10 +455,11 @@ impl Harness {
     /// The chats whose Claude Code runs something in the background now.
     pub fn running_background(&self) -> Vec<crate::kept_commands::Running> {
         let (children, watchers) = (lock(&self.children), lock(&self.watchers));
-        let all = children.iter().map(|(id, (pid, commands))| crate::kept_commands::Running {
+        let all = children.iter().map(|(id, child)| crate::kept_commands::Running {
             session_id: id.clone(),
-            pid: *pid,
-            commands: lock(commands).clone(),
+            #[cfg(unix)]
+            pid: child.0,
+            commands: lock(&child.1).clone(),
             monitors: watchers.get(id).cloned().unwrap_or_default(),
         });
         all.filter(|r| !r.commands.is_empty() || !r.monitors.is_empty()).collect()
