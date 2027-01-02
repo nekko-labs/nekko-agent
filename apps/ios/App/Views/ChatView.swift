@@ -2365,7 +2365,7 @@ struct Composer: View {
         let chat = chat, store = store, app = app
         return VoiceRunner.Host(
             text: $text,
-            send: { canSend ? await send().value : false },
+            send: { await dictation.sendSpoken { canSend ? await send().value : false } },
             toast: { AccessibilityNotification.Announcement($0).post() },
             tap: { Haptics.tap() },
             chats: { store.summaries.filter(\.isVisible) },

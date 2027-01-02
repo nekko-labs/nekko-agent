@@ -102,6 +102,9 @@ class DictationController(
     @Volatile private var stopAsked = false
     /** Recordings that never became words: a waiting Send checks it. */
     private var lost = false
+    /** Send waits for the last words, and a "Nekko, send it" among them already sent. */
+    private var finishing = false
+    private var spokenSend = false
 
     /** Tap on the mic: start, or stop and transcribe what was said. */
     fun toggle(continuous: Boolean = false, settle: suspend () -> Boolean = { true }, onText: (String) -> Unit) {
@@ -117,9 +120,23 @@ class DictationController(
 
     /**
      * Send was pressed while dictating: stop, and wait until the last words were handed over. False when
-     * some never became words ([error] says why) or the dictation was cancelled, so nothing partial is sent.
+     * some never became words ([error] says why) or the dictation was cancelled, so nothing partial is sent,
+     * and when the words themselves said to send: what follows them stays in the box.
      */
     suspend fun finish(): Boolean {
+        synchronized(guard) { finishing = true; spokenSend = false }
+        return try { drained() && synchronized(guard) { !spokenSend } } finally { synchronized(guard) { finishing = false } }
+    }
+
+    /** "Nekko, send it". While a Send waits this is that same send: it too refuses when words were lost. */
+    suspend fun sendSpoken(send: suspend () -> Boolean): Boolean {
+        if (synchronized(guard) { finishing && lost }) return false
+        val sent = send()
+        if (sent) synchronized(guard) { if (finishing) spokenSend = true }
+        return sent
+    }
+
+    private suspend fun drained(): Boolean {
         val (running, run) = synchronized(guard) {
             // A Send from the last recording frame may arrive just after the job ended.
             (job ?: return !lost) to generation

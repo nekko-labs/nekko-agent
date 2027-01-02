@@ -173,6 +173,20 @@ describe('Send while dictating', () => {
     expect(host.querySelector('.composer [contenteditable]')!.textContent).toContain('Then check the logs.');
   });
 
+  it('sends nothing partial when the last words say to send but earlier ones were lost', async () => {
+    const v = await dictate();
+    capture.onSegment([1]);
+    await v.settle();
+    v.fail(new Error('engine down'));
+    await v.settle();
+    act(() => button()!.click());
+    await v.settle();
+    v.say('And the rest. Nekko, send it.');
+    await v.settle();
+    expect(v.sendChat).not.toHaveBeenCalled();
+    expect(host.querySelector('.composer [contenteditable]')!.textContent).toContain('And the rest.');
+  });
+
   it('sends nothing when nothing was said', async () => {
     const v = await dictate();
     capture.tail = [];

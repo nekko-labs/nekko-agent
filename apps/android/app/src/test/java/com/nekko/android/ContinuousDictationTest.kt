@@ -197,6 +197,42 @@ class ContinuousDictationTest {
         assertEquals(MicState.Idle, c.state.value)
     }
 
+    @Test fun `a spoken send among the last words is the one send`() = runTest {
+        val said = spokenSend { JsonPrimitive("send it") }
+        assertEquals(1, said.sends)
+        assertEquals("what follows stays in the box", false, said.sendsAgain)
+    }
+
+    @Test fun `a spoken send refuses too when an earlier segment was lost`() = runTest {
+        var calls = 0
+        val said = spokenSend { if (++calls == 1) error("asleep") else JsonPrimitive("send it") }
+        assertEquals(0, said.sends)
+        assertEquals(false, said.sendsAgain)
+    }
+
+    private class Spoken(val sends: Int, val sendsAgain: Boolean)
+
+    /** Two segments, the last of them "send it", and one press of Send. */
+    private suspend fun TestScope.spokenSend(answer: (Int) -> JsonPrimitive): Spoken {
+        var heard = 0
+        val mic = StreamMic()
+        val c = controller(mic, FakeCaller { answer(++heard) })
+        var sends = 0
+        val queue = DictationCommands.Run(backgroundScope) { words ->
+            if (words == "send it") c.sendSpoken { sends++; true }
+        }
+        c.toggle(continuous = true, settle = queue::settle, onText = queue::enqueue)
+        runCurrent()
+        mic.speak(0.8); mic.pause(1.5)
+        runCurrent()
+        // Only what is said while Send waits counts as its send.
+        sends = 0
+        mic.speak(0.8)
+        runCurrent()
+        val again = c.finish()
+        return Spoken(sends, again)
+    }
+
     @Test fun `Send is refused when dictation is cancelled meanwhile`() = runTest {
         val caller = FakeCaller { c -> if (c.channel == Channels.VOICE_TRANSCRIBE) kotlinx.coroutines.awaitCancellation() else JsonPrimitive("") }
         val mic = StreamMic()

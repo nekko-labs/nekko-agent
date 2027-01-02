@@ -87,6 +87,32 @@ final class VoiceSessionsTests: XCTestCase {
         XCTAssertFalse(finished, "returning to the same chat does not revive the old Send")
     }
 
+    func testASpokenSendAmongTheLastWordsIsTheOneSend() async {
+        let dictation = Dictation()
+        dictation.attach { _ in }
+        var sends = 0
+        let sendsAgain = await dictation.finish {
+            _ = await dictation.sendSpoken { sends += 1; return true }
+        }
+        XCTAssertEqual(sends, 1)
+        XCTAssertFalse(sendsAgain, "what follows stays in the box")
+        let next = await dictation.finish()
+        XCTAssertTrue(next, "the next Send is its own")
+    }
+
+    func testASpokenSendRefusesWhenWordsWereLost() async {
+        let dictation = Dictation()
+        var sent = false
+        dictation.attach { _ in }
+        dictation.transcribe = { _ in throw URLError(.timedOut) }
+        dictation.enqueue([0.1])
+        let finished = await dictation.finish {
+            _ = await dictation.sendSpoken { sent = true; return true }
+        }
+        XCTAssertFalse(finished)
+        XCTAssertFalse(sent, "a partial draft is not sent")
+    }
+
     func testSendCannotGoOutAfterTheAppLeavesTheScreen() async {
         let dictation = Dictation()
         var draft: [String] = []

@@ -317,6 +317,18 @@ let lastFailure: string | null = null;
 let finishing: string | null = null;
 /** Whether that chat is still the one in front of the person. Left, its words are typed and no command runs. */
 let stillThere: () => boolean = () => true;
+/** "Nekko, send it" among the last words sent the message: that was the one send, and later words stay in the draft. */
+let spokenSend = false;
+/** While Send waits, a spoken send is that same send: it too refuses when words were lost, and is counted. */
+const sendOnce = (target: VoiceTarget): VoiceTarget => ({
+  ...target,
+  async onSend() {
+    if (lastFailure !== null) return false;
+    const sent = await target.onSend();
+    if (sent) spokenSend = true;
+    return sent;
+  },
+});
 const leftSend = () => finishing !== null && !stillThere();
 let generation = 0;
 
@@ -360,7 +372,8 @@ async function act(intent: VoiceIntent, epoch = generation): Promise<void> {
   }
   try {
     const before = snap.pending;
-    const pending = await runVoiceIntent(intent, focusedTarget()?.() ?? null, before, typeText, current);
+    const target = focusedTarget()?.() ?? null;
+    const pending = await runVoiceIntent(intent, target && finishing ? sendOnce(target) : target, before, typeText, current);
     if (!current()) return;
     setPending(pending);
     // With no composer on screen there is no strip to show a list on.
@@ -501,13 +514,14 @@ export const voiceListener = {
   },
   /**
    * Send while dictating: stop listening and wait for the last words. True once they are all in the
-   * draft; false when some were lost (said in a toast) or a lock dropped them, so nothing half-heard is sent.
+   * draft; false when the words themselves said to send, or some were lost (said in a toast) or a lock dropped them, so nothing half-heard is sent.
    * Once `there` says the chat was left, its last words are still typed there, but no command in them runs.
    */
   async finish(sessionId: string, there: () => boolean = () => true): Promise<boolean> {
     const epoch = generation;
     finishing = sessionId;
     stillThere = there;
+    spokenSend = false;
     set({ version: snap.version + 1 });
     try {
       if (capture) await voiceListener.stop(); else await queue.drain();
@@ -517,8 +531,8 @@ export const voiceListener = {
       set({ version: snap.version + 1 });
     }
     if (epoch !== generation) return false;
-    if (lastFailure === null) return true;
-    useStore.getState().pushToast('error', `Not sent: some words could not be turned into text. ${lastFailure}`.trim());
+    if (lastFailure === null) return !spokenSend;
+    useStore.getState().pushToast('error', spokenSend ? `Could not turn speech into text: ${lastFailure}` : `Not sent: some words could not be turned into text. ${lastFailure}`.trim());
     return false;
   },
   /** Voice switched off or the screen locked: drop the unfinished tail. */

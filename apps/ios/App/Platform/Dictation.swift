@@ -221,6 +221,9 @@ final class Dictation {
     /// the app left the screen: a waiting Send checks both.
     private var lost = false
     private(set) var composerVisit = 0
+    /// Send waits for the last words, and a "Nekko, send it" among them already sent.
+    private var finishing = false
+    private var spokenSend = false
     private var hold = HoldToTalk()
     /// The background time iOS gives to transcribe the last words after the app leaves the screen.
     private var grace = UIBackgroundTaskIdentifier.invalid
@@ -555,14 +558,27 @@ final class Dictation {
     }
 
     /// Send was pressed while dictating: stop, and wait for the last words. False when some never became words
-    /// (`error` says why), the words were dropped, or the message box went away meanwhile, so nothing partial is sent.
+    /// (`error` says why), the words were dropped, or the message box went away meanwhile, so nothing partial is sent,
+    /// and when the words themselves said to send: what follows them stays in the box.
     func finish(visit: Int? = nil, afterDrain: () async -> Void = {}) async -> Bool {
         let before = (captureGeneration, visit ?? composerVisit)
+        finishing = true
+        spokenSend = false
+        defer { finishing = false }
         stopComposerListening()
         await drain()
-        guard !lost && before == (captureGeneration, composerVisit) else { return false }
+        guard before == (captureGeneration, composerVisit) else { return false }
+        // Also when words were lost: a command among the rest must run while this Send still holds it back.
         await afterDrain()
-        return !lost && before == (captureGeneration, composerVisit)
+        return !lost && !spokenSend && before == (captureGeneration, composerVisit)
+    }
+
+    /// "Nekko, send it". While a Send waits this is that same send: it too refuses when words were lost.
+    func sendSpoken(_ send: () async -> Bool) async -> Bool {
+        if finishing && lost { return false }
+        let sent = await send()
+        if sent && finishing { spokenSend = true }
+        return sent
     }
 
     /// Another chat's microphone opens: this one closes first, since the audio session is shared.

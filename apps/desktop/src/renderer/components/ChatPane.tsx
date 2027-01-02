@@ -878,8 +878,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const voiceSent = useRef<() => void>(() => {});
   // The chat whose Send waits for its last dictated words, then the chat to send.
   const voiceSendVisit = useRef(0);
-  // Messages sent by voice. One said while Send waits is what that press sent: later words stay in the draft.
-  const spokenSends = useRef(0);
   const [voiceDue, setVoiceDue] = useState<{ waiting: string | null; ready: { sessionId: string; visit: number } | null }>({ waiting: null, ready: null });
   const [voice] = useState(() => voiceComposer({ get: () => voiceDraft.current, set: setVoiceDraft, send: (text, admitted) => voiceSend.current(text, admitted), sent: () => voiceSent.current(), lastSent: () => latestSessionRef.current?.messages.filter((m) => m.role === 'user').at(-1)?.content.trim() ?? '' }));
   // Presentation only: never put a pending first prompt in the session cache or
@@ -2834,7 +2832,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   };
   // A voice send sends the draft as dictated so far; voiceComposer restores it if a gate refuses.
   voiceSend.current = (text, admitted) => {
-    spokenSends.current++;
     const sent = { text, images: pendingImages, videos: pendingVideos, paths: freshPaths };
     voiceSent.current = () => {
       const current = latestDraft.current;
@@ -2862,10 +2859,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if (voiceDue.waiting === sessionId) return;
     if (!voiceListener.dictatingIn(sessionId)) { void send(); return; }
     const visit = voiceSendVisit.current;
-    const spoken = spokenSends.current;
     setVoiceDue({ waiting: sessionId, ready: null });
     void voiceListener.finish(sessionId, () => visit === voiceSendVisit.current).then(
-      (ok) => setVoiceDue({ waiting: null, ready: ok && spoken === spokenSends.current ? { sessionId, visit } : null }),
+      (ok) => setVoiceDue({ waiting: null, ready: ok ? { sessionId, visit } : null }),
       () => setVoiceDue({ waiting: null, ready: null }),
     );
   };

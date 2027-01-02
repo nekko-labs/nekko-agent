@@ -130,7 +130,8 @@ fun ChatVoiceControls(
                 vm.ui.value.running -> "Working"
                 else -> "Ready"
             }
-            override suspend fun send(): Boolean {
+            override suspend fun send(): Boolean = vm.dictation?.sendSpoken(::sendDraft) ?: sendDraft()
+            private suspend fun sendDraft(): Boolean {
                 val run = leaseEpoch
                 requireAllowed(run)
                 val draft = currentComposer.read()
