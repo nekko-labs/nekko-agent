@@ -68,9 +68,12 @@ strip = true
 # `npm run dev`'s daemon: optimized like release, but without LTO and with
 # incremental compilation, so a one-file change rebuilds in seconds rather than
 # a minute. Never packaged (stage-daemon.mjs only stages release).
+# "off", not false: false still runs thin LTO across each crate's own codegen
+# units, through .pre-lto.bc files in the incremental cache. One damaged file
+# there fails the build with "failed to parse bitcode for LTO module".
 [profile.dev-daemon]
 inherits = "release"
-lto = false
+lto = "off"
 codegen-units = 256
 incremental = true
 strip = false
