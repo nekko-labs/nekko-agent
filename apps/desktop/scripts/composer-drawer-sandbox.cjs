@@ -64,7 +64,8 @@ app.whenReady().then(async () => {
       report.metrics[label] = g;
       if (g.row) {
         check(label + ': foot row is outside the card', !g.rowInsideCard, g);
-        check(label + ': drawer starts under the card and ends below it', !!g.drawer && g.drawer.top < g.card.bottom && g.drawer.bottom > g.card.bottom + 20, g);
+        // A new chat's card is glass: nothing may sit behind it. Elsewhere the drawer tucks under.
+        check(label + (clean ? ': drawer starts at the glass card\'s edge' : ': drawer starts under the card') + ' and ends below it', !!g.drawer && (clean ? Math.abs(g.drawer.top - g.card.bottom) <= 1 : g.drawer.top < g.card.bottom) && g.drawer.bottom > g.card.bottom + 20, g);
         check(label + ': drawer is narrower than the card', !!g.drawer && g.drawer.left > g.card.left && g.drawer.right < g.card.right, g);
       }
       check(label + ': no page overflow', !g.overflow, g);
