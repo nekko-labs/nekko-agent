@@ -3702,6 +3702,8 @@
   "Title": "标题",
   "Title bar": "标题栏",
   "To add a folder, switch to {profile}. Folders are kept per profile.": "要添加文件夹，请切换到 {profile}。文件夹按配置档案保存。",
+  "Choose a folder": "选择文件夹",
+  "Choose a folder on {name}": "选择 {name} 上的文件夹",
   "To add or remove tools and apps, open Nekko on {computer}.": "要添加或移除工具和应用，请在 {computer} 上打开 Nekko。",
   "To add or remove tools and apps, switch to {profile}.": "要添加或移除工具和应用，请切换到 {profile}。",
   "today": "今天",

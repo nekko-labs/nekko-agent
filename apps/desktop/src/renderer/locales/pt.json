@@ -3702,6 +3702,8 @@
   "Title": "Título",
   "Title bar": "Barra de título",
   "To add a folder, switch to {profile}. Folders are kept per profile.": "Para adicionar uma pasta, mude para {profile}. As pastas são guardadas por perfil.",
+  "Choose a folder": "Escolher uma pasta",
+  "Choose a folder on {name}": "Escolher uma pasta em {name}",
   "To add or remove tools and apps, open Nekko on {computer}.": "Para adicionar ou remover ferramentas e aplicativos, abra o Nekko em {computer}.",
   "To add or remove tools and apps, switch to {profile}.": "Para adicionar ou remover ferramentas e aplicativos, mude para {profile}.",
   "today": "hoje",

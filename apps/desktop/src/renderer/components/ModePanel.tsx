@@ -344,8 +344,9 @@ export function ModePanel({
   // The tools and apps listed are those of this computer and its active profile. A chat that runs elsewhere
   // can switch them, but adding, removing or starting one from here would change the wrong place.
   const elsewhere = useElsewhere(session.id);
-  const status = useAppStatus(appsOpen && !sandbox && !session.offline && !elsewhere, version);
-  // Asking for the status connects the servers, which is when their tools appear: read the tools again after it.
+  const status = useAppStatus((appsOpen || version > 0) && !sandbox && !session.offline && !elsewhere, version);
+  // Asking for the status connects the servers and drops removed ones, which is when their tools come and go:
+  // ask after every change too, and read the tools again after it.
   const tools = toolsFor(session, useChatTools(version, status));
   const places = usePlaces(session, { prefs, setPrefs, onSandboxSetup, setExecution: actions.setExecution });
   const folders = useChatFolders(session, { onChange, onSaved });
@@ -522,7 +523,7 @@ export function ModePanel({
       <p><b>{tx(CHAT_MODE_LABEL.guardrails)}</b> {tx('Edits files and runs read-only commands, and asks before any other command.')}</p>
       <p><b>{tx(CHAT_MODE_LABEL.yolo)}</b> {tx('Never asks. Your deny rules still block.')}</p></>} />
     {sandbox ? <p className="cfg-note">{tx('A sandbox always asks.')}</p>
-      : <Tiles<ChatMode> label={tx('Approvals')} layout="list" value={current.mode} onPick={(m) => void actions.setApprovals(m)}
+      : <Tiles<ChatMode> label={tx('Approvals')} layout="list" value={current.mode} onPick={(m) => { if (m !== current.mode) void actions.setApprovals(m); }}
         options={(['ask', 'guardrails', 'yolo'] as const).map((m) => { const Icon = CHAT_MODE_ICON[m]; return { id: m, label: tx(CHAT_MODE_LABEL[m]), icon: <Icon />, data: { 'data-chat-mode': m } }; })} />}
     <div className="cfg-space is-wide" />
     {rows.filter((r) => narrow || open === r.id || !shownPanes.has(r.id)).map((r) => <GoRow key={r.id} icon={r.icon} label={r.label} meta={r.meta} changed={r.changed} open={open === r.id} onOpen={() => toggle(r.id)} data-cfg-row={r.id} />)}
