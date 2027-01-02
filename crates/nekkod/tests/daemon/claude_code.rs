@@ -1978,7 +1978,14 @@ async fn a_sub_agent_woken_by_send_message_reopens_its_chat_until_it_ends() {
         running.as_array().unwrap().contains(&json!(id)).then_some(())
     })
     .await;
-    let reopened = children(&rig).into_iter().find(|c| c["id"] == json!(id)).unwrap();
+    // The running flag can precede the write of the second request to the saved chat.
+    let reopened = until("the resumed request to be saved", Duration::from_secs(30), || async {
+        children(&rig).into_iter().find(|c| {
+            c["id"] == json!(id)
+                && c["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "user").count() >= 2
+        })
+    })
+    .await;
     // Its next step may already be there, so this is the last thing asked, not the last message.
     let asked = reopened["messages"].as_array().unwrap().iter().rfind(|m| m["role"] == "user").unwrap().clone();
     assert_eq!(asked["content"], "Carry on from the tests.");
