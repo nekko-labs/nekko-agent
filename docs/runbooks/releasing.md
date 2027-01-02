@@ -36,6 +36,7 @@ For a measured improvement, put the user-visible result in the PR title and a **
 
 - `nightly-release.yml` (04:47 JST) tags each night with new commits `v<version>` and dispatches `release.yml -f channel=nightly`, which publishes a signed **prerelease**. Installs on the Nightly channel update to it.
 - `promote-stable.yml` (daily 10:00 JST) makes the newest complete nightly at least 24 hours old the latest release, without rebuilding. Stable, the default, updates to it. Monday's run also dispatches the npm-only Release and Docker workflows at the current stable tag, even if nothing was promoted. Manual promotion is desktop only.
+- `docker.yml` builds both images for Intel/AMD and Arm and publishes only from a release tag, which also moves `latest`. Run it on a branch to test a Dockerfile change: it builds everything and publishes nothing.
 - Inspect https://nekkoagent.com/release.json after publication (five-minute CDN cache). Downloads use its stable version. [/whatsnew](https://nekkoagent.com/whatsnew) lists up to seven recent builds with notes and links from GitHub, separate from the hand-written line highlights.
 
 Promote a particular nightly now (a fix that should not wait a day):

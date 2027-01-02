@@ -104,8 +104,9 @@ test('perf reuses the build job\'s web build without waiting for build to finish
 
 test('Docker images cannot overwrite each other\'s BuildKit cache scope', () => {
   const docker = read('../.github/workflows/docker.yml');
-  for (const scope of ['agent-image', 'relay-image']) {
-    assert.ok(docker.includes(`cache-from: type=gha,scope=${scope}`));
-    assert.ok(docker.includes(`cache-to: type=gha,mode=max,scope=${scope}`));
-  }
+  const scope = '${{ matrix.image.key }}-image-${{ matrix.platform.arch }}';
+  assert.ok(docker.includes(`cache-from: type=gha,scope=${scope}`));
+  assert.ok(docker.includes(`cache-to: type=gha,mode=max,scope=${scope}`));
+  assert.deepEqual([...docker.matchAll(/\{ key: (\w+), name: [\w-]+, file:/g)].map((m) => m[1]), ['agent', 'relay']);
+  assert.deepEqual([...docker.matchAll(/\{ arch: (\w+), os:/g)].map((m) => m[1]), ['amd64', 'arm64']);
 });
