@@ -19,6 +19,24 @@ permissions:
   packages: write
 
 jobs:
+  # Only the publish waits for it. As in release.yml, which starts the full run
+  # for a tag pushed by hand.
+  tested:
+    name: Every test passed on this commit
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/release-tested.mjs check --tag "$GITHUB_REF_NAME" --wait 220
+
   build:
     name: ${{ matrix.image.key }} ${{ matrix.platform.arch }}
     strategy:
@@ -74,7 +92,7 @@ jobs:
   publish:
     name: publish ${{ matrix.image.key }}
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, tested]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

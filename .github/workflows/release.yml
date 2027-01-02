@@ -46,7 +46,26 @@ permissions:
   contents: write
 
 jobs:
+  # Nothing ships untested: the tag's commit must have passed the full CI run.
+  # A nightly already has (nightly-release.yml picks such a commit). A tag pushed
+  # by hand gets a full run here first. There is no way past a red one.
+  tested:
+    name: Every test passed on this commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/release-tested.mjs check --tag "$RELEASE_TAG" --start --wait 220
+
   release:
+    needs: tested
     if: ${{ !inputs.npm_only }}
     strategy:
       fail-fast: false
@@ -513,6 +532,13 @@ jobs:
             if (-not $sig.TimeStamperCertificate) { throw "$($f.Name) has no timestamp; it would stop verifying when the certificate expires." }
           }
 
+      # The release is still a draft here, so a failure keeps it from everyone.
+      # A rebuilt older tag may not have the script.
+      - name: Install it and press Open
+        if: runner.os == 'Windows' && hashFiles('scripts/check-windows-setup.ps1') != ''
+        shell: pwsh
+        run: ./scripts/check-windows-setup.ps1
+
   publish-release:
     name: Publish GitHub release
     needs: release
@@ -619,6 +645,9 @@ jobs:
 
   nekkod-npm:
     name: Build nekkod for npm
+    # publish-web and publish-cli need this job, so they wait for the tests too,
+    # an npm_only run included.
+    needs: tested
     if: ${{ !inputs.release_tag && inputs.channel != 'nightly' }}
     uses: ./.github/workflows/nekkod-npm.yml
     with:
