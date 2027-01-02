@@ -119,6 +119,7 @@ jobs:
           sparse-checkout: |
             scripts/release-electron.mjs
             scripts/release-builder-tools.mjs
+            scripts/check-windows-setup.ps1
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -533,11 +534,11 @@ jobs:
           }
 
       # The release is still a draft here, so a failure keeps it from everyone.
-      # A rebuilt older tag may not have the script.
+      # From the release tooling, so a rebuilt older tag is held to it as well.
       - name: Install it and press Open
-        if: runner.os == 'Windows' && hashFiles('scripts/check-windows-setup.ps1') != ''
+        if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/check-windows-setup.ps1
+        run: ./.release-tools/scripts/check-windows-setup.ps1
 
   publish-release:
     name: Publish GitHub release

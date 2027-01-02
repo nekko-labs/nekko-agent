@@ -21,6 +21,7 @@ function Installed { Get-Process NekkoAgent, nekkod -ErrorAction SilentlyContinu
 $setup = Get-ChildItem $Release -Filter 'NekkoAgent-Setup-*-x64.exe' | Select-Object -First 1
 if (-not $setup) { throw "No NekkoAgent-Setup-*-x64.exe in $Release." }
 if (Installed) { throw 'Nekko Agent is already running, so this would prove nothing.' }
+if (Test-Path "$env:LOCALAPPDATA\Programs\*\NekkoAgent.exe") { throw 'Nekko Agent is already installed here, and this check uninstalls it. Run it on a clean machine.' }
 Remove-Item $log -ErrorAction SilentlyContinue
 try {
   "Running $($setup.Name)"

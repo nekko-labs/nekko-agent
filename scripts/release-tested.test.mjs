@@ -28,8 +28,10 @@ test('every workflow that publishes a tag waits for the tests', () => {
   const release = workflow('release.yml');
   assert.match(release, /\n  release:\n    needs: tested\n/);
   assert.match(release, /release-tested\.mjs check --tag "\$RELEASE_TAG" --start/);
-  assert.ok(release.indexOf('check-windows-setup.ps1') < release.indexOf('\n  publish-release:'), 'Open is pressed before the draft is published');
+  assert.ok(release.indexOf('run: ./.release-tools/scripts/check-windows-setup.ps1') > 0 && release.indexOf('run: ./.release-tools/scripts/check-windows-setup.ps1') < release.indexOf('\n  publish-release:'), 'Open is pressed before the draft is published');
   assert.match(workflow('docker.yml'), /\n  publish:\n(?: {4}.*\n)*? {4}needs: \[build, tested\]\n/);
+  assert.match(workflow('docker.yml'), /\n  build:\n(?: {4}.*\n)*? {4}needs: tested\n/, 'the build pushes to the registry');
+  assert.equal(workflow('promote-stable.yml').match(/check-windows-setup\.ps1\?ref=/g)?.length, 2);
   assert.match(release, /\n  nekkod-npm:\n(?: {4}.*\n)*? {4}needs: tested\n/, 'npm waits too, alone or not');
   assert.doesNotMatch(release.slice(release.indexOf('\n  tested:'), release.indexOf('\n  release:')), /^ {4}if:/m, 'no input skips the tests');
   const nightly = workflow('nightly-release.yml');

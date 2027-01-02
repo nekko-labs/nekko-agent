@@ -67,6 +67,14 @@ jobs:
             echo "promote=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          # release.yml at a tag with this script publishes only what passed every
+          # test and the Open check (docs/runbooks/releasing.md). One without it
+          # was never held to them.
+          if ! gh api "repos/$GITHUB_REPOSITORY/contents/scripts/check-windows-setup.ps1?ref=$pick" --silent; then
+            echo "$pick is from before the release checks; not promoting it. $stable stays stable."
+            echo "promote=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # Only forward: a nightly at or below the current stable is old news.
           if [ "$(printf '%s\n%s\n' "$stable" "$pick" | sort -V | tail -1)" = "$stable" ]; then
             echo "$pick is not newer than the stable $stable; nothing to promote."
@@ -114,5 +122,10 @@ jobs:
           # This job has no checkout. GH_REPO tells gh where to dispatch.
           tag=${PROMOTED:-$(gh api "repos/$GH_REPO/releases/latest" --jq '.tag_name')}
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # That tag's own workflows run, so they must have the checks.
+          if ! gh api "repos/$GH_REPO/contents/scripts/check-windows-setup.ps1?ref=$tag" --silent; then
+            echo "$tag is from before the release checks; no npm packages or Docker images this week." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           gh workflow run release.yml --ref "$tag" -f npm_only=true
           gh workflow run docker.yml --ref "$tag"
