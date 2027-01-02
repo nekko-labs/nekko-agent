@@ -53,6 +53,8 @@ Re-run a night by hand with `gh workflow run nightly-release.yml`. It does nothi
 - On Windows it then opens the setup card, lets it install, clicks Open with the mouse, and checks that the app shows a window and its engine runs. Until that passes, the release stays a draft.
 - A red night ships nothing new. Fix `main`, run `gh workflow run ci.yml --ref main`, then `gh workflow run nightly-release.yml` once it is green. If a test failed by chance, re-running its failed jobs is enough.
 
+- `release.yml` refuses a tag whose release is already public with files: release a new version instead. A release made on the web page goes back to a draft until it is built and checked.
+
 There is no switch to skip this.
 
 ## Release a desktop nightly by hand

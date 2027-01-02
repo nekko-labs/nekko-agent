@@ -54,7 +54,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 240
     permissions:
-      contents: read
+      # To turn a release made on the web page back into a draft, below.
+      contents: write
       actions: write
     steps:
       - uses: actions/checkout@v7
@@ -63,6 +64,25 @@ jobs:
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/release-tested.mjs check --tag "$RELEASE_TAG" --start --wait 220
+      # The build uploads as it goes, before the installer is opened, so the
+      # release must be a draft until publish-release.
+      - name: Nothing is public until every check has passed
+        if: ${{ !inputs.npm_only }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq "map(select(.tag_name == \"$RELEASE_TAG\" and .draft == false)) | first // empty")
+          if [ -z "$release" ]; then exit 0; fi
+          if [ "$(jq '.assets | length' <<<"$release")" != 0 ]; then
+            echo "::error::$RELEASE_TAG is already public and people are downloading it. Release a new version instead of rebuilding it." >&2
+            exit 1
+          fi
+          # A release made on the web page is public before it has any files.
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$(jq -r .id <<<"$release")" -F draft=true --silent
+          echo "$RELEASE_TAG is a draft until it is built and checked."
 
   release:
     needs: tested

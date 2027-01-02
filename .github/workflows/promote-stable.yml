@@ -44,6 +44,15 @@ jobs:
           MIN_AGE_HOURS: ${{ inputs.min_age_hours || 24 }}
         run: |
           set -euo pipefail
+          # Whether a tag has the release checks. Only a 404 means no: any other
+          # error fails the run rather than pass for a skipped release.
+          checked() {
+            local out
+            out=$(gh api "repos/$GITHUB_REPOSITORY/contents/scripts/check-windows-setup.ps1?ref=$1" --silent 2>&1) && return 0
+            grep -q 'HTTP 404' <<<"$out" && return 1
+            echo "$out" >&2
+            exit 1
+          }
           releases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")
           stable=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')
           # Manual picks must also be versioned builds with all three update feeds.
@@ -70,7 +79,7 @@ jobs:
           # release.yml at a tag with this script publishes only what passed every
           # test and the Open check (docs/runbooks/releasing.md). One without it
           # was never held to them.
-          if ! gh api "repos/$GITHUB_REPOSITORY/contents/scripts/check-windows-setup.ps1?ref=$pick" --silent; then
+          if ! checked "$pick"; then
             echo "$pick is from before the release checks; not promoting it. $stable stays stable."
             echo "promote=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -119,11 +128,20 @@ jobs:
           PROMOTED: ${{ steps.pick.outputs.tag }}
         run: |
           set -euo pipefail
+          # Whether a tag has the release checks. Only a 404 means no: any other
+          # error fails the run rather than pass for a skipped release.
+          checked() {
+            local out
+            out=$(gh api "repos/$GITHUB_REPOSITORY/contents/scripts/check-windows-setup.ps1?ref=$1" --silent 2>&1) && return 0
+            grep -q 'HTTP 404' <<<"$out" && return 1
+            echo "$out" >&2
+            exit 1
+          }
           # This job has no checkout. GH_REPO tells gh where to dispatch.
           tag=${PROMOTED:-$(gh api "repos/$GH_REPO/releases/latest" --jq '.tag_name')}
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           # That tag's own workflows run, so they must have the checks.
-          if ! gh api "repos/$GH_REPO/contents/scripts/check-windows-setup.ps1?ref=$tag" --silent; then
+          if ! checked "$tag"; then
             echo "$tag is from before the release checks; no npm packages or Docker images this week." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
