@@ -44,6 +44,15 @@ jobs:
           MIN_AGE_HOURS: ${{ inputs.min_age_hours || 24 }}
         run: |
           set -euo pipefail
+          # Whether a tag has the release checks. Only a 404 means no: any other
+          # error fails the run rather than pass for a skipped release.
+          checked() {
+            local out
+            out=$(gh api "repos/$GITHUB_REPOSITORY/contents/scripts/check-windows-setup.ps1?ref=$1" --silent 2>&1) && return 0
+            grep -q 'HTTP 404' <<<"$out" && return 1
+            echo "$out" >&2
+            exit 1
+          }
           releases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")
           stable=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')
           # Manual picks must also be versioned builds with all three update feeds.
@@ -57,13 +66,28 @@ jobs:
             cutoff=$(date -u -d "-${MIN_AGE_HOURS} hours" +%Y-%m-%dT%H:%M:%SZ)
             # Published nightlies only: a draft is a nightly whose build failed
             # or has not finished, and pr-media-* evidence releases are not versions.
-            pick=$(jq -r --arg cutoff "$cutoff" '
+            candidates=$(jq -r --arg cutoff "$cutoff" '
               map(select(.draft == false and .prerelease == true
                 and .published_at <= $cutoff))
-              | map(.tag_name) | .[]' <<<"$releases" | sort -V | tail -1)
+              | map(.tag_name) | .[]' <<<"$releases" | sort -rV)
+            # The newest one that was held to the release checks.
+            pick=
+            for tag in $candidates; do
+              if [ "$(printf '%s\n%s\n' "$stable" "$tag" | sort -V | tail -1)" = "$stable" ]; then break; fi
+              if checked "$tag"; then pick=$tag; break; fi
+              echo "$tag is from before the release checks; not promoting it."
+            done
           fi
           if [ -z "$pick" ]; then
-            echo "No nightly at least ${MIN_AGE_HOURS}h old to promote; $stable stays stable."
+            echo "No newer nightly at least ${MIN_AGE_HOURS}h old that passed the release checks; $stable stays stable."
+            echo "promote=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # release.yml at a tag with this script publishes only what passed every
+          # test and the Open check (docs/runbooks/releasing.md). One without it
+          # was never held to them.
+          if ! checked "$pick"; then
+            echo "$pick is from before the release checks; not promoting it. $stable stays stable."
             echo "promote=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -111,8 +135,22 @@ jobs:
           PROMOTED: ${{ steps.pick.outputs.tag }}
         run: |
           set -euo pipefail
+          # Whether a tag has the release checks. Only a 404 means no: any other
+          # error fails the run rather than pass for a skipped release.
+          checked() {
+            local out
+            out=$(gh api "repos/$GITHUB_REPOSITORY/contents/scripts/check-windows-setup.ps1?ref=$1" --silent 2>&1) && return 0
+            grep -q 'HTTP 404' <<<"$out" && return 1
+            echo "$out" >&2
+            exit 1
+          }
           # This job has no checkout. GH_REPO tells gh where to dispatch.
           tag=${PROMOTED:-$(gh api "repos/$GH_REPO/releases/latest" --jq '.tag_name')}
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # That tag's own workflows run, so they must have the checks.
+          if ! checked "$tag"; then
+            echo "$tag is from before the release checks; no npm packages or Docker images this week." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           gh workflow run release.yml --ref "$tag" -f npm_only=true
           gh workflow run docker.yml --ref "$tag"

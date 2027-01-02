@@ -19,7 +19,7 @@ permissions:
   packages: write
 
 jobs:
-  # Only the publish waits for it. As in release.yml, which starts the full run
+  # At a tag the build pushes to the registry, so it waits too. As in release.yml, which starts the full run
   # for a tag pushed by hand.
   tested:
     name: Every test passed on this commit
@@ -39,6 +39,9 @@ jobs:
 
   build:
     name: ${{ matrix.image.key }} ${{ matrix.platform.arch }}
+    needs: tested
+    # A branch run skips the tests check and publishes nothing.
+    if: ${{ !cancelled() && (needs.tested.result == 'success' || github.ref_type != 'tag') }}
     strategy:
       fail-fast: false
       matrix:

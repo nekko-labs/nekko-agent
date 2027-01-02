@@ -49,9 +49,11 @@ Re-run a night by hand with `gh workflow run nightly-release.yml`. It does nothi
 
 ## Nothing ships untested
 
-- `release.yml` starts with **Every test passed on this commit**: the full CI run (every OS) must have passed on the tag's commit. A tag pushed by hand gets that run first, usually about 30 minutes, more when macOS runners queue. The npm packages wait for the same run. `docker.yml` builds its images meanwhile, and publishes them only once the same run has passed.
+- `release.yml` starts with **Every test passed on this commit**: the full CI run (every OS) must have passed on the tag's commit. A tag pushed by hand gets that run first, usually about 30 minutes, more when macOS runners queue. The npm packages wait for the same run. So does `docker.yml`. `promote-stable.yml` never promotes a nightly from before these checks.
 - On Windows it then opens the setup card, lets it install, clicks Open with the mouse, and checks that the app shows a window and its engine runs. Until that passes, the release stays a draft.
 - A red night ships nothing new. Fix `main`, run `gh workflow run ci.yml --ref main`, then `gh workflow run nightly-release.yml` once it is green. If a test failed by chance, re-running its failed jobs is enough.
+
+- `release.yml` refuses a tag whose release is already public with files: release a new version instead. A release made on the web page goes back to a draft until it is built and checked.
 
 There is no switch to skip this.
 
@@ -109,11 +111,13 @@ If a tag's older workflow cannot package, dispatch the **current** workflow with
 an existing full tag explicitly, rather than rewriting that tag:
 
 ```sh
-gh workflow run release.yml --ref main -f release_tag=v0.9.5
+gh workflow run release.yml --ref main -f release_tag=v0.13.1005
 ```
 
-This recovery mode checks out `refs/tags/v0.9.5` as application source, records
-its commit in the log, stamps 0.9.5, and uses only the download helpers from the
+The tag must not be public yet, and must pass the same checks as any release. A tag from before the setup card (2026-12-01), or one whose Open button does not work, cannot be published again: release a new version.
+
+This recovery mode checks out `refs/tags/v0.13.1005` as application source, records
+its commit in the log, stamps 0.13.1005, and uses only the download helpers from the
 workflow revision. It publishes desktop installers/feeds only; daemon npm, Local
 Web UI npm and CLI npm jobs are skipped to avoid mixing main's packages with the
 tag. The original tag-local workflow still handles npm. Workflow head SHA is the

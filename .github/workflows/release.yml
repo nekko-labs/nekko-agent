@@ -45,6 +45,11 @@ env:
 permissions:
   contents: write
 
+# One run per tag at a time, so a second one sees what the first published.
+concurrency:
+  group: release-${{ inputs.release_tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   # Nothing ships untested: the tag's commit must have passed the full CI run.
   # A nightly already has (nightly-release.yml picks such a commit). A tag pushed
@@ -54,12 +59,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 240
     permissions:
-      contents: read
+      # To turn a release made on the web page back into a draft.
+      contents: write
       actions: write
     steps:
       - uses: actions/checkout@v7
         with:
           sparse-checkout: scripts
+      # Before the tests: an empty release must not stay public if they fail.
+      - name: Nothing is public until every check has passed
+        if: ${{ !inputs.npm_only }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/hold-release.sh
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/release-tested.mjs check --tag "$RELEASE_TAG" --start --wait 220
@@ -97,7 +109,7 @@ jobs:
           [[ "$RELEASE_TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]] || { echo 'Expected a full existing release tag.' >&2; exit 1; }
           # x.xx.xxxx from the 0.10 line on (docs/decisions/0080,
           # canonicalReleaseTag in scripts/nightly-version.mjs). Older 0.x tags
-          # still pass so they can be rebuilt.
+          # still pass here; the checks below decide whether they can ship.
           major=$((10#${BASH_REMATCH[1]})); minor=$((10#${BASH_REMATCH[2]})); patch=$((10#${BASH_REMATCH[3]}))
           if (( minor > 99 )) || (( minor >= 10 && patch < 1000 )) || (( minor < 10 && major > 0 )); then
             echo "$RELEASE_TAG is not x.xx.xxxx: release the line as vMAJOR.MINOR.1000 with MINOR 10-99 (for example v0.10.1000), or push the short vMAJOR.MINOR." >&2
@@ -119,8 +131,17 @@ jobs:
           sparse-checkout: |
             scripts/release-electron.mjs
             scripts/release-builder-tools.mjs
+            scripts/check-windows-setup.ps1
+            scripts/hold-release.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
+
+      # Again in the job that uploads: re-running one build job skips `tested`.
+      - name: Nothing is public until every check has passed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: bash .release-tools/scripts/hold-release.sh
 
       # A tagged release that is *partially* configured is the dangerous case:
       # it would publish a signed-but-unnotarized app that Gatekeeper still
@@ -533,11 +554,11 @@ jobs:
           }
 
       # The release is still a draft here, so a failure keeps it from everyone.
-      # A rebuilt older tag may not have the script.
+      # From the release tooling, so a rebuilt older tag is held to it as well.
       - name: Install it and press Open
-        if: runner.os == 'Windows' && hashFiles('scripts/check-windows-setup.ps1') != ''
+        if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/check-windows-setup.ps1
+        run: ./.release-tools/scripts/check-windows-setup.ps1
 
   publish-release:
     name: Publish GitHub release
