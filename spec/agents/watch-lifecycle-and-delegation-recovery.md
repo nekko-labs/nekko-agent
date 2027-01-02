@@ -32,7 +32,7 @@ On desktop and Local Web UI, the context menu of a single idle chat with armed N
 **User intent:** when Nekko Agent restarts, "watchers pick back up and things continue as they were", without sending tokens again where possible.
 
 - **The command itself keeps running.** As nekkod stops, it notes each background command of every chat's Claude Code in `agent-watches.json`, ends Claude Code and leaves the command alone. The next nekkod follows the same process. Nothing is run twice and no model is called while it waits.
-- **Its end is one message**, with the last 4,000 bytes it printed and where the rest is. Its exit status is not known, and the message says so.
+- **Its end is one message**, with the last 4,000 bytes it printed and where the rest is. That file is read only when nekkod saw the command writing to it, and it is still the same file; a path known only from a tool's text is named, not opened. Its exit status is not known, and the message says so.
 - **On a Claude plan the message waits in the chat** under the *Reply interrupted* notice, and **Continue** sends it, because Nekko starts no turn by itself there ([Claude policy](../product/claude-policy.md), `unattended_runs`). Several results that end meanwhile are one waiting message.
 - **It stays listed and can be cancelled.** `session:watches` shows it as `kind: "background"` with its name and start. Cancelling it, stopping, archiving or deleting the chat ends the process.
 - **It keeps Claude Code's own time limit** (30 minutes unless the command asked for another, at most 2 hours), also when Nekko Agent is never opened again.

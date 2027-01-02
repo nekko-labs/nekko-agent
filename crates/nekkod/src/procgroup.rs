@@ -653,6 +653,34 @@ mod tests {
         Proc { pid, ppid, pgid, start }
     }
 
+    /// A worker that ignores the polite signal ends with its group though the shell that led it is gone.
+    #[cfg(unix)]
+    #[test]
+    fn ending_a_group_ends_a_member_that_outlives_its_leader() {
+        use std::os::unix::process::CommandExt;
+        let file = std::env::temp_dir().join(format!("nekko-group-{}", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let script = r#"(trap '' TERM; echo ready > "$1"; while :; do sleep 0.1; done) & wait"#;
+        let mut leader = std::process::Command::new("/bin/sh")
+            .args(["-c", script, "sh", file.to_str().unwrap()])
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        while !file.exists() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let pid = leader.id() as i32;
+        end_group(info(pid).unwrap());
+        leader.wait().unwrap();
+        let members = || sys::processes().into_iter().filter(|p| p.pgid == pid).count();
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while members() > 0 && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(members(), 0);
+        let _ = std::fs::remove_file(file);
+    }
+
     #[test]
     fn ours_takes_descendants_and_their_groups_but_not_other_sessions() {
         let all = [

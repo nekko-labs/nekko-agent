@@ -13,6 +13,9 @@
 //! command on Windows, where the daemon's job object ends everything. Those are
 //! noted too, so the chat hears that they stopped.
 //!
+//! The output's path comes from text a tool printed, so the file is read only
+//! when it is the very one the command's process was writing to.
+//!
 //! A kept command never runs past its own time limit: [`guard`] ends it then,
 //! whether or not Nekko was opened again.
 
@@ -49,7 +52,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 
 /// The chat's background work as watches for the next daemon. `procs` are the
 /// commands Claude Code runs now, each with the file it writes to.
-pub fn records(running: &Running, procs: &[(Proc, PathBuf)], booted: u64) -> Vec<Value> {
+pub fn records(running: &Running, procs: &[(Proc, PathBuf)], booted: &str) -> Vec<Value> {
     let now = nekko_js::now_ms();
     let record = |id: &str, name: &str, started: u64, deadline: u64| {
         json!({
@@ -64,7 +67,9 @@ pub fn records(running: &Running, procs: &[(Proc, PathBuf)], booted: u64) -> Vec
         let mut r = record(&c.id, &c.name, c.started_at, limit(c));
         if let Some(output) = &c.output {
             r["output"] = json!(output);
-            if let Some((p, _)) = procs.iter().find(|(_, file)| same_file(file, Path::new(output))) {
+            if let Some((p, file)) = procs.iter().find(|(_, file)| same_file(file, Path::new(output))) {
+                r["output"] = json!(file);
+                r["file"] = json!(std::fs::symlink_metadata(file).ok().and_then(|m| file_id(&m)));
                 r["pid"] = json!(p.pid);
                 r["pidStart"] = json!(p.start);
             }
@@ -77,8 +82,30 @@ pub fn records(running: &Running, procs: &[(Proc, PathBuf)], booted: u64) -> Vec
     out
 }
 
+/// Which file this is, whatever it is called; `None` for anything but a regular file.
+fn file_id(m: &std::fs::Metadata) -> Option<String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        m.is_file().then(|| format!("{}:{}", m.dev(), m.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = m;
+        None
+    }
+}
+
+/// Whether the computer has restarted since the watch was noted: its processes are gone, and their ids used again.
+fn rebooted(w: &Value) -> bool {
+    w.get("booted").and_then(Value::as_str) != Some(&boot_id())
+}
+
 /// The process a watch follows, while it is still that process.
 fn process(w: &Value) -> Option<Proc> {
+    if rebooted(w) {
+        return None;
+    }
     let pid = i32::try_from(w.get("pid")?.as_i64()?).ok().filter(|p| *p > 1)?;
     crate::procgroup::info(pid).filter(|p| Some(p.start) == w.get("pidStart").and_then(Value::as_u64))
 }
@@ -106,8 +133,7 @@ pub fn news(w: &Value, now: f64) -> Option<String> {
         ));
     };
     // The command's session went with the computer's, not by finishing.
-    let rebooted = w.get("booted").and_then(Value::as_u64).is_some_and(|at| at.abs_diff(boot_time()) > 5);
-    let how = if rebooted {
+    let how = if rebooted(w) {
         "stopped when the computer restarted. Start it again if it is still needed."
     } else if late {
         "stopped, or reached its time limit, while Nekko Agent was not following it."
@@ -116,7 +142,11 @@ pub fn news(w: &Value, now: f64) -> Option<String> {
     } else {
         "ended. Nekko Agent restarted while it ran, so its exit status is not known."
     };
-    let said = match tail(Path::new(output)) {
+    // Not seen being written: only named, for the chat to read with its own permissions.
+    let Some(file) = w.get("file").and_then(Value::as_str) else {
+        return Some(format!("{name}: {how} What it printed may be in {output}."));
+    };
+    let said = match tail(Path::new(output), file) {
         Some(t) if t.trim().is_empty() => "It printed nothing.".to_string(),
         Some(t) => format!("All it printed is in {output}. The end of it:\n\n{}", t.trim_end()),
         None => "What it printed is no longer there.".to_string(),
@@ -124,11 +154,24 @@ pub fn news(w: &Value, now: f64) -> Option<String> {
     Some(format!("{name}: {how} {said}"))
 }
 
-/// The last [`TAIL`] bytes of a file, from a whole line where there is one.
-fn tail(path: &Path) -> Option<String> {
+/// The last [`TAIL`] bytes of the file `id` at `path`, from a whole line where there is one.
+/// `None` when something else is there now.
+fn tail(path: &Path, id: &str) -> Option<String> {
     use std::io::{Read, Seek, SeekFrom};
-    let mut f = std::fs::File::open(path).ok()?;
-    let len = f.metadata().ok()?.len();
+    let mut open = std::fs::OpenOptions::new();
+    open.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // Neither through a link nor waiting on a pipe put in its place.
+        open.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let mut f = open.open(path).ok()?;
+    let meta = f.metadata().ok()?;
+    if file_id(&meta).as_deref() != Some(id) {
+        return None;
+    }
+    let len = meta.len();
     f.seek(SeekFrom::Start(len.saturating_sub(TAIL))).ok()?;
     let mut bytes = Vec::new();
     f.take(TAIL).read_to_end(&mut bytes).ok()?;
@@ -139,9 +182,29 @@ fn tail(path: &Path) -> Option<String> {
     })
 }
 
-/// When the computer started, in seconds since the epoch.
-pub fn boot_time() -> u64 {
-    sysinfo::System::boot_time()
+/// Names this run of the computer. Not its start time, which moves when the clock is set.
+pub fn boot_id() -> String {
+    #[cfg(target_os = "linux")]
+    return std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default().trim().to_string();
+    #[cfg(target_os = "macos")]
+    {
+        let mut buf = [0u8; 64];
+        let mut len = buf.len();
+        // SAFETY: the name is NUL-terminated, and at most `len` bytes of `buf` are written.
+        let got = unsafe {
+            libc::sysctlbyname(
+                c"kern.bootsessionuuid".as_ptr(),
+                buf.as_mut_ptr().cast(),
+                &mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        let id = if got == 0 { &buf[..len.min(buf.len())] } else { &[] };
+        String::from_utf8_lossy(id).trim_end_matches('\0').to_string()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    sysinfo::System::boot_time().to_string()
 }
 
 /// The commands `claude` runs in sessions of their own, each with the file its output goes to.
@@ -230,7 +293,7 @@ pub async fn keep(harness: &crate::harness::Harness, profiles: &crate::profiles:
                 continue;
             }
             let procs = tokio::task::spawn_blocking(move || commands_of(pid)).await.unwrap_or_default();
-            let kept = records(&running, &procs, boot_time());
+            let kept = records(&running, &procs, &boot_id());
             if let Err(e) = watches.keep(&running.session_id, kept.clone()).await {
                 eprintln!("nekkod: could not keep a chat's background commands: {e}");
                 continue;
@@ -249,7 +312,7 @@ pub async fn keep(harness: &crate::harness::Harness, profiles: &crate::profiles:
         #[cfg(not(unix))]
         {
             // The job object ends them: none has an output to come back to.
-            let mut lost = records(&running, &[], boot_time());
+            let mut lost = records(&running, &[], &boot_id());
             for r in &mut lost {
                 if let Some(o) = r.as_object_mut() {
                     o.remove("output");
@@ -289,8 +352,9 @@ mod tests {
             ],
             monitors: vec![monitor],
         };
-        let r = records(&running, &[(p, file.clone())], 42);
-        assert_eq!((&r[0]["pid"], &r[0]["pidStart"], &r[0]["booted"]), (&json!(77), &json!(5), &json!(42)));
+        let r = records(&running, &[(p, file.clone())], "b1");
+        assert_eq!((&r[0]["pid"], &r[0]["pidStart"], &r[0]["booted"]), (&json!(77), &json!(5), &json!("b1")));
+        assert!(r[0]["file"].is_string() && r[1].get("file").is_none(), "only a file seen being written");
         assert_eq!(r[0]["deadlineAt"], json!(1_000 + DEFAULT_LIMIT_MS));
         assert!(r[1].get("pid").is_none(), "ended meanwhile: {}", r[1]);
         assert!(r[2].get("output").is_none() && r[2]["id"] == "m1", "{}", r[2]);
@@ -303,21 +367,46 @@ mod tests {
         assert_eq!(limit(&BackgroundCommand { timeout_ms: Some(u64::MAX), ..command(None) }), 1_000 + LONGEST_LIMIT_MS);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_news_says_how_it_ended_and_quotes_the_end_of_its_output() {
-        let file = std::env::temp_dir().join(format!("nekko-kept-news-{}.output", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("nekko-kept-news-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("b1.output");
         std::fs::write(&file, format!("{}\nready 6387\n", "waiting\n".repeat(2_000))).unwrap();
+        let id = file_id(&std::fs::symlink_metadata(&file).unwrap());
         // A pid that is not the recorded process: whatever it is now is left alone.
-        let w = json!({ "name": "Wait for CI", "output": file, "pid": std::process::id(), "pidStart": 1,
-            "deadlineAt": 10.0, "booted": boot_time() });
+        let w = json!({ "name": "Wait for CI", "output": file, "file": id, "pid": std::process::id(), "pidStart": 1,
+            "deadlineAt": 10.0, "booted": boot_id() });
         let said = news(&w, 5.0).unwrap();
         assert!(said.starts_with("Wait for CI: ended.") && said.ends_with("ready 6387"), "{said}");
         assert!(said.len() < TAIL as usize + 400, "{}", said.len());
         assert!(news(&w, 11.0).unwrap().contains("time limit"));
-        let rebooted = json!({ "name": "x", "output": file, "pid": 2, "pidStart": 1, "deadlineAt": 10.0, "booted": 1 });
-        assert!(news(&rebooted, 5.0).unwrap().contains("the computer restarted"));
         assert!(news(&json!({ "name": "Errors", "deadlineAt": 0 }), 5.0).unwrap().contains("could not be kept"));
-        let _ = std::fs::remove_file(file);
+
+        // A path only a tool's text named is never opened, and another file in its place is not read.
+        let mut unseen = w.clone();
+        unseen.as_object_mut().unwrap().remove("file");
+        assert!(!news(&unseen, 5.0).unwrap().contains("ready 6387"));
+        let secret = dir.join("secret");
+        std::fs::write(&secret, "a secret").unwrap();
+        std::fs::remove_file(&file).unwrap();
+        std::os::unix::fs::symlink(&secret, &file).unwrap();
+        let said = news(&w, 5.0).unwrap();
+        assert!(said.ends_with("no longer there.") && !said.contains("secret\n"), "{said}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn no_process_is_followed_from_before_the_computer_restarted() {
+        assert!(!boot_id().is_empty());
+        let Some(me) = crate::procgroup::info(std::process::id() as i32) else { return };
+        let mut w = json!({ "name": "x", "output": "/nope", "pid": me.pid, "pidStart": me.start, "deadlineAt": 10.0,
+            "booted": boot_id() });
+        assert_eq!(process(&w), Some(me));
+        w["booted"] = json!("an earlier run");
+        assert_eq!(process(&w), None);
+        assert!(news(&w, 5.0).unwrap().contains("the computer restarted"));
     }
 
     #[cfg(all(unix, not(target_os = "linux")))]

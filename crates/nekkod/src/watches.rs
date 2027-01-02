@@ -367,8 +367,10 @@ impl WatchHost for HostSide {
                         && Some(&m["id"]) == waiting.as_ref()
                         && str_of(m, "content").is_some_and(|c| c.starts_with(WAKE_MARK))
                 }) {
+                    // A new id: a copy of the chat held elsewhere counts as many messages, and learns from it to read them again.
                     Some(m) => {
-                        m["content"] = json!(format!("{}\n\n{text}", str_of(m, "content").unwrap_or_default()));
+                        *m =
+                            Turns::steering_message(&format!("{}\n\n{text}", str_of(m, "content").unwrap_or_default()));
                         m["id"].clone()
                     }
                     None => {
@@ -1152,6 +1154,28 @@ mod tests {
 
     fn timer(prompt: &str, delay: u64) -> Value {
         json!({ "action": "create", "kind": "timer", "prompt": prompt, "delay_seconds": delay })
+    }
+
+    #[test]
+    fn results_that_wait_for_continue_are_one_message_under_a_new_id() {
+        let r = rig("host-offer");
+        let store = Arc::new(SessionStore::new(&r.dir));
+        std::fs::create_dir_all(r.dir.join("sessions")).unwrap();
+        let chat = json!({ "id": "s", "title": "t", "messages": [], "createdAt": 1, "updatedAt": 1 });
+        std::fs::write(r.dir.join("sessions/s.json"), chat.to_string()).unwrap();
+        let host = HostSide { store: store.clone(), hub: crate::hub::Hub::new(), dispatch: Arc::default() };
+        let after = |text: &str| {
+            host.offer("s", text).unwrap();
+            let s = store.get("s").unwrap();
+            let all = s["messages"].as_array().unwrap().clone();
+            assert_eq!(all.len(), 1, "{all:?}");
+            assert_eq!(s["turnFailure"]["afterMessageId"], all[0]["id"]);
+            all[0].clone()
+        };
+        let first = after("[Agent watch a]\nA ended.");
+        let both = after("[Agent watch b]\nB ended.");
+        assert_eq!(both["content"], "[Agent watch a]\nA ended.\n\n[Agent watch b]\nB ended.");
+        assert_ne!(first["id"], both["id"]);
     }
 
     #[test]

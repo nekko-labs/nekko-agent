@@ -99,10 +99,13 @@ const sameValue = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === J
  * of the chat except `messages`, so a change to the record alone needs no
  * transcript fetch. Null when the summary counts a different number of messages
  * than this copy holds and its computer left out (`omittedMessages`), since then the transcript changed too and has to be
- * read. The same object comes back when nothing differs.
+ * read; so too when its notice is under a message this copy does not hold (one replaced in place).
+ * The same object comes back when nothing differs.
  */
 export function withSummaryFields(session: Session, summary: SessionSummary): Session | null {
   if (summary.messageCount !== session.messages.length + (session.omittedMessages ?? 0)) return null;
+  const under = summary.turnFailure?.afterMessageId;
+  if (under && under !== session.turnFailure?.afterMessageId && !session.messages.some((m) => m.id === under)) return null;
   const next: Record<string, unknown> = { ...session };
   let changed = false;
   for (const [key, value] of Object.entries(summary)) {
