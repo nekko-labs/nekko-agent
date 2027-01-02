@@ -33,7 +33,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE,
 };
 
-use crate::install::{Failure, Installer, Progress, Step};
+use crate::install::{Failure, Installer, Progress, Step, exe_beside_icon};
 use crate::payload::{self, Located};
 use crate::ui::Texts;
 
@@ -328,14 +328,14 @@ fn uninstall_entry_exe() -> Option<PathBuf> {
             if read_string(key, &sub, "DisplayName").as_deref() != Some(DISPLAY_NAME) {
                 continue;
             }
-            // electron-builder writes DisplayIcon as "<exe>,0".
-            if let Some(icon) = read_string(key, &sub, "DisplayIcon") {
-                let exe = icon.trim_matches('"').rsplit_once(',').map(|(p, _)| p.to_string()).unwrap_or(icon);
-                let exe = PathBuf::from(exe.trim_matches('"'));
-                if exe.is_file() {
-                    found = Some(exe);
-                    break;
-                }
+            // Names the app or an .ico beside it, so take the folder, never the file.
+            if let Some(exe) = read_string(key, &sub, "DisplayIcon")
+                .and_then(|icon| exe_beside_icon(&icon, APP_EXE))
+                .map(PathBuf::from)
+                && exe.is_file()
+            {
+                found = Some(exe);
+                break;
             }
             if let Some(dir) = read_string(key, &sub, "InstallLocation") {
                 let exe = PathBuf::from(dir.trim_matches('"')).join(APP_EXE);
