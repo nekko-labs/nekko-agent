@@ -2,6 +2,8 @@ const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { selectWallView } = require('./wall-view-navigation.cjs');
+// Keep compositor frames advancing in the hidden Windows test window.
+if (process.platform === 'win32') app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 const out = process.env.NEKKO_INTEGRATION_OUT;
 if (!out) throw Error('Launch through command-center-integration.cjs');
 const runDir = path.join(out, new Date().toISOString().replace(/[:.]/g, '-'));
@@ -539,9 +541,13 @@ app.whenReady().then(async () => {
           for (const type of ['keyDown','keyUp']) {
             await win.webContents.debugger.sendCommand('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
           }
-          await sleep(180);
+          // The fold unmounts in Animation.onfinish. Request frames even off-screen.
+          for (let i = 0; i < 20 && await run("!!document.querySelector('[data-mode-panel]')"); i++) {
+            await win.webContents.capturePage();
+            await sleep(50);
+          }
           if (await run("!!document.querySelector('[data-mode-panel]')")) {
-            console.log('Focus after Escape', await run("({focus:document.activeElement?.className, overlays:[...document.querySelectorAll('.context-menu,[aria-modal=true]')].map(el=>el.className)})"));
+            console.log('Focus after Escape', await run("({animations:document.querySelector('[data-mode-panel]')?.getAnimations().map(a=>[a.playState,a.currentTime,a.pending]),focus:document.activeElement?.className, overlays:[...document.querySelectorAll('.context-menu,[aria-modal=true]')].map(el=>el.className)})"));
           }
           await check('Escape dismisses mode panel',"!document.querySelector('[data-mode-panel]')");
         }
