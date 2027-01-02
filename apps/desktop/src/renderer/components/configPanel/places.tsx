@@ -3,6 +3,7 @@ import { computerIdOf, getExecutionMode, type CloudStatus, type Session } from '
 import { FleetColorIcon } from '../../navIcons.js';
 import { CubeIcon, DotsIcon, FolderIcon, GripIcon, LaptopIcon, PinIcon, PlusIcon } from '../../icons.js';
 import { fleetGate, useFleet, useFleetProfile } from '../../fleet.js';
+import { refreshCatalog } from '../../sessionFolders.js';
 import { openSettingsPage } from '../../settingsPage.js';
 import { useStore, viewEnabled } from '../../store.js';
 import { shownNow } from '../../simpleMode.js';
@@ -135,7 +136,7 @@ export function PlacesPanel({ places: p, disabled }: { places: Places; disabled:
         {online && !block && <span className="cfg-dot" title={tx('Online')} />}
       </button>
       {!!folders?.length && <IconButton className={inside === id ? 'is-on' : 'is-quiet'} aria-expanded={inside === id} disabled={off} label={tx('Choose a folder on {name}', { name })} title={tx('Choose a folder')} data-no-drag data-place-folders={id}
-        onClick={() => setInside((o) => (o === id ? null : id))}><FolderIcon aria-hidden="true" /></IconButton>}
+        onClick={() => { if (inside !== id) void (id === HERE ? useStore.getState().refreshSettings() : refreshCatalog(id)).catch(() => {}); setInside(inside === id ? null : id); }}><FolderIcon aria-hidden="true" /></IconButton>}
       {id !== HERE && <IconButton className={on ? 'is-on' : 'is-quiet'} aria-pressed={on} label={on ? tx('Unpin {name}', { name }) : tx('Pin {name}', { name })} title={on ? tx('Unpin') : tx('Pin to the panel')} data-no-drag
         onClick={() => p.setPinned(on ? p.pinned.filter((x) => x !== id) : [...p.pinned, id])}><PinIcon aria-hidden="true" /></IconButton>}
       <IconButton className="is-quiet" label={tx('More for {name}', { name })} title={tx('More')} data-no-drag onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ id, x: r.right - 256, y: r.bottom + 4 }); }}><DotsIcon aria-hidden="true" /></IconButton>
