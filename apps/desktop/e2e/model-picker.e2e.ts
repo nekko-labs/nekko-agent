@@ -85,6 +85,32 @@ test('model picker', async ({ scenario, shot }) => {
     await pane.getByRole('button', { name: 'What is Context?' }).click();
   });
 
+  await test.step('closing or switching details saves the context edit to its model', async () => {
+    const id = 'qwen3-30b-a3b';
+    const details = (mid: string) => row(mid).locator('[data-row-control="details"]');
+    const typed = pane.getByRole('textbox', { name: 'Context in thousands of tokens' });
+    const close = page.getByRole('button', { name: 'Close', exact: true });
+    await typed.fill('22');
+    // Blur and close in the same turn, before a debounce could fire.
+    await close.evaluate((el) => { (document.activeElement as HTMLElement).blur(); el.click(); });
+    await expect(pane).toHaveCount(0);
+    await expect.poll(async () => (await calls('preset')).at(-1)?.slice(1)).toEqual([id, expect.objectContaining({ contextTokens: 22 * 1024 })]);
+    await page.locator('[data-model-trigger]').click();
+    await details(id).click();
+    await expect(typed).toHaveValue('22');
+
+    await details('qwen3-8b').evaluate((next) => {
+      const range = document.querySelector<HTMLInputElement>('[data-context-slider] input')!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(range, '23');
+      range.dispatchEvent(new Event('input', { bubbles: true }));
+      next.click();
+    });
+    await expect(pane).toHaveAttribute('data-model-pane', 'Qwen3 8B');
+    await expect.poll(async () => (await calls('preset')).at(-1)?.slice(1)).toEqual([id, expect.objectContaining({ contextTokens: 23 * 1024 })]);
+    await details(id).click();
+    await expect(typed).toHaveValue('23');
+  });
+
   await test.step('the head stays while the controls open below it', async () => {
     await pane.locator('[data-panel-memory] > summary').click();
     await pane.locator('[data-panel-delete]').scrollIntoViewIfNeeded();
@@ -168,6 +194,27 @@ test('model picker', async ({ scenario, shot }) => {
     await shot('local-folded');
     await local.click();
     await expect(page.locator('[data-model-part="local"] [data-provider-group]')).toHaveCount(2);
+  });
+
+  await test.step('Automatic cannot be enabled from either switch in Offline or Incognito', async () => {
+    const list = page.locator('[data-automatic-row]');
+    const setPrivacy = (mode: string | null) => page.evaluate((value) => (window as any).integration.setPrivacy(value), mode);
+    await expect(list.getByRole('switch')).toBeEnabled();
+    for (const mode of ['offline', 'incognito']) {
+      await setPrivacy(mode);
+      await list.getByRole('button', { name: 'Automatic: details' }).click();
+      const switches = [list.getByRole('switch'), pane.getByRole('switch', { name: 'Automatic for this chat' })];
+      for (const control of switches) {
+        await expect(control).toBeDisabled();
+        await expect(control).not.toBeChecked();
+      }
+      await shot('automatic-' + mode);
+      await setPrivacy(null);
+      for (const control of switches) {
+        await expect(control).toBeEnabled();
+        await expect(control).not.toBeChecked();
+      }
+    }
   });
 
   await test.step('Automatic, and its settings', async () => {

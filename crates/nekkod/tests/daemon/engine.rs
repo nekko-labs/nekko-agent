@@ -1080,6 +1080,17 @@ async fn runs_the_model_server_itself() {
         "{said}"
     );
     assert!(!said.contains("--cache-ram"), "a flag the binary does not list is left out: {said}");
+    // Connected clients send only the provider and model ids. The host must use its own preset.
+    let preset = json!({ "contextTokens": 6144, "engine": "llama" });
+    let (status, _) = post(d.port, "engine:saveModelPreset", json!([id, preset]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let (status, loaded) = post(d.port, "model:load", json!(["nekko-engine", id]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{loaded}");
+    assert_eq!(loaded["ok"], true, "{loaded}");
+    let (_, s) = post(d.port, "engine:status", json!([]), Some(TOKEN)).await;
+    assert_eq!(s["resident"][0]["id"], id);
+    assert_eq!(s["resident"][0]["contextLength"], 6144);
+    assert_eq!(s["resident"][0]["params"]["engine"], "llama");
     let other_id = "chat/acme_other-gguf/other-q4_k_m";
     let reply: Value = http
         .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))

@@ -4289,7 +4289,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     onChanged: () => { if (session?.messages.length && contextChangeNoticeEnabled) { contextNoticeTrigger.current = document.activeElement as HTMLElement; setContextChangeNotice('effort'); } },
   };
   const toastError = (e: unknown) => useStore.getState().pushToast('error', String(e));
+  const automaticUnavailable = session?.offline ? 'Offline chats stay on this computer' : session?.incognito ? 'Incognito chats stay on one model' : undefined;
   const fusionOn = (catalog: FusionCatalog) => {
+    if (automaticUnavailable) return;
     void (async () => {
       const latest = useStore.getState().settings;
       const next = fusionStarterSettings(catalog, latest?.fusion, latest?.favoriteModels ?? [], recentModels);
@@ -4329,7 +4331,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       mode={mode}
       homeLabel={activeProvider?.label ?? 'this provider'}
       next={session?.fusionPrimary ? undefined : autoPick ?? undefined}
-      unavailable={session?.offline ? 'Offline chats stay on this computer' : session?.incognito ? 'Incognito chats stay on one model' : undefined}
+      unavailable={automaticUnavailable}
       loading={loading}
       onClearPrimary={session?.fusionPrimary ? () => {
         void window.nekko.setSessionOptions(sessionId, { fusionPrimary: null }).then((saved) => { if (saved) setSession(saved); }).catch(toastError);
@@ -4429,6 +4431,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       fusionOnly={mode === 'provider' ? activeProvider?.label : undefined}
       fusionNext={autoPick ?? undefined}
       fusion={fusionColumn}
+      automaticUnavailable={automaticUnavailable}
       onAutomatic={(on, catalog) => (on ? fusionOn(catalog) : fusionOff())}
       leading={showEffort && <EffortChipBar {...effortProps} />}
       footer={<>

@@ -76,6 +76,7 @@ export function ModelPicker({
   fusionNext,
   fusion,
   onAutomatic,
+  automaticUnavailable,
 }: {
   providers: ProviderConfig[];
   providerId: string | null;
@@ -128,6 +129,7 @@ export function ModelPicker({
   fusion?: (catalog: FusionCatalog, pending: boolean) => React.ReactNode;
   /** The switch on Automatic's row. */
   onAutomatic?: (on: boolean, catalog: FusionCatalog) => void;
+  automaticUnavailable?: string;
 }) {
   useTexts();
   // A provider switched off on the Models page is neither listed nor contacted. Agent apps
@@ -830,7 +832,7 @@ export function ModelPicker({
                 <span className="block truncate text-2xs text-ink-faint">{next ? tx('Next message: {name}', { name: next.name }) : tx('Nekko picks for each message')}</span>
               </span>
             </button>
-            {onAutomatic && <Toggle value={automatic} label={tx('Automatic for this chat')} disabled={!automatic && pending} onChange={(on) => { onAutomatic(on, catalog()); if (on) setLook(AUTO_KEY); }} />}
+            {onAutomatic && <Toggle value={automatic} label={tx('Automatic for this chat')} disabled={!automatic && (pending || !!automaticUnavailable)} onChange={(on) => { onAutomatic(on, catalog()); if (on) setLook(AUTO_KEY); }} />}
           </div>}
           {pinnedGroup(tx('★ Starred'), starred, 'starred')}
           {pinnedGroup(tx('Recent'), recentModels, 'recent')}
