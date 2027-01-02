@@ -109,6 +109,8 @@
 .cfg-place { position: relative; gap: 0; min-height: 40px; padding: 0 4px 0 0; }
 .cfg-grip { display: grid; place-items: center; width: 18px; flex: none; color: var(--ink-faint); cursor: grab; }
 .cfg-panel .cfg-grip svg { width: 10px; height: 10px; }
+.cfg-place-folder { min-height: 32px; padding-left: 56px; }
+.cfg-place-folder:disabled { opacity: .5; cursor: not-allowed; }
 .cfg-place, .cfg-tiles.is-grid > button { user-select: none; }
 .cfg-folder, .cfg-saved { gap: 2px; padding: 0 4px 0 12px; }
 .cfg-folder .cfg-t { flex: 0 1 auto; min-width: 40%; max-width: max-content; }
@@ -143,7 +145,7 @@
 @keyframes cfg-tick { from { stroke-dashoffset: 12; } to { stroke-dashoffset: 0; } }
 
 @media (hover: hover) {
-  .cfg-row:is(.is-go, .cfg-place, .cfg-tool, .cfg-app, .cfg-folder, .cfg-saved):not([data-on], [aria-haspopup][aria-expanded="true"]):hover, .cfg-named:not([aria-expanded="true"]):hover { background: var(--q-wash); }
+  .cfg-row:is(.is-go, .cfg-place, .cfg-place-folder:enabled, .cfg-tool, .cfg-app, .cfg-folder, .cfg-saved):not([data-on], [aria-haspopup][aria-expanded="true"]):hover, .cfg-named:not([aria-expanded="true"]):hover { background: var(--q-wash); }
   .cfg-tiles > button:not(:disabled):hover, .cfg-keep:hover { color: var(--ink); }
   .cfg-keep:hover, .cfg-b:not(:disabled):hover, .cfg-ib:not(:disabled):hover { background: var(--q-wash-strong); }
   .cfg-i:hover, .cfg-ib:not(.is-on, :disabled):hover { color: var(--ink); }

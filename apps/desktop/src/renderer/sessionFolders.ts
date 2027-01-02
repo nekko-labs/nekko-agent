@@ -119,7 +119,7 @@ export async function addFolderToChat(
 }
 
 /** A connected computer's catalog is read once per run: re-read it so a new folder there is listed. */
-async function refreshCatalog(computerId: string): Promise<void> {
+export async function refreshCatalog(computerId: string): Promise<void> {
   const catalog = await window.nekko.computerCatalog(computerId);
   if (catalog) useStore.setState((s) => ({ computerCatalogs: { ...s.computerCatalogs, [computerId]: catalog } }));
 }

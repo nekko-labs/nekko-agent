@@ -60,7 +60,9 @@ export async function moveBlankChat(fromId: string, computerId: string | null, f
     if (localOnly && draft) throw Error('Private drafts stay on this computer.');
     const previous = localOnly ? null : await api.getComposerDraft(fromId);
     if (!draft && previous?.draft) throw Error('This chat has a draft on its host. Reopen it before moving.');
-    const next = computerId ? await api.createSessionOn(computerId, folderId) : await createChat(store, folderId);
+    const next = computerId ? await api.createSessionOn(computerId, folderId)
+      // A folder chosen here is that one or nothing: one that is gone fails the move, and the chat stays as it was.
+      : folderId ? await api.createSession(folderId) : await createChat(store);
     // Show it now: the other computer's list may not hold it yet, and a list without it would close its pane.
     addCreatedSession(next);
     const check = () => {

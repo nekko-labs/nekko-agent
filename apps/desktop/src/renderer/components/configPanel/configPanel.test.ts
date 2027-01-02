@@ -6,7 +6,7 @@ import type { PluginMcpConnector, Session } from '@nekko-agent/shared';
 vi.hoisted(() => { Object.assign(globalThis, { window: {}, localStorage: { getItem: () => null, setItem: () => {} } }); });
 import { sideColumns, sideRoom } from '../ModePanel.js';
 import { AppDetail, AppsPanel, appOn, chatApps } from './AppsPanel.js';
-import { ToolDetail, ToolsPanel, asksFirst, groupTools, toolState, toolsPatch } from './ToolsPanel.js';
+import { ToolDetail, ToolsPanel, asksFirst, groupTools, removedServers, toolState, toolsPatch, withoutRemoved } from './ToolsPanel.js';
 import { foldFrames } from './foldMotion.js';
 import { moved, pinnedPlaces, readPanelPrefs, withPins } from './panelPrefs.js';
 
@@ -34,6 +34,19 @@ describe('side panels', () => {
   });
   it('never draws a panel twice', () => {
     expect(columns({ kept: ['access', 'folders'], open: 'access', sub: 'tools', room: 3 }).flat().sort()).toEqual(['access', 'folders', 'tools']);
+  });
+});
+
+describe('the tools of a removed plugin', () => {
+  afterEach(() => removedServers.clear());
+  const tools = [tool('bash'), tool('mcp__x-charts__draw'), tool('mcp__notes__add')];
+  const names = (plugins: PluginMcpConnector[], servers: { id: string }[]) => withoutRemoved(tools, plugins, servers).map((t) => t.name);
+  it('leave the list, but not those of another server with the same id', () => {
+    expect(names([], [])).toHaveLength(3);
+    removedServers.add('x-charts');
+    expect(names([], [])).toEqual(['bash', 'mcp__notes__add']);
+    expect(names([], [{ id: 'x-charts' }])).toHaveLength(3);
+    expect(names([plugin], [])).toHaveLength(3);
   });
 });
 

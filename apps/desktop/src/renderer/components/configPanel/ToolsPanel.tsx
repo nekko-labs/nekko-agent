@@ -41,6 +41,17 @@ export function groupTools(tools: readonly Tool[], plugins: readonly PluginMcpCo
   return { added: [...added.values()], builtIn: BUILT_IN.map((g) => ({ ...g, tools: own.filter((t) => toolGroup(t.name) === g.id) })).filter((g) => g.tools.length > 0) };
 }
 
+/** The servers of plugins removed in this run of the app. */
+export const removedServers = new Set<string>();
+/**
+ * The engine lists a removed plugin's tools until it next syncs its servers, and asking it to would start every
+ * one of them. A server of the person's own, or of a plugin installed again, may have the same id: its tools stay.
+ */
+export const withoutRemoved = <T extends { name: string }>(tools: readonly T[], plugins: readonly { serverId: string }[], servers: readonly { id: string }[]): T[] => tools.filter((t) => {
+  const server = mcpToolParts(t.name)?.server;
+  return !server || !removedServers.has(server) || servers.some((s) => s.id === server) || plugins.some((p) => p.serverId === server);
+});
+
 /** Whether a tool is on in this chat, and why it cannot be when it cannot. */
 export function toolState(session: Session, name: string): { on: boolean; locked?: 'internet' | 'app' } {
   if (session.offline && !toolAllowedOffline(name)) return { on: false, locked: 'internet' };

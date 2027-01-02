@@ -52,6 +52,13 @@ test('configurations panel', async ({ scenario, shot }) => {
     await expect(panel.locator('[data-cfg-saved-state="ok"]')).toHaveText('Changes applied');
   });
 
+  await test.step('a click on the approval level already chosen changes nothing', async () => {
+    const before = [(await calls('options')).length, (await calls('settings')).length];
+    await panel.locator('[data-chat-mode="guardrails"]').click();
+    await page.waitForTimeout(200);
+    expect([(await calls('options')).length, (await calls('settings')).length]).toEqual(before);
+  });
+
   await test.step('computers can be moved, unpinned and pinned', async () => {
     const from = (await panel.locator('[data-run-on-choice="rack"]').boundingBox())!;
     const to = (await panel.locator('[data-run-on-choice="studio"]').boundingBox())!;
@@ -71,6 +78,9 @@ test('configurations panel', async ({ scenario, shot }) => {
     await expect.poll(places).not.toContain('mini');
     await panel.locator('[data-cfg-computers]').click();
     await shot('computers');
+    await pane('runon').locator('[data-place-folders="studio"]').click();
+    await expect(pane('runon').locator('[data-place-folder]')).toHaveText(['website', 'infra']);
+    await shot('computer-folders');
     await pane('runon').locator('[data-cfg-pane-close]').click();
   });
 

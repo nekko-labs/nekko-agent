@@ -64,4 +64,21 @@ describe('switching a blank chat to another computer', () => {
     expect(window.nekko.deleteSession).not.toHaveBeenCalled();
     expect(pushToast).toHaveBeenCalledWith('error', 'That computer is offline.');
   });
+
+  it('stays put when the folder chosen on this computer is gone', async () => {
+    const pushToast = vi.fn();
+    useStore.setState({ pushToast } as never);
+    const createSession = vi.fn(async () => { throw new Error('Workspace not found'); });
+    window.nekko = {
+      getSession: vi.fn(async (id: string) => ({ ...blank, id })),
+      getComposerDraft: vi.fn(async () => ({ revision: '', draft: null })),
+      createSession,
+      deleteSession: vi.fn(async () => true),
+    } as unknown as typeof window.nekko;
+    await moveBlankChat(blank.id, null, 'gone');
+    expect(createSession.mock.calls).toEqual([['gone']]);
+    expect(useStore.getState().activeSessionId).toBe(blank.id);
+    expect(window.nekko.deleteSession).not.toHaveBeenCalled();
+    expect(pushToast).toHaveBeenCalledWith('error', 'Workspace not found');
+  });
 });

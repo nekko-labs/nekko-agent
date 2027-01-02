@@ -28,7 +28,7 @@ import { AccessPane, ApproachPane, DocsLink, PromptsPanel, SavedPanel, SkillsPan
 import { FLEET, KEPT_PANES, readPanelPrefs, savePanelPrefs, type KeptPane, type PanelPrefs } from './configPanel/panelPrefs.js';
 import { Explained, GoRow, IconButton, PaneHead, SwitchRow, Tiles } from './configPanel/parts.js';
 import { PlaceTiles, PlacesPanel, usePlaces } from './configPanel/places.js';
-import { ToolDetail, ToolsPanel, groupTools, toolState, toolsPatch } from './configPanel/ToolsPanel.js';
+import { ToolDetail, ToolsPanel, groupTools, removedServers, toolState, toolsPatch, withoutRemoved } from './configPanel/ToolsPanel.js';
 
 export const CODE_MODE_DOCS = 'https://nekkoagent.com/docs/code-mode';
 
@@ -346,7 +346,8 @@ export function ModePanel({
   const elsewhere = useElsewhere(session.id);
   const status = useAppStatus(appsOpen && !sandbox && !session.offline && !elsewhere, version);
   // Asking for the status connects the servers, which is when their tools appear: read the tools again after it.
-  const tools = toolsFor(session, useChatTools(version, status));
+  const known = useChatTools(version, status);
+  const tools = toolsFor(session, withoutRemoved(known, pluginConnectors, settings?.mcpServers ?? []));
   const places = usePlaces(session, { prefs, setPrefs, onSandboxSetup, setExecution: actions.setExecution });
   const folders = useChatFolders(session, { onChange, onSaved });
 
@@ -395,7 +396,7 @@ export function ModePanel({
 
   const setTools = (names: string[], on: boolean) => void actions.setOptions(toolsPatch(session, names, on));
   const setApp = (app: ChatApp, on: boolean) => void (app.id.startsWith('mcp:') ? actions.setMcpServer(appKey(app.id), on) : actions.setConnector(appKey(app.id), on));
-  const removePlugin = async (id: string) => { if (await actions.removePlugin(id)) { setVersion((v) => v + 1); setSub((s) => (s?.startsWith('tool') ? 'tools' : 'apps')); } };
+  const removePlugin = async (id: string) => { if (await actions.removePlugin(id)) { pluginConnectors.filter((c) => c.pluginId === id).forEach((c) => removedServers.add(c.serverId)); setVersion((v) => v + 1); setSub((s) => (s?.startsWith('tool') ? 'tools' : 'apps')); } };
   const removeApp = async (app: ChatApp) => {
     if (app.plugin) { await removePlugin(app.plugin.id); return; }
     if (await actions.removeApp(app.id)) { setVersion((v) => v + 1); setSub('apps'); }
@@ -522,7 +523,7 @@ export function ModePanel({
       <p><b>{tx(CHAT_MODE_LABEL.guardrails)}</b> {tx('Edits files and runs read-only commands, and asks before any other command.')}</p>
       <p><b>{tx(CHAT_MODE_LABEL.yolo)}</b> {tx('Never asks. Your deny rules still block.')}</p></>} />
     {sandbox ? <p className="cfg-note">{tx('A sandbox always asks.')}</p>
-      : <Tiles<ChatMode> label={tx('Approvals')} layout="list" value={current.mode} onPick={(m) => void actions.setApprovals(m)}
+      : <Tiles<ChatMode> label={tx('Approvals')} layout="list" value={current.mode} onPick={(m) => { if (m !== current.mode) void actions.setApprovals(m); }}
         options={(['ask', 'guardrails', 'yolo'] as const).map((m) => { const Icon = CHAT_MODE_ICON[m]; return { id: m, label: tx(CHAT_MODE_LABEL[m]), icon: <Icon />, data: { 'data-chat-mode': m } }; })} />}
     <div className="cfg-space is-wide" />
     {rows.filter((r) => narrow || open === r.id || !shownPanes.has(r.id)).map((r) => <GoRow key={r.id} icon={r.icon} label={r.label} meta={r.meta} changed={r.changed} open={open === r.id} onOpen={() => toggle(r.id)} data-cfg-row={r.id} />)}
