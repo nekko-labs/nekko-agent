@@ -14,6 +14,10 @@ type Props = {
   engines: EngineOption[];
   modelKey?: string | null;
   onChanged: () => void;
+  /** The fold's label, and its summary when the engine's name is not enough. */
+  title?: string;
+  /** Show every engine's download here, for a place with no Model server section below. */
+  showTransfer?: boolean;
 } & ({ model: LocalModel; repo?: never; selected?: ChatEngineId; saving: boolean; onSelect: (id: ChatEngineId) => void }
   | { repo: CatalogModel; model?: never; selected?: never; saving?: never; onSelect?: never });
 
@@ -23,14 +27,14 @@ export function SupportedEngines(props: Props) {
   const selected = props.engines.find(e => e.id === props.selected);
   if (!props.engines.length) return null;
   return (
-    <FoldSub className="mt-(--q-group)" title={tx('Supported engines')} meta={selected?.name}
+    <FoldSub className="mt-(--q-group)" title={props.title ?? tx('Supported engines')} meta={selected?.name}
       data-model-setup-engine onToggle={event => setOpen(event.currentTarget.open)}>
       {open && <EngineChoices {...props} />}
     </FoldSub>
   );
 }
 
-function EngineChoices({ engines, modelKey, model, repo, selected, saving, onSelect, onChanged }: Props) {
+function EngineChoices({ engines, modelKey, model, repo, selected, saving, onSelect, onChanged, showTransfer }: Props) {
   // For an online model compare the smallest known build, not a guessed average of its files.
   const build = repo?.quants.filter(q => !q.companion).sort((a, b) => (a.sizeBytes || Infinity) - (b.sizeBytes || Infinity))[0];
   const format = model?.format ?? build?.format ?? 'gguf';
@@ -73,7 +77,7 @@ function EngineChoices({ engines, modelKey, model, repo, selected, saving, onSel
             : !installed && !runtime ? tx('No installer available') : undefined;
         const speed = rates[id] ?? (estimate && estimate > 0 ? tx('~{n} tok/s · file estimate', { n: Number(estimate.toPrecision(2)) }) : tx('No estimate yet'));
         if (!reason && !installed && runtime) {
-          return <ManagedRow key={id} runtime={runtime} builds={[]} open onChanged={onChanged} row={{
+          return <ManagedRow key={id} runtime={runtime} builds={[]} open onChanged={onChanged} showTransfer={showTransfer} row={{
             id, name: engine.name, detail: speed, labels: [], installed: false, inUse: false,
             action: 'install', primary: false, disabled: false, removable: false,
           }} />;

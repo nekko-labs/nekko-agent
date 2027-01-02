@@ -1,11 +1,12 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
-import type { AirllmCompression, EngineBackend, EngineMemory, EngineLoadPreset, GpuFit, LoadParams, LocalModel, PlacementPlan, Recommendation, SplitPreset } from '@nekko-agent/shared';
+import { useEffect, useId, useMemo, useState, type CSSProperties } from 'react';
+import type { AirllmCompression, EngineBackend, EngineMemory, EngineLoadPreset, GpuFit, LoadParams, LocalModel, PlacementPlan, SplitPreset } from '@nekko-agent/shared';
 import { engineDraftsByDefault, engineKvDefault } from '@nekko-agent/shared';
 import { Toggle } from '../primitives/index.js';
 import { formatBytes, formatTokens } from '../runtimes/verdict.js';
 import { useStore } from '../../store.js';
 import { Shown } from '../ModeViews.js';
-import { LoadMemoryMeter, useLoadPlacement } from './LoadMemoryMeter.js';
+import { LoadMemoryMeter } from './LoadMemoryMeter.js';
+import { useLoadSettings } from './useLoadSettings.js';
 import { ModelAllocationBar } from './ModelAllocationBar.js';
 import { EnginePicker } from './EnginePicker.js';
 import { dflash2DraftName, draftModelCandidates, isStockDflash2Target } from './draftModels.js';
@@ -13,21 +14,12 @@ import {
   KEEP_LABELS,
   PRECISIONS,
   SESSION_STOPS,
-  contextPerSession,
   contextStops,
-  differsFromLoaded,
-  expertCacheMiB,
-  fromPreset,
-  fromRecommendation,
   hasTables,
   isMoe,
   keepOf,
   keepParams,
-  matchesRecommendation,
   precisionOf,
-  runOnOf,
-  sessionsOf,
-  toPlacementRequest,
   type RunOn,
 } from './loadSettings.js';
 import { tx, useTexts, msg } from '../../texts.js';
@@ -45,9 +37,6 @@ import { tx, useTexts, msg } from '../../texts.js';
  * It deliberately predicts memory, never tokens per second: we can measure the
  * one and would be inventing the other.
  */
-
-// Library presets share an index file; finish earlier writes before later edits.
-let presetWrites = Promise.resolve();
 
 export function EngineLoadDrawer({
   providerId,
@@ -89,16 +78,10 @@ export function EngineLoadDrawer({
 }) {
   useTexts();
   const pushToast = useStore((s) => s.pushToast);
-  const saved = useMemo(() => fromPreset(model.preset), [model.preset]);
-  const [params, setParams] = useState<LoadParams>(saved.params);
-  const [split, setSplit] = useState<SplitPreset>(saved.split);
-  // The model's setup row (engine and draft) saves outside this drawer: take its picks, so a later edit here never writes the old ones back.
-  useEffect(() => {
-    setParams((p) => ({ ...p, engine: saved.params.engine, draftModelId: saved.params.draftModelId, speculative: saved.params.speculative }));
-  }, [saved.params.engine, saved.params.draftModelId, saved.params.speculative]);
-  const { plan, hardware, pending, previous } = useLoadPlacement(providerId, model, params);
-  const [rec, setRec] = useState<Recommendation | null>(null);
-  const [applied, setApplied] = useState(false);
+  const {
+    params, split, plan, pending, previous, rec, applied, saveFailed, runOn, unified, noGpu, matches, stale,
+    perSession, sessions, configure, patch, patchCustom, applyRecommendation, setRunOn, pickPreset, setContext, setSessions,
+  } = useLoadSettings({ providerId, model, loadedParams, savePreset, onDone });
   const [more, setMore] = useState(initialSurface === 'advanced');
   const [expert, setExpert] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -112,109 +95,6 @@ export function EngineLoadDrawer({
   const contextId = useId();
   const recommendedContext = rec?.request.contextTokens;
   const stops = useMemo(() => contextStops(model.maxContext, recommendedContext), [model.maxContext, recommendedContext]);
-
-  const edits = useRef(0);
-  const [saveFailed, setSaveFailed] = useState(false);
-  const configure = (next: LoadParams, nextSplit = split, changes: Partial<LoadParams> = {}) => {
-    const revision = ++edits.current;
-    setParams(next);
-    setSplit(nextSplit);
-    setSaveFailed(false);
-    let patch: EngineLoadPreset;
-    let write: Promise<unknown>;
-    if (savePreset) {
-      // Keep unsaved drawer settings (including a previewed recommendation), but
-      // only touch setup picks when this edit explicitly changes them.
-      const { engine: _engine, draftModelId: _draft, speculative: _speculative, ...settings } = next;
-      patch = {
-        ...Object.fromEntries(Object.entries(settings).filter(([key, value]) => {
-          const field = key as keyof LoadParams;
-          return value !== saved.params[field] || value !== params[field];
-        })),
-        ...(nextSplit !== saved.split || nextSplit !== split ? { splitPreset: nextSplit } : {}),
-        ...changes,
-      };
-      write = savePreset(model.id, patch);
-    } else {
-      patch = { ...next, splitPreset: nextSplit };
-      write = presetWrites.then(() => window.nekko.engineSaveModelPreset(model.id, patch));
-      presetWrites = write.then(() => {}, () => {});
-    }
-    void write.then(() => {
-      if (edits.current === revision) onDone();
-    }, () => {
-      if (edits.current === revision) {
-        setSaveFailed(true);
-        pushToast('error', tx('Couldn’t save settings for {model}.', { model: model.name }));
-      }
-    });
-  };
-  const patch = (p: Partial<LoadParams>, nextSplit = split) => configure({ ...params, ...p }, nextSplit, p);
-  const patchCustom = (p: Partial<LoadParams>) => patch(p, 'custom');
-  const applyRecommendation = (r: Recommendation, persist = true) => {
-    const next = fromRecommendation(r.request, model, params);
-    const nextSplit = r.request.runOn === 'hybrid' ? 'fill' : 'custom';
-    if (persist) configure(next, nextSplit);
-    else { setParams(next); setSplit(nextSplit); }
-    setApplied(true);
-  };
-
-  // The recommendation, once per open. With no saved settings it is applied
-  // straight away, so a model opened for the first time shows a setup that fits.
-  useEffect(() => {
-    if (mlx || air || basalt) return; // The placement planner doesn't model the MLX, AirLLM or Basalt runtimes.
-    let live = true;
-    window.nekko
-      .runtimeRecommend(providerId, model.id, { goal: 'speed' })
-      .then((r) => {
-        if (!live || !r || r.plan.verdict === 'unknown' || r.plan.verdict === 'wont-load') return;
-        setRec(r);
-        if (!model.preset && !edits.current) applyRecommendation(r, false);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-    // Re-solving on every params change would chase the user's own edits.
-  }, [providerId, model.id, mlx, air, basalt]);
-
-  const runOn = runOnOf(params, layers);
-  const unified = hardware?.unified ?? false;
-  const noGpu = model.gpuFit === 'cpu' || (hardware !== null && hardware.deviceName === null);
-  const matches = matchesRecommendation(params, rec?.request, layers);
-  const stale = model.loaded && !!loadedParams && differsFromLoaded(params, loadedParams);
-
-  const setRunOn = (r: RunOn) => {
-    patchCustom(
-      r === 'gpu'
-        ? { gpuLayers: layers ?? 999, cpuMoeLayers: undefined, cpuFfnLayers: undefined, kvOnGpu: undefined, moeCacheMiB: undefined }
-        : r === 'cpu'
-          ? { gpuLayers: 0, cpuMoeLayers: undefined, cpuFfnLayers: undefined, moeCacheMiB: undefined }
-          : { gpuLayers: Math.max(1, Math.floor((layers ?? 40) / 2)), cpuMoeLayers: undefined, cpuFfnLayers: undefined },
-    );
-  };
-
-  const pickPreset = async (p: SplitPreset) => {
-    const full = { gpuLayers: layers ?? 999, cpuMoeLayers: undefined, cpuFfnLayers: undefined, kvOnGpu: undefined, moeCacheMiB: undefined };
-    const revision = edits.current;
-    if (p === 'custom') return patch({ cpuMoeLayers: undefined, cpuFfnLayers: undefined, moeCacheMiB: undefined, kvOnGpu: undefined }, p);
-    if (p === 'context-ram') return patch({ ...full, kvOnGpu: false }, p);
-    if (p === 'experts') {
-      const next = { ...params, ...full, cpuMoeLayers: layers, lazyTables: hasTables(model) ? true : params.lazyTables };
-      const placed = await window.nekko.runtimePlace(providerId, model.id, toPlacementRequest(next, model)).catch(() => null);
-      if (edits.current === revision) configure({ ...next, moeCacheMiB: placed ? expertCacheMiB(placed, model) : undefined }, p);
-      return;
-    }
-    const goal = p === 'coding' ? 'context' : 'fill';
-    const r = await window.nekko
-      .runtimeRecommend(providerId, model.id, { goal, request: { ...toPlacementRequest({ ...params, ...full }, model), runOn: 'hybrid' } })
-      .catch(() => null);
-    if (!r || r.plan.verdict === 'unknown' || r.plan.verdict === 'wont-load') return pushToast('error', tx("Couldn't work out a split that fits."));
-    if (edits.current === revision) {
-      const changes = p === 'coding' ? { speculative: undefined } : {};
-      configure({ ...fromRecommendation(r.request, model, params), ...changes }, p, changes);
-    }
-  };
 
   const load = async () => {
     setLoading(true);
@@ -233,16 +113,10 @@ export function EngineLoadDrawer({
     }
   };
 
-  const perSession = contextPerSession(params);
-  const sessions = sessionsOf(params);
   const ctxIndex = Math.max(0, stops.indexOf(nearest(stops, perSession)));
   const recommendedIndex = recommendedContext === undefined ? -1 : stops.indexOf(recommendedContext);
   const showRecommendationTick = recommendedIndex >= 0 && recommendedIndex !== ctxIndex;
   const stopPosition = (index: number) => `${100 * index / Math.max(1, stops.length - 1)}%`;
-  const setContext = (perSessionTokens: number) => {
-    patch({ contextTokens: perSessionTokens * sessions }, split === 'coding' ? 'custom' : split);
-  };
-  const setSessions = (n: number) => patch({ contextTokens: perSession * n, parallelSlots: n > 1 ? n : undefined });
   const keep = keepOf(params);
 
   if (basalt) {
@@ -565,7 +439,7 @@ export function EngineLoadDrawer({
   );
 }
 
-function splitPresets(moe: boolean, tables: boolean): Array<{ id: SplitPreset; label: string; hint: string }> {
+export function splitPresets(moe: boolean, tables: boolean): Array<{ id: SplitPreset; label: string; hint: string }> {
   const list: Array<{ id: SplitPreset; label: string; hint: string }> = [
     { id: 'custom', label: tx('Custom'), hint: tx('Choose how many layers go on the graphics card.') },
     moe

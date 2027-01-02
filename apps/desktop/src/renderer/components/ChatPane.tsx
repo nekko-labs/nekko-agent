@@ -4429,6 +4429,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       fusionOnly={mode === 'provider' ? activeProvider?.label : undefined}
       fusionNext={autoPick ?? undefined}
       fusion={fusionColumn}
+      onAutomatic={(on, catalog) => (on ? fusionOn(catalog) : fusionOff())}
       leading={showEffort && <EffortChipBar {...effortProps} />}
       footer={<>
         {/* Effort rides the model menu, as the phone's Model and effort panel has it. */}

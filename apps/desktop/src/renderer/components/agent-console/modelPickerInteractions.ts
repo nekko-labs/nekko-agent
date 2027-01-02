@@ -1,5 +1,5 @@
 import type { ModelInfo, ProviderConfig } from '@nekko-agent/shared';
-import { AUTO_MODEL_ID, isLocalProvider } from '@nekko-agent/shared';
+import { AUTO_MODEL_ID, computerIdOf, isLocalProvider } from '@nekko-agent/shared';
 
 // Kept out of ModelPicker.tsx so that file only exports components and Fast Refresh keeps working.
 /** How long one provider's model list may take before it is shown as unreachable. */
@@ -19,19 +19,6 @@ export function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
  */
 export const servesLocalModels = (provider: Pick<ProviderConfig, 'kind' | 'computerId'>): boolean =>
   isLocalProvider(provider.kind) || !!provider.computerId;
-
-/**
- * Whether the picker lists this provider at all. A connected computer's Model
- * Server is another machine's: when this machine runs its own Model Server
- * (any provider that is a local kind), the picker lists only the local one and
- * hides the other machine's models. A provider that is not another computer's
- * server is always listed.
- */
-export const pickerListsProvider = (
-  provider: Pick<ProviderConfig, 'kind' | 'computerId' | 'ownComputerId'>,
-  hasLocal: boolean,
-): boolean =>
-  !provider.computerId || provider.ownComputerId === provider.computerId || !hasLocal;
 
 /**
  * The models a picker lists for one provider. A draft a listed base runs with
@@ -132,3 +119,63 @@ export function isModelPickerEscape(event: Pick<KeyboardEvent, 'key'>): boolean 
   return event.key === 'Escape';
 }
 
+
+/** What is in memory, or on its way there, first; the rest keep their order. */
+export function loadedFirst<T>(models: readonly T[], active: (model: T) => boolean): T[] {
+  return [...models.filter(active), ...models.filter((m) => !active(m))];
+}
+
+/**
+ * The order the picker lists its groups in: local ones, then cloud providers,
+ * each in the order the person gave them, else this computer before connected
+ * ones. A group that was never moved goes after the last moved one of its own
+ * kind.
+ */
+export function orderPickerGroups<T extends { id: string; providers: readonly Pick<ProviderConfig, 'id' | 'kind' | 'computerId'>[] }>(groups: readonly T[], saved: readonly string[]): T[] {
+  const rank = (g: T) => (!g.providers.some(servesLocalModels) ? 2 : g.providers.some((p) => p.computerId || computerIdOf(p.id)) ? 1 : 0);
+  const natural = [...groups].sort((a, b) => rank(a) - rank(b));
+  const placed = saved.map((id) => groups.find((g) => g.id === id)).filter((g): g is T => !!g);
+  for (const g of natural) {
+    if (placed.includes(g)) continue;
+    let at = placed.length;
+    while (at > 0 && rank(placed[at - 1]!) > rank(g)) at -= 1;
+    placed.splice(at, 0, g);
+  }
+  return [...placed.filter((g) => rank(g) < 2), ...placed.filter((g) => rank(g) === 2)];
+}
+
+const ORDER_KEY = 'nekko.modelPicker.order';
+const FOLDED_KEY = 'nekko.modelPicker.folded';
+const DETAILS_KEY = 'nekko.modelPicker.details';
+
+export type PickerPart = 'local' | 'cloud';
+
+/** The parts of the list, Local and Cloud, this device keeps folded. Both are open until folded. */
+export function readFoldedParts(): PickerPart[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(FOLDED_KEY) ?? '[]');
+    return (['local', 'cloud'] as const).filter((part) => Array.isArray(raw) && raw.includes(part));
+  } catch { return []; }
+}
+export function saveFoldedParts(parts: readonly PickerPart[]): void {
+  try { localStorage.setItem(FOLDED_KEY, JSON.stringify(parts)); } catch { /* storage may be unavailable */ }
+}
+
+/** The order this device's person gave the groups; empty until they move one. */
+export function readGroupOrder(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ORDER_KEY) ?? '[]');
+    return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : [];
+  } catch { return []; }
+}
+export function saveGroupOrder(ids: readonly string[]): void {
+  try { localStorage.setItem(ORDER_KEY, JSON.stringify(ids)); } catch { /* storage off: the order lasts until the app closes */ }
+}
+
+/** Whether the details stay open beside the list. On until someone turns it off. */
+export function readAlwaysDetails(): boolean {
+  try { return localStorage.getItem(DETAILS_KEY) !== 'off'; } catch { return true; }
+}
+export function saveAlwaysDetails(on: boolean): void {
+  try { localStorage.setItem(DETAILS_KEY, on ? 'on' : 'off'); } catch { /* as above */ }
+}

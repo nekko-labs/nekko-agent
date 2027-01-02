@@ -53,6 +53,7 @@ Open `.shots/e2e/report/index.html` to see every `shot()` capture per step.
 |---|---|
 | `sidebar.e2e.ts` | `scripts/agent-sidebar-sandbox.cjs` (CI `capture` job) |
 | `chat-finder.e2e.ts` | `scripts/chat-finder-{fixture,integration,sandbox}` |
+| `model-picker.e2e.ts` | `scripts/model-picker-viewport-*`, `model-picker-headers-*` and `remote-models-picker-*`, which check the earlier columns |
 
 The remaining harnesses are listed in TASKS.md ("Test suite trim and consolidated
 end-to-end").

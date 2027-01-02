@@ -33,7 +33,8 @@ function stateTone(state: DownloadJob['state']): string {
   return state === 'failed' ? 'text-danger-text' : 'text-ink-faint';
 }
 
-function progressLine(p: { receivedBytes: number; totalBytes?: number; bytesPerSecond?: number }): string {
+/** "240 MB of 1.1 GB · 12 MB/s · 70s left" */
+export function progressLine(p: { receivedBytes: number; totalBytes?: number; bytesPerSecond?: number }): string {
   return [
     p.totalBytes ? tx('{received} of {total}', { received: formatBytes(p.receivedBytes), total: formatBytes(p.totalBytes) }) : formatBytes(p.receivedBytes),
     p.bytesPerSecond ? `${formatBytes(p.bytesPerSecond)}/s` : null,
