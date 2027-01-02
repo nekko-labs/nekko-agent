@@ -831,7 +831,11 @@ struct NewChatView: View {
     private var voiceButton: some View {
         ComposerDictationMic(dictation: dictation, draft: $text, allowComputer: !onPhone, owner: VoiceSessions.newChat(),
                              enabled: !imageChat && !videoChat && !voiceChat && !busy && (morph?.isOpen ?? true),
-                             showTalk: startTalk)
+                             parkOnLeave: {
+                                  guard finishingVoice else { return nil }
+                                  let drafts = store.drafts
+                                  return { Composer.park($0, in: DraftStore.newChat, drafts) }
+                              }, showTalk: startTalk)
     }
 
     @ViewBuilder private var startButton: some View {
@@ -1413,9 +1417,10 @@ struct NewChatView: View {
         guard startReady else { return }
         let spokeOnly = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty && fileTray.files.isEmpty && selectedSkill == nil
         finishingVoice = true
+        let visit = dictation.composerVisit
         Task {
             defer { finishingVoice = false }
-            guard await dictation.finish() else { return }
+            guard await dictation.finish(visit: visit), visit == dictation.composerVisit, morph?.isOpen ?? true else { return }
             // Nothing was heard: an empty chat is not what was asked for.
             if spokeOnly && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
             start()

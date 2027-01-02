@@ -420,6 +420,19 @@ describe('voiceListener', () => {
       expect(voiceListener.dictatingIn('s1')).toBe(false);
       off();
     });
+    it('processes the last words as an answer to the pending voice setup question', async () => {
+      const transcript = deferred<string>();
+      const { a, off } = await begin([1]);
+      await voiceListener.answer({ kind: 'add-command', text: 'Post the standup notes' });
+      expect(voiceListener.snapshot().pending?.kind).toBe('ask');
+      nekko.voiceTranscribe.mockReturnValueOnce(transcript.promise);
+      const finished = voiceListener.finish('s1');
+      transcript.resolve('Standup.');
+      expect(await finished).toBe(true);
+      expect(a.text).toEqual([]);
+      expect(voiceListener.snapshot().pending).toMatchObject({ kind: 'confirm', message: expect.stringContaining('“Nekko, standup”') });
+      off();
+    });
     it('waits for a piece already on its way after Stop was pressed', async () => {
       const transcript = deferred<string>();
       const { a, off } = await begin();

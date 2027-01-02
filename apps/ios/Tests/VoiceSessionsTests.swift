@@ -1,4 +1,5 @@
 #if DEBUG
+import NekkoKit
 import XCTest
 @testable import NekkoNative
 
@@ -72,6 +73,44 @@ final class VoiceSessionsTests: XCTestCase {
         XCTAssertTrue(old.isEmpty, "never written into the box that is gone")
         dictation.attach { new.append($0.text) }
         XCTAssertEqual(new, ["one", "two"])
+    }
+
+    func testSendCannotContinueAfterTheComposerChangesDuringCommandWork() async {
+        let dictation = Dictation()
+        dictation.attach { _ in }
+        let visit = dictation.composerVisit
+        let finished = await dictation.finish(visit: visit) {
+            await Task.yield()
+            dictation.detachSink()
+            dictation.attach { _ in }
+        }
+        XCTAssertFalse(finished, "returning to the same chat does not revive the old Send")
+    }
+
+    func testLeavingNewChatDuringSendParksBufferedAndLateWords() async {
+        let dictation = Dictation()
+        let drafts = DraftStore(files: nil)
+        let key = DraftStore.newChat
+        drafts.set(key, Draft(text: "Typed", providerId: "provider", modelId: "model"))
+        dictation.attach { _ in XCTFail("the closed composer must not receive words") }
+        let visit = dictation.composerVisit
+        var segments = 0
+        dictation.transcribe = { _ in
+            segments += 1
+            if segments == 1 {
+                dictation.detachSink()
+                return "buffered words"
+            }
+            // No view took over during the grace period, but transcription hasn't finished.
+            dictation.endComposerHandover { Composer.park($0, in: key, drafts) }
+            XCTAssertEqual(drafts.draft(key).text, "Typed buffered words")
+            return "late words"
+        }
+        dictation.enqueue([0.1])
+        dictation.enqueue([0.2])
+        let finished = await dictation.finish(visit: visit)
+        XCTAssertFalse(finished, "the draft must not start a chat")
+        XCTAssertEqual(drafts.draft(key), Draft(text: "Typed buffered words late words", providerId: "provider", modelId: "model"))
     }
 
     func testWordsNobodyTookAreParkedInTheDraft() async {

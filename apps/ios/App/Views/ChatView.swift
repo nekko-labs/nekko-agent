@@ -2432,11 +2432,13 @@ struct Composer: View {
         guard !finishingVoice else { return }
         finishingVoice = true
         voiceTip = false
+        let visit = dictation.composerVisit
         Task {
             defer { finishingVoice = false }
-            guard await dictation.finish() else { return }
-            while suggestionVoiceWork > 0 { await voice.hear([]); await Task.yield() }
-            if canSend { send() }
+            let finished = await dictation.finish(visit: visit) {
+                while suggestionVoiceWork > 0 { await voice.hear([]); await Task.yield() }
+            }
+            if finished && visit == dictation.composerVisit && canSend { send() }
         }
     }
 

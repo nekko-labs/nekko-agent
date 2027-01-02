@@ -165,13 +165,13 @@ final class Dictation {
     /// arrive meanwhile instead of writing them into a box that is gone. Listening itself goes on.
     func detachSink() {
         guard sink != nil else { return }
-        handovers += 1
+        composerVisit += 1
         sink = { [weak self] words in self?.keptWords.append(words) }
     }
 
     /// Nobody took over: the words kept meanwhile are parked in the chat's draft, and no view takes more.
     func releaseSink() {
-        handovers += 1
+        composerVisit += 1
         let waiting = keptWords
         keptWords = []
         sink = nil
@@ -180,7 +180,7 @@ final class Dictation {
 
     /// The rebuilt view takes over: the words kept meanwhile go first, in the order they came.
     func attach(sink next: @escaping (Words) -> Void) {
-        handovers += 1
+        composerVisit += 1
         let waiting = keptWords
         keptWords = []
         sink = next
@@ -219,7 +219,7 @@ final class Dictation {
     private var failing = false
     /// Segments that never became words, and how often the view that takes the words changed: a waiting Send checks both.
     private var lost = false
-    private var handovers = 0
+    private(set) var composerVisit = 0
     private var hold = HoldToTalk()
     /// The background time iOS gives to transcribe the last words after the app leaves the screen.
     private var grace = UIBackgroundTaskIdentifier.invalid
@@ -555,11 +555,13 @@ final class Dictation {
 
     /// Send was pressed while dictating: stop, and wait for the last words. False when some never became words
     /// (`error` says why), the words were dropped, or the message box went away meanwhile, so nothing partial is sent.
-    func finish() async -> Bool {
-        let before = (captureGeneration, handovers)
+    func finish(visit: Int? = nil, afterDrain: () async -> Void = {}) async -> Bool {
+        let before = (captureGeneration, visit ?? composerVisit)
         stopComposerListening()
         await drain()
-        return !lost && before == (captureGeneration, handovers)
+        guard !lost && before == (captureGeneration, composerVisit) else { return false }
+        await afterDrain()
+        return !lost && before == (captureGeneration, composerVisit)
     }
 
     /// Another chat's microphone opens: this one closes first, since the audio session is shared.

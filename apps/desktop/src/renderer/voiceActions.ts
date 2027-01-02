@@ -411,10 +411,10 @@ function segmentQueue(epoch: number) {
 let queue = segmentQueue(generation);
 let abandoned: Promise<unknown> = Promise.resolve();
 
-function end(keepStop = false): void {
+function end({ keepStop = false, keepQuestion = false } = {}): void {
   capture = null;
   if (!keepStop) { offStop?.(); offStop = null; }
-  setPending(null);
+  if (!keepQuestion) setPending(null);
   set({ listening: false, level: 0 });
 }
 
@@ -468,7 +468,8 @@ export const voiceListener = {
     const pendingQueue = queue;
     // Keep lock/voice-off protection until even the toggle-off tail has applied.
     const off = offStop;
-    end(true);
+    // During Send, an answer to a voice setup question is not composer text.
+    end({ keepStop: true, keepQuestion: finishing !== null && snap.pending?.kind === 'ask' });
     try {
       const tail = current.stop();
       if (tail.length) pendingQueue.push(tail);
