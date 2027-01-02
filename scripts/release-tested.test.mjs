@@ -32,6 +32,8 @@ test('every workflow that publishes a tag waits for the tests', () => {
   assert.match(workflow('docker.yml'), /\n  publish:\n(?: {4}.*\n)*? {4}needs: \[build, tested\]\n/);
   assert.match(workflow('docker.yml'), /\n  build:\n(?: {4}.*\n)*? {4}needs: tested\n/, 'the build pushes to the registry');
   assert.equal(workflow('promote-stable.yml').match(/if ! checked "\$(pick|tag)"; then/g)?.length, 2);
+  assert.match(release, /\nconcurrency:\n  group: release-\$\{\{ inputs\.release_tag \|\| github\.ref_name \}\}\n/, 'one run per tag');
+  assert.match(release, /releases\/tags\/\$RELEASE_TAG/, 'found by tag, not on the first page of a list');
   assert.match(release, /already public/, 'a rebuild never replaces files people are downloading');
   assert.match(release, /\n  nekkod-npm:\n(?: {4}.*\n)*? {4}needs: tested\n/, 'npm waits too, alone or not');
   assert.doesNotMatch(release.slice(release.indexOf('\n  tested:'), release.indexOf('\n  release:')), /^ {4}if:/m, 'no input skips the tests');

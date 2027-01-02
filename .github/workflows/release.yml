@@ -45,6 +45,11 @@ env:
 permissions:
   contents: write
 
+# One run per tag at a time, so a second one sees what the first published.
+concurrency:
+  group: release-${{ inputs.release_tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   # Nothing ships untested: the tag's commit must have passed the full CI run.
   # A nightly already has (nightly-release.yml picks such a commit). A tag pushed
@@ -73,9 +78,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          release=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq "map(select(.tag_name == \"$RELEASE_TAG\" and .draft == false)) | first // empty")
-          if [ -z "$release" ]; then exit 0; fi
+          # This finds public releases only, however old: a draft is a 404 here.
+          if ! release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" 2>"$RUNNER_TEMP/lookup.txt"); then
+            if grep -q 'HTTP 404' "$RUNNER_TEMP/lookup.txt"; then exit 0; fi
+            cat "$RUNNER_TEMP/lookup.txt" >&2
+            exit 1
+          fi
           if [ "$(jq '.assets | length' <<<"$release")" != 0 ]; then
             echo "::error::$RELEASE_TAG is already public and people are downloading it. Release a new version instead of rebuilding it." >&2
             exit 1

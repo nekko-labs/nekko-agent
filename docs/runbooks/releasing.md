@@ -111,11 +111,13 @@ If a tag's older workflow cannot package, dispatch the **current** workflow with
 an existing full tag explicitly, rather than rewriting that tag:
 
 ```sh
-gh workflow run release.yml --ref main -f release_tag=v0.9.5
+gh workflow run release.yml --ref main -f release_tag=v0.13.1005
 ```
 
-This recovery mode checks out `refs/tags/v0.9.5` as application source, records
-its commit in the log, stamps 0.9.5, and uses only the download helpers from the
+The tag must not be public yet, and must pass the same checks as any release. A tag from before the setup card (2026-12-01), or one whose Open button does not work, cannot be published again: release a new version.
+
+This recovery mode checks out `refs/tags/v0.13.1005` as application source, records
+its commit in the log, stamps 0.13.1005, and uses only the download helpers from the
 workflow revision. It publishes desktop installers/feeds only; daemon npm, Local
 Web UI npm and CLI npm jobs are skipped to avoid mixing main's packages with the
 tag. The original tag-local workflow still handles npm. Workflow head SHA is the
