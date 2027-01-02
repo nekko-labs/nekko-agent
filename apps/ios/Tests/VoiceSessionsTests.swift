@@ -100,6 +100,26 @@ final class VoiceSessionsTests: XCTestCase {
         XCTAssertTrue(next, "the next Send is its own")
     }
 
+    func testASpokenSendWaitsForTheSegmentsAfterIt() async {
+        let dictation = Dictation()
+        var sent = false
+        var command: Task<Bool, Never>?
+        dictation.attach { _ in command = Task { await dictation.sendSpoken { sent = true; return true } } }
+        var segments = 0
+        dictation.transcribe = { _ in
+            segments += 1
+            if segments == 1 { return "send it" }
+            for _ in 0..<20 { await Task.yield() }
+            XCTAssertFalse(sent, "the last segment is still on its way")
+            throw URLError(.timedOut)
+        }
+        dictation.enqueue([0.1])
+        dictation.enqueue([0.2])
+        let finished = await dictation.finish { _ = await command?.value }
+        XCTAssertFalse(finished)
+        XCTAssertFalse(sent, "a partial draft is not sent")
+    }
+
     func testASpokenSendRefusesWhenWordsWereLost() async {
         let dictation = Dictation()
         var sent = false

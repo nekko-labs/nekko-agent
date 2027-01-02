@@ -573,9 +573,14 @@ final class Dictation {
         return !lost && !spokenSend && before == (captureGeneration, composerVisit)
     }
 
-    /// "Nekko, send it". While a Send waits this is that same send: it too refuses when words were lost.
+    /// "Nekko, send it". While a Send waits this is that same send: it too refuses when words were lost. A segment
+    /// after this one can still fail, and a message that went cannot be taken back, so it waits for them all.
     func sendSpoken(_ send: () async -> Bool) async -> Bool {
-        if finishing && lost { return false }
+        if finishing {
+            let before = (captureGeneration, composerVisit)
+            await drain()
+            guard !lost && before == (captureGeneration, composerVisit) else { return false }
+        }
         let sent = await send()
         if sent && finishing { spokenSend = true }
         return sent

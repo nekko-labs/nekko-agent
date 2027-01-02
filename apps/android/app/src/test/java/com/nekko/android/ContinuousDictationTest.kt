@@ -210,6 +210,33 @@ class ContinuousDictationTest {
         assertEquals(false, said.sendsAgain)
     }
 
+    @Test fun `a spoken send waits for the segments after it, and refuses when one is lost`() = runTest {
+        val tail = CompletableDeferred<Unit>()
+        var calls = 0
+        val mic = StreamMic()
+        val c = controller(mic, FakeCaller { if (++calls == 1) JsonPrimitive("send it") else { tail.await(); error("asleep") } })
+        val start = CompletableDeferred<Unit>()
+        var sends = 0
+        val queue = DictationCommands.Run(backgroundScope) { words ->
+            start.await()
+            if (words == "send it") c.sendSpoken { sends++; true }
+        }
+        c.toggle(continuous = true, settle = queue::settle, onText = queue::enqueue)
+        runCurrent()
+        mic.speak(0.8); mic.pause(1.5); mic.speak(0.8)
+        runCurrent()
+        var again: Boolean? = null
+        backgroundScope.launch { again = c.finish() }
+        runCurrent()
+        start.complete(Unit)
+        runCurrent()
+        assertEquals("the last segment is still on its way", 0, sends)
+        tail.complete(Unit)
+        settle()
+        assertEquals(0, sends)
+        assertEquals(false, again)
+    }
+
     private class Spoken(val sends: Int, val sendsAgain: Boolean)
 
     /** Two segments, the last of them "send it", and one press of Send. */

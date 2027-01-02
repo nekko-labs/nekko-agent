@@ -515,6 +515,21 @@ describe('voiceListener', () => {
       expect(a.text.join(' ')).toContain('purple elephants dance');
       off();
     });
+    it('sends nothing for a spoken send when a segment after it is lost', async () => {
+      const last = deferred<string>();
+      const { a, off } = await begin([2]);
+      const said = deferred<string>();
+      nekko.voiceTranscribe.mockReturnValueOnce(said.promise).mockReturnValueOnce(last.promise);
+      capture.onSegment!([1]);
+      const finished = voiceListener.finish('s1');
+      said.resolve('Fix it. Nekko, send it.');
+      await flush(); await flush();
+      expect(a.calls).not.toContain('send');
+      last.reject(new Error('engine down'));
+      expect(await finished).toBe(false);
+      expect(a.calls).not.toContain('send');
+      off();
+    });
     it('says why and refuses when the last words were lost', async () => {
       const { off } = await begin([1]);
       nekko.voiceTranscribe.mockRejectedValueOnce(new Error('engine down'));

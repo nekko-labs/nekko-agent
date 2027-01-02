@@ -323,7 +323,10 @@ let spokenSend = false;
 const sendOnce = (target: VoiceTarget): VoiceTarget => ({
   ...target,
   async onSend() {
-    if (lastFailure !== null) return false;
+    // A segment after this one can still fail, and a message that went cannot be taken back.
+    const epoch = generation;
+    await queue.transcribed();
+    if (epoch !== generation || leftSend() || lastFailure !== null) return false;
     const sent = await target.onSend();
     if (sent) spokenSend = true;
     return sent;
@@ -532,7 +535,7 @@ export const voiceListener = {
     }
     if (epoch !== generation) return false;
     if (lastFailure === null) return !spokenSend;
-    useStore.getState().pushToast('error', spokenSend ? `Could not turn speech into text: ${lastFailure}` : `Not sent: some words could not be turned into text. ${lastFailure}`.trim());
+    useStore.getState().pushToast('error', `Not sent: some words could not be turned into text. ${lastFailure}`.trim());
     return false;
   },
   /** Voice switched off or the screen locked: drop the unfinished tail. */

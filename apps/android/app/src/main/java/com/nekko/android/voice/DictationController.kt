@@ -6,6 +6,7 @@ import com.nekko.protocol.Interpret
 import com.nekko.protocol.VoiceInstall
 import com.nekko.protocol.wavArg
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -105,6 +106,8 @@ class DictationController(
     /** Send waits for the last words, and a "Nekko, send it" among them already sent. */
     private var finishing = false
     private var spokenSend = false
+    /** Completes once every segment of this dictation has its words or failed, before they have all applied. */
+    private var transcribed = CompletableDeferred<Unit>()
 
     /** Tap on the mic: start, or stop and transcribe what was said. */
     fun toggle(continuous: Boolean = false, settle: suspend () -> Boolean = { true }, onText: (String) -> Unit) {
@@ -128,9 +131,16 @@ class DictationController(
         return try { drained() && synchronized(guard) { !spokenSend } } finally { synchronized(guard) { finishing = false } }
     }
 
-    /** "Nekko, send it". While a Send waits this is that same send: it too refuses when words were lost. */
+    /**
+     * "Nekko, send it". While a Send waits this is that same send: it too refuses when words were lost. A segment
+     * after this one can still fail, and a message that went cannot be taken back, so it waits for them all.
+     */
     suspend fun sendSpoken(send: suspend () -> Boolean): Boolean {
-        if (synchronized(guard) { finishing && lost }) return false
+        val waits = synchronized(guard) { transcribed.takeIf { finishing } }
+        if (waits != null) {
+            waits.await()
+            if (synchronized(guard) { lost }) return false
+        }
         val sent = send()
         if (sent) synchronized(guard) { if (finishing) spokenSend = true }
         return sent
@@ -178,6 +188,8 @@ class DictationController(
             val run = ++generation
             stopAsked = false
             lost = false
+            val heard = CompletableDeferred<Unit>()
+            transcribed = heard
             _error.value = null
             scope.launch(start = CoroutineStart.LAZY) {
                 val context = currentCoroutineContext()
@@ -199,6 +211,7 @@ class DictationController(
                         }
                         // Keep Send waiting and the voice lease alive until the words have applied.
                         current(run, context) { _state.value = MicState.Transcribing(engine) }
+                        heard.complete(Unit)
                         val applied = settle()
                         current(run, context) { if (!applied) lost = true }
                         return@launch
@@ -223,6 +236,7 @@ class DictationController(
                 } catch (e: Exception) {
                     current(run, context) { lost = true; _error.value = e.message?.takeIf { it.isNotBlank() } ?: "Dictation failed." }
                 } finally {
+                    heard.complete(Unit)
                     synchronized(guard) {
                         if (generation == run) {
                             job = null

@@ -334,6 +334,9 @@ struct PhoneChatView: View {
               !(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty) else { return }
         phone.send(chatId, text, images: takesPhotos ? images : [])
         text = ""
+        // Now, not when the chat closes: a crash before then would bring the sent words back.
+        phone.setDraft(chatId, "")
+        phone.saveDrafts()
         images = []
         photos = []
         loadedPhotos = []
