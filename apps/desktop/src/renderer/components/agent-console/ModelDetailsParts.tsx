@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { InfoIcon } from '../../icons.js';
 import { formatBytes, formatTokens } from '../runtimes/verdict.js';
 import { tx, useTexts } from '../../texts.js';
@@ -100,17 +100,30 @@ export function ContextSlider({ value, max, recommended, onChange, info }: { val
   const [draft, setDraft] = useState<number | null>(null);
   const [typed, setTyped] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pending = useRef<number | null>(null);
   const change = useRef(onChange);
   change.current = onChange;
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const flush = () => {
+    clearTimeout(timer.current);
+    const tokens = pending.current;
+    pending.current = null;
+    if (tokens !== null) change.current(tokens);
+  };
+  // The keyed details panel may go away before the debounce fires. Save to
+  // that model before replacing the panel, not to the newly shown model.
+  useLayoutEffect(() => flush, []);
   useEffect(() => { setDraft(null); }, [value]);
   const last = Math.ceil(max / K);
   const first = Math.min(CONTEXT_MIN_K, last);
   const at = draft ?? contextStop(value, max);
-  const rest = (k: number) => {
+  const edit = (k: number, immediate = false) => {
     setDraft(k);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => change.current(contextAt(k, max)), 200);
+    pending.current = contextAt(k, max);
+    if (immediate) flush();
+    else {
+      clearTimeout(timer.current);
+      timer.current = setTimeout(flush, 200);
+    }
   };
   const place = (k: number) => (last === first ? 0 : (k - first) / (last - first));
   const f = place(at);
@@ -119,7 +132,7 @@ export function ContextSlider({ value, max, recommended, onChange, info }: { val
   const commit = () => {
     const k = Number(typed);
     setTyped(null);
-    if (typed?.trim() && Number.isFinite(k)) rest(Math.max(first, Math.min(last, Math.round(k))));
+    if (typed?.trim() && Number.isFinite(k)) edit(Math.max(first, Math.min(last, Math.round(k))), true);
   };
   return <Explained label={tx('Context')} strong info={info} htmlFor={id} trailing={<>
     <input className="quiet-field w-16! px-2! py-1! text-right text-xs tabular-nums" inputMode="numeric" aria-label={tx('Context in thousands of tokens')} value={typed ?? String(at)}
@@ -127,11 +140,11 @@ export function ContextSlider({ value, max, recommended, onChange, info }: { val
       onKeyDown={(e) => { if (e.key === 'Enter') commit(); else if (e.key === 'Escape' && typed !== null) { e.stopPropagation(); setTyped(null); } }} data-context-typed />
     <span className="text-xs text-ink-soft">{tx('K tokens')}</span>
     {rec !== undefined && <button type="button" className="btn btn-ghost px-2! text-xs" disabled={at === rec} title={tx('Puts back only the context')} data-context-reset
-      onClick={() => { setTyped(null); rest(rec); }}>{tx('Reset')}</button>}
+      onClick={() => { setTyped(null); edit(rec, true); }}>{tx('Reset')}</button>}
   </>}>
     <span className="effort-track block w-full! pointer-coarse:h-11" data-context-slider>
       <input id={id} type="range" min={first} max={last} step={1} value={at} disabled={first === last} aria-valuetext={tx('{tokens} tokens', { tokens: formatTokens(contextAt(at, max)) })}
-        onChange={(e) => rest(Number(e.target.value))} />
+        onChange={(e) => edit(Number(e.target.value))} />
       <span aria-hidden="true" className="effort-track__seg effort-track__fill bg-accent" style={{ width: `max(0px, calc((100% - 4px) * ${f} - 4px))` }} />
       <span aria-hidden="true" className="effort-track__seg effort-track__rest" style={{ width: `max(0px, calc((100% - 4px) * ${1 - f} - 4px))` }} />
       {rec !== undefined && rec !== at && <span aria-hidden="true" className="effort-track__dot" style={{ left: stop(place(rec)) }} />}
