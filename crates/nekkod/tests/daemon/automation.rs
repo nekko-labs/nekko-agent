@@ -579,6 +579,7 @@ async fn a_stuck_automation_write_does_not_hold_up_a_quit() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
+#[cfg(unix)] // its only caller is
 fn git_at(dir: &std::path::Path, args: &[&str]) -> String {
     let out = std::process::Command::new("git")
         .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])

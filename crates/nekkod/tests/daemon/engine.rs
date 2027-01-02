@@ -841,10 +841,13 @@ async fn install_tag_latest_clears_at_pin_block() {
     let hf = fake_hugging_face(tiny_gguf("llama", "Tiny")).await;
     let tokenize_bin = fake_llama_tokenize();
 
-    // Build an archive for the pin (b13712) and reuse its bytes for the latest (b13713).
+    // Build an archive for the pin (b13712), and one for the latest (b13713) whose tokenizer
+    // reads the model. The marker stays for the whole test: a group can be probed twice while its
+    // files land, and a late second probe of the old engine must still fail.
     let (build_id, pin_archive_name, pin_archive_bytes) = engine_archive_with_tokenize(&root, &tokenize_bin);
     let latest_name = latest_archive_name();
-    let latest_bytes = pin_archive_bytes.clone(); // same fake binary, different release tag
+    std::fs::write(root.join("tok-archive-src/build/bin/reads-every-tokenizer"), "").unwrap();
+    let (_, _, latest_bytes) = engine_archive_with_tokenize(&root, &tokenize_bin);
 
     let gh = fake_github_with_latest(pin_archive_name, pin_archive_bytes, latest_name, latest_bytes).await;
 
@@ -910,9 +913,6 @@ async fn install_tag_latest_clears_at_pin_block() {
         !jobs.as_array().is_some_and(|a| a.iter().any(|j| j["id"] == engine_job_id)),
         "at-pin: engine update must NOT be auto-queued: {jobs}"
     );
-
-    // Remove the marker so the reprobe after engine:installLatest succeeds.
-    let _ = std::fs::remove_file(&marker_path);
 
     // Call engine:installLatest: past the v1.1.1 and pre-release decoys, it installs b13713.
     let (status, res) = post(d.port, "engine:installLatest", json!(["llama"]), Some(TOKEN)).await;
