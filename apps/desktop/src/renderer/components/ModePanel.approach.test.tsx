@@ -24,18 +24,23 @@ const store = vi.hoisted(() => ({
   openSkillsPage: vi.fn(),
   pushToast: vi.fn(),
 }));
-vi.mock('../store.js', () => ({ useStore: Object.assign((select: (s: typeof store) => unknown) => select(store), { getState: () => store, setState: vi.fn() }) }));
+vi.mock('../store.js', () => ({ viewEnabled: () => false, useStore: Object.assign((select: (s: typeof store) => unknown) => select(store), { getState: () => store, setState: vi.fn() }) }));
 vi.mock('./YoloWarning.js', () => ({ allowModeChange: vi.fn(async () => true) }));
 
-it.each(['simple', 'detailed'])('opens the folder list in an existing chat from the status bar (%s)', (view) => {
-  store.settings.configPanelView = view;
+it('opens the folders in an existing chat from the status bar', () => {
   session.messages = [{ role: 'user', content: 'Existing chat' } as Session['messages'][number]];
   act(() => root.render(<ChatControls session={session} isCloudModel={false} onChange={onChange} />));
   act(() => openFolderPicker('another-chat'));
   expect(q('[data-mode-panel]')).toBeNull();
   act(() => openFolderPicker(session.id));
-  expect(document.body.textContent).toContain('Add folder…');
-  expect(store.settings.configPanelView).toBe(view);
+  expect(q('[data-cfg-pane="folders"]')!.textContent).toContain('Add folder');
+  // Asked for again while open on something else, it comes back to the folders.
+  act(() => q('[data-cfg-row="access"]')!.click());
+  expect(q('[data-cfg-pane="folders"]')).toBeNull();
+  act(() => openFolderPicker(session.id));
+  expect(q('[data-cfg-pane="folders"]')).not.toBeNull();
+  act(() => q('[data-cfg-close]')!.click());
+  expect(q('[data-mode-panel]')).toBeNull();
 });
 
 const base = { id: 'chat', messages: [], executionMode: 'worktree', gitIsolation: true, workspaceId: 'w1' } as unknown as Session;
@@ -47,7 +52,8 @@ const setSessionOptions = vi.fn(async (_id: string, patch: Partial<Session>) => 
 
 const render = () => act(() => root.render(<ModePanel session={session} isCloudModel={false} onChange={onChange} onSandboxSetup={() => {}} />));
 const q = (sel: string) => document.querySelector<HTMLElement>(sel);
-const open = (fly: 'skills' | 'prompts') => { render(); act(() => { q(`[data-mode-fly="${fly}"]`)!.click(); }); };
+const workspace = () => { render(); if (!q('[data-cfg-pane="workspace"]')) act(() => { q('[data-cfg-row="workspace"]')!.click(); }); };
+const open = (fly: 'skills' | 'prompts') => { workspace(); act(() => { q(`[data-mode-fly="${fly}"]`)!.click(); }); };
 const type = (el: HTMLInputElement, value: string) => act(() => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value);
   el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -170,8 +176,6 @@ describe('Approach: Skills picker', () => {
     expect(text).not.toContain('Add more');
     const note = q('[data-searchable-picker="skill"] .pill-picker-note')!;
     expect(note.textContent).toContain('system prompt, so every message has them');
-    expect(note.classList.contains('mode-note')).toBe(false);
-    expect(q('[data-searchable-picker="skill"] .mode-note')).toBeNull();
   });
 });
 
@@ -190,7 +194,7 @@ describe('Approach: the five most used skills', () => {
 
   it('lists the five most used when the search is empty, most used first', async () => {
     withHistory();
-    render();
+    workspace();
     await act(async () => { q('[data-mode-fly="skills"]')!.click(); });
     // golf 3, echo 2 (one use, one chat that always runs it), then one use each, alphabetical.
     expect(rows()).toEqual(['golf', 'echo', 'delta', 'foxtrot', 'alpha']);
@@ -202,7 +206,7 @@ describe('Approach: the five most used skills', () => {
 
   it('searches every skill, not only the quick list', async () => {
     withHistory();
-    render();
+    workspace();
     await act(async () => { q('[data-mode-fly="skills"]')!.click(); });
     type(q('[data-searchable-picker="skill"] [data-picker-search]') as HTMLInputElement, 'char');
     expect(rows()).toEqual(['charlie']);
@@ -211,7 +215,7 @@ describe('Approach: the five most used skills', () => {
   it('keeps picked skills listed with their X and gives their place to the next most used', async () => {
     withHistory();
     session = { ...session, approachSkills: ['golf'] };
-    render();
+    workspace();
     await act(async () => { q('[data-mode-fly="skills"]')!.click(); });
     expect(rows()).toEqual(['golf', 'echo', 'delta', 'foxtrot', 'alpha', 'bravo']);
     expect(q('[data-picker-remove="golf"]')).not.toBeNull();
@@ -219,14 +223,14 @@ describe('Approach: the five most used skills', () => {
 
   it('falls back to alphabetical when nothing has been used', async () => {
     (window.nekko as unknown as Record<string, unknown>).finderChatText = vi.fn(async () => ({}));
-    render();
+    workspace();
     await act(async () => { q('[data-mode-fly="skills"]')!.click(); });
     expect(rows()).toEqual(['alpha', 'bravo', 'charlie', 'commit', 'delta']);
   });
 
   it('falls back to alphabetical when the host cannot answer', async () => {
     (window.nekko as unknown as Record<string, unknown>).finderChatText = vi.fn(async () => { throw new Error('no channel'); });
-    render();
+    workspace();
     await act(async () => { q('[data-mode-fly="skills"]')!.click(); });
     expect(rows()).toEqual(['alpha', 'bravo', 'charlie', 'commit', 'delta']);
   });
@@ -242,7 +246,7 @@ describe('Approach: the five most used skills', () => {
 
 describe('Approach: Saved prompt picker', () => {
   it('replaces the free-text System prompt row with a Saved prompt row', () => {
-    render();
+    workspace();
     const panel = document.body.textContent ?? '';
     expect(panel).toContain('Saved prompt');
     expect(panel).not.toContain('System prompt');

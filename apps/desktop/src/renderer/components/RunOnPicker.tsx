@@ -25,6 +25,11 @@ import { tx, useTexts } from '../texts.js';
  */
 export const canMoveChat = (session: Session | null): session is Session => !!session && session.messages.length === 0 && !session.parentSessionId;
 
+/** Whether the first composer prompt is bound for Fleet. The plan gate only offers new choices. */
+export function routesThroughFleet(session: Session | null, fleetEnabled: boolean, chosen: boolean): boolean {
+  return chosen && fleetEnabled && canMoveChat(session);
+}
+
 /** Whether "Run on" offers other computers at all: one is connected and Simple mode shows computers. */
 export function useRunOnShown(): boolean {
   const any = useStore((s) => s.computers.length > 0);
@@ -122,8 +127,8 @@ export function RunOnPicker({ session, disabled, chip }: { session: Session | nu
   if (!shown || !canMoveChat(session)) return null;
   const here = computerIdOf(session.id);
   const current = computers.find((c) => c.id === (moving === undefined ? here : moving)) ?? null;
-  const gate = fleetGate(cloud, computers);
-  const onFleet = fleetOn && fleetChosen && gate === 'ready';
+  const onFleet = routesThroughFleet(session, fleetOn, fleetChosen);
+  const gate = onFleet ? 'ready' : fleetGate(cloud, computers);
   const pick = async (computerId: string | null, folderId?: string) => {
     pop.setOpen(false);
     chooseFleet(session.id, false);

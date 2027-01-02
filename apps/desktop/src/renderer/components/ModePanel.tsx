@@ -1,39 +1,36 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import React, { useContext, useEffect, useState, type ReactNode } from 'react';
+import './configPanel/configPanel.css';
 import { allowModeChange } from './YoloWarning.js';
-import { createPortal } from 'react-dom';
-import { CHAT_MODE_LABEL, computerIdOf, matchSkills } from '@nekko-agent/shared';
-import { ComputerGlyph, computerBlock, thisComputerName } from './ComputerChip.js';
-import { RunOnPicker, canMoveChat, moveBlankChat, useRunOnShown } from './RunOnPicker.js';
-import type { ChatMode, EffortLevel, SavedModeSummaryPart, ExecutionMode, ModelScope, GuidanceLevel, ChatMemory, SavedMode, SavedModeIcon, Session, ToolApproach } from '@nekko-agent/shared';
+import type { ChatMemory, ChatMode, ConnectorKind, EffortLevel, ExecutionMode, GuidanceLevel, InstalledPlugin, ModelScope, OrchestrationStrategy, SavedMode, SavedModeIcon, SavedModeSummaryPart, Session, ToolApproach } from '@nekko-agent/shared';
 import {
-  CONNECTOR_CATALOG, ORCHESTRATION_CHOICES, type OrchestrationStrategy, chatStrategy, chatModelScope, defaultSavedMode, getExecutionMode, matchSavedMode, newSavedModeId,
-  modePatchSkips, savedModeSummary, savedModeSummaryParts, savedModes, sessionModeOptions, sessionPatchForMode,
+  CHAT_MODE_LABEL, chatModelScope, chatStrategy, computerIdOf, defaultSavedMode, getExecutionMode, matchSavedMode, modePatchSkips, newSavedModeId, savedModeSummaryParts, savedModes,
+  sessionModeOptions, sessionPatchForMode,
 } from '@nekko-agent/shared';
+import { ChatProfileContext } from '../chatProfileSettings.js';
+import { ADD_REPO_EVENT, OPEN_FOLDER_EVENT } from '../chatOpeners.js';
 import { useStore } from '../store.js';
 import { effectiveToolApproach, isExternalEngine, useChatEngine, type ChatEngine } from './codeModeLock.js';
-import { ToolsList, toolCounts, useChatTools } from './ChatControls.js';
+import { toolsFor, useChatTools } from './ChatControls.js';
 import {
-  BoltIcon, CapIcon, ChatIcon, CheckIcon, CodeIcon, ChevronIcon, CloseIcon, CloudIcon, CompassIcon, CubeIcon, DialIcon, DocTextIcon,
-  ExternalIcon, FolderIcon, GaugeIcon, InfoIcon, ListIcon, GlobeIcon, GlobeOffIcon, IncognitoIcon, LaptopIcon, LockIcon, PlugIcon, PlusIcon,
-  RouteIcon, ServerIcon, ShieldCheckIcon, ShieldIcon, SparkleIcon, StarIcon, WorktreeIcon, WrenchIcon,
+  BoltIcon, CapIcon, ChevronIcon, CloseIcon, CloudIcon, CodeIcon, CompassIcon, CubeIcon, DialIcon, FolderIcon, GaugeIcon, GlobeOffIcon, IncognitoIcon, LaptopIcon,
+  ListIcon, RouteIcon, ShieldIcon, SparkleIcon, UndoIcon, WorktreeIcon,
 } from '../icons.js';
-import { aboutIncognito } from '../incognito.js';
-import { BrainCircuitIcon, CHAT_MODE_ICON, FusionIcon, GfLockIcon, ShieldQuestionIcon } from '../gentleface-icons.js';
-import { OrchestrationGuide, orchestrationSummary } from './OrchestrationGuide.js';
-import { HoverTip } from './HoverTip.js';
-import { SearchablePicker } from './SearchablePicker.js';
+import { PROVIDER_KEEPS_NOTE } from '../incognito.js';
+import { BrainCircuitIcon, CHAT_MODE_ICON, FusionIcon, GfLockIcon } from '../gentleface-icons.js';
 import { pickInList, writeAfterPicks } from '../pickQueue.js';
-import { loadSkillUsage, quickPicks } from '../skillUsage.js';
 import { usePluginConnectors } from './pluginConnectors.js';
-import { FolderPicker } from './FolderPicker.js';
+import { toolOwnLabel } from './toolPresentation.js';
 import { useLiveRun } from '../liveRuns.js';
-import { lowerLabel, msg, tx, useTexts } from '../texts.js';
+import { msg, tx, useTexts } from '../texts.js';
+import { AppDetail, AppsPanel, appKey, appOn, chatApps, useAppStatus, type ChatApp } from './configPanel/AppsPanel.js';
+import { FolderPathPanel, FolderPlacePanel, FoldersPanel, ReposPanel, foldersSummary, useChatFolders } from './configPanel/folders.js';
+import { AccessPane, ApproachPane, DocsLink, PromptsPanel, SavedPanel, SkillsPanel, WorkspacePane } from './configPanel/panes.js';
+import { FLEET, KEPT_PANES, readPanelPrefs, savePanelPrefs, type KeptPane, type PanelPrefs } from './configPanel/panelPrefs.js';
+import { Explained, GoRow, IconButton, PaneHead, SwitchRow, Tiles } from './configPanel/parts.js';
+import { PlaceTiles, PlacesPanel, usePlaces } from './configPanel/places.js';
+import { ToolDetail, ToolsPanel, groupTools, toolState, toolsPatch } from './configPanel/ToolsPanel.js';
 
-const WORKTREE_DOCS = 'https://git-scm.com/docs/git-worktree';
 export const CODE_MODE_DOCS = 'https://nekkoagent.com/docs/code-mode';
-
-/** What the Code mode switch does, behind its info icon. */
-const CODE_MODE_TIP = 'The model writes JavaScript that calls your tools in a sandbox, instead of being handed every tool definition. It looks up a tool only when it needs it, and only what the code returns reaches the model, so long tool lists and big results cost far fewer tokens. Which tools are on, and every approval, stay the same. On by default except on small local models.';
 
 export const SAVED_MODE_GLYPH: Record<SavedModeIcon, (p: { className?: string }) => React.ReactElement> = {
   bolt: BoltIcon, dial: DialIcon, incognito: IncognitoIcon, box: CubeIcon, cap: CapIcon, sparkle: SparkleIcon, shield: ShieldIcon, 'globe-off': GlobeOffIcon,
@@ -51,25 +48,6 @@ const announceBrain = (s: Session | null) => {
   if (s) window.dispatchEvent(new CustomEvent('nekko-session-brain', { detail: { id: s.id, session: s } }));
 };
 
-const MEMORY_DESC: Record<ChatMemory, string> = {
-  all: msg("Your global notes and the notes for this chat's folders."),
-  project: msg("Only the notes for this chat's folders."),
-  off: msg('No memory notes in this chat.'),
-};
-
-const APPROVAL_DESC: Record<ChatMode, string> = {
-  ask: 'Asks before every file write and command.',
-  guardrails: 'Edits files and runs read-only commands freely; asks before any other command.',
-  yolo: 'Never asks (deny rules still block). Pair it with a sandbox or worktree.',
-};
-
-/** The same, in the few words a row has room for (the Simple view). */
-const APPROVAL_LINE: Record<ChatMode, string> = {
-  ask: 'Before every file change and command',
-  guardrails: 'Edits freely, asks before most commands',
-  yolo: 'Never asks',
-};
-
 type Deps = {
   session: Session;
   isCloudModel: boolean;
@@ -78,6 +56,8 @@ type Deps = {
   onChange: (s: Session | null) => void;
   /** Sandbox needs its setup dialog (image, consent) before a chat can move in. */
   onSandboxSetup: () => void;
+  /** Hears whether each change was saved. */
+  onSaved?: (ok: boolean) => void;
 };
 
 const toastError = (e: unknown) => useStore.getState().pushToast('error', String(e));
@@ -87,15 +67,18 @@ const toastError = (e: unknown) => useStore.getState().pushToast('error', String
  * tested on its own. Per-chat settings (effort, MCP servers and connectors
  * included) go through setSessionOptions; saved modes are app settings.
  */
-export function modePanelActions({ session, isCloudModel, claudeAgent = false, onChange, onSandboxSetup }: Deps) {
+export function modePanelActions({ session, isCloudModel, claudeAgent = false, onChange, onSandboxSetup, onSaved }: Deps) {
+  const failed = (e: unknown) => { toastError(e); onSaved?.(false); };
   const settings = () => useStore.getState().settings;
   const saveSettings = async (patch: Parameters<typeof window.nekko.updateSettings>[0]) => {
     const saved = await window.nekko.updateSettings(patch);
     useStore.setState({ settings: saved });
+    onSaved?.(true);
   };
   const patchChat = async (patch: Parameters<typeof window.nekko.setSessionOptions>[1]) => {
     const next = await window.nekko.setSessionOptions(session.id, patch);
     onChange(next);
+    onSaved?.(true);
     return next;
   };
   /** This chat's settings as a saved mode. A Claude Agent chat says nothing of code mode (`kept` is what the mode had). */
@@ -110,7 +93,7 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
       try {
         await patchChat({ executionMode, gitIsolation: executionMode === 'worktree' });
         await saveSettings({ defaultExecutionMode: executionMode, gitManagement: { ...settings()?.gitManagement, mode: executionMode === 'worktree' ? 'worktree' : 'shared' } });
-      } catch (e) { toastError(e); }
+      } catch (e) { failed(e); }
     },
     /** Approvals for this chat; saved as the default only once the chat took it. */
     async setApprovals(mode: ChatMode) {
@@ -118,26 +101,22 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
       try {
         const next = await patchChat({ mode });
         if (next) await saveSettings({ defaultChatMode: mode });
-      } catch (e) { toastError(e); }
+      } catch (e) { failed(e); }
     },
     async toggle(key: 'incognito' | 'offline') {
       if (key === 'offline' && isCloudModel && !session.offline) return;
-      try { await patchChat({ [key]: !session[key] }); } catch (e) { toastError(e); }
+      try { await patchChat({ [key]: !session[key] }); } catch (e) { failed(e); }
     },
     /** This chat's effort; `null` goes back to the app-wide one. */
     async setEffort(effort: EffortLevel | null) {
       try {
         const next = await patchChat({ effort: effort as EffortLevel });
         if (next && effort) await saveSettings({ effort });
-      } catch (e) { toastError(e); }
-    },
-    /** How much of the panel shows; remembered for this person, on every chat. */
-    async setPanelView(configPanelView: PanelView) {
-      try { await saveSettings({ configPanelView }); } catch (e) { toastError(e); }
+      } catch (e) { failed(e); }
     },
     /** Which memory notes this chat takes. */
     async setMemory(memory: ChatMemory) {
-      try { await patchChat({ memory }); } catch (e) { toastError(e); }
+      try { await patchChat({ memory }); } catch (e) { failed(e); }
     },
     /**
      * Whether this chat's agent may search and read the person's other chats.
@@ -145,39 +124,56 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
      * writing here, so the choice comes back when incognito does.
      */
     async setReadOtherChats(on: boolean) {
-      try { await patchChat({ readOtherChats: on }); } catch (e) { toastError(e); }
+      try { await patchChat({ readOtherChats: on }); } catch (e) { failed(e); }
     },
-    /** How much project guidance this chat takes (set by saved modes; the panel no longer shows it). */
+    /** How much project guidance this chat takes (set by saved modes; the panel does not show it). */
     async setGuidance(guidance: GuidanceLevel) {
-      try { await patchChat({ guidance }); } catch (e) { toastError(e); }
+      try { await patchChat({ guidance }); } catch (e) { failed(e); }
     },
     /** A tool list, or code mode, for this chat's turns. */
     async setToolApproach(toolApproach: ToolApproach) {
-      try { await patchChat({ toolApproach }); } catch (e) { toastError(e); }
+      try { await patchChat({ toolApproach }); } catch (e) { failed(e); }
     },
     /** Coordinate work across agents independently of how tools are offered. */
     async setOrchestrationMode(orchestrationMode: OrchestrationStrategy) {
-      try { await patchChat({ orchestrationMode }); } catch (e) { toastError(e); }
+      try { await patchChat({ orchestrationMode }); } catch (e) { failed(e); }
     },
     /** Add or remove one saved skill this chat always runs; the order picked is the order they run in. */
     async setApproachSkill(name: string, on: boolean) {
-      try { await pickInList(session.id, 'approachSkills', session.approachSkills, name, on, patchChat); } catch (e) { toastError(e); }
+      try { await pickInList(session.id, 'approachSkills', session.approachSkills, name, on, patchChat); } catch (e) { failed(e); }
     },
     /** Add or remove one saved prompt this chat's system prompt carries. */
     async setSavedPrompt(id: string, on: boolean) {
-      try { await pickInList(session.id, 'savedPromptIds', session.savedPromptIds, id, on, patchChat); } catch (e) { toastError(e); }
+      try { await pickInList(session.id, 'savedPromptIds', session.savedPromptIds, id, on, patchChat); } catch (e) { failed(e); }
+    },
+    /** Which tools this chat may call. */
+    async setOptions(patch: Partial<Session>) {
+      try { await patchChat(patch); } catch (e) { failed(e); }
+    },
+    /** Uninstall a plugin, and with it the tools and apps it brought. */
+    async removePlugin(id: string): Promise<boolean> {
+      try { await window.nekko.removePlugin(id); onSaved?.(true); return true; } catch (e) { failed(e); return false; }
+    },
+    /** Take an app away from every chat: an MCP server out of Settings, a connected service signed out. */
+    async removeApp(app: string): Promise<boolean> {
+      const key = app.slice(app.indexOf(':') + 1);
+      try {
+        if (app.startsWith('mcp:')) await saveSettings({ mcpServers: (settings()?.mcpServers ?? []).filter((s) => s.id !== key) });
+        else { await window.nekko.disconnectConnector(key as ConnectorKind); await useStore.getState().refreshSettings(); onSaved?.(true); }
+        return true;
+      } catch (e) { failed(e); return false; }
     },
     /** Offer or withhold one MCP server's tools in this chat. It keeps running for other chats. */
     async setMcpServer(id: string, on: boolean) {
       const off = new Set(session.disabledMcpServers ?? []);
       if (on) off.delete(id); else off.add(id);
-      try { await patchChat({ disabledMcpServers: [...off].sort() }); } catch (e) { toastError(e); }
+      try { await patchChat({ disabledMcpServers: [...off].sort() }); } catch (e) { failed(e); }
     },
     /** Read or skip one connector's context in this chat. */
     async setConnector(kind: string, on: boolean) {
       const off = new Set(session.disabledConnectors ?? []);
       if (on) off.delete(kind); else off.add(kind);
-      try { await patchChat({ disabledConnectors: [...off].sort() }); } catch (e) { toastError(e); }
+      try { await patchChat({ disabledConnectors: [...off].sort() }); } catch (e) { failed(e); }
     },
     /**
      * Pin where this chat's models run, or (`null`) stop pinning. Local needs a
@@ -195,7 +191,7 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
       try {
         const next = await patchChat(patch);
         if (patch.autoModel) announceBrain(next);
-      } catch (e) { toastError(e); }
+      } catch (e) { failed(e); }
     },
     /** Put this chat in a saved mode: one per-chat write, then the sandbox dialog if it needs one. */
     async applyMode(mode: SavedMode) {
@@ -212,13 +208,14 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
         const apply = async (options: Partial<Session>) => {
           const next = await window.nekko.setSessionOptions(session.id, { ...options, savedModeId: mode.id });
           onChange(next);
+          onSaved?.(true);
           return next;
         };
         const next = 'approachSkills' in patch || 'savedPromptIds' in patch ? await writeAfterPicks(session.id, patch, apply) : await apply(patch);
         if (patch.autoModel) announceBrain(next ?? null);
         if (skipped) useStore.getState().pushToast('info', tx(SKIP_NOTE[skipped]));
         if (intoSandbox) onSandboxSetup();
-      } catch (e) { toastError(e); }
+      } catch (e) { failed(e); }
     },
     async saveMode(name: string, makeDefault: boolean) {
       const modes = savedModes(settings());
@@ -228,23 +225,23 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
         await saveSettings({ savedModes: [mode, ...modes], ...(makeDefault ? { defaultSavedModeId: mode.id } : {}) });
         // The chat it was saved from is now in it.
         await patchChat({ savedModeId: mode.id });
-      } catch (e) { toastError(e); }
+      } catch (e) { failed(e); }
       return mode;
     },
     async updateMode(id: string) {
       const modes = savedModes(settings()).map((m) => (m.id === id ? { ...m, options: modeOptions(m.options.toolApproach) } : m));
-      try { await saveSettings({ savedModes: modes }); } catch (e) { toastError(e); }
+      try { await saveSettings({ savedModes: modes }); } catch (e) { failed(e); }
     },
     async deleteMode(id: string) {
       const s = settings();
-      try { await saveSettings({ savedModes: savedModes(s).filter((m) => m.id !== id), ...(s?.defaultSavedModeId === id ? { defaultSavedModeId: undefined } : {}) }); } catch (e) { toastError(e); }
+      try { await saveSettings({ savedModes: savedModes(s).filter((m) => m.id !== id), ...(s?.defaultSavedModeId === id ? { defaultSavedModeId: undefined } : {}) }); } catch (e) { failed(e); }
     },
     /** Star a mode as the start for new chats; starring the default again clears it. */
     async toggleDefault(id: string) {
       const s = settings();
       // The starters are written down once, so a later starter set can't strand the star. Rewriting a list
       // that is already saved could drop a mode that synced in meanwhile.
-      try { await saveSettings({ ...(s?.savedModes ? {} : { savedModes: savedModes(s) }), defaultSavedModeId: s?.defaultSavedModeId === id ? undefined : id }); } catch (e) { toastError(e); }
+      try { await saveSettings({ ...(s?.savedModes ? {} : { savedModes: savedModes(s) }), defaultSavedModeId: s?.defaultSavedModeId === id ? undefined : id }); } catch (e) { failed(e); }
     },
   };
 }
@@ -269,435 +266,283 @@ export function chatModeState(session: Session, settings: Parameters<typeof save
   return { modes, current, active, edited: active ? undefined : own };
 }
 
-/** The Simple view is a standard popover; Advanced is up to 980. */
-export const SIMPLE_PANEL_WIDTH = 400;
+/** Where to go to add or remove a chat's tools and apps, when that is not here: another computer, or another profile. */
+function useElsewhere(sessionId: string): string | undefined {
+  const computerId = computerIdOf(sessionId);
+  const computer = useStore((s) => (computerId ? s.computers?.find((c) => c.id === computerId)?.name ?? computerId : undefined));
+  const profileId = useContext(ChatProfileContext);
+  const profile = useStore((s) => (profileId ? s.settings?.profiles?.find((p) => p.id === profileId)?.name ?? '' : undefined));
+  return computer !== undefined ? tx('To add or remove tools and apps, open Nekko on {computer}.', { computer })
+    : profile !== undefined ? tx('To add or remove tools and apps, switch to {profile}.', { profile }) : undefined;
+}
 
-/** `detailed` is the view named Advanced (called Detailed until 2026-12-23; saved settings keep the old value).
- * It is the default: it is what every screen already showed, so nobody's panel shrinks on update. */
-export type PanelView = 'simple' | 'detailed';
+type Pane = 'saved' | 'runon' | KeptPane;
+/** What opens one step further in: a list, one tool or app (`tool:x`, `app:x`), one place's folders (`dir:path`). */
+type Sub = string;
 
-type Fly = 'tools' | 'mcp' | 'connectors' | 'skills' | 'prompts';
+const MAIN = 340;
+const SIDE = 320;
+const TALLEST = 600;
+
+/** How many side panels fit beside the main one. None on a narrow window: panels then take its place. */
+export const sideRoom = (windowWidth: number) => (windowWidth < 720 ? 0 : Math.max(0, Math.floor((windowWidth - 16 - MAIN) / SIDE)));
 
 /**
- * The composer's Mode panel: saved modes down a rail on the left, then every
- * per-chat setting in three columns (Environment, Privacy,
- * Approach). Tools, MCP servers, Connectors and Skills open a list out the side.
+ * The side columns, left to right, each with the panels stacked in it. What is
+ * open stays beside what opened it; the panels kept open take the columns left
+ * over, sharing one when there are not enough.
+ */
+export function sideColumns({ open, sub, kept, room }: { open: Pane | null; sub: Sub | null; kept: readonly KeptPane[]; room: number }): string[][] {
+  const ownPane = open && !(kept as readonly string[]).includes(open);
+  const opened = [...(open && (sub || ownPane) ? [open] : []), ...(sub ? [sub] : [])].slice(-Math.max(1, room));
+  const left = room - opened.length;
+  const rest = kept.filter((k) => !opened.includes(k) && !(sub && k === open));
+  const keptColumns = left < 1 || !rest.length ? [] : left >= rest.length ? rest.map((k) => [k as string]) : [...rest.slice(0, left - 1).map((k) => [k as string]), rest.slice(left - 1) as string[]];
+  return [...keptColumns, ...opened.map((x) => [x as string])];
+}
+
+/**
+ * The composer's Configurations panel: the settings most chats change in one
+ * column, and everything else one step to the right, in panels that can be kept
+ * open. On a narrow window the same panels replace the main one, with a way back.
  */
 export function ModePanel({
-  session, isCloudModel, modelId, providerId, onChange, onSandboxSetup, style, panelRef, openFolders,
-}: Deps & { openFolders?: boolean | 'repos'; modelId?: string | null; /** The provider that will run the chat; `session.providerId` is empty until one is picked. */ providerId?: string | null; style?: React.CSSProperties; panelRef?: React.Ref<HTMLDivElement> }) {
+  session, isCloudModel, modelId, providerId, onChange, onSandboxSetup, style, panelRef, openFolders, onClose,
+}: Deps & { openFolders?: boolean | 'repos'; modelId?: string | null; /** The provider that will run the chat; `session.providerId` is empty until one is picked. */ providerId?: string | null; style?: React.CSSProperties; panelRef?: React.Ref<HTMLDivElement>; onClose?: () => void }) {
   useTexts();
   const settings = useStore((s) => s.settings);
-  const tools = useChatTools();
-  const [fly, setFly] = useState<Fly | null>(null);
-  const installedSkills = useStore((s) => s.installedSkillDefs);
-  const savedPrompts = settings?.prompts;
-  const [saving, setSaving] = useState<{ name: string; makeDefault: boolean } | null>(null);
-  const [flyStyle, setFlyStyle] = useState<React.CSSProperties>({});
-  const anchors = useRef<Partial<Record<Fly, HTMLButtonElement | null>>>({});
-  const panel = useRef<HTMLDivElement | null>(null);
-  const flyRef = useRef<HTMLDivElement | null>(null);
+  // Counts what was removed here, so the lists of tools and plugins are read again.
+  const [version, setVersion] = useState(0);
+  const pluginConnectors = usePluginConnectors(version);
+  const [installed, setInstalled] = useState<InstalledPlugin[]>([]);
+  const [prefs, setPrefs] = useState<PanelPrefs>(readPanelPrefs);
+  const [open, setOpen] = useState<Pane | null>(openFolders ? 'folders' : null);
+  const [sub, setSub] = useState<Sub | null>(null);
+  /** The list or app a tool's details were opened from, for the way back. */
+  const [toolFrom, setToolFrom] = useState<Sub>('tools');
+  /** Kept panels closed with their × stay closed for this visit. */
+  const [hidden, setHidden] = useState<KeptPane[]>([]);
+  const [naming, setNaming] = useState(false);
+  const [saved, setSaved] = useState<{ n: number; ok: boolean }>({ n: 0, ok: true });
+  const onSaved = (ok: boolean) => setSaved((s) => ({ n: s.n + 1, ok }));
+  const [windowWidth, setWindowWidth] = useState(() => (typeof window === 'undefined' ? 1440 : window.innerWidth));
+  useEffect(() => {
+    const on = () => setWindowWidth(window.innerWidth);
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
+  }, []);
+
   const engine = useChatEngine(providerId ?? session.providerId);
   const claudeAgent = isExternalEngine(engine);
-  const actions = modePanelActions({ session, isCloudModel, claudeAgent, onChange, onSandboxSetup });
+  const actions = modePanelActions({ session, isCloudModel, claudeAgent, onChange, onSandboxSetup, onSaved });
   const { modes, current, active, edited } = chatModeState(session, settings, { claudeAgent });
-  const defaultId = defaultSavedMode(settings)?.id;
   const execution = getExecutionMode(session);
   const sandbox = execution === 'sandbox';
-  const runOnComputers = useStore((s) => s.computers);
-  const runOnHere = computerIdOf(session.id);
-  const runOnComputer = runOnComputers.find((c) => c.id === runOnHere) ?? null;
-  const movable = useRunOnShown() && canMoveChat(session);
+  // Where it runs and its folders can change once the reply finishes, as in the composer.
+  const busy = !!useLiveRun(session.id);
+  const appsOpen = !!sub?.startsWith('app');
+  // The tools and apps listed are those of this computer and its active profile. A chat that runs elsewhere
+  // can switch them, but adding, removing or starting one from here would change the wrong place.
+  const elsewhere = useElsewhere(session.id);
+  const status = useAppStatus(appsOpen && !sandbox && !session.offline && !elsewhere, version);
+  // Asking for the status connects the servers, which is when their tools appear: read the tools again after it.
+  const tools = toolsFor(session, useChatTools(version, status));
+  const places = usePlaces(session, { prefs, setPrefs, onSandboxSetup, setExecution: actions.setExecution });
+  const folders = useChatFolders(session, { onChange, onSaved });
+
+  const [askedRepos, setAskedRepos] = useState(openFolders === 'repos');
+  // The status bar and + > Repository can ask for the folders while the panel is open.
+  useEffect(() => {
+    const show = (e: Event) => {
+      if ((e as CustomEvent<{ sessionId?: string }>).detail?.sessionId !== session.id) return;
+      setOpen('folders');
+      setSub(null);
+      setAskedRepos(e.type === ADD_REPO_EVENT);
+    };
+    window.addEventListener(OPEN_FOLDER_EVENT, show);
+    window.addEventListener(ADD_REPO_EVENT, show);
+    return () => { window.removeEventListener(OPEN_FOLDER_EVENT, show); window.removeEventListener(ADD_REPO_EVENT, show); };
+  }, [session.id]);
+  const mayBrowse = folders.repos === 'browse' && !busy;
+  // The shortcut opens the same browser the Folders panel does, under the same conditions; otherwise Folders says why not.
+  useEffect(() => {
+    if (askedRepos && (mayBrowse || busy)) { setAskedRepos(false); if (mayBrowse) setSub('repos'); }
+    else if (!mayBrowse) setSub((s) => (s === 'repos' || (s === 'path' && busy) ? null : s));
+  }, [askedRepos, mayBrowse, busy]);
+
   const strategy = chatStrategy(session.orchestrationMode, settings?.orchestration?.strategy);
   const delegationLock = claudeAgent ? (engine === 'claude-agent' ? tx('Claude Code manages its own subagents.') : tx('The agent app manages its own subagents.'))
     : settings?.orchestration?.strategy === 'solo' ? tx('No subagents is set in Settings → Agents.')
     : sandbox || session.incognito || session.offline || session.disabledTools?.includes('spawn_agent') ? tx('Subagents are unavailable with these chat settings.') : null;
-  const orchestrationRow = useRef<HTMLDivElement>(null);
-  // The folders can change once the reply finishes, as in the composer.
-  const busy = !!useLiveRun(session.id);
-  // Unset is on. Incognito and Sandbox switch it off here without touching the chat's own choice.
-  const readOthers = session.readOtherChats !== false;
-  const readOthersLock = sandbox ? 'Off in Sandbox, which reads nothing outside its container.'
-    : session.incognito ? 'Off while incognito. Your choice comes back when incognito is off.' : null;
-  const narrow = typeof window !== 'undefined' && window.innerWidth < 720;
-  const view: PanelView = settings?.configPanelView === 'simple' ? 'simple' : 'detailed';
-  const simple = view === 'simple';
-  // The status bar opens the panel on its folder list; changing the view must not open that list again.
-  const [viewChosen, setViewChosen] = useState(false);
-
-  // A flyout sits out the panel's side when there is room, else beside its row.
-  // It is placed from its measured height, so it is re-placed whenever it resizes
-  // (its width lands, the tool list loads, a filter narrows it).
-  useLayoutEffect(() => {
-    if (!fly || narrow) return;
-    const place = () => {
-      const a = anchors.current[fly]?.getBoundingClientRect(), p = panel.current?.getBoundingClientRect();
-      if (!a || !p) return;
-      const w = fly === 'tools' ? 380 : 320, vw = window.innerWidth, vh = window.innerHeight;
-      const left = p.right + 8 + w <= vw - 8 ? p.right + 8 : a.right + 6 + w <= vw - 8 ? a.right + 6 : Math.max(8, a.left - w - 6);
-      const maxHeight = vh - 16;
-      // Sit level with the row; only a tall flyout (the tool list) is pushed up to fit.
-      if (flyRef.current) flyRef.current.style.width = `${w}px`; // measure at the final width
-      const h = Math.min(flyRef.current?.offsetHeight ?? 0, maxHeight);
-      const top = Math.max(8, Math.min(a.top - 10, vh - h - 8));
-      setFlyStyle((o) => (o.left === left && o.width === w && o.maxHeight === maxHeight && o.top === top ? o : { left, width: w, maxHeight, top }));
-    };
-    place();
-    window.addEventListener('resize', place);
-    const ro = typeof ResizeObserver !== 'undefined' && flyRef.current ? new ResizeObserver(place) : null;
-    if (ro && flyRef.current) ro.observe(flyRef.current);
-    return () => { window.removeEventListener('resize', place); ro?.disconnect(); };
-  }, [fly, narrow]);
-
-  const toggleFly = (f: Fly) => setFly((o) => (o === f ? null : f));
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key !== 'Escape') return;
-    if (fly) { e.stopPropagation(); setFly(null); anchors.current[fly]?.focus({ preventScroll: true }); }
-    else if (saving) { e.stopPropagation(); setSaving(null); }
-  };
-
-  /** The title line of a per-chat setting: name on the left, info icon that reveals the row's old explanation copy. */
-  const title = (label: string, tip: string, extra?: ReactNode) => (
-    <span className="mode-t">
-      {label}
-      <HoverTip label={tip} multiline side="top">
-        <button type="button" className="mode-info" aria-label={tx('What {label} does', { label: lowerLabel(label) })} tabIndex={0}><InfoIcon /></button>
-      </HoverTip>
-      {extra}
-    </span>
-  );
-
-  const { enabled: toolsOn, usable: toolsUsable } = toolCounts(session, tools);
-  const mcpServers = settings?.mcpServers ?? [];
-  const mcpOff = new Set(session.disabledMcpServers ?? []);
-  // Connectors a plugin brings are on while the plugin is; a chat can still switch them off.
-  const pluginConnectors = usePluginConnectors();
-  const mcpOn = mcpServers.filter((s) => s.enabled && !mcpOff.has(s.id)).length
-    + pluginConnectors.filter((c) => !mcpOff.has(c.serverId)).length;
-  const mcpCount = mcpServers.length + pluginConnectors.length;
-  const connected = (settings?.connectors ?? []).filter((c) => c.connected);
-  const connectorsOff = new Set(session.disabledConnectors ?? []);
-  const connectorsOn = connected.filter((c) => !connectorsOff.has(c.kind)).length;
-  // The skills picker reads what is installed now, not what was loaded at startup.
-  useEffect(() => { if (fly === 'skills') void useStore.getState().refreshSkills?.(); }, [fly]);
-  // Built-in skills (plan, review, ...) are not in the installed list: the composer's own list adds them.
-  const skillItems = matchSkills('', installedSkills ?? []).filter((k) => k.kind !== 'goal').map((k) => ({ id: k.name, name: k.name, description: k.description }));
-  const promptItems = (savedPrompts ?? []).map((p) => ({ id: p.id, name: p.name, description: p.body.replace(/\s+/g, ' ').trim() }));
-  const chosenSkills = session.approachSkills ?? [];
-  const chosenPrompts = session.savedPromptIds ?? [];
-  // The skills offered before anything is searched: the most used, by the chats' own history.
-  const [usage, setUsage] = useState<Map<string, number>>(new Map());
-  const sessionList = useStore((s) => s.sessions);
-  useEffect(() => {
-    if (fly !== 'skills') return;
-    let live = true;
-    void loadSkillUsage(sessionList ?? []).then((u) => { if (live) setUsage(u); });
-    return () => { live = false; };
-  }, [fly, sessionList]);
-  const skillQuick = quickPicks(skillItems.map((k) => k.id), usage, new Set(chosenSkills));
-  const jump = (tab: 'library' | 'prompts') => { setFly(null); useStore.getState().openSkillsPage(tab); };
-  const goTo = (view: 'settings' | 'connectors') => { setFly(null); useStore.getState().setView(view); };
-  /** One per-chat switch row in a flyout. */
-  const flyItem = (key: string, title: string, sub: string, on: boolean, set: (on: boolean) => void, disabled = false, data: Record<string, string> = {}) => (
-    <div key={key} className={`mode-row ${disabled ? 'is-disabled' : ''}`} {...data}>
-      <span className="min-w-0 flex-1"><span className="mode-t">{title}</span><span className="mode-s">{sub}</span></span>
-      {sw(on && !disabled, () => set(!on), tx('{name} in this chat', { name: title }), disabled)}
-    </div>
-  );
-
   // Code mode wraps Nekko's own tools. A Claude Agent chat runs Claude Code's
   // tools instead, so the engine never applies it there (nekkod turns.rs).
   const approachLock = toolApproachLock(sandbox, engine);
-  const selectedModelId = modelId === undefined && !session.autoModel && (!providerId || providerId === session.providerId)
-    ? session.modelId : modelId;
+  const selectedModelId = modelId === undefined && !session.autoModel && (!providerId || providerId === session.providerId) ? session.modelId : modelId;
   const approach: ToolApproach = approachLock ? 'list' : effectiveToolApproach(session, engine, selectedModelId);
-  const flyBody = (f: Fly) => f === 'tools'
-    ? <>
-        <p className="mode-group">{approach === 'code' ? tx('Tools code can call') : tx('Tools')}</p>
-        <ToolsList session={session} onChange={onChange} tools={tools} />
-      </>
-    : f === 'mcp'
-      ? <>
-          {sandbox ? <p className="mode-note">{tx('MCP is unavailable in Sandbox.')}</p>
-            : session.offline ? <p className="mode-note">{tx('Internet is blocked for this chat, so MCP servers are off.')}</p>
-            : <p className="mode-note">{tx("Which servers' tools this chat sees. A server switched off here keeps running for other chats.")}</p>}
-          {mcpCount === 0 && <p className="mode-note">{tx('No MCP servers yet.')}</p>}
-          {mcpServers.map((m) => flyItem(m.id, m.name, !m.enabled ? tx('Off in Settings for every chat') : m.url != null ? 'http' : 'stdio', !mcpOff.has(m.id),
-            (on) => void actions.setMcpServer(m.id, on), sandbox || !!session.offline || !m.enabled, { 'data-chat-mcp': m.id }))}
-          {pluginConnectors.map((c) => flyItem(c.serverId, c.name, tx('From {name}', { name: c.pluginName }), !mcpOff.has(c.serverId),
-            (on) => void actions.setMcpServer(c.serverId, on), sandbox || !!session.offline, { 'data-chat-mcp': c.serverId }))}
-          <button className="mode-link" onClick={() => goTo('settings')}>{tx('Add or turn off servers for every chat in Settings')}</button>
-        </>
-      : f === 'connectors'
-        ? <>
-          {sandbox ? <p className="mode-note">{tx('Connectors are off in Sandbox.')}</p>
-            : session.offline ? <p className="mode-note">{tx('Internet is blocked for this chat, so connectors are off.')}</p>
-            : <p className="mode-note">{tx("Connected services add a few recent items to this chat's context. Switch off the ones this chat should not read.")}</p>}
-          {connected.length === 0 && <p className="mode-note">{tx('No connectors connected yet.')}</p>}
-          {connected.map((c) => flyItem(c.kind, CONNECTOR_CATALOG.find((m) => m.kind === c.kind)?.label ?? c.kind, tx('Connected'), !connectorsOff.has(c.kind),
-            (on) => void actions.setConnector(c.kind, on), sandbox || !!session.offline, { 'data-chat-connector': c.kind }))}
-          <button className="mode-link" onClick={() => goTo('connectors')}>{tx('Connect or disconnect services')}</button>
-        </>
-      : f === 'prompts'
-        ? <>
- <SearchablePicker
-              note={`${tx("Saved prompts add their text to this chat's system prompt, in the order you add them.")} Sandbox chats skip them.`}
-              label={tx('Saved prompts')} noun="prompt" items={promptItems} selectedIds={chosenPrompts}
-              onAdd={(id) => void actions.setSavedPrompt(id, true)} onRemove={(id) => void actions.setSavedPrompt(id, false)}
-              onManage={() => jump('prompts')} manageLabel={tx('Open saved prompts')} emptyText={tx('No saved prompts yet. Save one from the composer, or open saved prompts.')}
-            />
-          </>
-      : <div>
-          <SearchablePicker
-            label={tx('Skills')} noun="skill" prefix="/" items={skillItems} selectedIds={chosenSkills} quickIds={skillQuick}
-            note={tx("Saved skills go into this chat's system prompt, so every message has them. Skills you attach to a prompt still go with that message only.")}
-            onAdd={(name) => void actions.setApproachSkill(name, true)} onRemove={(name) => void actions.setApproachSkill(name, false)}
-            onManage={() => jump('library')} manageLabel={tx('Open Skills')} emptyText={tx('No saved skills yet. Install or save one on the Skills page.')}
-          />
-        </div>;
 
-  const FLY_TITLE: Record<Fly, [string, ReactNode]> = { tools: [tx('Tools'), <WrenchIcon />], mcp: [tx('MCP servers'), <ServerIcon />], connectors: [tx('Connectors'), <PlugIcon />], skills: [tx('Skills'), <SparkleIcon />], prompts: [tx('Saved prompt'), <DocTextIcon />] };
-  const flyRow = (f: Fly, icon: ReactNode, label: string, meta: string, tip?: string) => (<>
-    <button ref={(el) => { anchors.current[f] = el; }} className={`mode-row mode-row-btn ${fly === f ? 'is-open' : ''}`} aria-expanded={fly === f} aria-haspopup="dialog" data-mode-fly={f} onClick={() => toggleFly(f)}>
-      <span className="mode-ic">{icon}</span>
-      <span className="mode-t min-w-0 flex-1">
-        {label}
-        {tip && <HoverTip label={tip} multiline side="top"><span role="button" tabIndex={0} className="mode-info" aria-label={tx('What {label} does', { label: lowerLabel(label) })} onClick={(e) => e.stopPropagation()}><InfoIcon /></span></HoverTip>}
-      </span>
-      <span className="mode-meta">{meta}</span>
-      <ChevronIcon className={`mode-chev ${narrow && fly === f ? 'rotate-90' : ''}`} />
-    </button>
-    {narrow && fly === f && <div className="mode-inline-fly">{flyBody(f)}</div>}
-  </>);
-  const sw = (on: boolean, onClick: () => void, label: string, disabled = false) => (
-    <button role="switch" aria-checked={on} aria-label={label} className="quiet-switch mt-px" disabled={disabled} onClick={onClick} />
-  );
-  const tiles = <T extends string>(label: string, value: T, options: Array<[T, string, ReactNode, Record<string, string>?]>, pick: (v: T) => void) => (
-    <div className={`mode-tiles${label === 'Approvals' || label === 'Orchestration mode' ? ' mode-approval-tiles' : ''}`} role="radiogroup" aria-label={tx(label)}>
-      {options.map(([v, l, icon, data]) => (
-        <button key={v} role="radio" aria-checked={value === v} onClick={() => pick(v)} {...data}>{icon}<span>{l}</span></button>
-      ))}
-    </div>
-  );
-  const approvals: ChatMode = current.mode;
-  const railItem = (m: SavedMode) => {
-    const Glyph = SAVED_MODE_GLYPH[m.icon] ?? SparkleIcon;
-    const isDefault = m.id === defaultId;
-    return (
-      <div key={m.id} className="mode-rail-item" aria-checked={active?.id === m.id} role="radio" tabIndex={0} data-saved-mode={m.id}
-        title={`${m.name}: ${savedModeSummary(m.options) || 'local'}`}
-        onClick={() => void actions.applyMode(m)} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); void actions.applyMode(m); } }}>
-        <span className="mode-glyph"><Glyph /></span>
-        <span className="min-w-0 flex-1"><span className="mode-rail-n">{m.name}</span></span>
-        <button type="button" className="mode-remove" aria-label={tx('Delete {name}', { name: m.name })} title={tx('Delete configuration')}
-          onClick={(e) => { e.stopPropagation(); void actions.deleteMode(m.id); }}><CloseIcon /></button>
-        <button className={`mode-star ${isDefault ? 'is-on' : ''}`} aria-label={isDefault ? tx('{name} is the default for new chats', { name: m.name }) : tx('Use {name} for new chats', { name: m.name })} title={isDefault ? tx('Default for new chats (click to clear)') : tx('Use for new chats')}
-          onClick={(e) => { e.stopPropagation(); void actions.toggleDefault(m.id); }}><StarIcon filled={isDefault} /></button>
-      </div>
-    );
+  const servers = settings?.mcpServers ?? [];
+  const groups = groupTools(tools, pluginConnectors, servers);
+  const listed = [...groups.added.flatMap((g) => g.tools), ...groups.builtIn.flatMap((g) => g.tools)];
+  const toolCount = { on: listed.filter((t) => toolState(session, t.name).on).length, total: listed.length };
+  const apps = chatApps(settings, pluginConnectors, tools);
+  const appCount = { on: apps.filter((a) => appOn(session, a, sandbox)).length, total: apps.length };
+  useEffect(() => {
+    if (!sub?.startsWith('tool')) return;
+    let live = true;
+    void window.nekko.listPlugins?.().then((p) => { if (live) setInstalled(p); }).catch(() => {});
+    return () => { live = false; };
+  }, [sub, version]);
+
+  const setTools = (names: string[], on: boolean) => void actions.setOptions(toolsPatch(session, names, on));
+  const setApp = (app: ChatApp, on: boolean) => void (app.id.startsWith('mcp:') ? actions.setMcpServer(appKey(app.id), on) : actions.setConnector(appKey(app.id), on));
+  const removePlugin = async (id: string) => { if (await actions.removePlugin(id)) { setVersion((v) => v + 1); setSub((s) => (s?.startsWith('tool') ? 'tools' : 'apps')); } };
+  const removeApp = async (app: ChatApp) => {
+    if (app.plugin) { await removePlugin(app.plugin.id); return; }
+    if (await actions.removeApp(app.id)) { setVersion((v) => v + 1); setSub('apps'); }
   };
 
-  const runOnRows = (<>
-      <div className="mode-row is-stacked">
-        <span className="mode-ic">{sandbox ? <CubeIcon /> : <LaptopIcon />}</span>
-        <span className="min-w-0 flex-1">{title(tx('Run on'), sandbox ? 'A local container. Only scoped files and bash; host previews, hooks and MCP are off.' : runOnComputer ? tx('{name}, with its folders, tools and models.', { name: runOnComputer.name }) : 'Your machine, with your shell, apps and credentials.')}</span>
-        {tiles<string>(msg('Run on'), sandbox ? 'sandbox' : runOnHere ?? 'local', [['local', thisComputerName(), <LaptopIcon />, { 'data-execution': 'local' }],
-          // A chat that has not started can move to a connected computer (a new chat there takes its place).
-          // Only computers that can take a chat now; the full Run on menu says why the others can't.
-          ...(movable ? runOnComputers.filter((c) => !computerBlock(c)).map((c): [string, string, ReactNode, Record<string, string>] => [c.id, c.name, <ComputerGlyph icon={c.icon ?? 'desktop'} className="h-4 w-4" />, { 'data-run-on-choice': c.id }]) : []),
-          ...(runOnHere ? [] : [['sandbox', tx('Sandbox'), <CubeIcon />, { 'data-execution': 'sandbox' }] as [string, string, ReactNode, Record<string, string>]])],
-          (v) => {
-            if (v === (runOnHere ?? 'local')) return;
-            if (v !== 'local' && v !== 'sandbox') { void moveBlankChat(session.id, v); return; }
-            if (runOnHere) { if (v === 'local') void moveBlankChat(session.id, null); return; }
-            void (v === 'sandbox' ? (sandbox ? onSandboxSetup() : actions.setExecution('sandbox')) : sandbox && actions.setExecution(session.gitIsolation === false ? 'unified' : 'worktree'));
-          })}
-      </div>
-      {movable && <div className="px-3 pb-2"><RunOnPicker session={session} disabled={busy} /></div>}
-  </>);
-  // Always the panel's top left corner and always the same element, so it slides and keeps the keyboard focus across views.
-  const pickView = (v: PanelView) => { if (view === v) return; setViewChosen(true); setFly(null); void actions.setPanelView(v); };
-  const viewSwitch = (
-    <div className="mode-view" role="radiogroup" aria-label={tx('How much to show')} data-mode-view={view}>
-      {(['simple', 'detailed'] as const).map((v) => (
-        <button key={v} type="button" role="radio" aria-checked={view === v} data-mode-view-choice={v} onClick={() => pickView(v)}><span>{v === 'simple' ? tx('Simple') : tx('Advanced')}</span></button>
-      ))}
-    </div>
-  );
-  const foldersTip = runOnHere ? 'The folders this chat works in, on that computer. The first is its main folder.' : 'The folders and repositories this chat works in. The first is its main folder.';
-  const folderPicker = <FolderPicker initiallyOpen={!viewChosen && openFolders} sessionId={session.id} session={session} disabled={busy} onChange={onChange} selectedSummary inModePanel />;
-  const approvalsRow = (
-      <div className="mode-row is-stacked">
-        <span className="mode-ic" data-icon-hover><ShieldQuestionIcon /></span>
-        <span className="min-w-0 flex-1">{title(tx('Approvals'), sandbox ? 'Sandbox always asks.' : `${APPROVAL_DESC[approvals]} ${CHAT_MODE_LABEL.guardrails} is recommended for general use.`)}</span>
-        {tiles<ChatMode>(msg('Approvals'), approvals, (['ask', 'guardrails', 'yolo'] as const).map((m) => { const Icon = CHAT_MODE_ICON[m]; return [m, tx(CHAT_MODE_LABEL[m]), <Icon />, { 'data-chat-mode': m }]; }),
-          (v) => void (!sandbox && actions.setApprovals(v)))}
-      </div>
-  );
+  const skills = session.approachSkills ?? [];
+  const prompts = session.savedPromptIds ?? [];
+  const memory = current.memory ?? 'all';
 
-  // Simple: the four choices most people make, in one column. The saved configurations stay in Advanced.
-  const hidden = [
-    ...savedModeSummaryParts(current).filter((o) => !['approvals', 'incognito', 'effort', 'models'].includes(o.key) && !(o.key === 'where' && o.value !== 'worktree')).map((o) => (o.key === 'where' ? tx('worktrees') : o.label)),
-    ...(session.readOtherChats === false ? ['other chats off'] : []),
-    ...(session.disabledTools?.length ? [session.disabledTools.length === 1 ? tx('1 tool off') : tx('{n} tools off', { n: session.disabledTools.length })] : []),
-    ...(chosenSkills.length ? [chosenSkills.length === 1 ? tx('1 skill') : tx('{n} skills', { n: chosenSkills.length })] : []),
-    ...(chosenPrompts.length && !sandbox ? [chosenPrompts.length === 1 ? tx('1 saved prompt') : tx('{n} saved prompts', { n: chosenPrompts.length })] : []),
+  // Layout: how many columns there is room for, and what goes in them.
+  const room = sideRoom(windowWidth);
+  const narrow = room < 1;
+  const kept = narrow ? [] : prefs.kept.filter((k) => !hidden.includes(k));
+  const columns = narrow ? [] : sideColumns({ open, sub, kept, room });
+  const shownPanes = new Set(columns.flat());
+  const deep = sub ?? open;
+  const width = narrow ? Math.min(MAIN + 20, windowWidth - 16) : MAIN + columns.length * SIDE;
+  const left = Math.max(8, Math.min(typeof style?.left === 'number' ? style.left : 8, windowWidth - width - 8));
+  const height = Math.min(TALLEST, typeof style?.maxHeight === 'number' ? style.maxHeight : TALLEST);
+
+  const toggle = (p: Pane) => { setSub(null); setNaming(false); setHidden((h) => h.filter((x) => x !== p)); setOpen((o) => (o === p ? null : p)); };
+  const into = (p: Pane, s: Sub) => { setOpen(p); setSub((o) => (o && (o === s || up(o) === s) ? null : s)); };
+  const up = (s: Sub) => (s.startsWith('tool:') ? toolFrom : s.startsWith('app:') ? 'apps' : null);
+  const openTool = (name: string, from: Sub) => { setToolFrom(from); setSub(`tool:${name}`); };
+  const keep = (p: KeptPane) => {
+    const on = !prefs.kept.includes(p);
+    const next = { ...prefs, kept: KEPT_PANES.filter((k) => (k === p ? on : prefs.kept.includes(k))) };
+    setPrefs(next);
+    savePanelPrefs(next);
+    setHidden((h) => h.filter((x) => x !== p));
+    // It stays where it is either way: kept, or simply open.
+    if (!narrow) setOpen((o) => (on ? (o === p && !sub ? null : o) : p));
+  };
+  const shut = (id: string) => {
+    if (sub === id) { setSub(up(id)); return; }
+    setSub(null);
+    setNaming(false);
+    if ((KEPT_PANES as readonly string[]).includes(id) && prefs.kept.includes(id as KeptPane)) setHidden((h) => [...h, id as KeptPane]);
+    if (open === id) setOpen(null);
+  };
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Escape' || !(sub || open)) return;
+    e.stopPropagation();
+    if (sub) setSub(up(sub)); else setOpen(null);
+  };
+
+  const workspaceLine = sandbox ? tx('Runs on a copy')
+    : [execution === 'worktree' ? tx('Worktree') : tx('Your branch'), memory === 'project' ? tx('project memory') : memory === 'off' ? tx('no memory') : '', skills.length ? (skills.length === 1 ? tx('1 skill') : tx('{n} skills', { n: skills.length })) : '', prompts.length ? (prompts.length === 1 ? tx('1 saved prompt') : tx('{n} saved prompts', { n: prompts.length })) : ''].filter(Boolean).join(', ');
+  const toolsOff = session.disabledTools?.filter((n) => tools.some((t) => t.name === n)).length ?? 0;
+  const appsOff = sandbox || session.offline ? 0 : apps.filter((a) => !a.offEverywhere && !appOn(session, a, false)).length;
+  const accessParts = [session.offline ? tx('Internet off') : '', session.readOtherChats === false || session.incognito || sandbox ? tx('Other chats off') : '', toolsOff ? (toolsOff === 1 ? tx('1 tool off') : tx('{n} tools off', { n: toolsOff })) : '', appsOff ? (appsOff === 1 ? tx('1 app off') : tx('{n} apps off', { n: appsOff })) : ''].filter(Boolean);
+  const strategyName = strategy.id === 'balanced' ? tx('Optimized') : tx(strategy.label);
+  const approachLine = delegationLock ? (approach === 'code' ? tx('Code mode') : tx('Tool list')) : approach === 'code' ? tx('{name}, code mode', { name: strategyName }) : strategyName;
+  const rows: { id: KeptPane; label: string; icon: ReactNode; meta: string; changed: boolean }[] = [
+    { id: 'workspace', label: tx('Workspace'), icon: <CubeIcon />, meta: workspaceLine, changed: !sandbox && (memory !== 'all' || !!skills.length || !!prompts.length) },
+    { id: 'access', label: tx('Access'), icon: <GfLockIcon />, meta: accessParts.join(', ') || tx('Everything on'), changed: accessParts.length > 0 },
+    { id: 'approach', label: tx('Approach'), icon: <CompassIcon />, meta: approachLine, changed: !delegationLock && !!session.orchestrationMode && session.orchestrationMode !== (settings?.orchestration?.strategy ?? 'balanced') },
   ];
-  const setRef = (el: HTMLDivElement | null) => { panel.current = el; if (typeof panelRef === 'function') panelRef(el); else if (panelRef) (panelRef as React.MutableRefObject<HTMLDivElement | null>).current = el; };
-  const simpleBody = (
-    <div className="mode-scroll">
-      <div className="mode-row">
-        <span className="mode-ic"><IncognitoIcon /></span>
-        <span className="min-w-0 flex-1"><span className="mode-t">{tx('Incognito')}</span><span className="mode-s">{aboutIncognito('Not saved to your history.', isCloudModel)}</span></span>
-        {sw(!!session.incognito, () => void actions.toggle('incognito'), tx('Incognito'))}
+  const glyph = (m: SavedMode) => { const Glyph = SAVED_MODE_GLYPH[m.icon] ?? SparkleIcon; return <Glyph />; };
+  const folderLine = foldersSummary(folders);
+
+  const info = {
+    tools: tx('Things the agent can do on its own, such as edit a file or run a command. Turning one off here affects this chat.'),
+    apps: tx('Services the agent can use for you, such as GitHub or Gmail. Each one connects in its own way: a sign-in, an MCP server or a key. Turning one off here affects this chat.'),
+  };
+  const view = (id: string): { title: string; body: ReactNode; info?: ReactNode } => {
+    switch (id) {
+      case 'saved': return { title: tx('Saved configurations'), body: <SavedPanel modes={modes} current={(active ?? edited)?.id} defaultId={defaultSavedMode(settings)?.id} glyph={glyph} changed={!active} naming={naming} setNaming={setNaming} actions={actions} /> };
+      case 'runon': return { title: tx('Run on'), body: <PlacesPanel places={places} disabled={busy} /> };
+      case 'folders': return { title: tx('Folders'), body: <FoldersPanel f={folders} disabled={busy} openDir={sub?.startsWith('dir:') ? sub.slice(4) : undefined} onDir={(p) => into('folders', `dir:${p}`)} onRepos={() => into('folders', 'repos')} onPath={() => into('folders', 'path')} /> };
+      case 'repos': return { title: tx('Add a repository'), body: <ReposPanel f={folders} /> };
+      case 'path': return { title: tx('Add a folder on that computer'), body: <FolderPathPanel f={folders} onDone={() => setSub(null)} /> };
+      case 'workspace': return { title: tx('Workspace'), body: <WorkspacePane session={session} sandbox={sandbox} worktree={execution === 'worktree'} memory={memory} skills={skills.length} prompts={prompts.length} sub={sub} actions={actions} onSandboxSetup={onSandboxSetup} onSub={(s) => into('workspace', s)} /> };
+      case 'access': return { title: tx('Access'), body: <AccessPane session={session} sandbox={sandbox} isCloudModel={isCloudModel} tools={toolCount} apps={appCount} sub={sub} actions={actions} onSub={(s) => into('access', s)} /> };
+      case 'approach': return { title: tx('Approach'), body: <ApproachPane strategy={strategy.id} lock={delegationLock} actions={actions}><CodeModeRow on={approach === 'code'} locked={approachLock} onToggle={(on) => void actions.setToolApproach(on ? 'code' : 'list')} /></ApproachPane> };
+      case 'skills': return { title: tx('Skills'), body: <SkillsPanel chosen={skills} actions={actions} onLeave={() => setSub(null)} /> };
+      case 'prompts': return { title: tx('Saved prompt'), body: <PromptsPanel chosen={prompts} actions={actions} onLeave={() => setSub(null)} /> };
+      case 'tools': return { title: tx('Tools'), info: <p>{info.tools}</p>, body: <ToolsPanel session={session} tools={tools} plugins={pluginConnectors} servers={servers} onSet={setTools} onOpen={(n) => openTool(n, 'tools')} elsewhere={elsewhere} onRemovePlugin={removePlugin} /> };
+      case 'apps': return { title: tx('Apps'), info: <p>{info.apps}</p>, body: <AppsPanel session={session} apps={apps} sandbox={sandbox} status={status} onSet={setApp} onOpen={(a) => setSub(`app:${a}`)} elsewhere={elsewhere} /> };
+    }
+    if (id.startsWith('dir:')) return { title: id.slice(4), body: <FolderPlacePanel f={folders} path={id.slice(4)} disabled={busy} /> };
+    const tool = id.startsWith('tool:') && tools.find((t) => t.name === id.slice(5));
+    if (tool) return { title: toolOwnLabel(tool.name), body: <ToolDetail session={session} tool={tool} mode={sandbox ? 'ask' : current.mode} plugins={pluginConnectors} servers={servers} installed={installed} elsewhere={elsewhere} onSet={setTools} onRemovePlugin={removePlugin} /> };
+    const app = id.startsWith('app:') && apps.find((a) => a.id === id.slice(4));
+    if (app) return { title: app.name, body: <AppDetail session={session} app={app} sandbox={sandbox} status={status} onSet={setApp} onSetTools={setTools} onOpenTool={(n) => openTool(n, `app:${app.id}`)} elsewhere={elsewhere} onRemove={removeApp} /> };
+    return { title: '', body: <p className="cfg-note">{tx('It is not here any more.')}</p> };
+  };
+  const pane = (id: string) => {
+    const v = view(id);
+    const canKeep = !narrow && (KEPT_PANES as readonly string[]).includes(id);
+    return <section key={id} aria-label={v.title} data-cfg-pane={id} data-mode-folders={id === 'folders' ? '' : undefined}>
+      <PaneHead title={v.title} info={v.info} onClose={narrow ? onClose : () => shut(id)}
+        onBack={narrow ? () => (sub ? setSub(up(sub)) : setOpen(null)) : up(id) ? () => setSub(up(id)) : undefined}
+        {...(canKeep ? { kept: prefs.kept.includes(id as KeptPane), onKeep: () => keep(id as KeptPane) } : {})} />
+      {v.body}
+    </section>;
+  };
+
+  const named = active ?? edited;
+  const main = <div className="cfg-col is-main" data-cfg-main>
+    <div className="cfg-head is-name">
+      <button type="button" className="cfg-named" aria-expanded={open === 'saved'} title={tx('Saved configurations')} onClick={() => toggle('saved')} data-cfg-saved><span>{named?.name ?? tx('Custom')}</span><ChevronIcon aria-hidden="true" /></button>
+      {!active && edited && <>
+        <button type="button" className="cfg-b" title={tx('Your changes already apply to this chat. This keeps them in {name} for next time.', { name: edited.name })} onClick={() => void actions.updateMode(edited.id)} data-cfg-update>{tx('Save for next time')}</button>
+        <IconButton label={tx('Undo changes')} onClick={() => void actions.applyMode(edited)} data-cfg-revert><UndoIcon aria-hidden="true" /></IconButton>
+      </>}
+      {!named && <button type="button" className="cfg-b" title={tx('Save configuration')} onClick={() => { setSub(null); setOpen('saved'); setNaming(true); }} data-cfg-save>{tx('Save')}</button>}
+      <span className="flex-1" />
+      {onClose && <IconButton label={tx('Close configurations')} title={tx('Close')} onClick={onClose} data-cfg-close><CloseIcon aria-hidden="true" /></IconButton>}
+    </div>
+    <SwitchRow icon={<IncognitoIcon />} label={tx('Incognito')} on={!!session.incognito} onToggle={() => void actions.toggle('incognito')} data-incognito=""
+      sub={session.incognito ? tx('This chat only. Memory and other chats are off.') : tx('Not saved to your history')}
+      info={<><p>{tx('This chat is not saved to your history. It reads no memory notes and no other chats.')}</p>{isCloudModel && <p>{PROVIDER_KEEPS_NOTE}</p>}</>} />
+    <div className="cfg-space" />
+    <Explained heading label={tx('Run on')} info={<><p>{tx("Where the agent works, with that computer's folders, tools and models.")}</p><p>{tx('Sandbox is a container on this computer that only reaches the files you give it.')}{places.byId.has(FLEET) && ` ${tx('Fleet sends the chat to a free computer that can handle it.')}`}</p></>}
+      trailing={places.movable && <button type="button" className="cfg-b" aria-expanded={open === 'runon'} onClick={() => toggle('runon')} data-cfg-computers>{tx('All computers')}<ChevronIcon aria-hidden="true" /></button>} />
+    <PlaceTiles places={places} disabled={busy} />
+    <div className="cfg-space" />
+    {(narrow || open === 'folders' || !shownPanes.has('folders')) && <GoRow icon={<FolderIcon />} label={tx('Folders')} open={open === 'folders'} onOpen={() => toggle('folders')} data-cfg-row="folders"
+      meta={<>{folderLine.name}{folderLine.more > 0 && <b> +{folderLine.more}</b>}</>} />}
+    <div className="cfg-space" />
+    <Explained heading label={tx('Approvals')} info={<>
+      <p><b>{tx(CHAT_MODE_LABEL.ask)}</b> {tx('Asks before every file change and command.')}</p>
+      <p><b>{tx(CHAT_MODE_LABEL.guardrails)}</b> {tx('Edits files and runs read-only commands, and asks before any other command.')}</p>
+      <p><b>{tx(CHAT_MODE_LABEL.yolo)}</b> {tx('Never asks. Your deny rules still block.')}</p></>} />
+    {sandbox ? <p className="cfg-note">{tx('A sandbox always asks.')}</p>
+      : <Tiles<ChatMode> label={tx('Approvals')} layout="list" value={current.mode} onPick={(m) => void actions.setApprovals(m)}
+        options={(['ask', 'guardrails', 'yolo'] as const).map((m) => { const Icon = CHAT_MODE_ICON[m]; return { id: m, label: tx(CHAT_MODE_LABEL[m]), icon: <Icon />, data: { 'data-chat-mode': m } }; })} />}
+    <div className="cfg-space is-wide" />
+    {rows.filter((r) => narrow || open === r.id || !shownPanes.has(r.id)).map((r) => <GoRow key={r.id} icon={r.icon} label={r.label} meta={r.meta} changed={r.changed} open={open === r.id} onOpen={() => toggle(r.id)} data-cfg-row={r.id} />)}
+  </div>;
+
+  return (
+    <div ref={panelRef} style={{ ...style, left, width, height, maxHeight: undefined }} className="cfg-panel fixed z-[100]" role="dialog" aria-label={tx('Configurations')} data-mode-panel data-narrow={narrow || undefined} onKeyDown={onKeyDown}>
+      <div className="cfg-cols">
+        {narrow && deep ? <div key={deep} className="cfg-col is-only">{pane(deep)}</div> : main}
+        {columns.map((ids, i) => <div key={i} className="cfg-side"><div key={ids.join('+')} className="cfg-col" data-cfg-column={ids.join('+')}>{ids.map(pane)}</div></div>)}
       </div>
-      <div className="mode-row is-stacked" data-mode-folders>
-        <span className="mode-ic"><FolderIcon /></span>
-        <span className="min-w-0 flex-1">{title(tx('Folders'), foldersTip)}</span>
-        {folderPicker}
+      <div className="cfg-bar">
+        <span role="status" data-cfg-saved-state={saved.ok ? 'ok' : 'failed'} className={saved.ok ? '' : 'text-danger-text'}>
+          {saved.ok && <svg key={saved.n} viewBox="0 0 12 12" aria-hidden="true" data-draw={saved.n || undefined}><path d="M2 6.5 4.8 9 10 3" /></svg>}
+          {saved.ok ? tx('Changes applied') : tx('The last change was not saved.')}
+        </span>
+        {onClose && <button type="button" className="cfg-b" onClick={onClose}>{tx('Close')}</button>}
       </div>
-      <p className="mode-simple-label" id="mode-simple-approvals">{tx('Approvals')}</p>
-      <div role="radiogroup" aria-labelledby="mode-simple-approvals">
-        {(['ask', 'guardrails', 'yolo'] as const).map((m) => {
-          const Icon = CHAT_MODE_ICON[m];
-          const on = sandbox ? m === 'ask' : approvals === m;
-          return (
-            <button key={m} type="button" role="radio" aria-checked={on} disabled={sandbox && !on} className="mode-row mode-choice" data-chat-mode={m} onClick={() => { if (!sandbox && !on) void actions.setApprovals(m); }}>
-              <span className="mode-ic"><Icon /></span>
-              <span className="min-w-0 flex-1"><span className="mode-t">{tx(CHAT_MODE_LABEL[m])}</span><span className="mode-s">{sandbox && on ? tx('A sandbox always asks') : APPROVAL_LINE[m]}</span></span>
-              {on && <CheckIcon />}
-            </button>
-          );
-        })}
-      </div>
-      <div className="mode-simple-run">{runOnRows}</div>
-      {hidden.length > 0 && (
-        <button type="button" className="mode-simple-also" data-mode-also onClick={() => pickView('detailed')}>
-          {tx('Also set: {list}.', { list: hidden.join(', ') })} <b>{tx('Show in Advanced')}</b>
-        </button>
-      )}
     </div>
   );
-
-  return (<>
-    <div ref={setRef}
-      style={simple ? { ...style, width: typeof style?.width === 'number' ? Math.min(SIMPLE_PANEL_WIDTH, style.width) : SIMPLE_PANEL_WIDTH } : style}
-      className={`mode-panel card fixed z-[100] shadow-(--shadow-float)${simple ? ' is-simple' : ''}`} role="dialog" aria-label={tx('Configurations')} data-mode-panel onKeyDown={onKeyDown}>
-      {viewSwitch}
-      {simple ? simpleBody : (<>
-      <div className="mode-rail">
-        {/* The list scrolls on its own so New mode stays in reach however many modes there are. */}
-        <div className="mode-rail-list" role="radiogroup" aria-label={tx('Saved modes')} data-mode-rail-list>
-          {/* One list, in the order the person keeps: the starters are ordinary modes once a list exists, never a Built-in group. */}
-          <p className="mode-sec">{tx('Configurations')}</p>{modes.map(railItem)}
-        </div>
-        <button className="mode-rail-item" onClick={() => setSaving({ name: '', makeDefault: false })}><span className="mode-glyph"><PlusIcon /></span><span className="mode-rail-n">{tx('New configuration')}</span></button>
-      </div>
-
-      <div className="mode-main">
-        <div className="mode-head">
-          <h2>{active?.name ?? tx('Custom')}{active && active.id === defaultId && <span className="mode-badge is-accent">{tx('Default')}</span>}</h2>
-          {saving ? (
-            <form className="mode-save" onSubmit={(e) => { e.preventDefault(); void actions.saveMode(saving.name, saving.makeDefault); setSaving(null); }}>
-              <input className="input" autoFocus placeholder={tx('Name this configuration')} maxLength={32} value={saving.name} aria-label={tx('Configuration name')} onChange={(e) => setSaving({ ...saving, name: e.target.value })} />
-              <label><input type="checkbox" checked={saving.makeDefault} onChange={(e) => setSaving({ ...saving, makeDefault: e.target.checked })} /> {tx('Use for new chats')}</label>
-              <button type="submit" className="mode-btn is-primary">{tx('Save')}</button>
-              <button type="button" className="mode-btn" onClick={() => setSaving(null)}>{tx('Cancel')}</button>
-            </form>
-          ) : (<>
-            <div className="mode-save">
-              {!active && <span className="mode-dirty">{edited ? tx('Changed from {name}', { name: edited.name }) : tx('Not saved')}</span>}
-              {!active && edited && <button className="mode-btn" onClick={() => void actions.applyMode(edited)}>{tx('Revert')}</button>}
-              {/* The chat’s own changes are the point: updating the saved mode is the primary action, and it sits last, on the right, with the save-new button to its left. */}
-              <button className="mode-btn" onClick={() => setSaving({ name: '', makeDefault: false })}><PlusIcon className="h-3 w-3" /> {active ? tx('Save as new') : tx('Save configuration')}</button>
-              {!active && edited && <button className="mode-btn is-primary" onClick={() => void actions.updateMode(edited.id)}>{tx('Update “{name}”', { name: edited.name })}</button>}
-            </div>
-          </>)}
-        </div>
-
-        <div className="mode-scroll"><div className="mode-grid">
-          <section className="mode-col" aria-label={tx('Environment')}>
-            <p className="mode-sec"><CubeIcon /> {tx('Environment')}</p>
-            {runOnRows}
-            <div className={`mode-row ${sandbox ? 'is-disabled' : ''}`}>
-              <span className="mode-ic"><WorktreeIcon /></span>
-              <span className="min-w-0 flex-1">{title(tx('Use worktrees'), sandbox ? 'Not needed in Sandbox, which already works on a copy.' : tx('Edits land in a separate Git checkout, so your branch stays clean.'),
-                sandbox ? null : <a className="mode-info-link" href={WORKTREE_DOCS} aria-label={tx("What's a worktree?")} onClick={(e) => { e.preventDefault(); void window.nekko.openPath(WORKTREE_DOCS); }}><ExternalIcon className="inline h-2.5 w-2.5" /></a>)}</span>
-              {sw(execution === 'worktree', () => void actions.setExecution(execution === 'worktree' ? 'unified' : 'worktree'), tx('Use worktrees'), sandbox)}
-            </div>
-            {sandbox && <button className="mode-link" onClick={onSandboxSetup}>{tx('Sandbox setup')}</button>}
-            {/* On another computer the picker lists and adds that computer's folders. */}
-            <div className="mode-row is-stacked" data-mode-folders>
-              <span className="mode-ic"><FolderIcon /></span>
-              <span className="min-w-0 flex-1">{title(tx('Folders'), foldersTip)}</span>
-              {folderPicker}
-            </div>
-            <div className={`mode-row is-stacked ${sandbox || session.incognito ? 'is-disabled' : ''}`}>
-              <span className="mode-ic" data-icon-hover><BrainCircuitIcon /></span>
-              <span className="min-w-0 flex-1">{title(tx('Memory|what agents remember'), sandbox ? 'Off in Sandbox.' : session.incognito ? 'Off while incognito: an incognito chat reads no memory notes.' : tx(MEMORY_DESC[current.memory ?? 'all']))}</span>
-              {tiles<ChatMemory>(msg('Memory|what agents remember'), current.memory ?? 'all', [['all', tx('Everything'), <BrainCircuitIcon />, { 'data-memory': 'all' }], ['project', tx('Project'), <FolderIcon />, { 'data-memory': 'project' }], ['off', tx('Off'), <CloseIcon />, { 'data-memory': 'off' }]],
-                (v) => void (!sandbox && actions.setMemory(v)))}
-            </div>
-
-            <p className="mode-sec is-sub mode-sec-gap">{tx('Run with every chat')}</p>
-            {flyRow('skills', <SparkleIcon />, tx('Skills'), chosenSkills.length ? tx('{n} added', { n: chosenSkills.length }) : tx('None'), tx('Pick saved skills this chat always has in its system prompt.'))}
-            {flyRow('prompts', <DocTextIcon />, tx('Saved prompt'), sandbox ? tx('Off in Sandbox') : chosenPrompts.length ? tx('{n} added', { n: chosenPrompts.length }) : tx('None'), tx("Add saved prompts to this chat's system prompt, search them, or open the saved prompts to edit."))}
-          </section>
-
-          <section className="mode-col" aria-label={tx('Privacy')}>
-            <p className="mode-sec"><GfLockIcon /> {tx('Privacy')}</p>
-            <div className="mode-row">
-              <span className="mode-ic"><IncognitoIcon /></span>
-              <span className="min-w-0 flex-1">{title(tx('Incognito'), aboutIncognito('This chat is not saved to your history.', isCloudModel))}</span>
-              {sw(!!session.incognito, () => void actions.toggle('incognito'), tx('Incognito'))}
-            </div>
-            <div className={`mode-row ${readOthersLock ? 'is-disabled' : ''}`} data-read-other-chats>
-              <span className="mode-ic"><ChatIcon /></span>
-              <span className="min-w-0 flex-1">{title(tx('Read other chats'), readOthersLock ?? 'The agent can search and read your other saved chats on this computer, for what you discussed or decided before.')}</span>
-              {sw(readOthers && !readOthersLock, () => void actions.setReadOtherChats(!readOthers), tx('Read other chats'), !!readOthersLock)}
-            </div>
-            <div className="mode-row">
-              <span className="mode-ic">{session.offline ? <GlobeOffIcon /> : <GlobeIcon />}</span>
-              <span className="min-w-0 flex-1">{title(tx('Internet access'), session.offline ? 'Blocked: online tools, connectors and MCP are off. Shell commands are not network-sandboxed.' : isCloudModel ? 'On. A cloud model needs the internet; pick a local model to block it.' : 'Web tools, connectors and MCP can reach the internet.')}</span>
-              {sw(!session.offline, () => void actions.toggle('offline'), tx('Internet access'), isCloudModel && !session.offline)}
-            </div>
-            {approvalsRow}
-            {flyRow('tools', <WrenchIcon />, tx('Tools'), tx('{on} of {total} on', { on: toolsOn, total: toolsUsable }))}
-            {flyRow('mcp', <ServerIcon />, tx('MCP servers'), sandbox ? tx('Off in Sandbox') : session.offline ? tx('Off while offline') : tx('{on} of {total} on', { on: mcpOn, total: mcpCount }))}
-            {flyRow('connectors', <PlugIcon />, tx('Connectors'), sandbox ? tx('Off in Sandbox') : session.offline ? tx('Off while offline') : tx('{on} of {total} on', { on: connectorsOn, total: connected.length }))}
-          </section>
-
-          <section className="mode-col" aria-label={tx('Approach')}>
-            <p className="mode-sec"><CompassIcon /> {tx('Approach')}</p>
-            <div className="mode-row is-stacked" ref={orchestrationRow}>
-              <span className="mode-ic"><RouteIcon /></span>
-              <span className="min-w-0 flex-1">
-                <span className="mode-t">{tx('Orchestration mode')}
-                  <HoverTip label={orchestrationSummary()} content={<OrchestrationGuide />} side={narrow ? 'top' : 'left'} anchorRef={narrow ? undefined : orchestrationRow}>
-                    <button type="button" className="mode-info" aria-label={tx('What orchestration mode does')}><InfoIcon /></button>
-                  </HoverTip>
-                </span>
-                {delegationLock && <span className="mode-s">{delegationLock}</span>}
-              </span>
-              {!delegationLock && tiles<OrchestrationStrategy>(msg('Orchestration mode'), strategy.id,
-                ORCHESTRATION_CHOICES.map(({ id, label }) => [id, tx(label), id === 'solo' ? <CloseIcon /> : id === 'balanced' ? <DialIcon /> : <RouteIcon />, { 'data-orchestration': id }]),
-                (id) => void actions.setOrchestrationMode(id))}
-            </div>
-            <CodeModeRow on={approach === 'code'} locked={approachLock} onToggle={(on) => void actions.setToolApproach(on ? 'code' : 'list')} />
-          </section>
-        </div></div>
-      </div>
-      </>)}
-    </div>
-
-    {fly && !narrow && createPortal(
-      <div ref={flyRef} className="mode-fly card fixed z-[101] shadow-(--shadow-float)" style={flyStyle} role="dialog" aria-label={FLY_TITLE[fly][0]} data-mode-panel onKeyDown={onKeyDown}>
-        <p className="mode-fly-h">{FLY_TITLE[fly][1]} {FLY_TITLE[fly][0]}</p>
-        <div className="mode-fly-body">{flyBody(fly)}</div>
-      </div>,
-      document.body,
-    )}
-  </>);
 }
 
 /** Why a chat cannot use code mode: its tools run in a sandbox, or Claude Code or another agent app runs them. */
@@ -717,29 +562,16 @@ export function toolApproachLock(sandbox: boolean, engine: ChatEngine): ToolAppr
 }
 
 /**
- * The Approach column's Code mode switch: how the chat's tools reach the
- * model, separate from which tools are on (the Tools row). Off and disabled,
- * with one line saying why, where code mode can never apply.
+ * The Code mode switch: how the chat's tools reach the model, separate from
+ * which tools are on. Off and disabled, with one line saying why, where code
+ * mode can never apply.
  */
 export function CodeModeRow({ on, locked = null, onToggle }: { on: boolean; locked?: ToolApproachLock; onToggle: (on: boolean) => void }) {
-  return (
-    <div className={`mode-row ${locked ? 'is-disabled' : ''}`} data-code-mode-row>
-      <span className="mode-ic"><CodeIcon /></span>
-      <span className="min-w-0 flex-1">
-        <span className="mode-t">
-          {tx('Code mode')}
-          <span className="mode-badge is-accent">{tx('New')}</span>
-          {/* The column is narrow: the info icon both explains (hover) and opens the docs (click), so the title stays on one line. */}
-          <HoverTip label={`${CODE_MODE_TIP} Click to read what it saves.`} multiline side="top">
-            <a className="mode-info" href={CODE_MODE_DOCS} aria-label={tx("What's code mode, and what does it save?")} data-code-mode-docs
-              onClick={(e) => { e.preventDefault(); void window.nekko.openPath(CODE_MODE_DOCS); }}><InfoIcon /></a>
-          </HoverTip>
-        </span>
-        {locked && <span className="mode-s" data-tool-approach-lock={locked}>{tx(LOCK_LINE[locked])}</span>}
-      </span>
-      <button role="switch" aria-checked={on && !locked} aria-label={tx('Code mode')} className="quiet-switch mt-px" disabled={!!locked} onClick={() => onToggle(!on)} />
-    </div>
-  );
+  return <SwitchRow icon={<CodeIcon />} label={tx('Code mode')} on={on && !locked} disabled={!!locked} onToggle={() => onToggle(!on)} data-code-mode-row=""
+    sub={locked ? <span data-tool-approach-lock={locked}>{tx(LOCK_LINE[locked])}</span> : tx('Fewer tokens per tool call')}
+    info={<><p>{tx("The model writes a short script that calls your tools, instead of being handed every tool's description. Long tool lists and big results cost far fewer tokens.")}</p>
+      <p>{tx('Which tools are on, and every approval, stay the same. On by default except on small local models.')}</p>
+      <p><DocsLink href={CODE_MODE_DOCS} data-code-mode-docs="">{tx('What it saves')}</DocsLink></p></>} />;
 }
 
 /**

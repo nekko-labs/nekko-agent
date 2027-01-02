@@ -17,7 +17,7 @@ import { FollowUpChoices, followUpOptions } from './FollowUpChoices.js';
 import { ActiveWatchChips } from './ActiveWatchChips.js';
 import { computerBlock, useComputerOf } from './ComputerChip.js';
 import { rememberSetup } from '../lastSetup.js';
-import { canMoveChat, RunOnPicker } from './RunOnPicker.js';
+import { canMoveChat, routesThroughFleet, RunOnPicker } from './RunOnPicker.js';
 import { FleetPlaced, FleetRefused, sendThroughFleet } from './FleetSend.js';
 import { useFleet } from '../fleet.js';
 import { earlierNote, savedCopyNote } from '../savedCopy.js';
@@ -2581,8 +2581,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     }
     if (imageMode) return input.trim() ? sendImage(input.trim(), override === undefined, admitted) : false;
     // Run on > Fleet (#5130): a blank chat's first prompt goes to a computer that can handle it, as a new chat there, or waits in Fleet's queue.
-    const onFleet = !!useFleet.getState().chosen[sessionId];
-    if (onFleet && override === undefined && canMoveChat(session) && viewEnabled('fleet', useStore.getState().settings)) {
+    if (override === undefined && routesThroughFleet(session, viewEnabled('fleet', useStore.getState().settings), !!useFleet.getState().chosen[sessionId])) {
       if (hasUnfinished(activeSkills)) { useStore.getState().pushToast('info', tx(UNFINISHED_ON_FLEET)); return false; }
       const placed = await sendThroughFleet({
         sessionId, text: input,

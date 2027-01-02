@@ -6,6 +6,8 @@ split-from: SPEC.md (2026-10-22)
 
 # Mode panel and saved modes (2026-10-17)
 
+`[2027-01-02: the desktop panel's current layout is [One column, and panels that open beside it](#one-column-and-panels-that-open-beside-it-6385). Earlier sections keep what each setting does and why.]`
+
 ### Orchestration mode and saved-mode identity (#4927)
 
 Desktop and Local Web UI: keep the last successfully chosen preset selected when several match, including older presets missing newer options. An incompatible or edited selection shows Changed from, not another preset. The star only names the default. Keyboard activation of the star must not apply a preset.
@@ -86,7 +88,32 @@ The desktop composer no longer shows computer or folder chips. Configurations â†
 
 Opt-in reusable sync carries workflow mode and loop options, saved configurations and their star. Conflicting unsent and remote versions of one preset retain a deterministic conflict copy. The existing chat record carries the host's settings to replicas when chat sync is enabled. This does not grant permission to modify the host from a read-only copy. No new path, credential or permission fields are included in the workflow record. Installed plugin code stays local. Local two-profile tests cover an initial conflict, removal and a later effort edit. Production devices and mobile rendering remain unverified.
 
+## One column, and panels that open beside it (#6385)
+
+`[implemented 2027-01-02 on desktop and Local Web UI; unit tests and a hidden-window journey (apps/desktop/e2e/config-panel.e2e.ts) in both themes and at 390px; not yet run in the packaged app or with a real second computer. Design: nekko-brain nekko-designs/configurations-panel-simple-detailed-design-v5.html]`
+
+**User intent.** Philip (2027-01-01 and 02): extra panels that pop out to the right; a small "always show" switch at each panel's top right; a small x on each panel and a thin Close at the bottom right; Update inline with the name and quieter, because it read as "apply changes"; Fleet under Run on for someone who has one; folders that hold up with many of them; computers that can be pinned, dragged and managed, the one you are on first; details for every tool, and a way to remove the ones that were added; tools and apps in groups; "apps" for connectors and MCP servers alike; "Changes applied" with a tiny checkmark; an info button wherever a setting needs explaining; opening and closing like a Mac window going into the Dock.
+
+This replaces the Simple and Advanced views below and the four-section layout above. Sections above describe what each setting does, which has not changed.
+
+- **The main column** (340px) is what most chats change: Incognito, Run on, Folders, Approvals, then **Workspace**, **Access** and **Approach**, each a row that says what it is set to (*Worktree, 2 skills*; *Internet off, 3 tools off*; *Optimized, code mode*) and turns accent when it differs from the usual.
+- **Panels open to its right** (320px each), up to as many as the window fits: Workspace (worktrees, memory, skills, saved prompts), Access (other chats, internet, tools, apps), Approach (orchestration, code mode), Folders, Run on and Saved configurations. A list inside one (tools, apps, skills, one tool, one place's folders) opens one step further right.
+- **Always show** keeps Folders, Workspace, Access or Approach open every time; its row then leaves the main column. Kept panels share a column when there is not room for each. Closing one with its x hides it for this visit only. The choice is per device (`nekko.configPanel` in local storage), as are the pinned places.
+- **Under 720px** one panel shows at a time, with a way back.
+- **The name** at the top opens Saved configurations. Once the chat differs from its configuration, *Save for next time* and an undo button sit beside the name. Every change applies at once: the footer says *Changes applied* with a checkmark that draws itself, or *The last change was not saved.*
+- **Run on** shows the pinned places as tiles: this computer first, the connected computers, **Fleet** (only with a fleet: Nekko Cloud Pro or a server of your own) and Sandbox. Four connected computers are pinned until the person changes it. Drag to reorder with a mouse or pen; right-click or hold for Move earlier, Move later, Unpin and Manage. *All computers* lists everything, pinned or not. This computer cannot be unpinned. A place that is away keeps its pin. Once chosen for a blank chat, Fleet stays selected for the first prompt while reopening the panel rechecks the plan, even if that lookup fails.
+- **Folders** lists what is in the chat, the main one first. Up to 12 others are simply listed; with more, the three used last show, then every place (`~/code`, 26) as a row that opens that place's folders by letter. A search covers all of them, names before paths. Everything a folder row could do stays: make main, star for new chats, revoke access, remove.
+- **Tools** are grouped: what plugins added first, by plugin, then the built-in ones by purpose. Each tool's details say what it does, whether it only reads, when it asks first under this chat's approvals, where it came from and its name for the model. An added tool's plugin can be removed after a confirmation that says its tools go from every chat; built-in tools can only be turned off.
+- **Apps** is one list of connected services and MCP servers, by kind, then *Added by you* and *From plugins*. Each shows its connection type (Sign-in, Key, MCP server, This computer), whether it is connected, its tools and a way to remove or disconnect it, which asks first. The word is used in this panel; the rest of the app still says Connectors until the product-wide rename. Opening Apps connects the servers, and the tools they bring show as soon as they have. A tool listed under an app opens the same details as under Tools, with a way back to the app.
+- **A chat that runs elsewhere** (on another computer, or in another profile) can switch tools and apps off for itself, but the panel offers no Remove, Disconnect, Connect or Manage: those would change this computer. It says which computer or profile to open instead.
+- **+ â†’ Repository** opens the repository list only where the Folders panel would: not while a reply runs, and not for another profile's chat. Folders then says why. The list closes if a reply starts.
+- **Explanations** are behind an info button that opens them in place, so a finger and a keyboard can reach them.
+- **Motion:** the panel folds out of its button and back (240 ms and 190 ms), new panels step in 8px, and the width grows with them. Reduced motion only fades. See [design system](../../docs/design-system.md#motion).
+- **Decisions:** removing asks first instead of offering Undo, because a plugin or a sign-in cannot be put back with one click. Computers show no "in use" state: nothing reports one. `configPanelView` is no longer read.
+
 ## Simple and Advanced (#5484)
+
+`[superseded on desktop 2027-01-02, #6385: one column with panels beside it, above. Both phones still have the slider.]`
 
 `[implemented 2026-12-22 on desktop; redesigned and renamed from Detailed to Advanced 2026-12-23. Design: nekko-brain nekko-designs/configurations-simple-mode-design-v3.html]`
 
