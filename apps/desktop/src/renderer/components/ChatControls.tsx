@@ -4,7 +4,8 @@ import type { ChatMode, McpServerStatus, Session } from '@nekko-agent/shared';
 import { getExecutionMode, groupToolsByCategory, toolAllowedOffline } from '@nekko-agent/shared';
 import { isExternalEngine, useChatEngine } from './codeModeLock.js';
 import { ADD_REPO_EVENT, OPEN_FOLDER_EVENT } from '../chatOpeners.js';
-import { ModePanel, SIMPLE_PANEL_WIDTH, modeButtonLabel, summaryPartIcon } from './ModePanel.js';
+import { ModePanel, modeButtonLabel, summaryPartIcon } from './ModePanel.js';
+import { fold } from './configPanel/foldMotion.js';
 import { SandboxSetup, SandboxReview } from './SandboxSetup.js';
 import { useStore } from '../store.js';
 import { WrenchIcon, PlaneIcon, IncognitoIcon, PlugIcon, PlusIcon, GlobeIcon, GlobeOffIcon, CloudIcon } from '../icons.js';
@@ -243,16 +244,17 @@ export function ToolsMenu({ session, onChange }: { session: Session; onChange: (
 }
 
 /** The built-in and MCP tools, fetched once after the first paint. */
-export function useChatTools() {
+/** Read again whenever `version` or `after` changes. */
+export function useChatTools(version = 0, after?: unknown) {
   const [tools, setTools] = useState<Array<{ name: string; description: string }>>([]);
   // After the first frame: a pane that just opened paints before it asks.
-  useEffect(() => afterPaint(() => { window.nekko.listTools().then(setTools).catch(() => {}); }), []);
+  useEffect(() => afterPaint(() => { window.nekko.listTools().then(setTools).catch(() => {}); }), [version, after]);
   return tools;
 }
 
 const SANDBOX_TOOLS = ['read_file', 'write_file', 'edit_file', 'list_dir', 'glob', 'grep', 'bash'];
 /** The tools a chat can run where it is: file and shell tools only in a sandbox. */
-function toolsFor(session: Session, tools: Array<{ name: string; description: string }>) {
+export function toolsFor(session: Session, tools: Array<{ name: string; description: string }>) {
   return getExecutionMode(session) === 'sandbox' ? tools.filter((t) => SANDBOX_TOOLS.includes(t.name)) : tools;
 }
 /** How many tools this chat may switch on, and how many are on. */
@@ -448,21 +450,34 @@ export function ChatControls({
   // A Claude Agent chat runs Claude Code's tools, never code mode (see ModePanel).
   const claudeAgent = isExternalEngine(useChatEngine(providerId ?? session?.providerId));
   const [modeOpen, setModeOpen] = useState<boolean | 'folders' | 'repos'>(false);
-  // The picker is mounted only while Configurations is open. Route the
+  const [setupOpen, setSetupOpen] = useState(false);
+  const modeButton = useRef<HTMLButtonElement>(null);
+  const modeMenu = useRef<HTMLDivElement>(null);
+  const [modePosition, setModePosition] = useState<React.CSSProperties>({});
+  // Folding back into the button: the panel is still drawn, and pressing the button opens it again.
+  const folding = useRef(false);
+  const openMode = (what: true | 'folders' | 'repos') => {
+    if (folding.current) { folding.current = false; fold(modeMenu.current, modeButton.current, 'open'); }
+    setModeOpen(what);
+  };
+  const closeMode = (then?: () => void) => {
+    if (folding.current) return;
+    folding.current = true;
+    const panel = modeMenu.current;
+    // Keyboard focus that was in the panel goes back to the button it folds into.
+    if (panel?.contains(document.activeElement)) modeButton.current?.focus({ preventScroll: true });
+    fold(panel, modeButton.current, 'close', () => { if (!folding.current) return; folding.current = false; setModeOpen(false); setModePosition({}); then?.(); });
+  };
+  // The panel is mounted only while it is open. Route the
   // status-bar shortcut and + > Repository through the matching composer, not a different pane.
   useEffect(() => {
     const open = (event: Event) => {
-      if (modeButton.current && session?.id === (event as CustomEvent).detail?.sessionId) setModeOpen(event.type === ADD_REPO_EVENT ? 'repos' : 'folders');
+      if (modeButton.current && session?.id === (event as CustomEvent).detail?.sessionId) openMode(event.type === ADD_REPO_EVENT ? 'repos' : 'folders');
     };
     window.addEventListener(OPEN_FOLDER_EVENT, open);
     window.addEventListener(ADD_REPO_EVENT, open);
     return () => { window.removeEventListener(OPEN_FOLDER_EVENT, open); window.removeEventListener(ADD_REPO_EVENT, open); };
   }, [session?.id]);
-  const [setupOpen, setSetupOpen] = useState(false);
-  const modeButton = useRef<HTMLButtonElement>(null);
-  const modeMenu = useRef<HTMLDivElement>(null);
-  const [modePosition, setModePosition] = useState<React.CSSProperties>({});
-  const simplePanel = useStore((s) => s.settings?.configPanelView === 'simple');
   // Escape the Grid composer's scroll clipping, just like the model picker.
   useLayoutEffect(() => {
     if (!modeOpen) return;
@@ -471,34 +486,40 @@ export function ChatControls({
       if (!anchor) return;
       const above = Math.max(0, anchor.top - 16);
       const below = Math.max(0, window.innerHeight - anchor.bottom - 16);
-      const width = Math.min(980, window.innerWidth - 16);
-      const left = Math.max(8, Math.min(anchor.left, window.innerWidth - width - 8));
       setModePosition({
-        // Both views share the left edge, so the switch stays under the pointer; the narrow Simple view moves only when it would miss its button.
-        width, left: simplePanel ? Math.max(left, Math.min(anchor.right, window.innerWidth - 8) - SIMPLE_PANEL_WIDTH) : left,
+        // The panel sets its own width and keeps itself on screen.
+        left: anchor.left,
         maxHeight: Math.max(above, below),
         ...(above >= below ? { bottom: window.innerHeight - anchor.top + 8 } : { top: anchor.bottom + 8 }),
       });
     };
     position();
-    document.addEventListener('scroll', position, true);
+    const scrolled = (e: Event) => { if (!(e.target instanceof Node && modeMenu.current?.contains(e.target))) position(); };
+    document.addEventListener('scroll', scrolled, true);
     window.addEventListener('resize', position);
-    return () => { document.removeEventListener('scroll', position, true); window.removeEventListener('resize', position); };
-  }, [modeOpen, simplePanel]);
+    return () => { document.removeEventListener('scroll', scrolled, true); window.removeEventListener('resize', position); };
+  }, [modeOpen]);
+  // Drawn once it has its place, so it never slides there: the fold is measured from the panel to its button.
+  const placed = !!modeOpen && modePosition.maxHeight !== undefined;
+  useLayoutEffect(() => { if (placed) fold(modeMenu.current, modeButton.current, 'open'); }, [placed]);
   const ref = useRef<HTMLDivElement>(null);
 
+  const close = useRef(closeMode);
+  close.current = closeMode;
   useEffect(() => {
+    if (!modeOpen) return;
+    // A menu or dialog opened from the panel is a portal beside it: it counts as inside, and takes Escape first.
+    const inside = '[data-mode-panel], .context-menu, [aria-modal="true"]';
     const onDoc = (e: MouseEvent) => {
-      // The panel and its side lists are portals; any of them counts as inside.
-      if (ref.current && !ref.current.contains(e.target as Node) && !(e.target as Element | null)?.closest?.('[data-mode-panel]')) setModeOpen(false);
+      if (!ref.current?.contains(e.target as Node) && !(e.target as Element | null)?.closest?.(inside)) close.current();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { setModeOpen(false); if (modeMenu.current) modeButton.current?.focus({ preventScroll: true }); }
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.context-menu, [aria-modal="true"]')) { close.current(); modeButton.current?.focus({ preventScroll: true }); }
     };
     document.addEventListener('mousedown', onDoc);
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
-  }, []);
+  }, [modeOpen]);
 
   if (!session) return null;
 
@@ -526,7 +547,7 @@ export function ChatControls({
           ref={modeButton}
           data-chat-mode-button
           className="ctl-menu lifted-chip max-w-full overflow-hidden whitespace-nowrap"
-          onClick={() => setModeOpen((o) => !o)}
+          onClick={() => (modeOpen && !folding.current ? closeMode() : openMode(true))}
           aria-haspopup="dialog"
           aria-expanded={!!modeOpen}
           aria-label={`${tx('Configurations')}: ${label.name}${label.summary ? ` · ${label.summary}` : ''}`}
@@ -540,9 +561,9 @@ export function ChatControls({
           {label.summary && <span className="sr-only">{` · ${label.summary}`}</span>}
           <span className="ctl-caret shrink-0">▾</span>
         </button>
-        {modeOpen && createPortal(
+        {placed && createPortal(
           <ModePanel openFolders={modeOpen === 'repos' ? 'repos' : modeOpen === 'folders'} session={session} isCloudModel={isCloudModel} modelId={modelId} providerId={providerId} onChange={onChange} style={modePosition} panelRef={modeMenu}
-            onSandboxSetup={() => { setModeOpen(false); setSetupOpen(true); }} />,
+            onClose={() => closeMode()} onSandboxSetup={() => closeMode(() => setSetupOpen(true))} />,
           document.body,
         )}
       </div>

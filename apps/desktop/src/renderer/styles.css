@@ -5082,234 +5082,11 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 }
 
 
-/*
-  Mode panel: saved modes down a rail, then Environment + Model, Privacy and
-  Approach columns. Settings read as rows (icon, title, one line of why, then
-  the control); value choices are tiles with an icon over the label.
-*/
-.mode-panel { display: flex; overflow: hidden; padding: 0; font-size: var(--text-xs); color: var(--ink); }
-.mode-panel svg { width: 15px; height: 15px; flex: none; }
-.mode-rail { width: 216px; flex: none; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; background: var(--surface-2); border-right: 1px solid var(--line); }
-.mode-rail-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overscroll-behavior: contain; }
-.mode-sec { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; padding: 0 10px 6px; font-size: var(--text-xs); font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-soft); border-bottom: 1px solid var(--line); }
-.mode-sec svg { width: 13px; height: 13px; color: var(--accent); }
-.mode-rail .mode-sec { padding: 0 8px 6px; border-bottom: 1px solid var(--line); }
-.mode-rail-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 4px 6px 7px; border-radius: 9px; text-align: left; cursor: pointer; }
-@media (hover: hover) {
-  .mode-rail-item:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
-}
-.mode-rail-item[aria-checked="true"] { background: var(--surface); box-shadow: var(--shadow-sm); }
-.mode-rail-item:focus-visible, .mode-row-btn:focus-visible, .mode-tiles button:focus-visible, .mode-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.mode-glyph { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-soft); }
-.mode-rail-item[aria-checked="true"] .mode-glyph { background: var(--accent); border-color: transparent; color: #fff; }
-.mode-glyph svg { width: 14px; height: 14px; }
-/* A saved configuration's whole name: a long one takes another line. */
-.mode-rail-n { display: block; overflow-wrap: anywhere; font-weight: 500; }
-.mode-rail-d { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--ink-faint); }
-.mode-remove, .mode-star { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 6px; color: var(--ink-faint); opacity: 0; }
-.mode-rail-item[aria-checked="true"] .mode-star, .mode-star.is-on, .mode-star:focus-visible { opacity: 1; }
-@media (hover: hover) {
-  .mode-rail-item:hover .mode-star { opacity: 1; }
-}
-.mode-star.is-on { color: var(--warning); }
-@media (hover: hover) {
-  .mode-star:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
-}
-.mode-rail-item:hover .mode-remove, .mode-rail-item:focus-within .mode-remove { opacity: 1; }
-.mode-remove:hover { color: var(--danger); }
-@media (hover: none) { .mode-remove { opacity: 1; } }
-.mode-remove svg, .mode-star svg { width: 13px; height: 13px; }
-
-.mode-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.mode-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
-.mode-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--text-sm); font-weight: 600; }
-.mode-save { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.mode-save .input { height: 28px; width: 160px; padding: 0 8px; border-radius: 8px; font-size: var(--text-xs); }
-.mode-save label { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--ink-soft); }
-.mode-btn { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 12px; border-radius: 8px; font-size: var(--text-xs); font-weight: 500; color: var(--ink-soft); white-space: nowrap; }
-@media (hover: hover) {
-  .mode-btn:hover { background: var(--surface-2); color: var(--ink); }
-}
-.mode-btn.is-primary { background: var(--accent); color: #fff; }
-@media (hover: hover) {
-  .mode-btn.is-primary:hover { filter: brightness(1.08); }
-}
-.mode-dirty { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-2xs); color: var(--warning); }
-.mode-dirty::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.mode-badge { padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--ink-soft); font-size: var(--text-2xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-.mode-badge.is-accent { background: var(--accent-soft); color: var(--accent); }
-
-.mode-scroll { min-height: 0; overflow-y: auto; }
-.mode-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-/* Simple: one column of the few choices most people make, at popover sizes. */
-.mode-panel.is-simple { flex-direction: column; padding: 12px 8px; }
-.mode-panel.is-simple > .mode-view { width: 159px; margin-bottom: 8px; }
-.mode-panel.is-simple .mode-row { align-items: center; min-height: 40px; padding: 4px 8px; }
-.mode-panel.is-simple .mode-row.is-stacked { padding-top: 8px; }
-.mode-panel.is-simple .mode-t { font-size: var(--text-xs); }
-.mode-panel.is-simple .mode-s { margin: 0; font-size: var(--text-2xs); }
-.mode-simple-label { margin: 20px 0 4px; padding: 0 8px; font-size: var(--text-xs); font-weight: 600; color: var(--ink-soft); }
-.mode-choice[aria-checked="true"] .mode-t, .mode-choice[aria-checked="true"] svg { color: var(--accent); }
-.mode-choice:disabled { opacity: .55; }
-.mode-choice:focus-visible, .mode-simple-also:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.mode-simple-run { margin-top: 12px; }
-.mode-simple-also { display: block; width: 100%; margin-top: 12px; padding: 12px 8px 4px; border-top: 1px solid var(--line); font-size: var(--text-2xs); text-align: left; color: var(--ink-faint); }
-.mode-simple-also b { font-weight: 500; color: var(--accent); }
-/* Simple / Advanced: a slider at the panel's top left. The knob is the accent, so which view is on reads at a glance. */
-.mode-view { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: none; height: 32px; padding: 2px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 12%, transparent); }
-/* Advanced: over the head of the configurations rail, which leaves room for it. */
-.mode-panel:not(.is-simple) > .mode-view { position: absolute; left: 8px; top: 12px; width: 199px; }
-.mode-panel:not(.is-simple) > .mode-rail { padding-top: 60px; }
-.mode-view::before { content: ""; position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px); border-radius: 999px; background: var(--accent); box-shadow: var(--shadow-sm); transition: transform var(--dur-med) var(--ease-out); }
-.mode-view[data-mode-view="detailed"]::before { transform: translateX(100%); }
-.mode-view button { position: relative; min-width: 0; padding: 0 8px; border-radius: 999px; font-size: var(--text-xs); font-weight: 600; color: var(--ink-soft); transition: color var(--dur-med) var(--ease-out); }
-.mode-view button span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mode-view button[aria-checked="true"] { color: var(--on-accent); }
-.mode-view button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-@media (hover: hover) {
-  .mode-view button[aria-checked="false"]:hover { color: var(--ink); }
-}
-@media (pointer: coarse) {
-  .mode-view { height: 44px; }
-  .mode-panel:not(.is-simple) > .mode-rail { padding-top: 72px; }
-}
-.mode-col { min-width: 0; padding: 16px 8px 12px; border-right: 1px solid var(--line); }
-.mode-col:last-child { border-right: 0; }
-.mode-row { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 8px 12px; border-radius: 9px; text-align: left; }
-@media (hover: hover) {
-  .mode-row:hover { background: var(--surface-2); }
-}
-.mode-row.is-disabled { opacity: .55; }
-@media (hover: hover) {
-  .mode-row.is-disabled:hover { background: none; }
-}
-.mode-row.is-stacked { flex-wrap: wrap; row-gap: 8px; }
-.mode-row.is-stacked > .min-w-0 { flex: 1 1 calc(100% - 30px); }
-.mode-row-btn { align-items: center; }
-.mode-row-btn.is-open { background: var(--accent-soft); }
-.mode-row-btn.is-open .mode-ic, .mode-row-btn.is-open .mode-chev { color: var(--accent); }
-.mode-ic { width: 16px; height: 18px; flex: none; display: grid; place-items: center; color: var(--ink-soft); }
-.mode-t { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--text-sm); font-weight: 500; color: var(--ink); }
-.mode-s { display: block; margin-top: 1px; font-size: var(--text-xs); line-height: 1.4; color: var(--ink-faint); }
-.mode-s a { color: var(--accent); text-decoration: none; }
-@media (hover: hover) {
-  .mode-s a:hover { text-decoration: underline; }
-}
-.mode-under { padding: 0 12px 4px 36px; margin-top: -2px; }
-.mode-meta { max-width: 104px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
-/* Info-icon trigger beside a setting title: carries the explanation copy as a HoverTip. */
+/* The (i) beside a label, whose tooltip explains it. */
 .mode-info { display: inline-grid; place-items: center; width: 14px; height: 14px; padding: 0; border-radius: 4px; color: var(--ink-faint); background: transparent; cursor: help; transition: color .12s; }
 .mode-info:hover, .mode-info:focus-visible { color: var(--accent); }
 .mode-info:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mode-info svg { width: 12px !important; height: 12px !important; }
-.mode-info-link { display: inline-grid; place-items: center; width: 14px; height: 14px; color: var(--ink-faint); }
-.mode-info-link:hover { color: var(--accent); }
-/* Nested rows sit under a section sub-header (Nekko router -> Models run), with a slim rail that groups them visually. */
-.mode-sec.is-sub { display: flex; align-items: center; gap: 6px; }
-.mode-sec.is-sub .mode-info { color: var(--ink-faint); }
-/* A sub-header that starts a second group lower in the same column (Run with every chat). */
-.mode-sec.mode-sec-gap { margin-top: 20px; }
-/* The folders and repositories in a chat (#5849): the list in Configurations, then the menu that changes it. */
-.connected-folders { display: flex; flex-direction: column; margin: 0 0 8px; padding: 0; list-style: none; font-size: var(--text-xs); }
-.connected-folders li { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 4px; border-radius: 8px; color: var(--ink-soft); animation: folder-row-in var(--dur-med) var(--ease-out); }
-.connected-folders button { display: grid; place-items: center; width: 24px; height: 24px; margin-left: auto; flex: none; border-radius: 6px; color: var(--ink-faint); }
-@keyframes folder-row-in { from { opacity: 0; } }
-.folder-menu > [role='group'] > p:first-child { padding: 0 8px 4px; }
-.folder-menu { padding-top: 4px; display: flex; flex-direction: column; gap: 16px; }
-.folder-menu-row { display: flex; width: 100%; align-items: center; gap: 4px; min-height: 40px; border-radius: 8px; text-align: left; color: var(--ink-faint); animation: folder-row-in var(--dur-med) var(--ease-out); }
-.folder-menu-row[role='menuitem'] { gap: 8px; min-height: 32px; color: var(--accent); }
-.folder-menu-main { display: flex; min-width: 0; flex: 1; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; border-radius: 8px; text-align: left; }
-.folder-menu-row[data-connected] .folder-menu-main { color: var(--ink-soft); }
-.folder-menu-state { display: grid; flex: none; place-items: center; color: var(--accent); }
-.folder-menu-state > * { grid-area: 1 / 1; }
-.folder-menu-state > :last-child { display: none; }
-.folder-menu-act { display: grid; flex: none; place-items: center; min-width: 28px; height: 28px; border-radius: 6px; color: var(--ink-faint); }
-.folder-menu-act.text-accent { color: var(--accent); }
-.folder-menu :is(button):focus-visible, .connected-folders button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-@media (hover: hover) {
-  .connected-folders li:hover, .folder-menu-row:hover { background: var(--q-wash); }
-  .connected-folders button:hover, .folder-menu-act:hover { color: var(--ink); }
-  .connected-folders li:not(:hover, :focus-within) button { opacity: 0; }
-  .folder-menu-row:not(:hover, :focus-within) .folder-menu-quiet { display: none; }
-  .folder-menu-main:hover .folder-menu-state { color: var(--ink); }
-  .folder-menu-main:hover .folder-menu-state > :first-child { display: none; }
-  .folder-menu-main:hover .folder-menu-state > :last-child { display: block; }
-}
-@media (pointer: coarse) {
-  .connected-folders li, .connected-folders button, .folder-menu-row, .folder-menu-act { min-height: 44px; }
-  .connected-folders button, .folder-menu-act { min-width: 44px; }
-}
-/* The folder chip sits under its title like the tiles do. */
-[data-mode-folders] .ctl-menu { max-width: 100%; }
-.mode-row.is-nested { position: relative; margin-left: 10px; padding-left: 14px; }
-.mode-row.is-nested::before { content: ""; position: absolute; left: 6px; top: 12px; bottom: 12px; width: 2px; border-radius: 1px; background: var(--line); }
-.mode-chev { width: 14px !important; height: 14px !important; color: var(--ink-faint); transition: transform .15s; }
-.mode-link { margin: 0 12px 4px 36px; font-size: var(--text-xs); color: var(--accent); }
-.mode-link.is-inline { margin: 0; font-size: inherit; }
-.mode-fly .mode-link, .mode-inline-fly .mode-link { margin: 4px 12px 2px; text-align: left; }
-
-
-.mode-tiles { display: flex; flex-basis: 100%; gap: 4px; padding: 4px; border-radius: 10px; background: var(--surface-2); }
-.mode-tiles button { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 2px 4px; border-radius: 7px; font-size: var(--text-2xs); color: var(--ink-soft); }
-.mode-tiles button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (hover: hover) {
-  .mode-tiles button:hover { color: var(--ink); }
-}
-.mode-tiles button[aria-checked="true"] { background: var(--surface); color: var(--ink); font-weight: 500; box-shadow: var(--shadow-sm); }
-.mode-tiles button[aria-checked="true"] svg { color: var(--accent); }
-/* Approval names must remain readable in the narrow Mode panel columns. */
-.mode-approval-tiles { flex-direction: column; min-width: 0; }
-.mode-approval-tiles button { flex-direction: row; gap: 8px; padding: 6px 8px; text-align: left; }
-.mode-approval-tiles button span { white-space: normal; overflow-wrap: anywhere; }
-
-.mode-folders { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.mode-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 24px; padding: 0 4px 0 8px; border-radius: 7px; background: var(--surface-2); font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--ink-soft); }
-.mode-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mode-chip button { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 5px; color: var(--ink-faint); }
-@media (hover: hover) {
-  .mode-chip button:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
-}
-.mode-chip.is-add { padding: 0 8px; border: 1px dashed var(--line); background: none; font-family: var(--font-sans); color: var(--ink-faint); }
-@media (hover: hover) {
-  .mode-chip.is-add:hover { border-color: var(--accent); color: var(--accent); }
-}
-
-.mode-fly { display: flex; flex-direction: column; padding: 8px 8px 4px; font-size: var(--text-xs); }
-.mode-fly-h { display: flex; align-items: center; gap: 8px; margin: 0; padding: 2px 12px 8px; font-size: var(--text-sm); font-weight: 600; }
-.mode-fly-h svg { width: 15px; height: 15px; }
-.mode-fly-body { display: flex; min-height: 0; flex-direction: column; overflow-y: auto; }
-.mode-inline-fly { margin: 2px 0 4px 20px; padding-left: 8px; border-left: 2px solid var(--accent-soft); }
-.mode-note { margin: 0 4px 4px; padding: 4px 8px; border-radius: 8px; background: var(--surface-2); font-size: var(--text-2xs); color: var(--ink-faint); }
-.mode-group { margin: 4px 0 2px; padding: 0 12px; font-size: var(--text-xs); font-weight: 500; color: var(--ink-soft); }
-.mode-opt { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 8px 8px; border-radius: 9px; text-align: left; }
-@media (hover: hover) {
-  .mode-opt:hover { background: var(--surface-2); }
-}
-.mode-opt[aria-checked="true"] { background: var(--accent-soft); }
-.mode-opt-ic { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 8px; background: var(--surface-2); color: var(--ink-soft); }
-.mode-opt[aria-checked="true"] .mode-opt-ic { background: var(--accent); color: #fff; }
-.mode-opt-ic svg { width: 15px; height: 15px; }
-.mode-path { display: block; margin-top: 2px; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--ink-faint); }
-
-@media (max-width: 1040px) {
-  .mode-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .mode-col:nth-child(2) { border-right: 0; }
-  .mode-col:last-child { grid-column: 1 / -1; border-top: 1px solid var(--line); }
-}
-@media (max-width: 719px) {
-  .mode-panel { flex-direction: column; }
-  .mode-main { min-height: 0; }
-  .mode-rail { width: auto; flex-direction: row; border-right: 0; border-bottom: 1px solid var(--line); }
-  .mode-panel:not(.is-simple) > .mode-view { position: relative; left: 0; top: 0; margin: 12px 8px 0; }
-  .mode-panel:not(.is-simple) > .mode-rail { padding-top: 12px; }
-  .mode-rail-list { min-width: 0; flex-direction: row; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-  .mode-rail .mode-sec, .mode-rail-d { display: none; }
-  .mode-rail-item { width: auto; flex: none; }
-  .mode-grid { grid-template-columns: 1fr; }
-  .mode-col { border-right: 0; border-bottom: 1px solid var(--line); }
-  .mode-col:last-child { border-top: 0; }
-}
-@media (prefers-reduced-motion: reduce) { .mode-chev, .mode-view::before, .mode-view button { transition: none; } }
 
 /* Focus is a workspace, not a framed window inside another window. */
 .command-wall-layout[data-wall-layout='focus'] .command-wall-window > .panel {
@@ -5981,8 +5758,6 @@ details[open] > .lifted-chip { background: var(--accent-soft); color: var(--acce
 details[open] > .lifted-chip .lifted-chip-caret { transform: rotate(180deg); }
 @media (hover: hover) { .lifted-chip:hover { color: var(--ink); } }
 @media (pointer: coarse) { .lifted-chip { min-height: 44px; } }
-.composer-folders { flex: 0 1 auto; min-width: 0; max-width: min(240px, 35%); }
-.composer-folders > div, .composer-folders button { max-width: 100%; }
 .composer-permissions { flex-shrink: 0; justify-content: center; }
 
 /* The composer's control grid (#4851). The bar and the row under it are one
@@ -6059,9 +5834,6 @@ details[open] > .lifted-chip .lifted-chip-caret { transform: rotate(180deg); }
    small board zone) folds its labels before anything runs out of its box. */
 [data-composer-mode-row] { container-type: inline-size; }
 @container (max-width: 520px) {
-  /* On the bottom row the folder gives way to Mode: icon only. */
-  [data-composer-mode-row] > .composer-folders { min-width: 44px; }
-  [data-composer-mode-row] > .composer-folders .folder-summary-label { display: none; }
   /* Mode keeps its icon, its value and the chosen options; the word goes to the tooltip. */
   [data-composer-mode-row] [data-chat-mode-button] .ctl-menu-label { display: none; }
   [data-composer-mode-row] [data-chat-mode-button] { gap: 4px; }

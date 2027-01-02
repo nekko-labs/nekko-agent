@@ -60,7 +60,7 @@ describe('Gentleface controls', () => {
 
   it('keeps the previously unused helpers wired to real semantic controls', () => {
     const controls = {
-      'components/ModePanel.tsx': ['BrainCircuitIcon', 'ShieldQuestionIcon'],
+      'components/configPanel/panes.tsx': ['BrainCircuitIcon'],
       'components/PaneFrame.tsx': ['ArchiveIcon'],
       'components/cloud/AccountSettings.tsx': ['LogOutIcon'],
       'components/RemoteAccess.tsx': ['RouterIcon', 'LogOutIcon'],

@@ -130,6 +130,13 @@ pub async fn route(ctx: &crate::routes::Ctx, rt: &Runtimes, channel: &str, args:
         "runtime:recommend" => rt.recommend(&s(0), &s(1), arg(2)).await,
         "model:pull" => rt.pull_model(&s(0), &s(1)).await,
         "model:recover" => return recovery::recover(ctx, &s(0), &s(1), arg(2)).await,
+        "model:load" if s(0) == "nekko-engine" => {
+            // Load buttons send only the model id. The preset (and any companion paths) stays on this host.
+            let id = s(1);
+            let model = ctx.library.find(&id).await?;
+            let preset = model.and_then(|m| m.get("preset").cloned()).filter(Value::is_object).unwrap_or(json!({}));
+            rt.load("nekko-engine", &id, &preset).await
+        }
         "model:load" => rt.load_model(&s(0), &s(1)).await,
         "model:unload" => rt.unload_model(&s(0), &s(1)).await,
         "server:stop" => rt.stop_server(&s(0)).await,

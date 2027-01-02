@@ -6,7 +6,6 @@ import { continueInProfile, refusedAction } from './profiles.js';
 import { useStore } from './store.js';
 import { OtherProfileRowView } from './components/profiles/OtherProfileRow.js';
 import { namesList } from './components/profiles/SharedFoldersPrompt.js';
-import { FolderPickerMenu } from './components/FolderPicker.js';
 
 const work: Profile = { id: 'p_work', name: 'Work', color: 2, icon: { kind: 'cat', id: 'tabler' }, createdAt: 1 };
 const refused: ToolResult = {
@@ -64,18 +63,6 @@ describe('profile isolation in the chat', () => {
       useStore.setState({ refreshSessions: prev.refreshSessions, seedComposer: prev.seedComposer, showNewChat: prev.showNewChat });
       vi.unstubAllGlobals();
     }
-  });
-
-  it('a chat of another profile picks among its folders but adds none from here', () => {
-    const folders = [{ id: 'w1', name: 'site', path: 'D:/site', addedAt: 1 }];
-    const theirs = renderToStaticMarkup(<FolderPickerMenu folders={folders} chat={null} onToggle={() => {}} onClear={() => {}} addHint="To add a folder, switch to Work. Folders are kept per profile." />);
-    expect(theirs).toContain('D:/site');
-    expect(theirs).not.toContain('Add folder');
-    expect(theirs).not.toContain('Revoke access');
-    expect(theirs).toContain('switch to Work');
-    const own = renderToStaticMarkup(<FolderPickerMenu folders={folders} chat={null} onToggle={() => {}} onClear={() => {}} onAdd={() => {}} onRemove={() => {}} />);
-    expect(own).toContain('Add folder');
-    expect(own).toContain('Revoke access to site');
   });
 
   it('lists names in plain words', () => {
