@@ -99,12 +99,12 @@ class DictationController(
     /** Continuous phone listening: Stop was tapped, so no new utterance starts. */
     @Volatile private var stopAsked = false
     /** Recordings that never became words: a waiting Send checks it. */
-    private var lost = 0
+    private var lost = false
 
     /** Tap on the mic: start, or stop and transcribe what was said. */
-    fun toggle(continuous: Boolean = false, onText: (String) -> Unit) {
+    fun toggle(continuous: Boolean = false, settle: suspend () -> Boolean = { true }, onText: (String) -> Unit) {
         when (val s = _state.value) {
-            MicState.Idle -> start(continuous, onText)
+            MicState.Idle -> start(continuous, settle, onText)
             is MicState.Recording -> {
                 stopAsked = true
                 if (s.engine == Engine.COMPUTER) hardware.stopRecording() else hardware.stopPhone()
@@ -118,11 +118,14 @@ class DictationController(
      * some never became words ([error] says why) or the dictation was cancelled, so nothing partial is sent.
      */
     suspend fun finish(): Boolean {
-        val (running, run, before) = synchronized(guard) { Triple(job, generation, lost) }
-        if (running == null || _state.value is MicState.Idle) return true
+        val (running, run) = synchronized(guard) {
+            // A Send from the last recording frame may arrive just after the job ended.
+            (job ?: return !lost) to generation
+        }
+        if (_state.value is MicState.Idle) return synchronized(guard) { generation == run && !lost && running.isCompleted && !running.isCancelled }
         if (_state.value is MicState.Recording) toggle(continuous = true) { }
         running.join()
-        return synchronized(guard) { generation == run && lost == before }
+        return synchronized(guard) { generation == run && !lost && !running.isCancelled }
     }
 
     /** Whether the computer's Whisper can take speech now, for the first-use sheet's engine rows. */
@@ -132,6 +135,7 @@ class DictationController(
     fun cancel() = synchronized(guard) {
         generation++
         val old = job
+        if (old != null) lost = true
         job = null
         old?.cancel()
         hardware.stopRecording()
@@ -148,12 +152,13 @@ class DictationController(
         _error.value = null
     }
 
-    private fun start(continuous: Boolean, onText: (String) -> Unit) {
+    private fun start(continuous: Boolean, settle: suspend () -> Boolean, onText: (String) -> Unit) {
         val next = synchronized(guard) {
             // Idle also covers the computer probe. Reserve the job before it can run.
             if (job != null) return
             val run = ++generation
             stopAsked = false
+            lost = false
             _error.value = null
             scope.launch(start = CoroutineStart.LAZY) {
                 val context = currentCoroutineContext()
@@ -173,6 +178,10 @@ class DictationController(
                             Engine.COMPUTER -> listenViaComputer(run, context, onText)
                             Engine.PHONE -> listenViaPhone(run, context, language, onText)
                         }
+                        // Keep Send waiting and the voice lease alive until the words have applied.
+                        current(run, context) { _state.value = MicState.Transcribing(engine) }
+                        val applied = settle()
+                        current(run, context) { if (!applied) lost = true }
                         return@launch
                     }
                     val text = when (engine) {
@@ -193,7 +202,7 @@ class DictationController(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    current(run, context) { lost++; _error.value = e.message?.takeIf { it.isNotBlank() } ?: "Dictation failed." }
+                    current(run, context) { lost = true; _error.value = e.message?.takeIf { it.isNotBlank() } ?: "Dictation failed." }
                 } finally {
                     synchronized(guard) {
                         if (generation == run) {
@@ -278,7 +287,7 @@ class DictationController(
                     current(run, context) {
                         if (!failing) _error.value = "Couldn’t turn speech into text: ${e.message ?: "the computer didn’t answer."}"
                         failing = true
-                        lost++
+                        lost = true
                     }
                 } finally {
                     queued.decrementAndGet()

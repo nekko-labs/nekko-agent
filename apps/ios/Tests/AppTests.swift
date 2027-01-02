@@ -1764,6 +1764,28 @@ final class VoiceTests: XCTestCase {
         XCTAssertFalse(d.endsWithSend)
     }
 
+    func testFinishForSendRefusesAnEarlierFailureEvenWhenTheTailSucceeds() async {
+        let d = Dictation()
+        var typed: [String] = []
+        d.attach { typed.append($0.text) }
+        d.listenWithoutMicrophone()
+        d.transcribe = { _ in throw URLError(.timedOut) }
+        d.enqueue([0.1])
+        await d.drain()
+        XCTAssertNotNil(d.error)
+
+        d.transcribe = { _ in "the tail" }
+        d.enqueue([0.1])
+        let incomplete = await d.finish()
+        XCTAssertFalse(incomplete)
+        XCTAssertEqual(typed, ["the tail"])
+
+        d.listenWithoutMicrophone()
+        d.enqueue([0.1])
+        let complete = await d.finish()
+        XCTAssertTrue(complete)
+    }
+
     func testFinishForSendRefusesLostWordsAndABoxThatWentAway() async {
         let lost = Dictation()
         lost.transcribe = { _ in throw URLError(.timedOut) }

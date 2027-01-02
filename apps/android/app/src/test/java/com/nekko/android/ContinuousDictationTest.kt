@@ -2,6 +2,7 @@ package com.nekko.android
 
 import com.nekko.android.voice.ComputerVoice
 import com.nekko.android.voice.Dictation
+import com.nekko.android.voice.DictationCommands
 import com.nekko.android.voice.DictationController
 import com.nekko.android.voice.Engine
 import com.nekko.android.voice.EngineChoice
@@ -9,6 +10,7 @@ import com.nekko.android.voice.MicHardware
 import com.nekko.android.voice.MicState
 import com.nekko.android.voice.Wav
 import com.nekko.protocol.Channels
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -129,6 +131,66 @@ class ContinuousDictationTest {
         runCurrent()
         assertEquals(false, c.finish())
         assertTrue(c.error.value!!.contains("asleep"))
+    }
+
+    @Test fun `Send refuses an earlier failed segment even when the tail succeeds`() = runTest {
+        var calls = 0
+        val caller = FakeCaller {
+            if (++calls == 1) error("asleep")
+            JsonPrimitive("the tail")
+        }
+        val mic = StreamMic()
+        val c = controller(mic, caller)
+        val box = mutableListOf<String>()
+        c.toggle(continuous = true) { box += it }
+        runCurrent()
+        mic.speak(0.8); mic.pause(1.5)
+        runCurrent()
+        assertTrue(c.error.value!!.contains("asleep"))
+        mic.speak(0.8)
+        runCurrent()
+        assertEquals(false, c.finish())
+        assertEquals(listOf("the tail"), box)
+    }
+
+    @Test fun `Send keeps the microphone out of Idle until queued words have applied`() = runTest {
+        checkQueuedWords(drop = false)
+    }
+
+    @Test fun `Send refuses a partial draft when the command queue dropped a segment`() = runTest {
+        checkQueuedWords(drop = true)
+    }
+
+    private suspend fun TestScope.checkQueuedWords(drop: Boolean) {
+        val gate = CompletableDeferred<Unit>()
+        var calls = 0
+        val caller = FakeCaller { JsonPrimitive(if (++calls == 1) "earlier command" else "the tail") }
+        val mic = StreamMic()
+        val c = controller(mic, caller)
+        val box = mutableListOf<String>()
+        val queue = DictationCommands.Run(backgroundScope) { words ->
+            if (words == "earlier command") {
+                gate.await()
+                if (drop) throw CancellationException("lost authority")
+            }
+            // The voice controls release the lease at Idle, not while the queue is draining.
+            assertTrue(c.state.value !is MicState.Idle)
+            box += words
+        }
+        c.toggle(continuous = true, settle = queue::settle, onText = queue::enqueue)
+        runCurrent()
+        mic.speak(0.8); mic.pause(1.5); mic.speak(0.8)
+        runCurrent()
+        val sending = backgroundScope.launch { assertEquals(!drop, c.finish()) }
+        runCurrent()
+        assertEquals(2, calls)
+        assertEquals(MicState.Transcribing(Engine.COMPUTER), c.state.value)
+        assertTrue(sending.isActive)
+        assertTrue(box.isEmpty())
+        gate.complete(Unit)
+        sending.join()
+        assertEquals(if (drop) listOf("the tail") else listOf("earlier command", "the tail"), box)
+        assertEquals(MicState.Idle, c.state.value)
     }
 
     @Test fun `Send is refused when dictation is cancelled meanwhile`() = runTest {

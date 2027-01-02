@@ -114,7 +114,9 @@ struct PhoneChatView: View {
     @State private var pickingPhotos = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var images: [String] = []
-    @State private var loadingPhotos = false
+    @State private var loadedPhotos: [PhotosPickerItem] = []
+    // Selection changes before its loading task starts; Send must already see it as pending.
+    private var loadingPhotos: Bool { !photos.isEmpty && photos != loadedPhotos }
     @State private var photoError: String?
     @State private var viewing: PhotoSet?
 
@@ -160,11 +162,12 @@ struct PhoneChatView: View {
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: PhoneProviders.maxImages, matching: .images)
         // Send waits for the photos, as in a computer chat.
         .task(id: photos) {
-            guard !photos.isEmpty else { return }
-            loadingPhotos = true
-            let loaded = await ImageAttachments.load(photos)
-            if !Task.isCancelled { images = loaded }
-            loadingPhotos = false
+            let selection = photos
+            guard !selection.isEmpty else { return }
+            let loaded = await ImageAttachments.load(selection)
+            guard !Task.isCancelled, photos == selection else { return }
+            images = loaded
+            loadedPhotos = selection
         }
         .fullScreenCover(item: $viewing) { set in ImageViewer(photos: set.photos, index: set.index) }
         .alert(photoError ?? "", isPresented: Binding(get: { photoError != nil }, set: { if !$0 { photoError = nil } })) {
@@ -312,12 +315,13 @@ struct PhoneChatView: View {
     }
 
     private func send(_ takesPhotos: Bool) {
-        guard !dictation.blocksComposerSend, !phone.running.contains(chatId),
+        guard !loadingPhotos, !dictation.blocksComposerSend, !phone.running.contains(chatId),
               !(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty) else { return }
         phone.send(chatId, text, images: takesPhotos ? images : [])
         text = ""
         images = []
         photos = []
+        loadedPhotos = []
     }
 
     private func composer(_ chat: PhoneChat) -> some View {
@@ -341,6 +345,7 @@ struct PhoneChatView: View {
                 ComposerPhotos(photos: images) { index in
                     images.remove(at: index)
                     photos = []
+                    loadedPhotos = []
                 }
             }
             if let pair = chat.interpret {

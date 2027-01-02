@@ -9,6 +9,7 @@ import { ChatPane } from './ChatPane.js';
 import { saveDraft } from '../composerDrafts.js';
 import { voiceListener } from '../voiceActions.js';
 import { __resetLiveRuns, applyEvent } from '../liveRuns.js';
+import { PaneVisibleContext } from '../paneVisibility.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 // jsdom has no layout: stand-ins for what the pane measures with.
@@ -23,8 +24,11 @@ window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListe
 Element.prototype.scrollTo ??= () => {};
 Element.prototype.scrollIntoView ??= () => {};
 
-const capture = vi.hoisted(() => ({ tail: [] as number[] }));
-vi.mock('../voiceCapture.js', () => ({ startVoiceCapture: vi.fn(async () => ({ stop: () => capture.tail, abort: () => {} })) }));
+const capture = vi.hoisted(() => ({ tail: [] as number[], onSegment: (_wav: number[]) => {} }));
+vi.mock('../voiceCapture.js', () => ({ startVoiceCapture: vi.fn(async ({ onSegment }) => {
+  capture.onSegment = onSegment;
+  return { stop: () => capture.tail, abort: () => {} };
+}) }));
 
 const session = (extra: Partial<Session> = {}): Session => ({
   id: 'chat-1', title: 'Chat', createdAt: 0, updatedAt: 1, providerId: 'p', modelId: 'm',
@@ -58,12 +62,15 @@ async function mountPane(stored: { current: Session }, summaries: () => SessionS
   useStore.setState({ providers: [{ id: 'p', name: 'Local', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1', enabled: true }] as never, models: [{ id: 'm', name: 'm', providerId: 'p' }] as never, sessions: summaries() });
   host = document.createElement('div');
   root = createRoot(host);
-  await act(async () => { root!.render(<ChatPane sessionId="chat-1" />); });
+  const show = (visible: boolean) => act(async () => {
+    root!.render(<PaneVisibleContext.Provider value={visible}><ChatPane sessionId="chat-1" /></PaneVisibleContext.Provider>);
+  });
+  await show(true);
   await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
   calls.getSession = 0; calls.suggestReplies = 0; calls.listSessionSummaries = 0; calls.nextAgentWatchAt = 0;
   // The app folds every event into the live runs before any pane hears it.
   const emit = (e: AgentEvent) => act(async () => { applyEvent(e); for (const fn of [...listeners]) fn(e); await new Promise((r) => setTimeout(r, 50)); });
-  return { calls, emit, bridge, listeners };
+  return { calls, emit, bridge, listeners, show };
 }
 
 describe('Send while dictating', () => {
@@ -73,7 +80,7 @@ describe('Send while dictating', () => {
   const dictate = async () => {
     saveDraft('chat-1', { text: '', images: [], videos: [] });
     const stored = { current: session() };
-    const { bridge } = await mountPane(stored, () => [summaryOf(stored.current)]);
+    const { bridge, show } = await mountPane(stored, () => [summaryOf(stored.current)]);
     let say!: (words: string) => void;
     let fail!: (error: Error) => void;
     const sendChat = vi.fn(async ({ clientMessageId }: SendOptions) => { stored.current = { ...stored.current, clientMessageIds: [clientMessageId!] }; });
@@ -85,7 +92,7 @@ describe('Send while dictating', () => {
     capture.tail = [1];
     await act(async () => { await voiceListener.start('chat-1'); });
     const settle = () => act(async () => { await new Promise(r => setTimeout(r, 50)); });
-    return { sendChat, settle, say: (w: string) => say(w), fail: (e: Error) => fail(e) };
+    return { sendChat, settle, show, say: (w: string) => say(w), fail: (e: Error) => fail(e) };
   };
   /** Words already in the box: another part of the app adds them as a person's typing would. */
   const voiceTyped = (text: string) => useStore.setState({ composerInbox: { sessionId: 'chat-1', text, run: false } } as never);
@@ -126,6 +133,33 @@ describe('Send while dictating', () => {
     await v.settle();
     expect(v.sendChat).not.toHaveBeenCalled();
     expect(host.querySelector('.composer [contenteditable]')!.textContent).toContain('Typed first.');
+  });
+
+  it('keeps the successful tail in the draft when a segment failed before Send', async () => {
+    const v = await dictate();
+    capture.onSegment([1]);
+    await v.settle();
+    v.fail(new Error('engine down'));
+    await v.settle();
+    act(() => button()!.click());
+    await v.settle();
+    v.say('The remaining words.');
+    await v.settle();
+    expect(v.sendChat).not.toHaveBeenCalled();
+    expect(host.querySelector('.composer [contenteditable]')!.textContent).toContain('The remaining words.');
+  });
+
+  it.each([false, true])('parks the pending send on leaving the pane (returned before tail: %s)', async (returned) => {
+    const v = await dictate();
+    act(() => button()!.click());
+    await v.settle();
+    await v.show(false);
+    if (returned) await v.show(true);
+    v.say('Keep these words here.');
+    await v.settle();
+    expect(v.sendChat).not.toHaveBeenCalled();
+    if (!returned) await v.show(true);
+    expect(host.querySelector('.composer [contenteditable]')!.textContent).toContain('Keep these words here.');
   });
 
   it('sends nothing when nothing was said', async () => {

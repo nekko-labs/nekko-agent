@@ -311,9 +311,8 @@ export const PENDING_TTL_MS = 60_000;
 export const WAKE_CARRY_MS = 5_000;
 let carried: { wake: string; at: number } | null = null;
 let transcribeFailing = false;
-/** Failed transcriptions, and why the last one failed: a Send waiting on the last words must know. */
-let failures = 0;
-let lastFailure = '';
+/** Last failed transcription in this dictation, even if a later segment succeeds. */
+let lastFailure: string | null = null;
 /** The chat whose Send is waiting for its last words: they land there even when another chat is opened meanwhile. */
 let finishing: string | null = null;
 let generation = 0;
@@ -403,7 +402,6 @@ function segmentQueue(epoch: number) {
     return applyText(text, epoch);
   }, e => {
     if (epoch !== generation) return;
-    failures++;
     lastFailure = (e as Error)?.message ?? String(e);
     // Said once per failing run, not on every pause, while the engine keeps refusing. A waiting Send says it itself.
     if (!transcribeFailing && !finishing) useStore.getState().pushToast('error', `Could not turn speech into text: ${(e as Error)?.message ?? e}`);
@@ -436,11 +434,11 @@ export const voiceListener = {
   /** The chat whose button shows the strip and any confirm. */
   displaySessionId(): string | undefined { return textTarget()?.().sessionId; },
   async start(owner: string): Promise<'started' | 'setup' | 'failed'> {
-    if (capture || snap.busy === 'starting') return 'started';
+    if (capture || snap.busy) return 'started';
     const epoch = generation;
     set({ busy: 'starting', error: '' });
     // The toggle-off tail still applies after listening ends, so a carried wake word is reset here, not there.
-    transcribeFailing = false; carried = null;
+    transcribeFailing = false; lastFailure = null; carried = null;
     // Subscribed before the microphone opens, so a lock or voice-off while it opens is not missed.
     // Voice-off is watched here, not in a composer, because listening outlives every composer.
     const stop = () => { if (epoch === generation) voiceListener.abort(); };
@@ -490,7 +488,6 @@ export const voiceListener = {
    */
   async finish(sessionId: string): Promise<boolean> {
     const epoch = generation;
-    const before = failures;
     finishing = sessionId;
     try {
       if (capture) await voiceListener.stop(); else await queue.drain();
@@ -499,7 +496,7 @@ export const voiceListener = {
       set({ version: snap.version + 1 });
     }
     if (epoch !== generation) return false;
-    if (failures === before) return true;
+    if (lastFailure === null) return true;
     useStore.getState().pushToast('error', `Not sent: some words could not be turned into text. ${lastFailure}`.trim());
     return false;
   },

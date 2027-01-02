@@ -877,7 +877,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Attachments go with the voice send, so they are cleared once it really sent.
   const voiceSent = useRef<() => void>(() => {});
   // The chat whose Send waits for its last dictated words, then the chat to send.
-  const [voiceDue, setVoiceDue] = useState<{ waiting: string | null; ready: string | null }>({ waiting: null, ready: null });
+  const voiceSendVisit = useRef(0);
+  const [voiceDue, setVoiceDue] = useState<{ waiting: string | null; ready: { sessionId: string; visit: number } | null }>({ waiting: null, ready: null });
   const [voice] = useState(() => voiceComposer({ get: () => voiceDraft.current, set: setVoiceDraft, send: (text, admitted) => voiceSend.current(text, admitted), sent: () => voiceSent.current(), lastSent: () => latestSessionRef.current?.messages.filter((m) => m.role === 'user').at(-1)?.content.trim() ?? '' }));
   // Presentation only: never put a pending first prompt in the session cache or
   // clear its synced draft before the engine acknowledges the client message ID.
@@ -2846,13 +2847,21 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     return send(text, draftSource(editPrompt(composer, text)), admitted);
   };
 
+  // A parked pane stays mounted. Leaving it invalidates this press even if the user returns
+  // before transcription finishes; the listener still writes the words to the original draft.
+  useLayoutEffect(() => () => { voiceSendVisit.current++; }, [sessionId]);
+  useLayoutEffect(() => {
+    if (!paneShown || selected === false) voiceSendVisit.current++;
+  }, [paneShown, selected]);
+
   // One press of Send while dictating ends the dictation, waits for the last words and sends.
   const sendComposer = () => {
     if (voiceDue.waiting === sessionId) return;
     if (!voiceListener.dictatingIn(sessionId)) { void send(); return; }
+    const visit = voiceSendVisit.current;
     setVoiceDue({ waiting: sessionId, ready: null });
     void voiceListener.finish(sessionId).then(
-      (ok) => setVoiceDue({ waiting: null, ready: ok ? sessionId : null }),
+      (ok) => setVoiceDue({ waiting: null, ready: ok ? { sessionId, visit } : null }),
       () => setVoiceDue({ waiting: null, ready: null }),
     );
   };
@@ -2861,7 +2870,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   useEffect(() => {
     if (!voiceDue.ready) return;
     setVoiceDue({ waiting: null, ready: null });
-    if (voiceDue.ready === sessionId && hasComposerPayload) void send();
+    if (voiceDue.ready.sessionId === sessionId && voiceDue.ready.visit === voiceSendVisit.current && paneShown && hasComposerPayload) void send();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [voiceDue.ready]);
 

@@ -218,7 +218,7 @@ final class Dictation {
     /// A failed transcription is said once per failing run, not on every pause.
     private var failing = false
     /// Segments that never became words, and how often the view that takes the words changed: a waiting Send checks both.
-    private var lost = 0
+    private var lost = false
     private var handovers = 0
     private var hold = HoldToTalk()
     /// The background time iOS gives to transcribe the last words after the app leaves the screen.
@@ -319,6 +319,7 @@ final class Dictation {
         self.store = store
         audioCancelled = false
         captureGeneration += 1
+        lost = false
         clearPreview()
         let generation = captureGeneration
         self.computerId = allowComputer ? (computerId ?? store.activeId) : nil
@@ -439,6 +440,8 @@ final class Dictation {
 
     /// Tests: listening as if the microphone were open, without one.
     func listenWithoutMicrophone() {
+        captureGeneration += 1
+        lost = false
         claimMicrophone()
         begin(holding: false)
     }
@@ -553,10 +556,10 @@ final class Dictation {
     /// Send was pressed while dictating: stop, and wait for the last words. False when some never became words
     /// (`error` says why), the words were dropped, or the message box went away meanwhile, so nothing partial is sent.
     func finish() async -> Bool {
-        let before = (captureGeneration, lost, handovers)
+        let before = (captureGeneration, handovers)
         stopComposerListening()
         await drain()
-        return before == (captureGeneration, lost, handovers)
+        return !lost && before == (captureGeneration, handovers)
     }
 
     /// Another chat's microphone opens: this one closes first, since the audio session is shared.
@@ -901,7 +904,7 @@ final class Dictation {
             if conversing { turnParts.append(words) } else { deliver(words) }
         } catch let e as DictationError {
             guard generation == captureGeneration else { return }
-            lost += 1
+            lost = true
             if conversing { turnFailed = true }
             // Dictation is off: nothing more is recorded.
             error = e.localizedDescription
@@ -910,7 +913,7 @@ final class Dictation {
             if recording { _ = close() }
         } catch {
             guard generation == captureGeneration else { return }
-            lost += 1
+            lost = true
             if conversing { turnFailed = true }
             if !failing { self.error = "Couldn’t turn speech into text: \(error.localizedDescription)" }
             failing = true
