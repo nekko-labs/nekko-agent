@@ -145,7 +145,7 @@ final class Dictation {
     static var micGranted: Bool { AVAudioApplication.shared.recordPermission == .granted }
 
     var status: String {
-        if recording { return holding ? "Listening… let go when you’re done" : "Listening… tap stop when you’re done" }
+        if recording { return holding ? "Listening… let go when you’re done" : "Listening… tap send or stop when you’re done" }
         if let transcribingOn { return "Transcribing on \(transcribingOn)…" }
         return transcribing ? "Transcribing…" : ""
     }
@@ -165,11 +165,13 @@ final class Dictation {
     /// arrive meanwhile instead of writing them into a box that is gone. Listening itself goes on.
     func detachSink() {
         guard sink != nil else { return }
+        handovers += 1
         sink = { [weak self] words in self?.keptWords.append(words) }
     }
 
     /// Nobody took over: the words kept meanwhile are parked in the chat's draft, and no view takes more.
     func releaseSink() {
+        handovers += 1
         let waiting = keptWords
         keptWords = []
         sink = nil
@@ -178,6 +180,7 @@ final class Dictation {
 
     /// The rebuilt view takes over: the words kept meanwhile go first, in the order they came.
     func attach(sink next: @escaping (Words) -> Void) {
+        handovers += 1
         let waiting = keptWords
         keptWords = []
         sink = next
@@ -214,6 +217,9 @@ final class Dictation {
     private var transcribingOn: String?
     /// A failed transcription is said once per failing run, not on every pause.
     private var failing = false
+    /// Segments that never became words, and how often the view that takes the words changed: a waiting Send checks both.
+    private var lost = 0
+    private var handovers = 0
     private var hold = HoldToTalk()
     /// The background time iOS gives to transcribe the last words after the app leaves the screen.
     private var grace = UIBackgroundTaskIdentifier.invalid
@@ -542,6 +548,15 @@ final class Dictation {
         let tail = close()
         tail.forEach(enqueue)
         resetPreviewSegment()
+    }
+
+    /// Send was pressed while dictating: stop, and wait for the last words. False when some never became words
+    /// (`error` says why), the words were dropped, or the message box went away meanwhile, so nothing partial is sent.
+    func finish() async -> Bool {
+        let before = (captureGeneration, lost, handovers)
+        stopComposerListening()
+        await drain()
+        return before == (captureGeneration, lost, handovers)
     }
 
     /// Another chat's microphone opens: this one closes first, since the audio session is shared.
@@ -886,6 +901,7 @@ final class Dictation {
             if conversing { turnParts.append(words) } else { deliver(words) }
         } catch let e as DictationError {
             guard generation == captureGeneration else { return }
+            lost += 1
             if conversing { turnFailed = true }
             // Dictation is off: nothing more is recorded.
             error = e.localizedDescription
@@ -894,6 +910,7 @@ final class Dictation {
             if recording { _ = close() }
         } catch {
             guard generation == captureGeneration else { return }
+            lost += 1
             if conversing { turnFailed = true }
             if !failing { self.error = "Couldn’t turn speech into text: \(error.localizedDescription)" }
             failing = true

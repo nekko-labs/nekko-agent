@@ -65,6 +65,8 @@ struct NewChatView: View {
     @State private var images: [String] = []
     @State private var loadingPhotos = false
     @State private var busy = false
+    /// Start was pressed while dictating and waits for the last words.
+    @State private var finishingVoice = false
     @State private var error: String?
     @State private var showModels = false
     @State private var foldersOpen = false
@@ -834,26 +836,26 @@ struct NewChatView: View {
 
     @ViewBuilder private var startButton: some View {
         if offline {
-            Button(action: start) {
+            Button(action: startTapped) {
                 Text(imageChat ? "Connect to generate" : voiceChat ? "Connect to start" : videoChat ? "Connect to start" : "Start when online").font(.footnote.weight(.semibold)).lineLimit(1)
                     .padding(.horizontal, 12).frame(minHeight: 36)
-                    .background(canStart ? palette.accent : palette.surface2, in: Capsule())
-                    .foregroundStyle(canStart ? palette.onAccent : palette.inkFaint)
+                    .background(startReady ? palette.accent : palette.surface2, in: Capsule())
+                    .foregroundStyle(startReady ? palette.onAccent : palette.inkFaint)
                     .frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(!canStart)
+            .disabled(!startReady)
             .accessibilityIdentifier("newChat.start")
         } else {
-            Button(action: start) {
+            Button(action: startTapped) {
                 Group { if busy { ProgressView().tint(palette.onAccent) } else { Image(systemName: "arrow.up").font(.body.weight(.bold)) } }
                     .frame(width: 36, height: 36)
-                    .background(canStart ? palette.accent : palette.surface2, in: Circle())
-                    .foregroundStyle(canStart ? palette.onAccent : palette.inkFaint)
+                    .background(startReady ? palette.accent : palette.surface2, in: Circle())
+                    .foregroundStyle(startReady ? palette.onAccent : palette.inkFaint)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(!canStart)
+            .disabled(!startReady)
             .accessibilityLabel("Start")
             .accessibilityIdentifier("newChat.start")
         }
@@ -1103,8 +1105,13 @@ struct NewChatView: View {
             .background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private var canStart: Bool {
-        guard !dictation.blocksComposerSend else { return false }
+    /// While dictating Start is ready before the first words are: it ends the dictation and starts with what was said.
+    private var startReady: Bool { !finishingVoice && canStart(speaking: dictation.endsWithSend) }
+
+    private var canStart: Bool { !dictation.blocksComposerSend && canStart(speaking: false) }
+
+    private func canStart(speaking: Bool) -> Bool {
+        guard !dictation.starting else { return false }
         if videoChat && (onPhone || offline) { return false }
         if voiceChat { return !busy && !offline && !onPhone && store.activeId != nil }
         if imageChat {
@@ -1112,8 +1119,8 @@ struct NewChatView: View {
                 && imageParams.modelId != nil && images.isEmpty && !loadingPhotos
                 && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
-        if onPhone { return !busy && !loadingPhotos && phoneModel != nil && !(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty) }
-        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty && fileTray.files.isEmpty && selectedSkill == nil
+        if onPhone { return !busy && !loadingPhotos && phoneModel != nil && (speaking || !(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty)) }
+        let empty = !speaking && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty && fileTray.files.isEmpty && selectedSkill == nil
         return !busy && !autoFinding && !loadingPhotos && model != nil && !(offline && (empty || !fileTray.files.isEmpty))
     }
 
@@ -1398,6 +1405,21 @@ struct NewChatView: View {
     private func startMotion(_ id: String, first: String, images: [String]) {
         guard !first.isEmpty else { return }
         app.chatStart = ChatStart(sessionId: id, text: first, images: images, field: fieldFrame.rect, boxTop: glowBox.top)
+    }
+
+    /// One press of Start while dictating ends the dictation, waits for the last words and starts the chat.
+    private func startTapped() {
+        guard dictation.endsWithSend else { start(); return }
+        guard startReady else { return }
+        let spokeOnly = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty && fileTray.files.isEmpty && selectedSkill == nil
+        finishingVoice = true
+        Task {
+            defer { finishingVoice = false }
+            guard await dictation.finish() else { return }
+            // Nothing was heard: an empty chat is not what was asked for.
+            if spokeOnly && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
+            start()
+        }
     }
 
     private func start() {

@@ -81,6 +81,8 @@ fun ChatVoiceControls(
     var permissionVersion by remember { mutableIntStateOf(0) }
     /** The composer's mic dictation holds this chat's voice lease (its words go to [runner]). */
     var dictating by remember { mutableStateOf(false) }
+    /** The dictated words still being typed or run; done once every earlier one is too. */
+    val applying = remember(vm, owner) { arrayOfNulls<kotlinx.coroutines.Job>(1) }
     val hold = remember(vm, owner) { HoldToTalk() }
     val talk = vm.talk
     /** Read at disposal: a hold button that leaves the screen while Talk runs must not end it. */
@@ -269,15 +271,18 @@ fun ChatVoiceControls(
         VoiceAudioOwner.claim(token) { epoch++; dictating = false; vm.dictation?.cancel(); hold.reset(); listening.abort(); talk.stop(); stepResult?.cancel(); stepUp = null }
         runner.started()
         return { words ->
-            if (voiceAllowed() && epoch == run && dictating) scope.launch {
+            val earlier = applying[0]
+            if (voiceAllowed() && epoch == run && dictating) applying[0] = scope.launch {
                 // Refused authority ends quietly: the lease's owner already said why.
                 try { runner.hear(words) } catch (_: kotlinx.coroutines.CancellationException) { }
+                earlier?.join()
             }
         }
     }
     DisposableEffect(dictation) {
         dictation?.claim = ::beginDictation
-        onDispose { if (dictation?.claim != null) dictation.claim = null }
+        dictation?.settle = { applying[0]?.join() }
+        onDispose { dictation?.claim = null; dictation?.settle = null }
     }
     // Dictation over (Stop and its last words typed, or cancelled): a confirmation it offered ends, the lease goes.
     val micState = vm.dictation?.state?.collectAsState()?.value

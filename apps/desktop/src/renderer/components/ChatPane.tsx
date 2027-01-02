@@ -55,7 +55,8 @@ import React, { Suspense, lazy, memo, useCallback, useDeferredValue, useEffect, 
 import { createPortal, flushSync } from 'react-dom';
 import { DictationButton } from './DictationButton.js';
 import { FirstChatCoach, FirstChatStarters } from './FirstPromptIntro.js';
-import { interpretLabel, voiceComposer } from '../voiceActions.js';
+import { interpretLabel, voiceComposer, voiceListener } from '../voiceActions.js';
+import { useDictatingIn } from '../dictatingIn.js';
 import { voiceTalk } from '../voiceTalk.js';
 import { decideApproval, decideWebTask, type ApprovalScope } from './agent-console/approval-decision.js';
 import type { WebTaskChoice } from './agent-console/WebTaskCard.js';
@@ -875,6 +876,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const voiceSend = useRef<(text: string, admitted: () => void) => Promise<unknown>>(async () => false);
   // Attachments go with the voice send, so they are cleared once it really sent.
   const voiceSent = useRef<() => void>(() => {});
+  // The chat whose Send waits for its last dictated words, then the chat to send.
+  const [voiceDue, setVoiceDue] = useState<{ waiting: string | null; ready: string | null }>({ waiting: null, ready: null });
   const [voice] = useState(() => voiceComposer({ get: () => voiceDraft.current, set: setVoiceDraft, send: (text, admitted) => voiceSend.current(text, admitted), sent: () => voiceSent.current(), lastSent: () => latestSessionRef.current?.messages.filter((m) => m.role === 'user').at(-1)?.content.trim() ?? '' }));
   // Presentation only: never put a pending first prompt in the session cache or
   // clear its synced draft before the engine acknowledges the client message ID.
@@ -2843,6 +2846,25 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     return send(text, draftSource(editPrompt(composer, text)), admitted);
   };
 
+  // One press of Send while dictating ends the dictation, waits for the last words and sends.
+  const sendComposer = () => {
+    if (voiceDue.waiting === sessionId) return;
+    if (!voiceListener.dictatingIn(sessionId)) { void send(); return; }
+    setVoiceDue({ waiting: sessionId, ready: null });
+    void voiceListener.finish(sessionId).then(
+      (ok) => setVoiceDue({ waiting: null, ready: ok ? sessionId : null }),
+      () => setVoiceDue({ waiting: null, ready: null }),
+    );
+  };
+  // Sent from the render that holds the last words, through the same path as a typed message.
+  // A chat left meanwhile keeps them in its draft.
+  useEffect(() => {
+    if (!voiceDue.ready) return;
+    setVoiceDue({ waiting: null, ready: null });
+    if (voiceDue.ready === sessionId && hasComposerPayload) void send();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voiceDue.ready]);
+
   // Queue the draft to run after the current reply (and any earlier queued
   // items). Useful for lining up follow-ups while an agent is working.
   const queueDraft = async (report?: () => void) => {
@@ -3524,7 +3546,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      void send();
+      sendComposer();
     }
   };
 
@@ -3833,10 +3855,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Fresh files the chat still has: one removed elsewhere meanwhile is gone.
   const sendablePaths = freshPaths.filter((p) => session?.attachedPaths?.includes(p) ?? true);
   const hasComposerPayload = !!draft.trim() || pendingImages.length > 0 || pendingVideos.length > 0 || sendablePaths.length > 0 || activeSkills.length > 0;
-  const composerStops = stopAvailable && (!hasComposerPayload || imageMode);
+  // While dictating, Send is there before the first words are: it ends the dictation and sends what was said.
+  const dictating = useDictatingIn(sessionId);
+  const finishingVoice = voiceDue.waiting === sessionId;
+  const canSendVoice = dictating || finishingVoice;
+  const composerStops = stopAvailable && ((!hasComposerPayload && !canSendVoice) || imageMode);
   // An empty box has nothing to send: its last slot is Talk, beside the microphone, until something is typed or attached.
   // Photo and Voice chats give no spoken reply, and a blank chat bound for Fleet moves to another computer when it is sent.
-  const composerEmpty = !hasComposerPayload && !composerStops;
+  const composerEmpty = !hasComposerPayload && !canSendVoice && !composerStops;
   const offerTalk = composerEmpty && !imageMode && !voiceMode && hasProvider && !remoteBlock && !readOnly && !fleetSelected;
 
   // Only Auto needs a second pane render. The gauge defers its own count.
@@ -5516,8 +5542,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       <button
                         data-composer-action={composerStops ? 'stop' : 'send'}
                         className={`composer-swap ${wallWindow ? 'wall-send' : 'send-avatar'} composer-action action-target composer-bar-button grid shrink-0 place-items-center rounded-full transition-[color,opacity,transform] duration-150 disabled:opacity-40`}
-                        onClick={() => composerStops ? void stopReply() : void send()}
-                        disabled={!composerStops && (voiceMode ? !!session && !RUNNABLE_VOICE_TASKS.has(voiceParamsOf(session).task) : (imageMode ? stopAvailable || !draft.trim() : !hasComposerPayload || !!pending))}
+                        onClick={() => composerStops ? void stopReply() : sendComposer()}
+                        disabled={!composerStops && (voiceMode ? !!session && !RUNNABLE_VOICE_TASKS.has(voiceParamsOf(session).task) : finishingVoice || (imageMode ? stopAvailable || (!draft.trim() && !dictating) : (!hasComposerPayload && !dictating) || !!pending))}
                         title={composerStops ? tx('Stop') : stopAvailable ? tx('Add to the queue') : tx('Send')}
                         aria-label={composerStops ? tx('Stop') : stopAvailable ? tx('Add to queue') : tx('Send')}
                       >

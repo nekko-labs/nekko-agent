@@ -397,6 +397,78 @@ describe('voiceListener', () => {
     expect(a.calls).toEqual(['text', 'send']);
     off();
   });
+  describe('finish: Send while dictating', () => {
+    const begin = async (tail: number[] = []) => {
+      const a = target('s1');
+      const off = voiceListener.register('s1', () => a);
+      await voiceListener.start('s1');
+      capture.tail = tail;
+      return { a, off };
+    };
+    it('stops listening and resolves once the last words are in', async () => {
+      const transcript = deferred<string>();
+      const { a, off } = await begin([1]);
+      nekko.voiceTranscribe.mockReturnValueOnce(transcript.promise);
+      expect(voiceListener.dictatingIn('s1')).toBe(true);
+      expect(voiceListener.dictatingIn('s2')).toBe(false);
+      const finished = voiceListener.finish('s1');
+      await flush();
+      expect(voiceListener.snapshot()).toMatchObject({ listening: false, busy: 'transcribing' });
+      transcript.resolve('The last words.');
+      expect(await finished).toBe(true);
+      expect(a.text).toEqual(['The last words.']);
+      expect(voiceListener.dictatingIn('s1')).toBe(false);
+      off();
+    });
+    it('waits for a piece already on its way after Stop was pressed', async () => {
+      const transcript = deferred<string>();
+      const { a, off } = await begin();
+      nekko.voiceTranscribe.mockReturnValueOnce(transcript.promise);
+      capture.onSegment!([1]);
+      const stopped = voiceListener.stop();
+      expect(voiceListener.dictatingIn('s1')).toBe(true);
+      const finished = voiceListener.finish('s1');
+      transcript.resolve('On its way.');
+      expect(await finished).toBe(true);
+      await stopped;
+      expect(a.text).toEqual(['On its way.']);
+      off();
+    });
+    it('says why and refuses when the last words were lost', async () => {
+      const { off } = await begin([1]);
+      nekko.voiceTranscribe.mockRejectedValueOnce(new Error('engine down'));
+      expect(await voiceListener.finish('s1')).toBe(false);
+      expect(store.state.pushToast.mock.calls.filter((c: string[]) => c[0] === 'error')).toEqual([['error', 'Not sent: some words could not be turned into text. engine down']]);
+      off();
+    });
+    it('refuses when a lock drops the last words', async () => {
+      const transcript = deferred<string>();
+      const { a, off } = await begin([1]);
+      nekko.voiceTranscribe.mockReturnValueOnce(transcript.promise);
+      const finished = voiceListener.finish('s1');
+      await flush();
+      nekko.fireVoiceStop();
+      transcript.resolve('Too late.');
+      expect(await finished).toBe(false);
+      expect(a.text).toEqual([]);
+      off();
+    });
+    it('puts the last words in the chat that is sending, not the one opened meanwhile', async () => {
+      const transcript = deferred<string>();
+      const { a, off } = await begin([1]);
+      const b = target('s2');
+      const offB = voiceListener.register('s2', () => b);
+      nekko.voiceTranscribe.mockReturnValueOnce(transcript.promise);
+      const finished = voiceListener.finish('s1');
+      await flush();
+      store.state.activeSessionId = 's2';
+      transcript.resolve('For the first chat.');
+      await finished;
+      expect(a.text).toEqual(['For the first chat.']);
+      expect(b.text).toEqual([]);
+      off(); offB();
+    });
+  });
   it.each(['abort', 'lock'] as const)('invalidates a stopped capture tail on %s, with no active capture', async reason => {
     const transcript = deferred<string>();
     const a = target('s1');

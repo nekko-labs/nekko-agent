@@ -11,6 +11,9 @@ class DictationCommands {
     /** Takes the voice lease for this chat and returns where the words go, or null to type them plainly. */
     internal var claim: (() -> ((String) -> Unit)?)? = null
 
+    /** Waits until the words handed over so far are typed or run. */
+    internal var settle: (suspend () -> Unit)? = null
+
     /** Dictation is starting: the words' sink, or null when commands can't run now. */
     fun start(): ((String) -> Unit)? = claim?.invoke()
 }

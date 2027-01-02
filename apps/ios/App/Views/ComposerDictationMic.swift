@@ -31,6 +31,8 @@ extension Dictation {
     }
 
     var blocksComposerSend: Bool { starting || recording || transcribing }
+    /// Words are being said or written down: Send ends the dictation, waits for them and sends.
+    var endsWithSend: Bool { !starting && (recording || transcribing) }
 }
 
 /// The same mic in both New Chat layouts and the phone-only chat. Finals go

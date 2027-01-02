@@ -1617,6 +1617,8 @@ struct Composer: View {
     private var voice: VoiceRunner { app.voices.runner(for: voiceKey) }
     /// Transcribed segments can still be applying to the box after the microphone and spinner stop.
     @State private var suggestionVoiceWork = 0
+    /// Send was pressed while dictating and waits for the last words.
+    @State private var finishingVoice = false
     /// The first tap of the mic opens the first-use sheet instead of listening.
     @State private var intro = VoiceIntroGate()
     /// The mic: when it was last tapped (a second tap within `MicTaps.window` is Talk), and the tip.
@@ -2078,7 +2080,7 @@ struct Composer: View {
     }
 
     @ViewBuilder private var roundContent: some View {
-        if chat.running && (!hasContent || chat.isMediaChat) {
+        if chat.running && ((!hasContent && !dictation.endsWithSend && !finishingVoice) || chat.isMediaChat) {
             // Stop while running with nothing to queue; a photo or skill alone can be queued.
             Button { chat.abort() } label: {
                 Image(systemName: "stop.fill").font(.footnote.weight(.bold)).frame(width: 32, height: 32)
@@ -2087,7 +2089,7 @@ struct Composer: View {
             }.accessibilityLabel("Stop")
         } else if chat.sendsLater {
             // Offline: the prompt waits on this iPhone (the outbox) and goes when the computer is back.
-            Button { send() } label: {
+            Button { sendTapped() } label: {
                 Text("Send when online").font(.footnote.weight(.semibold)).lineLimit(1)
                     .padding(.horizontal, 12).frame(minHeight: 32)
                     .background(sendReady ? palette.accent : palette.surface2, in: Capsule())
@@ -2098,7 +2100,7 @@ struct Composer: View {
             .disabled(!sendReady)
             .accessibilityIdentifier("chat.sendLater")
         } else {
-            Button { send() } label: {
+            Button { sendTapped() } label: {
                 Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 32, height: 32)
                     .background(sendReady ? palette.accent : palette.surface2, in: Circle())
                     .foregroundStyle(sendReady ? palette.onAccent : palette.inkFaint)
@@ -2215,10 +2217,12 @@ struct Composer: View {
         images += added
     }
 
-    /// Send waits for what is being said, so no word lands after the message went.
-    private var sendReady: Bool { canSend && !dictation.blocksComposerSend }
+    /// While dictating Send is ready before the first words are: it ends the dictation and sends what was said.
+    private var sendReady: Bool { !finishingVoice && !dictation.starting && sendOpen && (hasContent || dictation.endsWithSend) }
 
-    private var canSend: Bool { chat.blocked == nil && !loadingPhotos && !fileTray.sending && hasContent && (!chat.isMediaChat || (!chat.running && !chat.sending && skill == nil)) }
+    private var canSend: Bool { sendOpen && hasContent }
+
+    private var sendOpen: Bool { chat.blocked == nil && !loadingPhotos && !fileTray.sending && (!chat.isMediaChat || (!chat.running && !chat.sending && skill == nil)) }
 
     /// The chat's model can't see the photos in the box (#6060).
     private var photoNote: PhotoNote? {
@@ -2420,6 +2424,20 @@ struct Composer: View {
     private func startFresh() {
         if let id = store.activeId, let p = chat.providerId, let m = chat.modelId { prefs.lastModel[id] = "\(p)::\(m)" }
         app.newChatRequested = true
+    }
+
+    /// One press of Send while dictating ends the dictation, waits for the last words (and any command in them) and sends.
+    private func sendTapped() {
+        guard dictation.endsWithSend else { send(); return }
+        guard !finishingVoice else { return }
+        finishingVoice = true
+        voiceTip = false
+        Task {
+            defer { finishingVoice = false }
+            guard await dictation.finish() else { return }
+            while suggestionVoiceWork > 0 { await voice.hear([]); await Task.yield() }
+            if canSend { send() }
+        }
     }
 
     /// Sends what is in the box; the task says whether the computer took it (a refusal puts the text back).

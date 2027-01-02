@@ -12,6 +12,7 @@ import com.nekko.protocol.Channels
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -96,6 +97,54 @@ class ContinuousDictationTest {
         // Each piece is its own short WAV, not the whole recording.
         sent.forEach { assertTrue((it.args.single() as JsonArray).size < Wav.HEADER + Wav.SAMPLE_RATE * 2 * 3) }
         assertTrue(caller.calls.none { it.channel == Channels.CHAT_SEND })
+    }
+
+    @Test fun `Send while dictating stops and waits for the last words`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val caller = FakeCaller { c -> if (c.channel == Channels.VOICE_TRANSCRIBE) { gate.await(); JsonPrimitive("the tail") } else JsonPrimitive("") }
+        val mic = StreamMic()
+        val c = controller(mic, caller)
+        val box = mutableListOf<String>()
+        c.toggle(continuous = true) { box += it }
+        runCurrent()
+        mic.speak(0.8)
+        runCurrent()
+        var all: Boolean? = null
+        backgroundScope.launch { all = c.finish() }
+        settle()
+        assertEquals("the words are still on their way", null, all)
+        gate.complete(Unit)
+        settle()
+        assertEquals(listOf("the tail"), box)
+        assertEquals(true, all)
+    }
+
+    @Test fun `Send is refused when the last words never came`() = runTest {
+        val caller = FakeCaller { c -> if (c.channel == Channels.VOICE_TRANSCRIBE) error("asleep") else JsonPrimitive("") }
+        val mic = StreamMic()
+        val c = controller(mic, caller)
+        c.toggle(continuous = true) { }
+        runCurrent()
+        mic.speak(0.8)
+        runCurrent()
+        assertEquals(false, c.finish())
+        assertTrue(c.error.value!!.contains("asleep"))
+    }
+
+    @Test fun `Send is refused when dictation is cancelled meanwhile`() = runTest {
+        val caller = FakeCaller { c -> if (c.channel == Channels.VOICE_TRANSCRIBE) kotlinx.coroutines.awaitCancellation() else JsonPrimitive("") }
+        val mic = StreamMic()
+        val c = controller(mic, caller)
+        c.toggle(continuous = true) { }
+        runCurrent()
+        mic.speak(0.8)
+        runCurrent()
+        var all: Boolean? = null
+        backgroundScope.launch { all = c.finish() }
+        runCurrent()
+        c.cancel()
+        settle()
+        assertEquals(false, all)
     }
 
     @Test fun `a long stretch without a pause is cut at 30 s, so one piece fits a relay frame`() = runTest {

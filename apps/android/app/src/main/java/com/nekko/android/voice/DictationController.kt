@@ -98,6 +98,8 @@ class DictationController(
     private var job: Job? = null
     /** Continuous phone listening: Stop was tapped, so no new utterance starts. */
     @Volatile private var stopAsked = false
+    /** Recordings that never became words: a waiting Send checks it. */
+    private var lost = 0
 
     /** Tap on the mic: start, or stop and transcribe what was said. */
     fun toggle(continuous: Boolean = false, onText: (String) -> Unit) {
@@ -109,6 +111,18 @@ class DictationController(
             }
             is MicState.Transcribing -> Unit
         }
+    }
+
+    /**
+     * Send was pressed while dictating: stop, and wait until the last words were handed over. False when
+     * some never became words ([error] says why) or the dictation was cancelled, so nothing partial is sent.
+     */
+    suspend fun finish(): Boolean {
+        val (running, run, before) = synchronized(guard) { Triple(job, generation, lost) }
+        if (running == null || _state.value is MicState.Idle) return true
+        if (_state.value is MicState.Recording) toggle(continuous = true) { }
+        running.join()
+        return synchronized(guard) { generation == run && lost == before }
     }
 
     /** Whether the computer's Whisper can take speech now, for the first-use sheet's engine rows. */
@@ -179,7 +193,7 @@ class DictationController(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    current(run, context) { _error.value = e.message?.takeIf { it.isNotBlank() } ?: "Dictation failed." }
+                    current(run, context) { lost++; _error.value = e.message?.takeIf { it.isNotBlank() } ?: "Dictation failed." }
                 } finally {
                     synchronized(guard) {
                         if (generation == run) {
@@ -264,6 +278,7 @@ class DictationController(
                     current(run, context) {
                         if (!failing) _error.value = "Couldn’t turn speech into text: ${e.message ?: "the computer didn’t answer."}"
                         failing = true
+                        lost++
                     }
                 } finally {
                     queued.decrementAndGet()

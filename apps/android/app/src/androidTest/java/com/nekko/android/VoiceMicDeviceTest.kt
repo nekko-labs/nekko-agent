@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
@@ -35,6 +37,40 @@ class VoiceMicDeviceTest {
 
     @Before fun forget() {
         ApplicationProvider.getApplicationContext<NekkoApp>().getSharedPreferences("nekko.composer", 0).edit().remove("talkLearned").commit()
+    }
+
+    /** One press of Send ends the dictation, waits for the last words and sends them once. */
+    @Test fun sendWhileDictatingWaitsForTheLastWordsAndSendsOnce() {
+        val sent = mutableListOf<String>()
+        val words = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var type: ((String) -> Unit)? = null
+        compose.setContent {
+            NekkoTheme(dark = false) {
+                Composer(
+                    running = false, blocked = null, queued = emptyList(), onSend = { text, _, _ -> sent += text }, onStop = {},
+                    mic = MicUi(state, null, "Mac", onFinish = {
+                        state = MicState.Transcribing(Engine.COMPUTER)
+                        words.await()
+                        type!!("Fix the login page.")
+                        state = MicState.Idle
+                        true
+                    }) { onText ->
+                        type = onText
+                        state = MicState.Recording(Engine.COMPUTER, 0, 0f, continuous = true)
+                    },
+                )
+            }
+        }
+        compose.onNodeWithTag("composer.send").assertIsNotEnabled()
+        compose.onNodeWithTag("composer.mic").performClick()
+        compose.onNodeWithTag("composer.send").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), sent)
+        compose.onNodeWithTag("composer.send").assertIsNotEnabled()
+        words.complete(Unit)
+        compose.waitUntil(5_000) { sent.isNotEmpty() }
+        compose.waitForIdle()
+        assertEquals(listOf("Fix the login page."), sent)
     }
 
     private fun show() = compose.setContent {

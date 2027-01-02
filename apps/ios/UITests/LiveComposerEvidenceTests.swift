@@ -76,6 +76,26 @@ final class LiveComposerEvidenceTests: XCTestCase {
         attach(app, "08-dictation-committed-draft")
     }
 
+    /// Send is ready while listening with an empty box: one press ends the dictation and sends what was said.
+    func testSendWhileDictatingSendsWithoutStop() {
+        let app = launch("-uiTestChatRefresh", extra: ["-uiTestLiveDictation", "-voiceSheetSeen", "YES", "-dictationHold", "NO"])
+        defer { app.terminate() }
+        waitForPairedComposer(app)
+        let draft = app.textViews["chat.message"]
+        // The fixture chat's computer is offline, so Send reads "Send when online".
+        let send = app.buttons["chat.sendLater"]
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        XCTAssertFalse(send.isEnabled, "Nothing typed or said yet")
+        app.buttons["composer.mic"].tap()
+        XCTAssertTrue(waitForPreview("Plan a weekend trip", draft: draft, in: app))
+        XCTAssertTrue(send.isEnabled, "No separate Stop first")
+        attach(app, "11-send-while-dictating")
+        send.tap()
+        XCTAssertTrue(app.buttons["composer.stopDictation"].waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Plan a weekend trip"].waitForExistence(timeout: 8), "What was said is in the chat")
+        attach(app, "12-sent-from-dictation")
+    }
+
     func testFirstTapReturnsToNewChatAndPreservesTyping() {
         let app = launch("-uiTestNewChat", extra: ["-uiTestLiveDictation", "-voiceSheetSeen", "NO"])
         defer { app.terminate() }

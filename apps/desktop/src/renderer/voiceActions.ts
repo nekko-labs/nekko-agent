@@ -311,6 +311,11 @@ export const PENDING_TTL_MS = 60_000;
 export const WAKE_CARRY_MS = 5_000;
 let carried: { wake: string; at: number } | null = null;
 let transcribeFailing = false;
+/** Failed transcriptions, and why the last one failed: a Send waiting on the last words must know. */
+let failures = 0;
+let lastFailure = '';
+/** The chat whose Send is waiting for its last words: they land there even when another chat is opened meanwhile. */
+let finishing: string | null = null;
 let generation = 0;
 
 function setPending(pending: VoicePending | null): void {
@@ -322,9 +327,10 @@ function setPending(pending: VoicePending | null): void {
 }
 
 const targetFor = (id: string | null | undefined) => (id ? targets.get(id)?.at(-1) : undefined);
-const focusedTarget = () => targetFor(useStore.getState().activeSessionId);
+const focusedTarget = () => targetFor(finishing ?? useStore.getState().activeSessionId);
 // Dictated words are never lost: the focused chat, else the chat that turned listening on, else any mounted composer.
 function textTarget(): (() => VoiceTarget) | undefined {
+  if (finishing) return targetFor(finishing);
   return focusedTarget() ?? targetFor(snap.owner) ?? [...targets.values()].at(-1)?.at(-1);
 }
 
@@ -333,7 +339,7 @@ function typeText(text: string): void {
   if (target) { target().onText(text); return; }
   // No composer on screen (Settings, Models, ...): the words wait in the owning chat's saved draft,
   // which its composer restores when the chat opens.
-  const id = snap.owner;
+  const id = finishing ?? snap.owner;
   if (!id) return;
   const parked = loadDraft(id);
   const current = parked?.text ?? '';
@@ -397,8 +403,10 @@ function segmentQueue(epoch: number) {
     return applyText(text, epoch);
   }, e => {
     if (epoch !== generation) return;
-    // Said once per failing run, not on every pause, while the engine keeps refusing.
-    if (!transcribeFailing) useStore.getState().pushToast('error', `Could not turn speech into text: ${(e as Error)?.message ?? e}`);
+    failures++;
+    lastFailure = (e as Error)?.message ?? String(e);
+    // Said once per failing run, not on every pause, while the engine keeps refusing. A waiting Send says it itself.
+    if (!transcribeFailing && !finishing) useStore.getState().pushToast('error', `Could not turn speech into text: ${(e as Error)?.message ?? e}`);
     transcribeFailing = true;
   });
 }
@@ -464,12 +472,36 @@ export const voiceListener = {
     end(true);
     try {
       const tail = current.stop();
-      if (tail.length) { set({ busy: 'transcribing' }); pendingQueue.push(tail); }
+      if (tail.length) pendingQueue.push(tail);
+      if (pendingQueue.waiting()) set({ busy: 'transcribing' });
       await pendingQueue.drain();
     } finally {
       off?.();
       if (epoch === generation && snap.busy === 'transcribing') set({ busy: null });
     }
+  },
+  /** Words for this chat are still being said or turned into text. */
+  dictatingIn(sessionId: string): boolean {
+    return (snap.listening || snap.busy === 'transcribing') && voiceListener.displaySessionId() === sessionId;
+  },
+  /**
+   * Send while dictating: stop listening and wait for the last words. True once they are all in the
+   * draft; false when some were lost (said in a toast) or a lock dropped them, so nothing half-heard is sent.
+   */
+  async finish(sessionId: string): Promise<boolean> {
+    const epoch = generation;
+    const before = failures;
+    finishing = sessionId;
+    try {
+      if (capture) await voiceListener.stop(); else await queue.drain();
+    } finally {
+      finishing = null;
+      set({ version: snap.version + 1 });
+    }
+    if (epoch !== generation) return false;
+    if (failures === before) return true;
+    useStore.getState().pushToast('error', `Not sent: some words could not be turned into text. ${lastFailure}`.trim());
+    return false;
   },
   /** Voice switched off or the screen locked: drop the unfinished tail. */
   abort(): void {

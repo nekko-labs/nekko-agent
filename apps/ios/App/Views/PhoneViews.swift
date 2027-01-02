@@ -102,6 +102,8 @@ struct PhoneChatView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     private var dictation: Dictation { app.voices.dictation(for: VoiceSessions.chat(chatId)) }
+    /// Send was pressed while dictating and waits for the last words.
+    @State private var finishingVoice = false
     @Environment(AppModel.self) private var app
     @Environment(ComputersStore.self) private var store
     @State private var picking = false
@@ -309,10 +311,19 @@ struct PhoneChatView: View {
         }
     }
 
+    private func send(_ takesPhotos: Bool) {
+        guard !dictation.blocksComposerSend, !phone.running.contains(chatId),
+              !(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty) else { return }
+        phone.send(chatId, text, images: takesPhotos ? images : [])
+        text = ""
+        images = []
+        photos = []
+    }
+
     private func composer(_ chat: PhoneChat) -> some View {
         let running = phone.running.contains(chatId)
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty
-        let canSend = !empty && !loadingPhotos && !dictation.blocksComposerSend
+        let canSend = !loadingPhotos && !dictation.starting && !finishingVoice && (!empty || dictation.endsWithSend)
         // Only models that can't take photos lose the button; unknown ones keep it.
         let takesPhotos = phone.acceptsImages(providerId: chat.providerId, modelId: chat.modelId)
         return VStack(spacing: 6) {
@@ -374,11 +385,13 @@ struct PhoneChatView: View {
                 .accessibilityIdentifier("phoneChat.stop")
             } else {
                 Button {
-                    guard !dictation.blocksComposerSend else { return }
-                    phone.send(chatId, text, images: takesPhotos ? images : [])
-                    text = ""
-                    images = []
-                    photos = []
+                    guard dictation.endsWithSend else { send(takesPhotos); return }
+                    // One press while dictating ends the dictation, waits for the last words and sends.
+                    finishingVoice = true
+                    Task {
+                        defer { finishingVoice = false }
+                        if await dictation.finish() { send(takesPhotos) }
+                    }
                 } label: {
                     Image(systemName: "arrow.up").font(.body.weight(.bold))
                         .frame(width: 36, height: 36)

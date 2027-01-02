@@ -9,16 +9,20 @@ export const onlyAnnotations = (text: string) => !text.replace(ANNOTATION, '').t
 export function createSegmentQueue(transcribe: (wav: number[]) => Promise<string>, apply: (text: string) => unknown, onError: (error: unknown) => void = () => {}) {
   let transcribing: Promise<unknown> = Promise.resolve();
   let tail: Promise<void> = Promise.resolve();
+  let waiting = 0;
   return {
     push(wav: number[]) {
+      waiting++;
       const result = transcribing.then(() => transcribe(wav));
       transcribing = result.catch(() => {});
       tail = tail.then(async () => {
         let text: string;
         try { text = (await result).trim(); } catch (e) { onError(e); return; }
         if (text && !onlyAnnotations(text)) await apply(text);
-      }).catch(() => {});
+      }).catch(() => {}).finally(() => { waiting--; });
     },
+    /** Segments whose words have not been applied yet. */
+    waiting: () => waiting,
     drain: () => tail,
   };
 }
