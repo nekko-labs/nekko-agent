@@ -18,6 +18,8 @@
 //! recorded, so a recycled pid belonging to something else is left alone.
 //! Processes in another session are never touched: that is how a program
 //! that must outlive the daemon (the updater's install script) detaches.
+//! A chat's background commands outlive a clean stop on purpose
+//! (kept_commands.rs).
 
 // The record and its matching are Unix-only at run time (tested everywhere).
 #![cfg_attr(not(unix), allow(dead_code))]
@@ -484,6 +486,39 @@ mod tracking {
         }
         n
     }
+}
+
+/// The live process `pid`, where the platform can tell it from a later one.
+pub fn info(pid: i32) -> Option<Proc> {
+    #[cfg(unix)]
+    return sys::info(pid);
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// End `p`'s process group: asked first, then killed.
+pub fn end_group(p: Proc) {
+    #[cfg(unix)]
+    tracking::end(&[Target { proc: p, group: p.pgid == p.pid }], Duration::from_millis(500));
+    #[cfg(not(unix))]
+    let _ = p;
+}
+
+/// Kill the group `leader` leads, at once.
+#[cfg(unix)]
+pub fn kill_group(leader: i32) {
+    if leader > 1 {
+        sys::signal(leader, true, libc::SIGKILL);
+    }
+}
+
+/// The children of `parent` that lead a group of their own.
+#[cfg(unix)]
+pub fn children_leading_groups(parent: i32) -> Vec<Proc> {
+    sys::processes().into_iter().filter(|p| p.ppid == parent && p.pgid == p.pid).collect()
 }
 
 /// Every process this daemon is responsible for now (not itself): on

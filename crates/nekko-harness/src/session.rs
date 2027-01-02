@@ -58,6 +58,40 @@ pub struct Watcher {
     pub started_at: u64,
 }
 
+/// A shell command Claude Code runs in the background for the chat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackgroundCommand {
+    /// The call that started it.
+    pub id: String,
+    /// What Claude Code calls it; empty when it gave no description.
+    pub name: String,
+    /// When it was started, ms since the epoch.
+    pub started_at: u64,
+    /// The time limit the call asked for.
+    pub timeout_ms: Option<u64>,
+    /// The file it writes to, once Claude Code said so.
+    pub output: Option<String>,
+}
+
+/// The background commands a child runs now, readable without the child.
+pub type BackgroundCommands = std::sync::Arc<Mutex<Vec<BackgroundCommand>>>;
+
+/// The file a background command writes to, from the result of the call that
+/// started it ("Command running in background with ID: b1. Output is being
+/// written to: /tmp/.../b1.output. You will ..."), and whether the text is that
+/// sentence and not some other tool's output that holds one.
+fn output_file(result: &Value) -> Option<(String, bool)> {
+    let text = match &result["content"] {
+        Value::String(s) => s.clone(),
+        Value::Array(blocks) => blocks.iter().filter_map(|b| b["text"].as_str()).collect(),
+        _ => return None,
+    };
+    let (_, rest) = text.split_once("written to: ")?;
+    let end = rest.find(".output")? + ".output".len();
+    let own = text.starts_with("Command ") && text.contains("background");
+    Some((rest[..end].to_string(), own)).filter(|(p, _)| !p.contains('\n'))
+}
+
 /// An outstanding `get_task_output` poll: maps the request_id back to the
 /// task and tool_use_id so the response can be diffed and published.
 struct TaskPoll {
@@ -385,6 +419,8 @@ pub struct Session {
     last_progress_at: Option<std::time::Instant>,
     /// Bumped on every membership change so report() fires even when counts stay the same.
     items_epoch: u64,
+    /// The chat's own background commands, until they end.
+    pub commands: BackgroundCommands,
     /// The background watchers ([`is_watcher`]), oldest first, until they end.
     watchers: Vec<Watcher>,
     /// Tasks this session asked Claude Code to stop, by `task_id`: no turn follows the news that they did.
@@ -490,6 +526,7 @@ impl Session {
             lines,
             held: VecDeque::new(),
             background: 0,
+            commands: BackgroundCommands::default(),
             task_order: Vec::new(),
             task_meta: HashMap::new(),
             last_progress_at: None,
@@ -579,7 +616,64 @@ impl Session {
         self.on_background = Some(Box::new(f));
     }
 
+    /// Keep [`Session::commands`] current from a line that may start one, say
+    /// where it writes or end it. A sub-agent's are left out: nothing but the
+    /// sub-agent reads them.
+    fn note_commands(&mut self, line: &str) {
+        let starts = line.contains("run_in_background");
+        if !starts && !line.contains("written to: ") {
+            return;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(line) else { return };
+        if v["parent_tool_use_id"].is_string() {
+            return;
+        }
+        let mut commands = self.commands.lock().unwrap_or_else(|e| e.into_inner());
+        for b in v.pointer("/message/content").and_then(Value::as_array).into_iter().flatten() {
+            if b["type"] == "tool_use"
+                && b.pointer("/input/run_in_background") == Some(&Value::Bool(true))
+                && b.pointer("/input/command").is_some()
+                && let Some(id) = b["id"].as_str()
+                && !commands.iter().any(|c| c.id == id)
+            {
+                commands.push(BackgroundCommand {
+                    id: id.to_string(),
+                    name: b
+                        .pointer("/input/description")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string(),
+                    started_at: now_ms(),
+                    timeout_ms: b.pointer("/input/timeout").and_then(Value::as_u64),
+                    output: None,
+                });
+            } else if b["type"] == "tool_result"
+                && let Some(id) = b["tool_use_id"].as_str()
+                && let Some((output, moved)) = output_file(b)
+            {
+                match commands.iter_mut().find(|c| c.id == id) {
+                    Some(c) => c.output = Some(output),
+                    // A command the person moved to the background while it ran.
+                    None if moved => commands.push(BackgroundCommand {
+                        id: id.to_string(),
+                        name: String::new(),
+                        started_at: now_ms(),
+                        timeout_ms: None,
+                        output: Some(output),
+                    }),
+                    None => {}
+                }
+            }
+        }
+    }
+
+    fn end_command(&self, id: &str) {
+        self.commands.lock().unwrap_or_else(|e| e.into_inner()).retain(|c| c.id != id);
+    }
+
     fn note(&mut self, line: &str) {
+        self.note_commands(line);
         // A prompt Claude Code withdrew, between turns as well as in one.
         if line.contains("\"control_cancel_request\"")
             && let Ok(v) = serde_json::from_str::<Value>(line)
@@ -702,11 +796,13 @@ impl Session {
                 // The task ended: stop polling it.
                 let task_id = v["task_id"].as_str().unwrap_or("").to_string();
                 if let Some(uid) = self.shell_tasks.get(&task_id).cloned() {
+                    self.end_command(&uid);
                     self.watchers.retain(|w| w.id != uid);
                     self.end_shell_task(&uid);
                 }
                 // If the event carries tool_use_id directly, also clean up watchers.
                 if let Some(uid) = v.get("tool_use_id").and_then(Value::as_str) {
+                    self.end_command(uid);
                     self.watchers.retain(|w| w.id != uid);
                 }
                 // Update the task's final status from the notification.
@@ -741,6 +837,7 @@ impl Session {
         // With no task left nothing can be watching, whatever went unreported.
         if n == 0 && self.background > 0 {
             self.watchers.clear();
+            self.commands.lock().unwrap_or_else(|e| e.into_inner()).clear();
         }
         self.background = n;
         if n == 0 {
@@ -996,6 +1093,7 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         self.kill_tree();
+        self.commands.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.set_background(0);
     }
 }
@@ -1373,6 +1471,17 @@ mod tests {
         let subagent = json!({ "type": "tool_use", "id": "t", "name": "Agent",
             "input": { "prompt": "watch it", "run_in_background": true } });
         assert!(!is_watcher(&subagent));
+    }
+
+    #[test]
+    fn a_background_commands_file_is_read_from_its_result() {
+        let said = "Command running in background with ID: b1. Output is being written to: /tmp/a b/tasks/b1.output. You will be notified.";
+        let want = Some(("/tmp/a b/tasks/b1.output".to_string(), true));
+        assert_eq!(output_file(&json!({ "content": said })), want);
+        assert_eq!(output_file(&json!({ "content": [{ "type": "text", "text": said }] })), want);
+        // Another tool's output that holds the sentence starts nothing.
+        assert_eq!(output_file(&json!({ "content": format!("log: {said}") })).map(|(_, own)| own), Some(false));
+        assert_eq!(output_file(&json!({ "content": "Monitor started" })), None);
     }
 
     #[test]

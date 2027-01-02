@@ -117,7 +117,7 @@ fn keep_awake(ctx: &Ctx) {
 }
 
 /// What the windows and phones show as an interruption, not a failure (`PERSISTED_INTERRUPTION`, interruption.ts).
-const INTERRUPTED: &str = "This reply was interrupted before it finished.";
+pub const INTERRUPTED: &str = "This reply was interrupted before it finished.";
 
 /// `reconcileInterruptedChats` with nothing still running: every chat that
 /// still carries `activeRun` gets the interrupted reply (unless its last

@@ -83,6 +83,7 @@ mod hypergate;
 mod image_turns;
 mod import;
 mod installs;
+mod kept_commands;
 mod kept_files;
 mod keys;
 mod layout;
@@ -939,6 +940,9 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             }
             // A reply being written is kept as far as it got.
             after.turns.save_cut_replies(CUT_REPLIES).await;
+            // Before anything else ends Claude Code: what it runs in the background carries on.
+            // Like the replies above, a second signal must not cut it short.
+            kept_commands::keep(&after.turns.harness, &after.profiles).await;
             // From here a second signal ends it hard. Not sooner: logging out or
             // shutting down sends the signal and closes stdin at once.
             tokio::spawn(async move {
