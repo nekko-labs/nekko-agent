@@ -1,7 +1,7 @@
 import React, { useEffect, useState, type ReactNode } from 'react';
 import { computerIdOf, getExecutionMode, type CloudStatus, type Session } from '@nekko-agent/shared';
 import { FleetColorIcon } from '../../navIcons.js';
-import { CubeIcon, DotsIcon, GripIcon, LaptopIcon, PinIcon, PlusIcon } from '../../icons.js';
+import { CubeIcon, DotsIcon, FolderIcon, GripIcon, LaptopIcon, PinIcon, PlusIcon } from '../../icons.js';
 import { fleetGate, useFleet, useFleetProfile } from '../../fleet.js';
 import { openSettingsPage } from '../../settingsPage.js';
 import { useStore, viewEnabled } from '../../store.js';
@@ -14,13 +14,15 @@ import { useDragOrder } from './dragOrder.js';
 import { FLEET, HERE, SANDBOX, moved, pinnedPlaces, savePanelPrefs, withPins, type PanelPrefs } from './panelPrefs.js';
 import { IconButton, Tiles } from './parts.js';
 
-export interface Place { id: string; name: string; icon: ReactNode; /** A line under it in the full list. */ sub?: string; /** Why it cannot take the chat now. */ block?: string; online?: boolean }
+export interface Place { id: string; name: string; icon: ReactNode; /** A line under it in the full list. */ sub?: string; /** Why it cannot take the chat now. */ block?: string; online?: boolean; /** Its folders, one of which a blank chat can start in there. */ folders?: ReadonlyArray<{ id: string; name: string; path: string }> }
 
 /** Every place this chat could run, which of them are pinned, and how to move it there. */
 export function usePlaces(session: Session, { prefs, setPrefs, onSandboxSetup, setExecution }: {
   prefs: PanelPrefs; setPrefs: (p: PanelPrefs) => void; onSandboxSetup: () => void; setExecution: (mode: 'unified' | 'worktree' | 'sandbox') => unknown;
 }) {
   const computers = useStore((s) => s.computers);
+  const catalogs = useStore((s) => s.computerCatalogs);
+  const myFolders = useStore((s) => s.settings?.workspaces);
   const fleetPage = useStore((s) => viewEnabled('fleet', s.settings));
   const hereIcon = useStore((s) => s.settings?.machineIcon);
   const away = computerIdOf(session.id);
@@ -44,10 +46,10 @@ export function usePlaces(session: Session, { prefs, setPrefs, onSandboxSetup, s
   const [moving, setMoving] = useState<string | null>(null);
 
   const places: Place[] = [
-    { id: HERE, name: thisComputerName(), icon: hereIcon ? <ComputerGlyph icon={hereIcon} className="" /> : <LaptopIcon />, sub: tx('The computer you are on') },
+    { id: HERE, name: thisComputerName(), icon: hereIcon ? <ComputerGlyph icon={hereIcon} className="" /> : <LaptopIcon />, sub: tx('The computer you are on'), folders: away && movable ? myFolders : undefined },
     ...(movable ? computers : computers.filter((c) => c.id === away)).map((c): Place => {
       const block = computerBlock(c) ?? undefined;
-      return { id: c.id, name: c.name, icon: <ComputerGlyph icon={c.icon ?? 'desktop'} className="" />, block, sub: block, online: c.state === 'online' };
+      return { id: c.id, name: c.name, icon: <ComputerGlyph icon={c.icon ?? 'desktop'} className="" />, block, sub: block, online: c.state === 'online', folders: movable ? catalogs[c.id]?.workspaces : undefined };
     }),
     ...(fleet ? [{ id: FLEET, name: tx('Fleet'), icon: <FleetColorIcon />, sub: fleetCount ? tx('Picks a free computer') : tx('No computer in it yet') }] : []),
     ...(away ? [] : [{ id: SANDBOX, name: tx('Sandbox'), icon: <CubeIcon />, sub: tx('A container on this computer') }]),
@@ -60,7 +62,7 @@ export function usePlaces(session: Session, { prefs, setPrefs, onSandboxSetup, s
     savePanelPrefs(p);
   };
 
-  const pick = async (id: string) => {
+  const pick = async (id: string, folderId?: string) => {
     if (moving) return;
     if (id === FLEET) {
       if (!fleetCount) { useStore.getState().setView('fleet'); return; }
@@ -69,9 +71,9 @@ export function usePlaces(session: Session, { prefs, setPrefs, onSandboxSetup, s
     }
     if (chosen) useFleet.getState().choose(session.id, false);
     if (id === SANDBOX) { onSandboxSetup(); return; }
-    if (id === (away ?? HERE)) { if (sandbox) await setExecution(session.gitIsolation === false ? 'unified' : 'worktree'); return; }
+    if (id === (away ?? HERE) && !folderId) { if (sandbox) await setExecution(session.gitIsolation === false ? 'unified' : 'worktree'); return; }
     setMoving(id);
-    try { await moveBlankChat(session.id, id === HERE ? null : id); } finally { setMoving(null); }
+    try { await moveBlankChat(session.id, id === HERE ? null : id, folderId); } finally { setMoving(null); }
   };
   const manage = (id: string) => {
     if (id === SANDBOX) onSandboxSetup();
@@ -117,21 +119,28 @@ export function PlaceTiles({ places: p, disabled }: { places: Places; disabled: 
 export function PlacesPanel({ places: p, disabled }: { places: Places; disabled: boolean }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const drag = useDragOrder(p.setPinned, 'y');
+  // The computer whose folders are listed under it.
+  const [inside, setInside] = useState<string | null>(null);
   const rest = p.places.filter((x) => !p.pinned.includes(x.id));
-  const row = ({ id, name, icon, sub, block, online }: Place) => {
+  const row = ({ id, name, icon, sub, block, online, folders }: Place) => {
     const on = p.pinned.includes(id);
-    return <div key={id} className="cfg-row cfg-place" data-drag-id={on ? id : undefined} data-on={p.current === id || undefined} data-place={id}
+    const off = !!block || disabled || p.busy;
+    return <React.Fragment key={id}><div className="cfg-row cfg-place" data-drag-id={on ? id : undefined} data-on={p.current === id || undefined} data-place={id}
       onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setMenu({ id, x: e.clientX || r.left + 12, y: e.clientY || r.bottom }); }}>
       <span className="cfg-grip" aria-hidden="true">{on && <GripIcon />}</span>
-      <button type="button" className="cfg-hit" aria-pressed={p.current === id} disabled={!!block || disabled || p.busy} onClick={() => void p.pick(id)}>
+      <button type="button" className="cfg-hit" aria-pressed={p.current === id} disabled={off} onClick={() => void p.pick(id)}>
         <span className="cfg-ic" data-icon-hover>{icon}</span>
         <span className="cfg-g"><span className="cfg-t">{name}</span>{sub && <span className="cfg-s">{sub}</span>}</span>
         {online && !block && <span className="cfg-dot" title={tx('Online')} />}
       </button>
+      {!!folders?.length && <IconButton className={inside === id ? 'is-on' : 'is-quiet'} aria-expanded={inside === id} disabled={off} label={tx('Choose a folder on {name}', { name })} title={tx('Choose a folder')} data-no-drag data-place-folders={id}
+        onClick={() => setInside((o) => (o === id ? null : id))}><FolderIcon aria-hidden="true" /></IconButton>}
       {id !== HERE && <IconButton className={on ? 'is-on' : 'is-quiet'} aria-pressed={on} label={on ? tx('Unpin {name}', { name }) : tx('Pin {name}', { name })} title={on ? tx('Unpin') : tx('Pin to the panel')} data-no-drag
         onClick={() => p.setPinned(on ? p.pinned.filter((x) => x !== id) : [...p.pinned, id])}><PinIcon aria-hidden="true" /></IconButton>}
       <IconButton className="is-quiet" label={tx('More for {name}', { name })} title={tx('More')} data-no-drag onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ id, x: r.right - 256, y: r.bottom + 4 }); }}><DotsIcon aria-hidden="true" /></IconButton>
-    </div>;
+    </div>
+    {inside === id && folders?.map((f) => <button key={f.id} type="button" className="cfg-row cfg-place-folder" title={f.path} disabled={off} data-place-folder={f.id} onClick={() => void p.pick(id, f.id)}><span className="cfg-g"><span className="cfg-t">{f.name}</span></span></button>)}
+    </React.Fragment>;
   };
   return <>
     <p className="cfg-lab">{tx('In the panel')}</p>
