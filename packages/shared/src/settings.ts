@@ -360,7 +360,7 @@ export interface AppSettings {
   aboutUser?: string;
   /** New chats isolate Git checkouts by default; existing chats are unchanged. */
   defaultExecutionMode?: import('./chat.js').ExecutionMode;
-  /** How much the Configurations panel shows (Run on and Approvals only, or every setting); absent reads as Detailed. */
+  /** No longer read: the Configurations panel had a Simple and an Advanced view until 2027-01. Kept so saved settings still parse. */
   configPanelView?: 'simple' | 'detailed';
   /**
    * `removeMerged` (on unless false): a chat worktree whose branch's PR has

@@ -145,6 +145,8 @@ Every action answers with motion: short, decelerating, never bouncing. One curve
 | A worktree removed | Its words fade, then the gap closes | 520ms |
 | Recovery key | Groups arrive one after another; copying runs a wash along them; a wrong group shakes, and the key on the banner lights when all match | 260, 320, 280 and 300ms |
 | Switching monthly and yearly | The price rolls like a counter, and what the switch means opens under it | 360ms, 260ms |
+| Configurations opening and closing (desktop) | It folds out of its button and back into it, as a Mac window goes into the Dock: the edge by the button narrows first. A panel opening beside it steps in 8px as the width grows. Reduced motion only fades. One of the few moves longer than 8px | 240ms, 190ms back; width 220ms |
+| Dragging a computer (Configurations) | It follows the pointer and the others step into their new places | 160ms |
 | Expand a video in a chat | It grows from its place in the chat to fill the window, still playing, as the chat fades behind it; back the same way. Reduced motion only fades | 260ms, 200ms back |
 | A new card on file | Dealt over the old one; a declined one shakes | 340ms, 280ms |
 

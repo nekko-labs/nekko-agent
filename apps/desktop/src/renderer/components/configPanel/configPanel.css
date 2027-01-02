@@ -1,0 +1,169 @@
+/* The Configurations panel (docs/design-system.md): one column of the settings most chats
+   change, and panels that open to its right. Rows and space, no cards. Unlayered, so it
+   wins over Tailwind's utilities. */
+.cfg-panel { display: flex; flex-direction: column; overflow: hidden; border-radius: 16px; background: var(--surface); color: var(--ink); font-size: var(--text-xs); box-shadow: var(--shadow-float), 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent); transition: width 220ms var(--ease-out), left 220ms var(--ease-out); }
+.cfg-panel svg { width: 16px; height: 16px; flex: none; }
+.cfg-panel :is(button, a, input):focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
+.cfg-panel .quiet-switch:focus-visible { outline: none; }
+.cfg-cols { display: flex; flex: 1; min-height: 0; }
+.cfg-col { display: flex; flex-direction: column; width: 320px; flex: none; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 8px; }
+.cfg-col.is-main { width: 340px; }
+.cfg-panel[data-narrow] .cfg-col { width: 100%; }
+.cfg-col > section { display: flex; flex-direction: column; flex: none; }
+.cfg-col > section:only-child { flex: 1 0 auto; }
+.cfg-col > section > :is([data-tool-detail], [data-app-detail]) { display: flex; flex-direction: column; flex: 1 0 auto; }
+.cfg-col > section + section { margin-top: 20px; }
+.cfg-side { flex: none; display: flex; min-height: 0; overflow: hidden; background: linear-gradient(var(--line), var(--line)) no-repeat left center / 1px calc(100% - 24px); }
+.cfg-side > .cfg-col, .cfg-col.is-only { animation: cfg-in var(--dur-med) var(--ease-out) both; }
+@keyframes cfg-in { from { opacity: 0; transform: translateX(8px); } }
+.cfg-space { flex: none; height: 12px; }
+.cfg-space.is-wide { height: 20px; }
+
+.cfg-head { display: flex; align-items: center; gap: 2px; min-height: 32px; padding: 0 4px 4px 12px; flex: none; }
+.cfg-head h3 { min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 600; }
+.cfg-head h3:has(+ .cfg-i) { margin-right: 0; }
+.cfg-head h3 + .cfg-i { margin-right: auto; }
+.cfg-head > [data-cfg-back] { margin-left: -8px; }
+.cfg-named { display: flex; align-items: center; gap: 6px; min-width: 0; height: 28px; margin-left: -6px; padding: 0 6px; border-radius: 7px; font-size: var(--text-sm); font-weight: 600; }
+.cfg-named span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfg-panel .cfg-named svg { width: 12px; height: 12px; color: var(--ink-faint); }
+.cfg-named[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent); }
+.cfg-keep { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 7px; flex: none; font-size: var(--text-2xs); color: var(--ink-faint); white-space: nowrap; }
+.cfg-keep i { position: relative; width: 20px; height: 12px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 22%, transparent); transition: background-color var(--dur-med) var(--ease-out); }
+.cfg-keep i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--switch-knob); transition: transform var(--dur-med) var(--ease-out); }
+.cfg-keep[aria-checked="true"] i { background: var(--accent); }
+.cfg-keep[aria-checked="true"] i::after { transform: translateX(8px); }
+
+.cfg-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 12px; border-radius: 8px; flex: none; text-align: left; transition: background-color var(--dur-fast) var(--ease-out); }
+.cfg-row[data-off] .cfg-name { color: var(--ink-soft); }
+.cfg-row[data-on], .cfg-row.is-go[aria-haspopup][aria-expanded="true"] { background: var(--accent-soft); }
+.cfg-row[data-on] .cfg-ic, .cfg-row.is-go[aria-haspopup][aria-expanded="true"] .cfg-ic { color: var(--accent); }
+.cfg-ic { display: grid; place-items: center; width: 16px; height: 16px; flex: none; color: var(--ink-soft); }
+.cfg-mark { display: grid; place-items: center; width: 18px; height: 18px; flex: none; color: var(--ink-soft); }
+.cfg-g { flex: 1; min-width: 0; }
+.cfg-name { display: flex; align-items: center; font-weight: 500; }
+.cfg-row > .cfg-name { flex: 1; min-width: 0; }
+.cfg-t { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfg-s { display: block; font-size: var(--text-2xs); color: var(--ink-faint); }
+.cfg-s.text-warning-text { color: var(--warning-text); }
+.cfg-meta { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-2xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.cfg-meta.text-accent, .cfg-meta b { color: var(--accent); font-weight: 400; }
+.cfg-panel .cfg-chev { width: 12px; height: 12px; color: var(--ink-faint); }
+.cfg-chev.is-turn { transition: transform var(--dur-med) var(--ease-out); }
+[aria-expanded="true"] > .cfg-chev.is-turn { transform: rotate(90deg); }
+.cfg-lab { display: flex; align-items: center; justify-content: space-between; min-height: 24px; padding: 0 4px 4px 12px; flex: none; font-weight: 600; color: var(--ink-soft); }
+.cfg-lab.is-gap { margin-top: 12px; }
+.cfg-abc { padding: 8px 12px 2px; font-size: var(--text-2xs); font-weight: 600; color: var(--ink-faint); }
+.cfg-note, .cfg-say { padding: 0 12px 8px; font-size: var(--text-2xs); line-height: 1.5; color: var(--ink-faint); }
+.cfg-say { padding-bottom: 12px; font-size: var(--text-xs); color: var(--ink-soft); overflow-wrap: anywhere; }
+.cfg-note.is-in { padding-left: 36px; }
+.cfg-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--success); }
+
+.cfg-i { display: grid; place-items: center; width: 24px; height: 28px; margin: -6px 0; flex: none; border-radius: 6px; color: var(--ink-faint); }
+.cfg-panel .cfg-i svg { width: 12px; height: 12px; }
+.cfg-i[aria-expanded="true"] { color: var(--accent); }
+.cfg-fold { display: grid; grid-template-rows: 0fr; flex: none; transition: grid-template-rows var(--dur-med) var(--ease-out); }
+.cfg-fold[data-open] { grid-template-rows: 1fr; }
+.cfg-fold > div { min-height: 0; overflow: hidden; opacity: 0; transition: opacity var(--dur-med) var(--ease-out); }
+.cfg-fold[data-open] > div { opacity: 1; }
+.cfg-why { margin: 0 12px 8px; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); font-size: var(--text-2xs); line-height: 1.5; color: var(--ink-soft); }
+.cfg-why.is-in { margin-left: 36px; }
+.cfg-why p + p { margin-top: 4px; }
+.cfg-why b { font-weight: 600; color: var(--ink); }
+.cfg-why a { color: var(--accent); }
+
+.cfg-tiles { position: relative; display: flex; gap: 4px; margin: 0 12px; padding: 4px; flex: none; border-radius: 10px; background: var(--surface-2); }
+.cfg-tiles > button { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; flex: 1 1 0; min-width: 0; min-height: 28px; padding: 4px 2px; border-radius: 7px; font-size: var(--text-2xs); color: var(--ink-soft); user-select: none; transition: color var(--dur-med) var(--ease-out); }
+.cfg-tiles > button > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfg-tiles > button:disabled { opacity: .45; }
+.cfg-tiles > [aria-checked="true"] { background: var(--surface); color: var(--ink); font-weight: 500; box-shadow: var(--shadow-sm); }
+.cfg-tiles > [aria-checked="true"] svg { color: var(--accent); }
+.cfg-tiles[data-slides] > [aria-checked="true"] { background: none; box-shadow: none; }
+.cfg-tiles.is-list { flex-direction: column; }
+.cfg-tiles.is-list > button { flex: none; flex-direction: row; justify-content: flex-start; gap: 8px; min-height: 30px; padding: 0 8px; }
+.cfg-tiles.is-grid { display: grid; }
+.cfg-pill { position: absolute; top: 0; left: 0; z-index: 0; border-radius: 7px; background: var(--surface); box-shadow: var(--shadow-sm); pointer-events: none; transition: transform var(--dur-med) var(--ease-out), width var(--dur-med) var(--ease-out), height var(--dur-med) var(--ease-out); }
+.cfg-tiles[data-reordering] > .cfg-pill { opacity: 0; }
+:root[data-theme="dark"] .cfg-panel :is(.cfg-tiles, .cfg-why, .cfg-find) { background: var(--paper); }
+:root[data-theme="dark"] .cfg-tiles:not([data-slides]) > [aria-checked="true"], :root[data-theme="dark"] .cfg-pill { background: var(--surface-2); }
+.cfg-panel [data-dragging] { z-index: 5; background: var(--surface); box-shadow: var(--shadow-float); cursor: grabbing; }
+
+.cfg-b { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 28px; padding: 0 8px; flex: none; border-radius: 7px; font-size: var(--text-2xs); font-weight: 500; color: var(--ink-soft); white-space: nowrap; transition: background-color var(--dur-fast) var(--ease-out); }
+.cfg-panel .cfg-b svg { width: 12px; height: 12px; }
+.cfg-b.text-accent { color: var(--accent); }
+.cfg-b.text-danger-text { color: var(--danger-text); }
+.cfg-b:disabled, .cfg-hit:disabled { opacity: .5; cursor: not-allowed; }
+.cfg-b.is-danger { color: var(--ink-faint); }
+.cfg-more { align-self: flex-start; margin: 4px; }
+.cfg-ib { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 7px; color: var(--ink-faint); }
+.cfg-panel .cfg-ib svg { width: 14px; height: 14px; }
+.cfg-ib.is-on { color: var(--accent); }
+.cfg-hit { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 32px; text-align: left; border-radius: 6px; }
+.cfg-hit.is-text { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; }
+.cfg-hit.is-text > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfg-hit.is-text > .cfg-s.is-told { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+.cfg-tool { gap: 4px; }
+.cfg-app { gap: 12px; min-height: 44px; }
+.cfg-fold .cfg-tool { padding-left: 36px; }
+.cfg-in { display: flex; flex-wrap: wrap; align-items: center; padding: 0 4px 8px 28px; }
+.cfg-place { position: relative; gap: 0; min-height: 40px; padding: 0 4px 0 0; }
+.cfg-grip { display: grid; place-items: center; width: 18px; flex: none; color: var(--ink-faint); cursor: grab; }
+.cfg-panel .cfg-grip svg { width: 10px; height: 10px; }
+.cfg-place, .cfg-tiles.is-grid > button { user-select: none; }
+.cfg-folder, .cfg-saved { gap: 2px; padding: 0 4px 0 12px; }
+.cfg-folder .cfg-t { flex: 0 1 auto; min-width: 40%; max-width: max-content; }
+.cfg-folder .cfg-s { padding-right: 8px; flex: 1; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfg-folder[data-connected] .cfg-ic { color: var(--accent); }
+.cfg-folder mark { border-radius: 3px; background: var(--accent-soft); color: var(--accent); }
+
+.cfg-find { display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 12px 8px; padding: 0 8px; flex: none; border-radius: 8px; background: var(--surface-2); }
+.cfg-panel .cfg-find svg { width: 13px; height: 13px; color: var(--ink-faint); }
+.cfg-find input { flex: 1; min-width: 0; background: none; outline: none; }
+.cfg-panel .cfg-find input:focus-visible { outline: none; }
+.cfg-find:focus-within { box-shadow: 0 0 0 2px var(--ring); }
+.cfg-form { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; }
+.cfg-form label { display: flex; align-items: center; gap: 8px; font-size: var(--text-2xs); color: var(--ink-soft); }
+.cfg-form .quiet-field { font-size: var(--text-xs); }
+.cfg-form .cfg-b { align-self: flex-start; margin-left: -8px; }
+.cfg-form span .cfg-b { margin-left: 0; }
+.cfg-form span { margin-left: -8px; }
+.cfg-ask { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; padding: 4px 0 4px 8px; font-size: var(--text-2xs); color: var(--ink-soft); }
+.cfg-ask p { flex: 1 1 140px; }
+.cfg-facts { display: grid; gap: 8px; margin: 0; padding: 0 12px 12px; }
+.cfg-facts > div { display: flex; justify-content: space-between; gap: 12px; }
+.cfg-facts dt { flex: none; color: var(--ink-faint); }
+.cfg-facts dd { min-width: 0; margin: 0; text-align: right; overflow-wrap: anywhere; }
+.cfg-facts code { font-family: var(--font-mono); font-size: var(--text-2xs); }
+.cfg-repos { display: flex; flex-direction: column; min-height: 0; padding: 0 4px; }
+.cfg-foot { position: sticky; bottom: -8px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: auto 0 -8px; padding: 8px 4px; background: var(--surface); }
+.cfg-bar { display: flex; align-items: center; justify-content: space-between; height: 32px; flex: none; padding: 0 4px 0 20px; border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); font-size: var(--text-2xs); color: var(--ink-faint); }
+.cfg-bar > span { display: flex; align-items: center; gap: 4px; }
+.cfg-panel .cfg-bar svg { width: 10px; height: 10px; fill: none; stroke: var(--success); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cfg-bar svg[data-draw] path { stroke-dasharray: 12; animation: cfg-tick var(--dur-slow) var(--ease-out) 60ms both; }
+@keyframes cfg-tick { from { stroke-dashoffset: 12; } to { stroke-dashoffset: 0; } }
+
+@media (hover: hover) {
+  .cfg-row:is(.is-go, .cfg-place, .cfg-tool, .cfg-app, .cfg-folder, .cfg-saved):not([data-on], [aria-haspopup][aria-expanded="true"]):hover, .cfg-named:not([aria-expanded="true"]):hover { background: var(--q-wash); }
+  .cfg-tiles > button:not(:disabled):hover, .cfg-keep:hover { color: var(--ink); }
+  .cfg-keep:hover, .cfg-b:not(:disabled):hover, .cfg-ib:not(:disabled):hover { background: var(--q-wash-strong); }
+  .cfg-i:hover, .cfg-ib:not(.is-on, :disabled):hover { color: var(--ink); }
+  .cfg-b.is-danger:hover { color: var(--danger-text); }
+  /* What a row can also do waits for the pointer or the keyboard. */
+  .cfg-row:not(:hover, :focus-within) :is(.cfg-ib.is-quiet, .cfg-grip) { opacity: 0; }
+  .cfg-folder:not(:hover, :focus-within) :is(.cfg-ib.is-quiet, .cfg-b.is-quiet) { display: none; }
+}
+@media (hover: none) {
+  .cfg-row { min-height: 48px; }
+  .cfg-hit, .cfg-tiles > button, .cfg-tiles.is-list > button, .cfg-b, .cfg-ib, .cfg-find, .cfg-named, .cfg-keep { min-height: 44px; }
+  .cfg-ib, .cfg-i { min-width: 44px; }
+  .cfg-i { height: 44px; margin: -12px 0; }
+  .cfg-bar { height: 48px; }
+  /* A hold opens the menu that moves things. */
+  .cfg-grip { visibility: hidden; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cfg-panel, .cfg-panel *, .cfg-panel *::after { transition-property: opacity, color, background-color; }
+  .cfg-side > .cfg-col, .cfg-col.is-only { animation-name: cfg-fade; }
+  .cfg-bar svg[data-draw] path { animation: none; }
+}
+@keyframes cfg-fade { from { opacity: 0; } }

@@ -7,6 +7,7 @@ function load(name: string): Promise<unknown> {
     case 'command-center': return import('../scripts/command-center-fixture');
     case 'chat-finder': return import('./scenarios/chat-finder');
     case 'model-picker': return import('./scenarios/model-picker');
+    case 'config-panel': return import('./scenarios/config-panel');
     case 'whats-new': return import('./scenarios/whats-new');
     case 'update-prompts': return import('./scenarios/update-prompts');
     case 'skills-marketplace': return import('./scenarios/skills-marketplace');
