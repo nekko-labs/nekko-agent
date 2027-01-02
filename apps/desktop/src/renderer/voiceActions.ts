@@ -354,8 +354,8 @@ async function act(intent: VoiceIntent, epoch = generation): Promise<void> {
   const current = () => epoch === generation && !leftSend();
   if (epoch !== generation) return;
   if (leftSend()) {
-    // An answer to a voice question is not composer text either.
-    if (intent.kind === 'dictation' && snap.pending?.kind !== 'ask') typeText(intent.text);
+    // "Nekko, ..." that names no command is words too. An answer to a voice question is not composer text.
+    if ((intent.kind === 'dictation' || intent.kind === 'unknown') && snap.pending?.kind !== 'ask') typeText(intent.text);
     return;
   }
   try {

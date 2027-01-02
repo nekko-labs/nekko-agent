@@ -502,6 +502,19 @@ describe('voiceListener', () => {
       expect(a.calls).not.toContain('send');
       off();
     });
+    it('keeps a "Nekko, ..." phrase that is no command once the chat was left', async () => {
+      const transcript = deferred<string>();
+      const { a, off } = await begin([1]);
+      nekko.voiceTranscribe.mockReturnValueOnce(transcript.promise);
+      let there = true;
+      const finished = voiceListener.finish('s1', () => there);
+      await flush();
+      there = false;
+      transcript.resolve('Nekko, purple elephants dance.');
+      await finished;
+      expect(a.text.join(' ')).toContain('purple elephants dance');
+      off();
+    });
     it('says why and refuses when the last words were lost', async () => {
       const { off } = await begin([1]);
       nekko.voiceTranscribe.mockRejectedValueOnce(new Error('engine down'));

@@ -162,6 +162,17 @@ describe('Send while dictating', () => {
     expect(host.querySelector('.composer [contenteditable]')!.textContent).toContain('Keep these words here.');
   });
 
+  it('sends once when the last words say to send, and keeps what follows in the draft', async () => {
+    const v = await dictate();
+    act(() => button()!.click());
+    await v.settle();
+    v.say('Fix the login page. Nekko, send it. Then check the logs.');
+    await v.settle();
+    expect(v.sendChat).toHaveBeenCalledOnce();
+    expect(v.sendChat).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('Fix the login page') }));
+    expect(host.querySelector('.composer [contenteditable]')!.textContent).toContain('Then check the logs.');
+  });
+
   it('sends nothing when nothing was said', async () => {
     const v = await dictate();
     capture.tail = [];
