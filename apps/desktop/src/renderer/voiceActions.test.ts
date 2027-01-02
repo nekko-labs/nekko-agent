@@ -434,6 +434,28 @@ describe('voiceListener', () => {
       expect(a.text).toEqual(['On its way.']);
       off();
     });
+    it('starts again while the last words are turned into text, unless a Send is waiting for them', async () => {
+      const first = deferred<string>();
+      const { off } = await begin([1]);
+      nekko.voiceTranscribe.mockReturnValueOnce(first.promise);
+      const stopped = voiceListener.stop();
+      await flush();
+      await voiceListener.start('s1');
+      expect(voiceListener.snapshot().listening).toBe(true);
+      first.resolve('First.');
+      await stopped;
+      const last = deferred<string>();
+      nekko.voiceTranscribe.mockReturnValueOnce(last.promise);
+      const finished = voiceListener.finish('s1');
+      await flush();
+      expect(voiceListener.sendWaiting()).toBe(true);
+      await voiceListener.start('s1');
+      expect(voiceListener.snapshot().listening).toBe(false);
+      last.resolve('Last.');
+      expect(await finished).toBe(true);
+      expect(voiceListener.sendWaiting()).toBe(false);
+      off();
+    });
     it('says why and refuses when the last words were lost', async () => {
       const { off } = await begin([1]);
       nekko.voiceTranscribe.mockRejectedValueOnce(new Error('engine down'));

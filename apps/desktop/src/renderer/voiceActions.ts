@@ -434,7 +434,8 @@ export const voiceListener = {
   /** The chat whose button shows the strip and any confirm. */
   displaySessionId(): string | undefined { return textTarget()?.().sessionId; },
   async start(owner: string): Promise<'started' | 'setup' | 'failed'> {
-    if (capture || snap.busy) return 'started';
+    // A waiting Send still reads this dictation's failures, so a new one cannot start over it.
+    if (capture || snap.busy === 'starting' || finishing) return 'started';
     const epoch = generation;
     set({ busy: 'starting', error: '' });
     // The toggle-off tail still applies after listening ends, so a carried wake word is reset here, not there.
@@ -478,6 +479,8 @@ export const voiceListener = {
       if (epoch === generation && snap.busy === 'transcribing') set({ busy: null });
     }
   },
+  /** A Send is waiting for the last words: the microphone is off until it is done. */
+  sendWaiting(): boolean { return finishing !== null; },
   /** Words for this chat are still being said or turned into text. */
   dictatingIn(sessionId: string): boolean {
     return (snap.listening || snap.busy === 'transcribing') && voiceListener.displaySessionId() === sessionId;
@@ -489,6 +492,7 @@ export const voiceListener = {
   async finish(sessionId: string): Promise<boolean> {
     const epoch = generation;
     finishing = sessionId;
+    set({ version: snap.version + 1 });
     try {
       if (capture) await voiceListener.stop(); else await queue.drain();
     } finally {
