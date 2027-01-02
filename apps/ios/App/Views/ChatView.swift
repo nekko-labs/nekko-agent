@@ -1607,7 +1607,9 @@ struct Composer: View {
     @State private var pickingRepo = false
     @State private var repoAdded: String?
     @State private var images: [String] = []
-    @State private var loadingPhotos = false
+    @State private var loadedPhotos: [PhotosPickerItem] = []
+    // Selection changes before its loading task starts; Send must already see it as pending.
+    private var loadingPhotos: Bool { !photos.isEmpty && photos != loadedPhotos }
     @State private var error: String?
     /// Listening, its commands and Talk are held by the app, per chat: turning a large iPhone rebuilds this box,
     /// and what is being said carries on (#6077).
@@ -1617,6 +1619,8 @@ struct Composer: View {
     private var voice: VoiceRunner { app.voices.runner(for: voiceKey) }
     /// Transcribed segments can still be applying to the box after the microphone and spinner stop.
     @State private var suggestionVoiceWork = 0
+    /// Send was pressed while dictating and waits for the last words.
+    @State private var finishingVoice = false
     /// The first tap of the mic opens the first-use sheet instead of listening.
     @State private var intro = VoiceIntroGate()
     /// The mic: when it was last tapped (a second tap within `MicTaps.window` is Talk), and the tip.
@@ -1804,8 +1808,8 @@ struct Composer: View {
         }
         // Send waits for the photos (it used to send without them, and they came back later).
         .task(id: photos) {
-            guard !photos.isEmpty else { return }
-            loadingPhotos = true
+            let selection = photos
+            guard !selection.isEmpty else { loadedPhotos = []; return }
             // Videos go as files. Leaving the selection runs this again for the photos alone.
             let videos = photos.filter(\.isVideo)
             if !videos.isEmpty {
@@ -1814,13 +1818,13 @@ struct Composer: View {
                     guard !Task.isCancelled else { return }
                     uploadFiles()
                 } else { fileTray.error = String(localized: "Files go only while your computer is connected.") }
-                loadingPhotos = false
                 photos.removeAll(where: \.isVideo)
                 return
             }
-            let loaded = await ImageAttachments.load(photos, toEdit: chat.isImageChat)
-            if !Task.isCancelled { images = loaded }
-            loadingPhotos = false
+            let loaded = await ImageAttachments.load(selection, toEdit: chat.isImageChat)
+            guard !Task.isCancelled, photos == selection else { return }
+            images = loaded
+            loadedPhotos = selection
         }
         .onChange(of: dictation.error) { _, e in if let e { error = e } }
         // What is typed is kept on the phone (drafts survive leaving the chat and iOS ending the app).
@@ -2078,7 +2082,7 @@ struct Composer: View {
     }
 
     @ViewBuilder private var roundContent: some View {
-        if chat.running && (!hasContent || chat.isMediaChat) {
+        if chat.running && ((!hasContent && !dictation.endsWithSend && !finishingVoice) || chat.isMediaChat) {
             // Stop while running with nothing to queue; a photo or skill alone can be queued.
             Button { chat.abort() } label: {
                 Image(systemName: "stop.fill").font(.footnote.weight(.bold)).frame(width: 32, height: 32)
@@ -2087,7 +2091,7 @@ struct Composer: View {
             }.accessibilityLabel("Stop")
         } else if chat.sendsLater {
             // Offline: the prompt waits on this iPhone (the outbox) and goes when the computer is back.
-            Button { send() } label: {
+            Button { sendTapped() } label: {
                 Text("Send when online").font(.footnote.weight(.semibold)).lineLimit(1)
                     .padding(.horizontal, 12).frame(minHeight: 32)
                     .background(sendReady ? palette.accent : palette.surface2, in: Capsule())
@@ -2098,7 +2102,7 @@ struct Composer: View {
             .disabled(!sendReady)
             .accessibilityIdentifier("chat.sendLater")
         } else {
-            Button { send() } label: {
+            Button { sendTapped() } label: {
                 Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 32, height: 32)
                     .background(sendReady ? palette.accent : palette.surface2, in: Circle())
                     .foregroundStyle(sendReady ? palette.onAccent : palette.inkFaint)
@@ -2215,10 +2219,12 @@ struct Composer: View {
         images += added
     }
 
-    /// Send waits for what is being said, so no word lands after the message went.
-    private var sendReady: Bool { canSend && !dictation.blocksComposerSend }
+    /// While dictating Send is ready before the first words are: it ends the dictation and sends what was said.
+    private var sendReady: Bool { !finishingVoice && !dictation.starting && sendOpen && (hasContent || dictation.endsWithSend) }
 
-    private var canSend: Bool { chat.blocked == nil && !loadingPhotos && !fileTray.sending && hasContent && (!chat.isMediaChat || (!chat.running && !chat.sending && skill == nil)) }
+    private var canSend: Bool { sendOpen && hasContent }
+
+    private var sendOpen: Bool { chat.blocked == nil && !loadingPhotos && !fileTray.sending && (!chat.isMediaChat || (!chat.running && !chat.sending && skill == nil)) }
 
     /// The chat's model can't see the photos in the box (#6060).
     private var photoNote: PhotoNote? {
@@ -2359,7 +2365,7 @@ struct Composer: View {
         let chat = chat, store = store, app = app
         return VoiceRunner.Host(
             text: $text,
-            send: { canSend ? await send().value : false },
+            send: { await dictation.sendSpoken { canSend ? await send().value : false } },
             toast: { AccessibilityNotification.Announcement($0).post() },
             tap: { Haptics.tap() },
             chats: { store.summaries.filter(\.isVisible) },
@@ -2420,6 +2426,22 @@ struct Composer: View {
     private func startFresh() {
         if let id = store.activeId, let p = chat.providerId, let m = chat.modelId { prefs.lastModel[id] = "\(p)::\(m)" }
         app.newChatRequested = true
+    }
+
+    /// One press of Send while dictating ends the dictation, waits for the last words (and any command in them) and sends.
+    private func sendTapped() {
+        guard dictation.endsWithSend else { send(); return }
+        guard !finishingVoice else { return }
+        finishingVoice = true
+        voiceTip = false
+        let visit = dictation.composerVisit
+        Task {
+            defer { finishingVoice = false }
+            let finished = await dictation.finish(visit: visit) {
+                while suggestionVoiceWork > 0 { await voice.hear([]); await Task.yield() }
+            }
+            if finished && visit == dictation.composerVisit && canSend { send() }
+        }
     }
 
     /// Sends what is in the box; the task says whether the computer took it (a refusal puts the text back).

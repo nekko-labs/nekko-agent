@@ -31,6 +31,15 @@ extension Dictation {
     }
 
     var blocksComposerSend: Bool { starting || recording || transcribing }
+    /// Words are being said or written down: Send ends the dictation, waits for them and sends.
+    var endsWithSend: Bool { !starting && (recording || transcribing) }
+
+    /// A departed composer normally discards its capture. A waiting Send can instead park its tail.
+    func endComposerHandover(parkTail: ((String) -> Void)?) {
+        park = parkTail
+        if parkTail == nil { discard() }
+        releaseSink()
+    }
 }
 
 /// The same mic in both New Chat layouts and the phone-only chat. Finals go
@@ -42,6 +51,7 @@ struct ComposerDictationMic: View {
     /// Whose listening this is (`VoiceSessions`), so a rebuilt mic finds it going on.
     let owner: String
     var enabled = true
+    var parkOnLeave: () -> ((String) -> Void)? = { nil }
     let showTalk: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(ComputersStore.self) private var store
@@ -87,7 +97,17 @@ struct ComposerDictationMic: View {
         }) { VoiceFirstUseSheet(allowComputer: allowComputer, onStart: intro.turnOn) }
         .onAppear { appeared() }
         .onDisappear { disappeared() }
-        .onChange(of: enabled) { _, on in if !on && !app.voices.isHandingOver(owner) { cancelCapture() } }
+        .onChange(of: enabled) { _, on in
+            if on {
+                if dictation.transcribing, dictation.park != nil { installSink() }
+            } else if !app.voices.isHandingOver(owner) {
+                if let parkTail = parkOnLeave() {
+                    // The compact New Chat can close before its dismissal animation unmounts the mic.
+                    cancelTask()
+                    dictation.endComposerHandover(parkTail: parkTail)
+                } else { cancelCapture() }
+            }
+        }
         .onChange(of: allowComputer) { _, _ in cancelCapture() }
         .onChange(of: store.activeId) { _, _ in cancelCapture() }
         .onChange(of: phase) { _, next in
@@ -112,21 +132,22 @@ struct ComposerDictationMic: View {
         app.voices.attach(owner, "mic")
         guard dictation.recording || dictation.starting || dictation.transcribing else { return }
         // After the screen's own onAppear: it restores the saved draft, which these words go after.
-        Task { @MainActor in installSink() }
+        Task { @MainActor in if visible && enabled { installSink() } }
     }
 
     /// The screen is going away: it may be a rebuild, so listening ends after a short grace, not now.
     private func disappeared() {
         visible = false
         let dictation = dictation
+        let parkTail = parkOnLeave()
         app.voices.leave(owner, "mic", now: { dictation.detachSink() }) {
-            dictation.discard()
-            dictation.releaseSink()
+            dictation.endComposerHandover(parkTail: parkTail)
         }
     }
 
     private func installSink() {
         let draft = $draft
+        dictation.park = nil
         dictation.attach { words in
             draft.wrappedValue = addSpoken(words.text, to: draft.wrappedValue).draft
         }

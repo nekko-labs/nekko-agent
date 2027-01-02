@@ -1334,7 +1334,7 @@ internal fun rememberMic(
         onDispose { authorityJob.cancel(); dispose(); safety.close(); com.nekko.android.voice.VoiceAudioOwner.release(token) }
     }
     LaunchedEffect(allowed()) { if (!allowed()) { com.nekko.android.voice.VoiceAudioOwner.release(token); d.cancel() } }
-    return MicUi(state, error, d.computerName(), onCancel = { com.nekko.android.voice.VoiceAudioOwner.release(token); d.cancel() }, onTalk = { start -> if (allowed()) gate.talk(start) }, onTap = { onText ->
+    return MicUi(state, error, d.computerName(), onCancel = { com.nekko.android.voice.VoiceAudioOwner.release(token); d.cancel() }, onTalk = { start -> if (allowed()) gate.talk(start) }, onFinish = { d.finish() && allowed() }, maySend = { allowed() }, onTap = { onText ->
         if (allowed()) {
             // Tap mode (the iPhone's): listens until Stop, each pause's words as they come. Stopping needs no permission.
             if (d.state.value !is com.nekko.android.voice.MicState.Idle) {
@@ -1347,10 +1347,10 @@ internal fun rememberMic(
                 // without them the words are typed.
                 val sink = commands?.start()
                 if (sink == null) com.nekko.android.voice.VoiceAudioOwner.claim(token) { d.cancel() }
-                d.toggle(continuous = true) { words ->
+                d.toggle(continuous = true, settle = { sink?.settle() ?: true }) { words ->
                     when {
-                        !allowed() -> Unit
-                        sink != null -> sink(words)
+                        !allowed() -> d.cancel()
+                        sink != null -> sink.enqueue(words)
                         com.nekko.android.voice.VoiceAudioOwner.owns(token) -> onText(words)
                     }
                 }

@@ -1,4 +1,5 @@
 #if DEBUG
+import NekkoKit
 import XCTest
 @testable import NekkoNative
 
@@ -72,6 +73,130 @@ final class VoiceSessionsTests: XCTestCase {
         XCTAssertTrue(old.isEmpty, "never written into the box that is gone")
         dictation.attach { new.append($0.text) }
         XCTAssertEqual(new, ["one", "two"])
+    }
+
+    func testSendCannotContinueAfterTheComposerChangesDuringCommandWork() async {
+        let dictation = Dictation()
+        dictation.attach { _ in }
+        let visit = dictation.composerVisit
+        let finished = await dictation.finish(visit: visit) {
+            await Task.yield()
+            dictation.detachSink()
+            dictation.attach { _ in }
+        }
+        XCTAssertFalse(finished, "returning to the same chat does not revive the old Send")
+    }
+
+    func testASpokenSendAmongTheLastWordsIsTheOneSend() async {
+        let dictation = Dictation()
+        dictation.attach { _ in }
+        var sends = 0
+        let sendsAgain = await dictation.finish {
+            _ = await dictation.sendSpoken { sends += 1; return true }
+        }
+        XCTAssertEqual(sends, 1)
+        XCTAssertFalse(sendsAgain, "what follows stays in the box")
+        let next = await dictation.finish()
+        XCTAssertTrue(next, "the next Send is its own")
+    }
+
+    func testASpokenSendWaitsForTheSegmentsAfterIt() async {
+        let dictation = Dictation()
+        var sent = false
+        var command: Task<Bool, Never>?
+        dictation.attach { _ in command = Task { await dictation.sendSpoken { sent = true; return true } } }
+        var segments = 0
+        dictation.transcribe = { _ in
+            segments += 1
+            if segments == 1 { return "send it" }
+            for _ in 0..<20 { await Task.yield() }
+            XCTAssertFalse(sent, "the last segment is still on its way")
+            throw URLError(.timedOut)
+        }
+        dictation.enqueue([0.1])
+        dictation.enqueue([0.2])
+        let finished = await dictation.finish { _ = await command?.value }
+        XCTAssertFalse(finished)
+        XCTAssertFalse(sent, "a partial draft is not sent")
+    }
+
+    func testASpokenSendCannotGoOutAfterTheAppLeavesTheScreen() async {
+        let dictation = Dictation()
+        var sent = false
+        var command: Task<Bool, Never>?
+        dictation.attach { _ in command = Task { await dictation.sendSpoken { sent = true; return true } } }
+        dictation.transcribe = { _ in
+            dictation.abort()
+            return "send it"
+        }
+        dictation.enqueue([0.1])
+        let finished = await dictation.finish { _ = await command?.value }
+        XCTAssertFalse(finished)
+        XCTAssertFalse(sent, "nothing is sent behind the lock screen")
+    }
+
+    func testASecondSpokenSendIsNotAnotherMessage() async {
+        let dictation = Dictation()
+        dictation.attach { _ in }
+        var sends = 0
+        _ = await dictation.finish {
+            for _ in 0..<2 { _ = await dictation.sendSpoken { sends += 1; return true } }
+        }
+        XCTAssertEqual(sends, 1)
+    }
+
+    func testASpokenSendRefusesWhenWordsWereLost() async {
+        let dictation = Dictation()
+        var sent = false
+        dictation.attach { _ in }
+        dictation.transcribe = { _ in throw URLError(.timedOut) }
+        dictation.enqueue([0.1])
+        let finished = await dictation.finish {
+            _ = await dictation.sendSpoken { sent = true; return true }
+        }
+        XCTAssertFalse(finished)
+        XCTAssertFalse(sent, "a partial draft is not sent")
+    }
+
+    func testSendCannotGoOutAfterTheAppLeavesTheScreen() async {
+        let dictation = Dictation()
+        var draft: [String] = []
+        dictation.attach { draft.append($0.text) }
+        let visit = dictation.composerVisit
+        dictation.transcribe = { _ in
+            dictation.abort()
+            return "last words"
+        }
+        dictation.enqueue([0.1])
+        let finished = await dictation.finish(visit: visit)
+        XCTAssertFalse(finished, "nothing is sent behind the lock screen")
+        XCTAssertEqual(draft, ["last words"], "the words stay in the draft")
+    }
+
+    func testLeavingNewChatDuringSendParksBufferedAndLateWords() async {
+        let dictation = Dictation()
+        let drafts = DraftStore(files: nil)
+        let key = DraftStore.newChat
+        drafts.set(key, Draft(text: "Typed", providerId: "provider", modelId: "model"))
+        dictation.attach { _ in XCTFail("the closed composer must not receive words") }
+        let visit = dictation.composerVisit
+        var segments = 0
+        dictation.transcribe = { _ in
+            segments += 1
+            if segments == 1 {
+                dictation.detachSink()
+                return "buffered words"
+            }
+            // No view took over during the grace period, but transcription hasn't finished.
+            dictation.endComposerHandover { Composer.park($0, in: key, drafts) }
+            XCTAssertEqual(drafts.draft(key).text, "Typed buffered words")
+            return "late words"
+        }
+        dictation.enqueue([0.1])
+        dictation.enqueue([0.2])
+        let finished = await dictation.finish(visit: visit)
+        XCTAssertFalse(finished, "the draft must not start a chat")
+        XCTAssertEqual(drafts.draft(key), Draft(text: "Typed buffered words late words", providerId: "provider", modelId: "model"))
     }
 
     func testWordsNobodyTookAreParkedInTheDraft() async {

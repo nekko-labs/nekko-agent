@@ -311,6 +311,28 @@ export const PENDING_TTL_MS = 60_000;
 export const WAKE_CARRY_MS = 5_000;
 let carried: { wake: string; at: number } | null = null;
 let transcribeFailing = false;
+/** Last failed transcription in this dictation, even if a later segment succeeds. */
+let lastFailure: string | null = null;
+/** The chat whose Send is waiting for its last words: they land there even when another chat is opened meanwhile. */
+let finishing: string | null = null;
+/** Whether that chat is still the one in front of the person. Left, its words are typed and no command runs. */
+let stillThere: () => boolean = () => true;
+/** "Nekko, send it" among the last words sent the message: that was the one send, and later words stay in the draft. */
+let spokenSend = false;
+/** While Send waits, a spoken send is that same send: it too refuses when words were lost, and is counted. */
+const sendOnce = (target: VoiceTarget): VoiceTarget => ({
+  ...target,
+  async onSend() {
+    // A segment after this one can still fail, and a message that went cannot be taken back.
+    const epoch = generation;
+    await queue.transcribed();
+    if (epoch !== generation || leftSend() || lastFailure !== null || spokenSend) return false;
+    const sent = await target.onSend();
+    if (sent) spokenSend = true;
+    return sent;
+  },
+});
+const leftSend = () => finishing !== null && !stillThere();
 let generation = 0;
 
 function setPending(pending: VoicePending | null): void {
@@ -322,9 +344,10 @@ function setPending(pending: VoicePending | null): void {
 }
 
 const targetFor = (id: string | null | undefined) => (id ? targets.get(id)?.at(-1) : undefined);
-const focusedTarget = () => targetFor(useStore.getState().activeSessionId);
+const focusedTarget = () => targetFor(finishing ?? useStore.getState().activeSessionId);
 // Dictated words are never lost: the focused chat, else the chat that turned listening on, else any mounted composer.
 function textTarget(): (() => VoiceTarget) | undefined {
+  if (finishing) return targetFor(finishing);
   return focusedTarget() ?? targetFor(snap.owner) ?? [...targets.values()].at(-1)?.at(-1);
 }
 
@@ -333,7 +356,7 @@ function typeText(text: string): void {
   if (target) { target().onText(text); return; }
   // No composer on screen (Settings, Models, ...): the words wait in the owning chat's saved draft,
   // which its composer restores when the chat opens.
-  const id = snap.owner;
+  const id = finishing ?? snap.owner;
   if (!id) return;
   const parked = loadDraft(id);
   const current = parked?.text ?? '';
@@ -343,11 +366,17 @@ function typeText(text: string): void {
 }
 
 async function act(intent: VoiceIntent, epoch = generation): Promise<void> {
-  const current = () => epoch === generation;
-  if (!current()) return;
+  const current = () => epoch === generation && !leftSend();
+  if (epoch !== generation) return;
+  if (leftSend()) {
+    // "Nekko, ..." that names no command is words too. An answer to a voice question is not composer text.
+    if ((intent.kind === 'dictation' || intent.kind === 'unknown') && snap.pending?.kind !== 'ask') typeText(intent.text);
+    return;
+  }
   try {
     const before = snap.pending;
-    const pending = await runVoiceIntent(intent, focusedTarget()?.() ?? null, before, typeText, current);
+    const target = focusedTarget()?.() ?? null;
+    const pending = await runVoiceIntent(intent, target && finishing ? sendOnce(target) : target, before, typeText, current);
     if (!current()) return;
     setPending(pending);
     // With no composer on screen there is no strip to show a list on.
@@ -397,18 +426,23 @@ function segmentQueue(epoch: number) {
     return applyText(text, epoch);
   }, e => {
     if (epoch !== generation) return;
-    // Said once per failing run, not on every pause, while the engine keeps refusing.
-    if (!transcribeFailing) useStore.getState().pushToast('error', `Could not turn speech into text: ${(e as Error)?.message ?? e}`);
+    // Said once per failing run, not on every pause, while the engine keeps refusing. A waiting Send says its own.
+    if (!transcribeFailing && !(finishing && lastFailure !== null)) useStore.getState().pushToast('error', `Could not turn speech into text: ${(e as Error)?.message ?? e}`);
     transcribeFailing = true;
   });
 }
 let queue = segmentQueue(generation);
+/** Counts recordings: words still on their way from the one before must not fail the Send of this one. */
+let recording = 0;
+const failedIn = (mine: number, epoch: number) => (e: unknown) => {
+  if (epoch === generation && mine === recording) lastFailure = (e as Error)?.message ?? String(e);
+};
 let abandoned: Promise<unknown> = Promise.resolve();
 
-function end(keepStop = false): void {
+function end({ keepStop = false, keepQuestion = false } = {}): void {
   capture = null;
   if (!keepStop) { offStop?.(); offStop = null; }
-  setPending(null);
+  if (!keepQuestion) setPending(null);
   set({ listening: false, level: 0 });
 }
 
@@ -428,11 +462,13 @@ export const voiceListener = {
   /** The chat whose button shows the strip and any confirm. */
   displaySessionId(): string | undefined { return textTarget()?.().sessionId; },
   async start(owner: string): Promise<'started' | 'setup' | 'failed'> {
-    if (capture || snap.busy === 'starting') return 'started';
+    // A waiting Send still reads this dictation's failures, so a new one cannot start over it.
+    if (capture || snap.busy === 'starting' || finishing) return 'started';
     const epoch = generation;
     set({ busy: 'starting', error: '' });
     // The toggle-off tail still applies after listening ends, so a carried wake word is reset here, not there.
-    transcribeFailing = false; carried = null;
+    transcribeFailing = false; lastFailure = null; carried = null;
+    const failed = failedIn(++recording, epoch);
     // Subscribed before the microphone opens, so a lock or voice-off while it opens is not missed.
     // Voice-off is watched here, not in a composer, because listening outlives every composer.
     const stop = () => { if (epoch === generation) voiceListener.abort(); };
@@ -445,7 +481,7 @@ export const voiceListener = {
       const status = await window.nekko.voiceStatus();
       if (epoch !== generation) { off(); return 'failed'; }
       if (!voice?.enabled || !status.installed) { off(); set({ busy: null }); return 'setup'; }
-      const local = await startVoiceCapture({ ...voice, onLevel: level => { if (epoch === generation) set({ level }); }, onSilence: () => {}, onSegment: wav => { if (epoch === generation) queue.push(wav); } });
+      const local = await startVoiceCapture({ ...voice, onLevel: level => { if (epoch === generation) set({ level }); }, onSilence: () => {}, onSegment: wav => { if (epoch === generation) queue.push(wav, failed); } });
       if (epoch !== generation || !useStore.getState().settings?.voice?.enabled) { off(); local.abort(); return 'failed'; }
       capture = local;
       offStop = off;
@@ -461,15 +497,46 @@ export const voiceListener = {
     const pendingQueue = queue;
     // Keep lock/voice-off protection until even the toggle-off tail has applied.
     const off = offStop;
-    end(true);
+    // During Send, an answer to a voice setup question is not composer text.
+    end({ keepStop: true, keepQuestion: finishing !== null && snap.pending?.kind === 'ask' });
     try {
       const tail = current.stop();
-      if (tail.length) { set({ busy: 'transcribing' }); pendingQueue.push(tail); }
+      if (tail.length) pendingQueue.push(tail, failedIn(recording, epoch));
+      if (pendingQueue.waiting()) set({ busy: 'transcribing' });
       await pendingQueue.drain();
     } finally {
       off?.();
       if (epoch === generation && snap.busy === 'transcribing') set({ busy: null });
     }
+  },
+  /** A Send is waiting for the last words: the microphone is off until it is done. */
+  sendWaiting(): boolean { return finishing !== null; },
+  /** Words for this chat are still being said or turned into text. */
+  dictatingIn(sessionId: string): boolean {
+    return (snap.listening || snap.busy === 'transcribing') && voiceListener.displaySessionId() === sessionId;
+  },
+  /**
+   * Send while dictating: stop listening and wait for the last words. True once they are all in the
+   * draft; false when the words themselves said to send, or some were lost (said in a toast) or a lock dropped them, so nothing half-heard is sent.
+   * Once `there` says the chat was left, its last words are still typed there, but no command in them runs.
+   */
+  async finish(sessionId: string, there: () => boolean = () => true): Promise<boolean> {
+    const epoch = generation;
+    finishing = sessionId;
+    stillThere = there;
+    spokenSend = false;
+    set({ version: snap.version + 1 });
+    try {
+      if (capture) await voiceListener.stop(); else await queue.drain();
+    } finally {
+      finishing = null;
+      stillThere = () => true;
+      set({ version: snap.version + 1 });
+    }
+    if (epoch !== generation) return false;
+    if (lastFailure === null) return !spokenSend;
+    useStore.getState().pushToast('error', `Not sent: some words could not be turned into text. ${lastFailure}`.trim());
+    return false;
   },
   /** Voice switched off or the screen locked: drop the unfinished tail. */
   abort(): void {

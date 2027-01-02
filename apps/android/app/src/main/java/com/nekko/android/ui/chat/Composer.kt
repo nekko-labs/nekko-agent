@@ -221,7 +221,12 @@ internal fun Composer(
     val addingPhotos = attach?.state?.busy == true || attach?.clips?.sending == true
     val hasContent = text.isNotBlank() || skill != null || photos.isNotEmpty() || clips.any { it.status == com.nekko.android.chat.ClipTray.Status.ARRIVED } || sendsWithoutWords
     val canSend = hasContent && blocked == null && !sending && !addingPhotos
-    val showStop = running && !hasContent && !addingPhotos
+    // While dictating Send is ready before the first words are: it ends the dictation, waits for them and sends.
+    var finishing by remember { mutableStateOf(false) }
+    var sendDue by remember { mutableStateOf(false) }
+    val dictating = mic?.onFinish != null && mic.state !is MicState.Idle
+    val sendReady = !finishing && (canSend || (dictating && blocked == null && !sending && !addingPhotos))
+    val showStop = running && !hasContent && !addingPhotos && !dictating && !finishing
     var plusOpen by remember { mutableStateOf(false) }
     // The message scrolls inside the box; over Agents the swipe that closes the box asks whether it can (#5574).
     val messageScroll = morph?.messageScroll ?: rememberScrollState()
@@ -313,6 +318,18 @@ internal fun Composer(
         }
     }
 
+    fun sendTapped() {
+        val finish = mic?.onFinish
+        if (!dictating || finish == null) { send(); return }
+        if (finishing) return
+        finishing = true
+        scope.launch {
+            try { sendDue = finish() } finally { finishing = false }
+        }
+    }
+    // Sent from the composition that holds the last words, unless the phone locked or the chat lost focus since.
+    LaunchedEffect(sendDue) { if (sendDue) { sendDue = false; if (mic?.maySend?.invoke() == true) send() } }
+
     // A clean start's panel sits 16 dp in from the edges, as on the iPhone; a chat's, 12.
     // A chat's box floats on the chat's glow, as on the iPhone: no ground of its own and no line over it.
     Column(modifier.fillMaxWidth().then(if (morph == null && clean) Modifier.background(p.paper) else Modifier)) {
@@ -373,13 +390,13 @@ internal fun Composer(
             val button: @Composable (RoundKind) -> Unit = { kind ->
                 RoundButton(
                     kind = kind,
-                    sendEnabled = canSend,
+                    sendEnabled = sendReady,
                     sendLabel = when {
                         sendsLater != null -> stringResource(R.string.chat_send_when_online)
                         running -> stringResource(R.string.chat_queue)
                         else -> stringResource(R.string.chat_send)
                     },
-                    onSend = { send() },
+                    onSend = { sendTapped() },
                     onStop = onStop,
                     onDictate = { mic?.onTap?.invoke(dictated) },
                     onStopDictating = { mic?.onTap?.invoke(dictated) },
@@ -1045,6 +1062,10 @@ class MicUi(
     val onCancel: () -> Unit = {},
     /** Double tap: runs [start] (Talk) through the first-use sheet and the microphone permission. */
     val onTalk: ((start: () -> Unit) -> Unit)? = null,
+    /** Send while dictating: stop, and wait for the last words. False when some were lost; null sends at once. */
+    val onFinish: (suspend () -> Boolean)? = null,
+    /** Whether what was dictated may still be sent, asked as it goes: the phone may have locked since [onFinish]. */
+    val maySend: () -> Boolean = { true },
     /** Tap: start, or stop and transcribe. The screen asks for the microphone permission first. */
     val onTap: (onText: (String) -> Unit) -> Unit,
 )

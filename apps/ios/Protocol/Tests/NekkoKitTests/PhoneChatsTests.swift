@@ -54,6 +54,18 @@ final class PhoneChatsTests: XCTestCase {
     var files = MemoryOfflineFiles()
     var http = FakePhoneHTTP()
 
+    func testADraftSurvivesClosingAndTakesLateWords() {
+        let s = make()
+        let id = s.create(providerId: "openai", modelId: "gpt-5", first: "")
+        s.setDraft(id, "Typed")
+        s.addToDraft(id, "late words")
+        XCTAssertEqual(make().draft(id), "Typed late words")
+        XCTAssertTrue(http.requests.isEmpty, "a draft is never sent")
+        s.delete(id)
+        s.addToDraft(id, "too late")
+        XCTAssertEqual(make().draft(id), "")
+    }
+
     func make() -> PhoneChats {
         var n = 0
         var t: Int64 = 1_000
